@@ -698,6 +698,24 @@ void main() {
     expect(cursorFrames().last[4], 0);
   });
 
+  dialogTest('a memory switch takes the cursor and marks off the projector', (
+    tester,
+  ) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    await flush(tester);
+    final cursors = cursorFrames().length;
+    final marks = markFrames().length;
+    await tester.tap(find.text('PC-2'));
+    await settle(tester);
+    await flush(tester);
+    expect(container.read(warpEditSessionProvider(_id)).slot, WarpSlot.pc2);
+    expect(editState().selection.isEmpty, isTrue);
+    expect(cursorFrames().length, greaterThan(cursors));
+    expect(cursorFrames().last[4], 0);
+    expect(markFrames().length, greaterThan(marks));
+  });
+
   dialogTest('store sends the edited table and clears the unstored dot', (
     tester,
   ) async {

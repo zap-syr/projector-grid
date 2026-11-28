@@ -30,6 +30,10 @@ class FreeGridProjectorSync {
 
   FreeGridEditState? _last;
 
+  // How many control points the last grid had, for marks to take off after
+  // the grid itself is gone.
+  int _gridCount = 0;
+
   // The grid the preview was last decided for (sent, or not sent because the
   // preview is off): the next change is judged against it.
   WarpControlGrid? _handled;
@@ -58,6 +62,8 @@ class FreeGridProjectorSync {
   /// The edit state changed from [previous] to [next].
   void onEdit(FreeGridEditState? previous, FreeGridEditState next) {
     _last = next;
+    final grid = next.current;
+    if (grid != null) _gridCount = grid.columns * grid.rows;
     _syncPreview(previous, next);
     _syncSelection(next);
   }
@@ -113,8 +119,8 @@ class FreeGridProjectorSync {
     if (sel.isEmpty) {
       _cursorAt = null;
       if (_cursorShown) _want(cursorOff: true);
-      if (_marksShown && grid != null) {
-        _want(marks: List<int>.filled(_count(next), 0));
+      if (_marksShown && _gridCount > 0) {
+        _want(marks: List<int>.filled(_gridCount, 0));
       }
       return;
     }
@@ -154,8 +160,17 @@ class FreeGridProjectorSync {
   void onSession(WarpSessionState? previous, WarpSessionState next) {
     if (!_resync || next.busy) return;
     _resync = false;
+    // The selection went (a memory was read meanwhile): what the projector
+    // still shows of it goes too.
+    if (_selection.isEmpty) {
+      if (_cursorShown) _want(cursorOff: true);
+      if (_marksShown && _gridCount > 0) {
+        _want(marks: List<int>.filled(_gridCount, 0));
+      }
+      return;
+    }
     final edit = _last;
-    if (edit == null || edit.current == null || _selection.isEmpty) return;
+    if (edit == null || edit.current == null) return;
     final at = _cursorAt;
     if (settings().cursorOn && at != null) {
       _want(cursor: at, marks: gridPointMarks(_count(edit), _selection.points));
@@ -166,10 +181,9 @@ class FreeGridProjectorSync {
 
   /// The marks come off the projector, for the editor going away.
   Future<void> clearMarks() async {
-    final edit = _last;
-    if (!_marksShown || edit?.current == null) return;
+    if (!_marksShown || _gridCount == 0) return;
     _marksShown = false;
-    await session.markPoints(List<int>.filled(_count(edit!), 0));
+    await session.markPoints(List<int>.filled(_gridCount, 0));
   }
 
   // ---------------------------------------------------------------- queue
