@@ -48,6 +48,9 @@ class WarpDiagnosticsStrip extends StatelessWidget {
     final t = AppText.of(context);
     final failed = state is WarpDiagnosticsFailed;
     final reading = state is WarpDiagnosticsReading;
+    // While the save dialog waits for the operator nothing is read: the
+    // button is off with its own label, no spinner.
+    final choosing = state is WarpDiagnosticsChoosing;
     // The reason stays; the result is added to it, so after a save the
     // operator still sees why the tile is missing. No full stop, as the
     // footers have none.
@@ -107,7 +110,7 @@ class WarpDiagnosticsStrip extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           TextButton(
-            onPressed: reading ? null : onSave,
+            onPressed: reading || choosing ? null : onSave,
             style: TextButton.styleFrom(
               minimumSize: const Size(0, 32),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,

@@ -11,7 +11,12 @@ import 'warp_transfer.dart';
 
 /// An error of one call, kept as it was reported.
 class WarpCallError {
-  const WarpCallError({required this.type, required this.message, this.code});
+  const WarpCallError({
+    required this.type,
+    required this.message,
+    this.code,
+    this.frame,
+  });
 
   /// Wraps whatever a call threw.
   factory WarpCallError.from(Object error) => switch (error) {
@@ -19,6 +24,7 @@ class WarpCallError {
       type: 'WarpProtocolException',
       message: error.message,
       code: error.code,
+      frame: error.frame,
     ),
     WarpTransportException() => WarpCallError(
       type: 'WarpTransportException',
@@ -32,6 +38,10 @@ class WarpCallError {
 
   /// The code of an `FF xx` error frame, when there was one.
   final int? code;
+
+  /// The error frame exactly as it was received (`02 00 FF 8B 03`); null when
+  /// the error was no frame.
+  final Uint8List? frame;
 
   final String message;
 

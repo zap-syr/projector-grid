@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter_riverpod/misc.dart' show KeepAliveLink;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -35,9 +36,15 @@ class WarpDiagnosticsIdle extends WarpDiagnosticsState {
   const WarpDiagnosticsIdle();
 }
 
-/// The projector is being read, the report built and the file chosen.
+/// The projector is being read and the report built.
 class WarpDiagnosticsReading extends WarpDiagnosticsState {
   const WarpDiagnosticsReading();
+}
+
+/// The projector has been read and the save dialog waits for the operator:
+/// nothing is read any more, so the strip shows no spinner.
+class WarpDiagnosticsChoosing extends WarpDiagnosticsState {
+  const WarpDiagnosticsChoosing();
 }
 
 /// The file was written to [path].
@@ -138,9 +145,12 @@ class WarpDiagnostics extends _$WarpDiagnostics {
   /// the save dialog is cancelled: nothing is written then. Does nothing
   /// while a save is running.
   Future<void> save() async {
-    if (state is WarpDiagnosticsReading) return;
+    if (state is WarpDiagnosticsReading || state is WarpDiagnosticsChoosing) {
+      return;
+    }
     state = const WarpDiagnosticsReading();
     final node = _node;
+    KeepAliveLink? alive;
     try {
       final version = await ref.read(warpDiagnosticsAppVersionProvider.future);
       if (!ref.mounted) return;
@@ -179,6 +189,13 @@ class WarpDiagnostics extends _$WarpDiagnostics {
       final folder = logsFolderPath;
       await Directory(folder).create(recursive: true);
       if (!ref.mounted) return;
+      // The reads are done: from here the operator is the one being waited
+      // for. The save dialog is a separate process, so the Geometry dialog
+      // can be closed while it is open; a file the operator confirms must
+      // still be written and logged, so the provider lives until the save has
+      // ended. (A dialog closed during the reads still ends the survey.)
+      alive = ref.keepAlive();
+      state = const WarpDiagnosticsChoosing();
       final chosen = await ref.read(warpDiagnosticsSaveDialogProvider)(
         title: 'Save diagnostics',
         defaultName: warpDiagnosticsFileName(
@@ -209,6 +226,8 @@ class WarpDiagnostics extends _$WarpDiagnostics {
       if (ref.mounted) state = saved;
     } catch (e) {
       _fail(node, '$e');
+    } finally {
+      alive?.close();
     }
   }
 }

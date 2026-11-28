@@ -127,10 +127,17 @@ void _writeRead(StringBuffer out, WarpReadStep read) {
     _writePacket(out, 'packet $n sent', packet.sent);
     final reply = packet.reply;
     if (reply == null) {
-      out.writeln(
-        '  packet $n reply: none, error: '
-        '${packet.error ?? 'no reply'}',
-      );
+      final frame = packet.error?.frame;
+      if (frame != null) {
+        // The error frame as it came, and what it means.
+        _writePacket(out, 'packet $n reply (error frame)', frame);
+        out.writeln('  packet $n error: ${packet.error}');
+      } else {
+        out.writeln(
+          '  packet $n reply: none, error: '
+          '${packet.error ?? 'no reply'}',
+        );
+      }
     } else {
       _writePacket(out, 'packet $n reply', reply);
     }
