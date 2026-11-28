@@ -220,11 +220,21 @@ void main() {
         lines,
         contains('READ type 0x74: not available (error frame FF 8B)'),
       );
-      expect(
-        lines.any((l) => l.startsWith('  packet 1 reply: none, error: ')),
-        isTrue,
-      );
       expect(text, contains('(code 0x8B)'));
+    });
+
+    test('report keeps the hex of an error frame', () {
+      // The frame as received, not "reply: none": plan 2 item 13.
+      final at = lines.indexOf('  packet 1 reply (error frame) (5 bytes):');
+      expect(at, isNonNegative, reason: text);
+      expect(lines[at + 1], '    02 00 FF 8B 03');
+      // And the error the frame was taken for.
+      expect(
+        lines[at + 2],
+        startsWith('  packet 1 error: WarpProtocolException: projector error'),
+      );
+      expect(lines[at + 2], endsWith('(code 0x8B)'));
+      expect(lines.any((l) => l.startsWith('  packet 1 reply: none')), isFalse);
     });
 
     test('shows where a read failed and with what error', () {

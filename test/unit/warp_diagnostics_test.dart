@@ -268,6 +268,19 @@ void main() {
       expect(read.packets, hasLength(1));
       expect(read.packets.single.reply, isNull);
       expect(read.packets.single.error!.code, 0x8B);
+      // The frame as it was received travels with the error.
+      expect(read.packets.single.error!.frame, [0x02, 0x00, 0xFF, 0x8B, 0x03]);
+    });
+
+    test('an error that is no frame carries none', () {
+      expect(
+        WarpCallError.from(const WarpTransportException('no reply')).frame,
+        isNull,
+      );
+      expect(
+        WarpCallError.from(const WarpProtocolException('odd')).frame,
+        isNull,
+      );
     });
 
     test('a damaged reply keeps its bytes and the error', () async {

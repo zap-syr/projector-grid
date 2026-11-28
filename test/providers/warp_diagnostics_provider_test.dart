@@ -99,6 +99,14 @@ void main() {
   bool isBusy(ProviderContainer c) =>
       c.read(workspaceProvider.notifier).isNodeBusy(_id);
 
+  Future<void> until(bool Function() condition) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    while (!condition()) {
+      if (DateTime.now().isAfter(deadline)) fail('timed out');
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
   String outPath() => '${configDir().path}${Platform.pathSeparator}out.txt';
 
   test('starts idle and sends nothing on its own', () async {
@@ -126,6 +134,7 @@ void main() {
       expect(states.map((e) => e.runtimeType), [
         WarpDiagnosticsIdle,
         WarpDiagnosticsReading,
+        WarpDiagnosticsChoosing,
         WarpDiagnosticsSaved,
       ]);
 
@@ -282,6 +291,7 @@ void main() {
       expect(states.map((e) => e.runtimeType), [
         WarpDiagnosticsIdle,
         WarpDiagnosticsReading,
+        WarpDiagnosticsChoosing,
         WarpDiagnosticsIdle,
       ]);
       expect(dialogCalls, hasLength(1));
@@ -431,6 +441,114 @@ void main() {
       await notifier(c).save();
 
       expect(stateOf(c), isA<WarpDiagnosticsSaved>());
+    });
+  });
+
+  group('the save dialog is open (QA-017, QA-018)', () {
+    test('the state is choosing, not reading, while it waits', () async {
+      final gate = Completer<String?>();
+      onDialog = () => gate.future;
+      final c = newContainer();
+      keep(c);
+      final done = notifier(c).save();
+      await until(() => dialogCalls.isNotEmpty);
+      expect(stateOf(c), isA<WarpDiagnosticsChoosing>());
+      expect(
+        states.whereType<WarpDiagnosticsReading>(),
+        hasLength(1),
+        reason: 'reading only while the projector was read',
+      );
+      // A second press while it waits does nothing.
+      await notifier(c).save();
+      expect(dialogCalls, hasLength(1));
+      gate.complete(outPath());
+      await done;
+      expect(stateOf(c), isA<WarpDiagnosticsSaved>());
+    });
+
+    test('diagnostics are written when the dialog closes while the save '
+        'dialog is open', () async {
+      final gate = Completer<String?>();
+      onDialog = () => gate.future;
+      final c = newContainer();
+      final sub = keep(c);
+      final done = notifier(c).save();
+      await until(() => dialogCalls.isNotEmpty);
+
+      // The Geometry dialog goes: nothing listens to the provider any more.
+      sub.close();
+      await c.pump();
+      await pumpEventQueue();
+      // The operator presses Save in the file dialog.
+      gate.complete(outPath());
+      await done;
+
+      expect(File(outPath()).existsSync(), isTrue);
+      expect(File(outPath()).readAsStringSync(), contains('Free grid'));
+      final rows = logRows(c)
+          .where((e) => e.message.startsWith('Free grid diagnostics saved to'));
+      expect(rows, hasLength(1));
+      expect(rows.single.message, endsWith('out.txt'));
+      expect(rows.single.severity, LogSeverity.success);
+      expect(isBusy(c), isFalse);
+    });
+
+    test('a failed write after the dialog closed is logged', () async {
+      final gate = Completer<String?>();
+      onDialog = () => gate.future;
+      final c = newContainer();
+      final sub = keep(c);
+      final done = notifier(c).save();
+      await until(() => dialogCalls.isNotEmpty);
+      sub.close();
+      await c.pump();
+      // A folder that does not exist and cannot be made: a file in its place.
+      final blocker = File(
+        '${configDir().path}${Platform.pathSeparator}blocker',
+      )..writeAsStringSync('x');
+      gate.complete('${blocker.path}${Platform.pathSeparator}out.txt');
+      await done;
+
+      final rows = logRows(c)
+          .where((e) => e.message.startsWith('Free grid diagnostics failed'));
+      expect(rows, hasLength(1));
+      expect(rows.single.severity, LogSeverity.error);
+    });
+
+    test('a cancelled save after the dialog closed writes nothing', () async {
+      final gate = Completer<String?>();
+      onDialog = () => gate.future;
+      final c = newContainer();
+      final sub = keep(c);
+      final done = notifier(c).save();
+      await until(() => dialogCalls.isNotEmpty);
+      sub.close();
+      await c.pump();
+      gate.complete(null);
+      await done;
+
+      expect(File(outPath()).existsSync(), isFalse);
+      expect(
+        logRows(c).where((e) => e.message.startsWith('Free grid diagnostics')),
+        isEmpty,
+      );
+      expect(isBusy(c), isFalse);
+    });
+
+    test('a provider that ends mid-read still ends the survey', () async {
+      // Closing the dialog during the reads is not a save the operator
+      // confirmed: nothing is asked afterwards.
+      final hold = Completer<void>();
+      fake.holdBinary[_ip] = hold;
+      final c = newContainer();
+      final sub = keep(c);
+      final done = notifier(c).save();
+      await pumpEventQueue();
+      sub.close();
+      await c.pump();
+      hold.complete();
+      await done;
+      expect(dialogCalls, isEmpty);
     });
   });
 

@@ -258,6 +258,31 @@ void main() {
     });
   }
 
+  group('the strip while the save dialog is open (QA-018)', () {
+    testWidgets('strip shows reading only during the reads', (tester) async {
+      Future<void> pump(WarpDiagnosticsState s) =>
+          _pump(tester, s, theme: AppTheme.darkTheme);
+
+      await pump(const WarpDiagnosticsIdle());
+      final width = tester.getSize(_button).width;
+
+      await pump(const WarpDiagnosticsReading());
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Reading'), findsOneWidget);
+      expect(tester.widget<TextButton>(_button).onPressed, isNull);
+
+      // The save dialog waits for the operator: nothing is read.
+      await pump(const WarpDiagnosticsChoosing());
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('Reading'), findsNothing);
+      expect(_visibleText('Save diagnostics...'), findsOneWidget);
+      expect(tester.widget<TextButton>(_button).onPressed, isNull);
+      expect(tester.getSize(_button).width, width);
+      expect(find.text(_notice), findsOneWidget);
+      expect(tester.getSize(find.byType(WarpDiagnosticsStrip)).height, 36);
+    });
+  });
+
   group('WarpDiagnosticsNotice', () {
     final configDir = useTempConfigDir();
 
