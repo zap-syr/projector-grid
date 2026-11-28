@@ -866,6 +866,9 @@ class WarpEditSession extends _$WarpEditSession
     state = state.copyWith(
       phase: WarpSessionPhase.storing,
       failureMessage: null,
+      // A newer action: what a preview or a put-back said before is old.
+      previewError: null,
+      previewErrorDetail: null,
       lastStoreIncomplete: false,
       progressDone: 0,
       progressTotal: 0,

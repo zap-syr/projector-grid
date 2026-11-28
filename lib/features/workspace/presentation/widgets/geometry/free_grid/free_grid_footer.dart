@@ -88,6 +88,21 @@ class FreeGridFooter extends ConsumerWidget {
       );
     }
     final failure = session.failureMessage;
+    // The newest problem first. What a preview, an overlay or a put-back said
+    // is newer than a failed Store still on the screen (the session clears it
+    // when the next write starts, and a write that fails after it has the
+    // line itself).
+    final overlayError = session.previewError;
+    final overlayLine =
+        overlayError != null && !_reading && !_storing && !edit.puttingBack
+        ? _Line(
+            leading: Icon(FreeGridIcons.error, size: 16, color: cs.error),
+            text: overlayError,
+            tooltip: session.previewErrorDetail,
+            style: t.description.copyWith(color: cs.error),
+          )
+        : null;
+    if (overlayLine != null && session.table != null) return overlayLine;
     // A write that failed leaves the memory on screen: say what happened, in
     // the error colour, where the operator is looking. One line that ends
     // with what to do; the reason is the tooltip's.
@@ -110,15 +125,7 @@ class FreeGridFooter extends ConsumerWidget {
     }
     // A grid overlay or a cursor the projector did not take: the switch says
     // on, so the operator has to be told it is not.
-    final overlayError = session.previewError;
-    if (overlayError != null && !_reading && !_storing) {
-      return _Line(
-        leading: Icon(FreeGridIcons.error, size: 16, color: cs.error),
-        text: overlayError,
-        tooltip: session.previewErrorDetail,
-        style: t.description.copyWith(color: cs.error),
-      );
-    }
+    if (overlayLine != null) return overlayLine;
     if (_reading) {
       return _Line(
         leading: const _Spinner(14),

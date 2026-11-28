@@ -66,6 +66,26 @@ class _MemoryBackups extends WarpBackupStore {
       saved.remove((projectorKey, slot));
 }
 
+/// A fake whose binary frames can all fail, as a projector that went away.
+class _Fake extends FakeProtocolService {
+  String? failWith;
+
+  @override
+  Future<Uint8List> sendBinaryCommand(
+    String ip,
+    int port,
+    String login,
+    String password,
+    Uint8List frame,
+  ) async {
+    if (failWith != null) {
+      sentBinary.add((ip, frame));
+      throw WarpTransportException(failWith!);
+    }
+    return super.sendBinaryCommand(ip, port, login, password, frame);
+  }
+}
+
 WarpControlGrid _identity(int columns, int rows) => WarpControlGrid.identity(
   columns: columns,
   rows: rows,
@@ -100,11 +120,11 @@ void main() {
   useTempConfigDir();
   setUpAll(loadAppFonts);
 
-  late FakeProtocolService fake;
+  late _Fake fake;
   late ProviderContainer container;
 
   setUp(() {
-    fake = FakeProtocolService();
+    fake = _Fake();
     fake.rawResponses['QID'] = 'PT-RQ25K';
     fake.rawResponses['QVX:MIDS1'] = _mids;
   });
@@ -768,6 +788,86 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('free-grid-reload')));
     await settle(tester);
     expect(editState().curves!.curvedCount, 0);
+  });
+
+  // ---------------------------------------------------------- footer, dimming
+
+  dialogTest('put-back failure shows after an earlier failed store', (
+    tester,
+  ) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.keyB);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    await flush(tester);
+
+    // The Store fails: the footer says so.
+    fake.failWith = 'connection refused';
+    await tester.tap(find.byKey(const ValueKey('free-grid-store')));
+    await settle(tester);
+    expect(find.textContaining('Storing PC-1 failed'), findsOneWidget);
+
+    // Discard and close: the stored table cannot be put back either. The
+    // newest problem is the one on the footer.
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard and close'));
+    for (var i = 0; i < 80; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pump();
+    expect(
+      find.text(
+        'PC-1 could not be put back on the projector. Try again, or Store '
+        'the changes',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Storing PC-1 failed'), findsNothing);
+    expect(editState().unstored, isTrue);
+
+    // A Store that fails after it has the footer again.
+    await tester.tap(find.byKey(const ValueKey('free-grid-store')));
+    await settle(tester);
+    expect(find.textContaining('Storing PC-1 failed'), findsOneWidget);
+    expect(find.textContaining('could not be put back'), findsNothing);
+  });
+
+  dialogTest('grid row dims only when disabled', (tester) async {
+    await open(tester);
+    double opacityOf(WidgetTester tester, String key) => tester
+        .widget<Opacity>(
+          find
+              .ancestor(
+                of: find.byKey(ValueKey(key)),
+                matching: find.byType(Opacity),
+              )
+              .first,
+        )
+        .opacity;
+    const fields = ['free-grid-columns', 'free-grid-rows'];
+
+    // Usable: full contrast, and the buttons are live.
+    for (final k in fields) {
+      expect(opacityOf(tester, k), 1, reason: k);
+    }
+    expect(sizeButton(tester, 'free-grid-double').onPressed, isNotNull);
+
+    // Put back running (the dialog locks): dimmed.
+    notifier().setPuttingBack(true);
+    await tester.pump();
+    for (final k in fields) {
+      expect(opacityOf(tester, k), lessThan(1), reason: '$k puttingBack');
+    }
+    expect(sizeButton(tester, 'free-grid-double').onPressed, isNull);
+    expect(sizeButton(tester, 'free-grid-half').onPressed, isNull);
+
+    // Back to usable.
+    notifier().setPuttingBack(false);
+    await tester.pump();
+    for (final k in fields) {
+      expect(opacityOf(tester, k), 1, reason: '$k usable again');
+    }
   });
 
   // ---------------------------------------------------------------- layout
