@@ -304,13 +304,19 @@ class _GeometryCorrectionDialogState
       // write whose GMMI0 could land after the mode change. The table as
       // stored goes back on the projector first, when edits are dropped.
       setState(() => _leavingFreeGrid = true);
+      var stays = false;
       try {
-        await _editorKey.currentState?.discardAndResend();
-        await _editorKey.currentState?.turnOffProjectorOverlays();
+        // The stored table could not be put back: the projector may still
+        // show the edits, so the mode stays and the edits are kept (the
+        // footer says why).
+        stays = !(await _editorKey.currentState?.discardAndResend() ?? true);
+        if (!stays) {
+          await _editorKey.currentState?.turnOffProjectorOverlays();
+        }
       } finally {
         if (mounted) setState(() => _leavingFreeGrid = false);
       }
-      if (!mounted) return;
+      if (!mounted || stays) return;
     }
     final wasOff = _mode == GeometryMode.off;
     // The selection and the layout switch at once; the round trips below

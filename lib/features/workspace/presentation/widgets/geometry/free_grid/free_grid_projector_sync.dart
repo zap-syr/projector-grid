@@ -179,13 +179,6 @@ class FreeGridProjectorSync {
     }
   }
 
-  /// The marks come off the projector, for the editor going away.
-  Future<void> clearMarks() async {
-    if (!_marksShown || _gridCount == 0) return;
-    _marksShown = false;
-    await session.markPoints(List<int>.filled(_gridCount, 0));
-  }
-
   // ---------------------------------------------------------------- queue
 
   void _want({

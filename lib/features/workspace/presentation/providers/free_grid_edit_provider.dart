@@ -168,9 +168,13 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
   /// The pointer is ([dx], [dy]) panel px from where the drag began: the
   /// whole selection moves by one delta, which stops at the movable range
   /// (clamped by the selection's first point).
+  ///
+  /// Ignored while the session reads or writes, like every edit: what the
+  /// canvas showed when it started is what it stores, and the drag can only
+  /// be ended.
   void dragTo(double dx, double dy) {
     final drag = state.drag;
-    if (drag == null) return;
+    if (drag == null || !_canEdit) return;
     final range = _range;
     final moved = moveControlSelection(
       drag.start,
@@ -187,6 +191,7 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
   }
 
   /// The drag ends where it is: one history step when the points moved.
+  /// Also while the session is busy, so what was moved before is kept.
   void endDrag() {
     final drag = state.drag;
     if (drag == null) return;
@@ -314,19 +319,21 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
     final who = node == null
         ? nodeId
         : projectorLabel(node.name, node.ipAddress);
-    ref
-        .read(eventLogProvider.notifier)
-        .log(
-          LogEvent(
-            severity: LogSeverity.warning,
-            type: LogEventType.command,
-            message:
-                '$who: changes to $label were not stored and were discarded',
-            projectorIp: node?.ipAddress,
-            projectorName: node?.name,
-            nodeId: nodeId,
-          ),
-        );
-    await session.resendStored();
+    final log = ref.read(eventLogProvider.notifier);
+    // The window closes either way: what is said depends on whether the
+    // stored table really went back.
+    final sent = await session.resendStored(logFailure: false);
+    log.log(
+      LogEvent(
+        severity: sent ? LogSeverity.warning : LogSeverity.error,
+        type: LogEventType.command,
+        message: sent
+            ? '$who: changes to $label were not stored and were discarded'
+            : '$who: $label may still show changes that were not stored',
+        projectorIp: node?.ipAddress,
+        projectorName: node?.name,
+        nodeId: nodeId,
+      ),
+    );
   }
 }

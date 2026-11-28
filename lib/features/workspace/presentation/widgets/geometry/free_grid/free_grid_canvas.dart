@@ -95,6 +95,9 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas>
   bool _downAdd = false;
   Rect? _rubber;
 
+  /// The points the rubber band holds now, drawn highlighted.
+  Set<int> _held = const {};
+
   /// How far the pointer must move before a press is a drag.
   static const double _slop = 3;
 
@@ -117,7 +120,9 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas>
       // Not while building: it changes the edit state.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || widget.editable) return;
-        if (_gesture == _Gesture.drag) _notifier.cancelDrag();
+        // What was moved stays, as one step: a write that began under the
+        // drag stored exactly this.
+        if (_gesture == _Gesture.drag) _notifier.endDrag();
         _endGesture();
       });
     }
@@ -299,8 +304,12 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas>
         _notifier.dragTo(moved.dx / view.zoom, moved.dy / view.zoom);
       case _Gesture.rubber:
         final rect = Rect.fromPoints(_downPos, e.localPosition);
-        setState(() => _rubber = rect);
-        _notifier.setRubberCount(_rubberHits(view, rect).length);
+        final hits = _rubberHits(view, rect);
+        setState(() {
+          _rubber = rect;
+          _held = hits;
+        });
+        _notifier.setRubberCount(hits.length);
       case _Gesture.none || _Gesture.pending || _Gesture.cancelled:
         break;
     }
@@ -354,7 +363,12 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas>
     _downHit = null;
     if (wasRubber || _rubber != null) {
       _notifier.setRubberCount(null);
-      if (mounted) setState(() => _rubber = null);
+      if (mounted) {
+        setState(() {
+          _rubber = null;
+          _held = const {};
+        });
+      }
     }
   }
 
@@ -480,6 +494,7 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas>
             pointFill: DialogSurfaces.of(context).card,
             warning: AppStatusColors.of(context).warning,
             selectedRing: t.primary,
+            bandFill: cs.primaryContainer,
           ),
           geometry: caps.geometry,
           plane: _planeFor(edit, s),
@@ -493,6 +508,7 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas>
           anchor: edit.selection.anchor,
           ghost: edit.drag?.start,
           rubber: _rubber,
+          rubberHits: _held,
         );
         final cursor = _panPointer != null
             ? SystemMouseCursors.grabbing

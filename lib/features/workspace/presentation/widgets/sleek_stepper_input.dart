@@ -237,9 +237,10 @@ class _SleekStepperInputState extends State<SleekStepperInput> {
                       ? EdgeInsets.zero
                       : const EdgeInsets.only(right: 6),
                   hintText: widget.hintText,
+                  // Only the colour: the font and size are the field's.
                   hintStyle: widget.hintText == null
                       ? null
-                      : t.body.copyWith(color: t.tertiary),
+                      : TextStyle(color: t.tertiary),
                 ),
                 onSubmitted: (_) => _commit(),
               ),

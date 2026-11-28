@@ -95,7 +95,8 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   /// could not be sent, so the next leave or close tries again, and logs it
   /// when the overlay may still be on.
   Future<void> turnOffProjectorOverlays() async {
-    await _sync.clearMarks();
+    // The session tracks the overlay, the cursor and the marks, whatever it
+    // is doing now.
     if (!_session.overlayMayBeOn()) return;
     await _session.switchOffTracked();
   }
@@ -178,8 +179,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
     WarpSlot? target,
   }) async {
     if (!await askToDiscard(action, target: target)) return false;
-    await discardAndResend();
-    return true;
+    return discardAndResend();
   }
 
   /// Only the question of [confirmDiscard]: true when there are no edits
@@ -203,13 +203,19 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   /// The edits go: the projector goes back to the stored table first (no
   /// Store, no SAVE), then the grid does. Done before the memory, the mode or
   /// the dialog changes.
-  Future<void> discardAndResend() async {
+  ///
+  /// False when the stored table could not be put back: the projector may
+  /// still show the edits, so they are kept (still unstored) and the caller
+  /// must not go on. The footer says so, with the reason in its tooltip, and
+  /// the event log names the projector and the memory.
+  Future<bool> discardAndResend() async {
     final base = _editState.base;
-    if (base == null || !_editState.unstored) return;
-    await _session.resendStored();
-    if (!mounted) return;
+    if (base == null || !_editState.unstored) return true;
+    if (!await _session.resendStored()) return false;
+    if (!mounted) return true;
     _sync.markHandled(base);
     _edit.discardChanges();
+    return true;
   }
 
   /// Whether the grid has edits that are not stored.
@@ -241,14 +247,10 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   /// sent to the projector's RAM. No confirmation: Undo brings the edits back.
   Future<void> _discardChanges() async {
     if (widget.locked) return;
-    final edit = _editState;
-    final base = edit.base;
-    if (base == null || !edit.unstored) return;
     // Sent here, not as a live preview of the change that follows: also with
-    // the live preview off, and the stored table itself.
-    _sync.markHandled(base);
-    _edit.discardChanges();
-    await _session.resendStored();
+    // the live preview off, and the stored table itself. When it cannot be
+    // sent the edits stay.
+    await discardAndResend();
   }
 
   /// Store to PC-n: the edited grid goes into the memory. The session refuses
@@ -259,7 +261,15 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
     final grid = edit.current;
     final s = _state;
     final caps = s.caps;
-    if (grid == null || caps == null || !edit.unstored || s.busy) return;
+    // Not under a drag that goes on: Store stores what the canvas shows, and
+    // the drag would move on while it writes.
+    if (grid == null ||
+        caps == null ||
+        !edit.unstored ||
+        edit.dragging ||
+        s.busy) {
+      return;
+    }
     try {
       await _session.store(
         tableFromControlGrid(grid, caps.geometry, header: s.readHeader),

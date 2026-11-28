@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -240,6 +241,38 @@ void main() {
       expect(state().unstored, isTrue);
     },
   );
+
+  test('QA-022 a drag that goes on while a Store runs is not lost', () async {
+    await opened();
+    edit().beginDrag(4, add: false);
+    edit().dragTo(100, 0);
+    final stored = state().current!;
+
+    // Store pressed while the mouse still holds the drag.
+    fake.holdBinary[_ip] = Completer<void>();
+    final store = session().store(
+      tableFromControlGrid(stored, _caps.geometry),
+      gridColumns: 3,
+      gridRows: 3,
+      grid: stored,
+    );
+    await Future<void>.delayed(Duration.zero);
+    // The moves after it are refused, as every edit is while it writes; what
+    // was moved before stays, as one history step.
+    edit().dragTo(300, 0);
+    expect(state().current, same(stored));
+    edit().endDrag();
+    expect(state().drag, isNull);
+    expect(state().history.undoStack, hasLength(1));
+    fake.holdBinary.remove(_ip)!.complete();
+    await store;
+
+    final s = state();
+    expect(s.current, same(stored));
+    expect(s.base, same(stored));
+    expect(s.unstored, isFalse);
+    expect(s.history.canUndo, isTrue);
+  });
 
   test('edits are refused while the session writes', () async {
     await opened();

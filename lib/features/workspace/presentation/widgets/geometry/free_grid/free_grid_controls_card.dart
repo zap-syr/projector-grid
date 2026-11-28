@@ -497,7 +497,11 @@ class _SelectedGroup extends ConsumerWidget {
       header: _GroupHeader(
         title: 'Selected points',
         caption: Text(
-          grid == null
+          // A compact canvas has no pill: while a rubber band runs, the count
+          // of what it holds is here.
+          compact && edit.rubberCount != null
+              ? '${edit.rubberCount} in the area'
+              : grid == null
               ? 'none'
               : freeGridSelectionCaption(grid, points, compact: compact),
         ),

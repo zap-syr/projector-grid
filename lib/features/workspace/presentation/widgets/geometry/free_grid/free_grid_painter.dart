@@ -16,7 +16,11 @@ class FreeGridPaintColors {
     required this.pointFill,
     required this.warning,
     required this.selectedRing,
+    required this.bandFill,
   });
+
+  /// The inside of a point that a rubber band holds.
+  final Color bandFill;
 
   /// The panel and movable range frames.
   final Color frame;
@@ -40,11 +44,12 @@ class FreeGridPaintColors {
       other.line == line &&
       other.pointFill == pointFill &&
       other.warning == warning &&
-      other.selectedRing == selectedRing;
+      other.selectedRing == selectedRing &&
+      other.bandFill == bandFill;
 
   @override
   int get hashCode =>
-      Object.hash(frame, line, pointFill, warning, selectedRing);
+      Object.hash(frame, line, pointFill, warning, selectedRing, bandFill);
 }
 
 /// Draws the Free grid canvas in panel px through a [FreeGridView]: the
@@ -66,7 +71,11 @@ class FreeGridPainter extends CustomPainter {
     this.anchor,
     this.ghost,
     this.rubber,
+    this.rubberHits = const {},
   });
+
+  /// The points the rubber band holds now: they show what a release selects.
+  final Set<int> rubberHits;
 
   /// The selected points (row-major indexes) and the one the cursor follows.
   final Set<int> selected;
@@ -343,6 +352,21 @@ class FreeGridPainter extends CustomPainter {
         canvas.drawCircle(p, pointRadius, outline);
       }
     }
+    // The points a rubber band holds: a light fill and a thicker ring, at the
+    // size of the others.
+    if (rubberHits.isNotEmpty) {
+      final band = Paint()..color = colors.bandFill;
+      final bandRing = Paint()
+        ..color = colors.line
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.25;
+      for (final i in rubberHits) {
+        if (i >= grid.columns * grid.rows) continue;
+        final p = _point(grid, i % grid.columns, i ~/ grid.columns);
+        canvas.drawCircle(p, pointRadius, band);
+        canvas.drawCircle(p, pointRadius, bandRing);
+      }
+    }
     // Selected points on top: a halo, a filled dot with a light ring. The one
     // the cursor follows is a little bigger.
     final halo = Paint()..color = colors.line.withValues(alpha: 0.22);
@@ -371,6 +395,7 @@ class FreeGridPainter extends CustomPainter {
       old.pointRadius != pointRadius ||
       old.showTableLines != showTableLines ||
       !setEquals(old.selected, selected) ||
+      !setEquals(old.rubberHits, rubberHits) ||
       old.anchor != anchor ||
       !identical(old.ghost, ghost) ||
       old.rubber != rubber ||

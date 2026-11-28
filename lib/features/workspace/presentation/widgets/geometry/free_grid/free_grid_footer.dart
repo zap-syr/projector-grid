@@ -52,6 +52,7 @@ class FreeGridFooter extends ConsumerWidget {
     final edit = ref.watch(freeGridEditProvider(nodeId));
     final canStore =
         edit.unstored &&
+        !edit.dragging &&
         !session.busy &&
         !session.readOnly &&
         session.table != null &&
@@ -104,6 +105,7 @@ class FreeGridFooter extends ConsumerWidget {
       return _Line(
         leading: Icon(FreeGridIcons.error, size: 16, color: cs.error),
         text: overlayError,
+        tooltip: session.previewErrorDetail,
         style: t.description.copyWith(color: cs.error),
       );
     }
