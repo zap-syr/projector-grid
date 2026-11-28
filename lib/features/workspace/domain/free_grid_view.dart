@@ -188,6 +188,24 @@ class FreeGridFrame {
     );
   }
 
+  /// [view] panned, with its zoom kept, just far enough that the panel point
+  /// [target] is on the canvas with [margin] px to spare; [view] itself when
+  /// it is already.
+  FreeGridView revealPoint(
+    FreeGridView view,
+    Offset target, {
+    double margin = 24,
+  }) {
+    final area = canvasRect.deflate(math.min(margin, canvas.shortestSide / 4));
+    final s = view.toScreen(target);
+    double shift(double v, double lo, double hi) =>
+        v < lo ? lo - v : (v > hi ? hi - v : 0);
+    final dx = shift(s.dx, area.left, area.right);
+    final dy = shift(s.dy, area.top, area.bottom);
+    if (dx == 0 && dy == 0) return view;
+    return panBy(view, Offset(dx, dy));
+  }
+
   /// Whether the dashed movable range frame shows on the canvas: it does
   /// while some of its outline is in view, not when the canvas lies wholly
   /// inside it or wholly outside.
