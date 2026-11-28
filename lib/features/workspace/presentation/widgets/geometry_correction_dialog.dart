@@ -27,6 +27,7 @@ import 'geometry/geometry_preview_card.dart';
 import 'geometry/geometry_settings.dart';
 import 'geometry/geometry_split.dart';
 import 'geometry/keystone_controls.dart';
+import 'geometry/warp_diagnostics_notice.dart';
 
 /// Geometry Correction (DIALOG_REDESIGN_PLAN §7): mode tiles, then the
 /// preview or corner canvas card beside the controls card, and an info
@@ -78,6 +79,11 @@ class _GeometryCorrectionDialogState
   /// Whether the model has the Free grid (memories PC-1 to PC-3 that this
   /// app can read and write): it gets a tile.
   bool _freeGridAvailable = false;
+
+  /// The model has a row in the table but its table format is not
+  /// understood (no tile): the dialog offers to save diagnostics. Not for a
+  /// model without a MIDS1 reply or one that is not in the table.
+  bool _diagnosticsShown = false;
 
   // The Free grid's session outlives the editor widget, so leaving the mode
   // and coming back keeps the memory it was on. Held from the first need
@@ -153,6 +159,9 @@ class _GeometryCorrectionDialogState
     _corners.extended = _tier == QuadPixelTier.a;
     final caps = mids == null ? null : warpModelCapsFromMids(mids);
     _freeGridAvailable = caps != null && warpModelSupported(caps);
+    // Set in the same setState as `_loading = false`: the strip and the tiles
+    // appear in one frame.
+    _diagnosticsShown = caps != null && !warpModelSupported(caps);
     setState(() {
       if (modeRaw != null) {
         final read = GeometryMode.fromProtocol(modeRaw);
@@ -416,7 +425,17 @@ class _GeometryCorrectionDialogState
                                   !((session?.busy ?? false) ||
                                       _leavingFreeGrid),
                             ),
-                            const SizedBox(height: 16),
+                            if (_diagnosticsShown) ...[
+                              // The strip of a model whose free grid format
+                              // the app does not understand: in every mode,
+                              // under the tiles, 8 px from them and from the
+                              // body. It is decided in the frame the tiles
+                              // leave their skeleton, so nothing moves.
+                              const SizedBox(height: 8),
+                              WarpDiagnosticsNotice(nodeId: widget.node.id),
+                              const SizedBox(height: 8),
+                            ] else
+                              const SizedBox(height: 16),
                             Expanded(child: _buildBody()),
                           ],
                         ),
