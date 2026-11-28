@@ -1,0 +1,1120 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:projector_grid/core/services/warp_backup_store.dart';
+import 'package:projector_grid/core/services/warp_transfer.dart';
+import 'package:projector_grid/core/theme/app_theme.dart';
+import 'package:projector_grid/features/workspace/domain/free_grid_edit_state.dart';
+import 'package:projector_grid/features/workspace/domain/free_grid_editing.dart';
+import 'package:projector_grid/features/workspace/domain/log_event.dart';
+import 'package:projector_grid/features/workspace/domain/projector_node.dart';
+import 'package:projector_grid/features/workspace/domain/warp_codec.dart';
+import 'package:projector_grid/features/workspace/domain/warp_control_grid.dart';
+import 'package:projector_grid/features/workspace/domain/warp_model_caps.dart';
+import 'package:projector_grid/features/workspace/domain/warp_table.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/free_grid_edit_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/warp_backup_store_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/warp_edit_session_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/warp_window_close_guard_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/mode_tile.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/segmented_tabs.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_canvas_card.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_controls_card.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_painter.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
+
+import '../helpers/app_fonts.dart';
+import '../helpers/fake_protocol_service.dart';
+import '../helpers/fake_warp_projector.dart';
+import '../helpers/test_config_dir.dart';
+
+const _id = '1';
+const _ip = '10.0.0.1';
+const _mids = 'MIDS1=0028:00:26';
+
+// An RQ25K: 3840 x 2400, movable range 1200, 3-byte tables.
+final WarpModelCaps _caps = lookupWarpModelCaps('001c_00_26')!;
+
+const _node = ProjectorNode(
+  id: _id,
+  name: 'PT-RQ25K',
+  ipAddress: _ip,
+  x: 0,
+  y: 0,
+);
+
+class _MemoryBackups extends WarpBackupStore {
+  _MemoryBackups() : super(Directory('unused'));
+
+  final Map<(String, WarpSlot), WarpBackup> saved = {};
+
+  @override
+  Future<WarpBackup?> load(String projectorKey, WarpSlot slot) async =>
+      saved[(projectorKey, slot)];
+
+  @override
+  Future<void> save(WarpBackup backup) async =>
+      saved[(backup.projectorKey, backup.slot)] = backup;
+
+  @override
+  Future<void> delete(String projectorKey, WarpSlot slot) async =>
+      saved.remove((projectorKey, slot));
+}
+
+/// What the workspace behind the dialog does with Ctrl+Z.
+class _WorkspaceUndo extends Intent {
+  const _WorkspaceUndo();
+}
+
+/// A 3 x 3 grid table: the centre point [dx] px right of its place.
+WarpTable _gridTable({double dx = 0}) {
+  final grid = setControlPosition(
+    WarpControlGrid.identity(
+      columns: 3,
+      rows: 3,
+      panelWidth: _caps.panelWidth,
+      panelHeight: _caps.panelHeight,
+    ),
+    {4},
+    x: _caps.panelWidth / 2 + dx,
+    rangeX: _caps.movableRangeX,
+    rangeY: _caps.movableRangeY,
+  );
+  return tableFromControlGrid(grid, _caps.geometry);
+}
+
+void _seed(FakeProtocolService fake, WarpSlot slot, WarpTable table) {
+  final e = encodeTable(table, WarpEncoding.triple, _caps.bits);
+  fake
+      .warpFor(_ip)
+      .setBlock(
+        warpTypeCode(_caps.fullBase, slot),
+        Uint8List.fromList([...e.head, ...e.points]),
+      );
+}
+
+void main() {
+  useTempConfigDir();
+  setUpAll(loadAppFonts);
+
+  late FakeProtocolService fake;
+  late ProviderContainer container;
+  var workspaceUndos = 0;
+
+  setUp(() {
+    fake = FakeProtocolService();
+    fake.rawResponses['QID'] = 'PT-RQ25K';
+    fake.rawResponses['QVX:MIDS1'] = _mids;
+    workspaceUndos = 0;
+  });
+
+  void dialogTest(String name, Future<void> Function(WidgetTester) body) {
+    testWidgets(name, (tester) async {
+      await body(tester);
+      // What the editor sent last (a cursor waiting for the projector, a
+      // throttled preview) goes out before the app is gone.
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 150));
+      }
+      debugDefaultTargetPlatformOverride = null;
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      container.dispose();
+    });
+  }
+
+  Future<void> settle(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+  }
+
+  /// Opens the dialog on a 3 x 3 memory PC-1 (a flat one unless [table]),
+  /// the projector in it. The page behind has an undo shortcut of its own.
+  Future<void> open(
+    WidgetTester tester, {
+    WarpTable? table,
+    Size size = const Size(1920, 1080),
+  }) async {
+    _seed(fake, WarpSlot.pc1, table ?? _gridTable());
+    fake.warpFor(_ip).mode = 3;
+    container = ProviderContainer(
+      overrides: [
+        protocolServiceProvider.overrideWithValue(fake),
+        warpBackupStoreProvider.overrideWithValue(_MemoryBackups()),
+      ],
+    );
+    container.read(workspaceProvider.notifier).setNodes([_node]);
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Shortcuts(
+            shortcuts: const {
+              SingleActivator(LogicalKeyboardKey.keyZ, control: true):
+                  _WorkspaceUndo(),
+            },
+            child: Actions(
+              actions: {
+                _WorkspaceUndo: CallbackAction<_WorkspaceUndo>(
+                  onInvoke: (_) {
+                    workspaceUndos++;
+                    return null;
+                  },
+                ),
+              },
+              child: Focus(
+                autofocus: true,
+                child: Builder(
+                  builder: (context) => Scaffold(
+                    body: Center(
+                      child: TextButton(
+                        onPressed: () => showDialog<void>(
+                          context: context,
+                          builder: (_) =>
+                              const GeometryCorrectionDialog(node: _node),
+                        ),
+                        child: const Text('open'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await settle(tester);
+  }
+
+  // ---------------------------------------------------------------- finders
+
+  final paintFinder = find.byKey(const ValueKey('free-grid-paint'));
+  final storeButton = find.byKey(const ValueKey('free-grid-store'));
+  final dialog = find.byType(GeometryCorrectionDialog);
+
+  FreeGridPainter painter(WidgetTester tester) =>
+      tester.widget<CustomPaint>(paintFinder).painter! as FreeGridPainter;
+
+  FreeGridEditState editState() => container.read(freeGridEditProvider(_id));
+
+  WarpControlGrid grid(WidgetTester tester) => painter(tester).grid!;
+
+  /// Where control point [i] is on screen.
+  Offset pointAt(WidgetTester tester, int i) {
+    final p = painter(tester);
+    final g = p.grid!;
+    return tester.getTopLeft(paintFinder) +
+        p.view.toScreen(Offset(g.xAt(i), g.yAt(i)));
+  }
+
+  Finder field(String key) => find.byKey(ValueKey('free-grid-field-$key'));
+
+  TextField textFieldOf(WidgetTester tester, String key) =>
+      tester.widget<TextField>(
+        find.descendant(of: field(key), matching: find.byType(TextField)),
+      );
+
+  Future<void> click(
+    WidgetTester tester,
+    Offset at, {
+    bool shift = false,
+  }) async {
+    if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    final g = await tester.startGesture(at, kind: PointerDeviceKind.mouse);
+    await g.up();
+    if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+  }
+
+  Future<void> clickPoint(WidgetTester tester, int i, {bool shift = false}) =>
+      click(tester, pointAt(tester, i), shift: shift);
+
+  Future<void> key(
+    WidgetTester tester,
+    LogicalKeyboardKey k, {
+    bool shift = false,
+    bool control = false,
+  }) async {
+    if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    if (control) await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(k);
+    if (control) await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+  }
+
+  /// Lets a throttled preview go out. The session's 120 ms gap is measured
+  /// with the real clock, so real time has to pass as well as fake time.
+  Future<void> flush(WidgetTester tester) async {
+    for (var i = 0; i < 3; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 130)),
+      );
+      await tester.pump(const Duration(milliseconds: 150));
+    }
+  }
+
+  List<Uint8List> frames() => [for (final (_, f) in fake.sentBinary) f];
+
+  int previewSets() => frames()
+      .where((f) => f.length > 9 && f[6] == 0x80 && (f[8] == 1 || f[8] == 3))
+      .length;
+
+  List<Uint8List> cursorFrames() => [
+    for (final f in frames())
+      if (f.length > 4 && f[2] == 0xAC && f[3] == 0x07) f,
+  ];
+
+  List<Uint8List> markFrames() => [
+    for (final f in frames())
+      if (f.length > 9 && f[2] == 0xA9 && f[6] == 0x90) f,
+  ];
+
+  Uint8List? ram() => fake.warpFor(_ip).blockOf(0x80);
+
+  Future<void> openMemoryMenu(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('free-grid-memory-more')));
+    await tester.pumpAndSettle();
+  }
+
+  bool markerOn(WidgetTester tester, WarpSlot slot) => tester
+      .widget<SegmentedTabs<WarpSlot?>>(find.byType(SegmentedTabs<WarpSlot?>))
+      .tabs
+      .firstWhere((t) => t.value == slot)
+      .marker!;
+
+  // ------------------------------------------------------------------ tests
+
+  dialogTest('drag moves the selection with one shared clamped delta', (
+    tester,
+  ) async {
+    await open(tester);
+    await clickPoint(tester, 0);
+    await clickPoint(tester, 4, shift: true);
+    expect(editState().selection.points, {0, 4});
+
+    final start = pointAt(tester, 4);
+    final g = await tester.startGesture(start, kind: PointerDeviceKind.mouse);
+    await g.moveBy(const Offset(30, 0));
+    await g.moveBy(const Offset(0, 20));
+    await tester.pump();
+    final zoom = painter(tester).view.zoom;
+    expect(editState().drag, isNotNull);
+    expect(editState().drag!.dx, closeTo(30 / zoom, 1e-6));
+    expect(editState().drag!.dy, closeTo(20 / zoom, 1e-6));
+    // The chip shows the applied offset, signed.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('free-grid-drag-chip')),
+        matching: find.text(freeGridDragChip(30 / zoom, 20 / zoom)),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Moving 2 points together, they stop at the movable'),
+      findsOneWidget,
+    );
+    expect(find.text('2 selected'), findsOneWidget);
+
+    // Far past the range: one delta for both, clamped by the first point.
+    await g.moveBy(const Offset(-5000, 0));
+    await tester.pump();
+    final moved = grid(tester);
+    expect(moved.xAt(0), closeTo(-1200, 1e-6));
+    expect(moved.xAt(4), closeTo(_caps.panelWidth / 2 - 1200, 1e-6));
+    expect(moved.yAt(0), closeTo(20 / zoom, 1e-6));
+    expect(moved.yAt(4), closeTo(_caps.panelHeight / 2 + 20 / zoom, 1e-6));
+    await g.up();
+    await tester.pump();
+    expect(editState().drag, isNull);
+    expect(editState().history.undoStack, hasLength(1));
+    expect(find.byKey(const ValueKey('free-grid-drag-chip')), findsNothing);
+  });
+
+  dialogTest('esc cancels a drag and adds no history step', (tester) async {
+    await open(tester);
+    final g = await tester.startGesture(
+      pointAt(tester, 4),
+      kind: PointerDeviceKind.mouse,
+    );
+    await g.moveBy(const Offset(40, 40));
+    await tester.pump();
+    expect(editState().unstored, isTrue);
+
+    await key(tester, LogicalKeyboardKey.escape);
+    expect(editState().drag, isNull);
+    expect(editState().unstored, isFalse);
+    expect(grid(tester).xAt(4), closeTo(_caps.panelWidth / 2, 1e-6));
+    expect(dialog, findsOneWidget, reason: 'Esc cancels the drag only');
+
+    // The rest of the press does nothing.
+    await g.moveBy(const Offset(40, 40));
+    await g.up();
+    await tester.pump();
+    expect(editState().unstored, isFalse);
+    expect(editState().history.canUndo, isFalse);
+    // The point that was pressed is the selection.
+    expect(editState().selection.points, {4});
+  });
+
+  dialogTest('arrows nudge 1 and shift arrows 10 px', (tester) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.arrowRight);
+    expect(grid(tester).offsetAt(4).dx, closeTo(1, 1e-6));
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    expect(grid(tester).offsetAt(4).dx, closeTo(11, 1e-6));
+    await key(tester, LogicalKeyboardKey.arrowDown);
+    await key(tester, LogicalKeyboardKey.arrowUp, shift: true);
+    expect(grid(tester).offsetAt(4).dy, closeTo(-9, 1e-6));
+    await key(tester, LogicalKeyboardKey.arrowLeft);
+    expect(grid(tester).offsetAt(4).dx, closeTo(10, 1e-6));
+    // One undo step per press.
+    expect(editState().history.undoStack, hasLength(5));
+  });
+
+  dialogTest('esc clears the selection without closing the dialog', (
+    tester,
+  ) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    expect(editState().selection.points, {4});
+    await key(tester, LogicalKeyboardKey.escape);
+    expect(editState().selection.isEmpty, isTrue);
+    expect(dialog, findsOneWidget);
+    // With no selection it goes on and closes the dialog, as before.
+    await key(tester, LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
+  });
+
+  dialogTest('click on empty space clears the selection', (tester) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    await click(tester, pointAt(tester, 4) + const Offset(40, 40));
+    expect(editState().selection.isEmpty, isTrue);
+    // A modifier click on empty space keeps what was selected.
+    await clickPoint(tester, 4);
+    await click(tester, pointAt(tester, 4) + const Offset(40, 40), shift: true);
+    expect(editState().selection.points, {4});
+  });
+
+  dialogTest('undo keys stay inside the dialog', (tester) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    expect(editState().unstored, isTrue);
+
+    await key(tester, LogicalKeyboardKey.keyZ, control: true);
+    expect(editState().unstored, isFalse, reason: 'the grid is undone');
+    expect(workspaceUndos, 0);
+    await key(tester, LogicalKeyboardKey.keyY, control: true);
+    expect(editState().unstored, isTrue);
+    await key(tester, LogicalKeyboardKey.keyZ, control: true, shift: true);
+    // Ctrl+Shift+Z is redo: nothing left to redo, the grid stays.
+    expect(editState().unstored, isTrue);
+    expect(workspaceUndos, 0);
+    // The header buttons do the same.
+    await tester.tap(find.byKey(const ValueKey('free-grid-undo')));
+    await tester.pump();
+    expect(editState().unstored, isFalse);
+    expect(editState().history.canRedo, isTrue);
+
+    // Closed, the workspace's own shortcut works again.
+    await key(tester, LogicalKeyboardKey.escape);
+    await key(tester, LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
+    await key(tester, LogicalKeyboardKey.keyZ, control: true);
+    expect(workspaceUndos, 1);
+  });
+
+  dialogTest('tab steps through the points, and leaves with no selection', (
+    tester,
+  ) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.tab);
+    expect(editState().selection.points, {5});
+    await key(tester, LogicalKeyboardKey.tab, shift: true);
+    await key(tester, LogicalKeyboardKey.tab, shift: true);
+    expect(editState().selection.points, {3});
+    await clickPoint(tester, 8);
+    await key(tester, LogicalKeyboardKey.tab);
+    expect(editState().selection.points, {0}, reason: 'wraps to the first');
+    await key(tester, LogicalKeyboardKey.escape);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'free grid canvas');
+    await key(tester, LogicalKeyboardKey.tab);
+    expect(editState().selection.isEmpty, isTrue);
+    // Focus left the canvas for the next widget: no keyboard trap.
+    expect(
+      FocusManager.instance.primaryFocus?.debugLabel,
+      isNot('free grid canvas'),
+    );
+  });
+
+  dialogTest('r resets the positions of the selection', (tester) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    await key(tester, LogicalKeyboardKey.keyR);
+    expect(editState().unstored, isFalse);
+    expect(editState().history.undoStack, hasLength(2));
+    // The header button too.
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    await tester.tap(find.byKey(const ValueKey('free-grid-reset-positions')));
+    await tester.pump();
+    expect(editState().unstored, isFalse);
+  });
+
+  dialogTest('fields show mixed and apply typed values', (tester) async {
+    await open(tester);
+    // The left column: same x, different y.
+    await clickPoint(tester, 0);
+    await clickPoint(tester, 3, shift: true);
+    await clickPoint(tester, 6, shift: true);
+    expect(find.text('3 points, column 1'), findsOneWidget);
+    expect(textFieldOf(tester, 'position-x').controller!.text, '0');
+    expect(textFieldOf(tester, 'position-y').controller!.text, '');
+    expect(find.text('Mixed'), findsOneWidget);
+    expect(textFieldOf(tester, 'offset-y').controller!.text, '0');
+
+    // A typed Y aligns the three points on it.
+    await tester.enterText(
+      find.descendant(
+        of: field('position-y'),
+        matching: find.byType(TextField),
+      ),
+      '600',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    final g = grid(tester);
+    for (final i in [0, 3, 6]) {
+      expect(g.yAt(i), closeTo(600, 1e-6));
+    }
+    // Y is one value now; the offsets from three different places differ.
+    expect(textFieldOf(tester, 'position-y').controller!.text, '600');
+    expect(textFieldOf(tester, 'offset-y').controller!.text, '');
+    expect(find.text('Mixed'), findsOneWidget);
+    expect(editState().history.undoStack, hasLength(1));
+
+    // A typed offset X gives them the same offset, held in the range.
+    await tester.enterText(
+      find.descendant(of: field('offset-x'), matching: find.byType(TextField)),
+      '-5000',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    for (final i in [0, 3, 6]) {
+      expect(grid(tester).xAt(i), closeTo(-1200, 1e-6));
+    }
+    expect(textFieldOf(tester, 'offset-x').controller!.text, '-1200');
+    expect(editState().history.undoStack, hasLength(2));
+
+    // Not a number: the text comes back, nothing changes.
+    await tester.enterText(
+      find.descendant(of: field('offset-x'), matching: find.byType(TextField)),
+      'abc',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(textFieldOf(tester, 'offset-x').controller!.text, '-1200');
+    expect(editState().history.undoStack, hasLength(2));
+
+    // Esc in a field puts the text back and does not close the dialog.
+    await tester.tap(
+      find.descendant(of: field('offset-x'), matching: find.byType(TextField)),
+    );
+    await tester.pump();
+    await tester.enterText(
+      find.descendant(of: field('offset-x'), matching: find.byType(TextField)),
+      '77',
+    );
+    await key(tester, LogicalKeyboardKey.escape);
+    expect(textFieldOf(tester, 'offset-x').controller!.text, '-1200');
+    expect(dialog, findsOneWidget);
+    expect(editState().history.undoStack, hasLength(2));
+  });
+
+  dialogTest('focusing a field does not move a point between two px', (
+    tester,
+  ) async {
+    // The centre point is 0.4 px off: the field shows whole px.
+    await open(tester, table: _gridTable(dx: 0.4));
+    await clickPoint(tester, 4);
+    expect(grid(tester).xAt(4), isNot(closeTo(1920, 0.01)));
+    final before = grid(tester);
+    final input = find.descendant(
+      of: field('position-x'),
+      matching: find.byType(TextField),
+    );
+    await tester.tap(input);
+    await tester.pump();
+    // Leaving the field without typing is no edit.
+    await tester.tap(find.text('Control points'));
+    await tester.pump();
+    expect(editState().history.canUndo, isFalse);
+    expect(editState().current, same(before));
+    expect(editState().unstored, isFalse);
+  });
+
+  dialogTest('disabled fields are not focusable with no selection', (
+    tester,
+  ) async {
+    await open(tester);
+    for (final k in ['position-x', 'position-y', 'offset-x', 'offset-y']) {
+      final f = textFieldOf(tester, k);
+      expect(f.enabled, isFalse, reason: k);
+      expect(f.controller!.text, isEmpty, reason: k);
+      expect(f.focusNode!.canRequestFocus, isFalse, reason: k);
+    }
+    expect(find.text('none'), findsOneWidget);
+    await clickPoint(tester, 4);
+    expect(textFieldOf(tester, 'position-x').enabled, isTrue);
+    expect(find.text('column 2, row 2'), findsOneWidget);
+    expect(textFieldOf(tester, 'position-x').controller!.text, '1920');
+    expect(textFieldOf(tester, 'position-y').controller!.text, '1200');
+  });
+
+  dialogTest(
+    'live preview sends the table while dragging and nothing when off',
+    (tester) async {
+      await open(tester);
+      expect(previewSets(), 0, reason: 'opening sends nothing');
+      final g = await tester.startGesture(
+        pointAt(tester, 4),
+        kind: PointerDeviceKind.mouse,
+      );
+      await g.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await g.moveBy(const Offset(20, 0));
+      await flush(tester);
+      expect(previewSets(), greaterThanOrEqualTo(1));
+      await g.up();
+      await flush(tester);
+      await flush(tester);
+      final edited = tableFromControlGrid(
+        grid(tester),
+        _caps.geometry,
+        header: container.read(warpEditSessionProvider(_id)).readHeader,
+      );
+      expect(ram(), isNotNull);
+      expect(editState().unstored, isTrue);
+      expect(
+        (container.read(warpEditSessionProvider(_id))).previewError,
+        isNull,
+      );
+      // The projector holds what is on the canvas.
+      final baseline = MemoryWarpLink();
+      await writeWarpPreview(baseline, caps: _caps, full: edited);
+      expect(ram(), baseline.projector.blockOf(0x80));
+
+      // Off: edits are not sent, and turning it on sends them once.
+      await tester.tap(find.byKey(const ValueKey('free-grid-switch-live')));
+      await tester.pump();
+      final sent = previewSets();
+      await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+      await clickPoint(tester, 4);
+      await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+      await flush(tester);
+      expect(previewSets(), sent);
+      expect(
+        find.text('PC-1 has changes that are not stored. Live preview is off.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('free-grid-switch-live')));
+      await flush(tester);
+      expect(previewSets(), sent + 1);
+      expect(
+        find.text(
+          'PC-1 has changes that are not stored. The projector shows them live.',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  dialogTest('cursor follows the last clicked point and goes off', (
+    tester,
+  ) async {
+    await open(tester);
+    expect(cursorFrames(), isEmpty);
+    await clickPoint(tester, 4);
+    await flush(tester);
+    var cursor = cursorFrames();
+    expect(cursor, hasLength(1));
+    expect(cursor.last[4], 1);
+    expect((cursor.last[5] << 8) | cursor.last[6], 1920);
+    expect((cursor.last[7] << 8) | cursor.last[8], 1200);
+    expect(markFrames(), hasLength(1));
+
+    await clickPoint(tester, 8, shift: true);
+    await flush(tester);
+    cursor = cursorFrames();
+    expect(cursor.last[4], 1);
+    expect((cursor.last[5] << 8) | cursor.last[6], 3840);
+    expect((cursor.last[7] << 8) | cursor.last[8], 2400);
+    expect(markFrames(), hasLength(2));
+
+    // Off: the cursor goes, the marks stay on the projector.
+    await tester.tap(find.byKey(const ValueKey('free-grid-switch-cursor')));
+    await flush(tester);
+    expect(cursorFrames().last[4], 0);
+    final cursorCount = cursorFrames().length;
+    final marks = markFrames().length;
+    await clickPoint(tester, 0, shift: true);
+    await flush(tester);
+    expect(cursorFrames(), hasLength(cursorCount), reason: 'no cursor');
+    expect(markFrames(), hasLength(marks + 1), reason: 'marks only');
+
+    // Clearing the selection takes the marks off.
+    await key(tester, LogicalKeyboardKey.escape);
+    await flush(tester);
+    expect(markFrames(), hasLength(marks + 2));
+  });
+
+  dialogTest('cursor goes off when the selection is cleared', (tester) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    await flush(tester);
+    await key(tester, LogicalKeyboardKey.escape);
+    await flush(tester);
+    expect(cursorFrames().last[4], 0);
+  });
+
+  dialogTest('store sends the edited table and clears the unstored dot', (
+    tester,
+  ) async {
+    await open(tester);
+    expect(storeButton, findsOneWidget);
+    expect(tester.widget<FilledButton>(storeButton).onPressed, isNull);
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    expect(markerOn(tester, WarpSlot.pc1), isTrue);
+    expect(markerOn(tester, WarpSlot.pc2), isFalse);
+    expect(
+      find.text(
+        'PC-1 has changes that are not stored. The projector shows them live.',
+      ),
+      findsOneWidget,
+    );
+    expect(tester.widget<FilledButton>(storeButton).onPressed, isNotNull);
+
+    final edited = grid(tester);
+    await tester.tap(storeButton);
+    await settle(tester);
+    expect(fake.warpFor(_ip).saves, [0xE1]);
+    final stored = decodeTable(
+      fake.warpFor(_ip).blockOf(warpTypeCode(_caps.fullBase, WarpSlot.pc1))!,
+      WarpEncoding.triple,
+      _caps.bits,
+    );
+    final want = tableFromControlGrid(edited, _caps.geometry);
+    expect(
+      stored.planes.single.points.length,
+      want.planes.single.points.length,
+    );
+    expect(editState().unstored, isFalse);
+    expect(markerOn(tester, WarpSlot.pc1), isFalse);
+    expect(tester.widget<FilledButton>(storeButton).onPressed, isNull);
+    expect(
+      find.text('Edits show on the projector live, Store keeps them in PC-1'),
+      findsOneWidget,
+    );
+    // The history stays.
+    expect(editState().history.canUndo, isTrue);
+    expect(editState().selection.points, {4});
+  });
+
+  dialogTest('failed store keeps the edits', (tester) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    await flush(tester);
+    fake.warpFor(_ip).failFrame(fake.warpFor(_ip).frames.length + 1, 0x8B);
+    await tester.tap(storeButton);
+    await settle(tester);
+    expect(fake.warpFor(_ip).saves, isEmpty);
+    expect(editState().unstored, isTrue);
+    expect(markerOn(tester, WarpSlot.pc1), isTrue);
+    expect(
+      find.textContaining('Storing PC-1 failed at step 2'),
+      findsOneWidget,
+    );
+    expect(grid(tester).offsetAt(4).dx, closeTo(10, 1e-6));
+    // Store can be tried again.
+    expect(tester.widget<FilledButton>(storeButton).onPressed, isNotNull);
+    // The failure is logged with the projector, the memory and the step.
+    final row = container.read(eventLogProvider).first;
+    expect(row.severity, LogSeverity.error);
+    expect(row.projectorIp, _ip);
+    expect(row.message, startsWith('Free grid PC-1 store failed at step 2'));
+  });
+
+  dialogTest(
+    'discard re-sends the stored table to RAM and undo brings edits back',
+    (tester) async {
+      await open(tester);
+      await clickPoint(tester, 4);
+      await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+      await flush(tester);
+      final stored = container.read(warpEditSessionProvider(_id)).table!;
+      await openMemoryMenu(tester);
+      await tester.tap(find.byKey(const ValueKey('free-grid-menu-discard')));
+      await settle(tester);
+
+      expect(editState().unstored, isFalse);
+      expect(fake.warpFor(_ip).saves, isEmpty, reason: 'no Store, no SAVE');
+      final baseline = MemoryWarpLink();
+      await writeWarpPreview(baseline, caps: _caps, full: stored);
+      expect(ram(), baseline.projector.blockOf(0x80));
+      expect(find.byType(AlertDialog), findsNothing, reason: 'no confirmation');
+
+      await tester.tap(find.byKey(const ValueKey('free-grid-undo')));
+      await tester.pump();
+      expect(editState().unstored, isTrue);
+      expect(grid(tester).offsetAt(4).dx, closeTo(10, 1e-6));
+      // Nothing to discard: the entry is off.
+      await tester.tap(find.byKey(const ValueKey('free-grid-undo')));
+      await tester.pump();
+      await openMemoryMenu(tester);
+      final item = tester.widget<MenuItemButton>(
+        find.descendant(
+          of: find.byKey(const ValueKey('free-grid-menu-discard')),
+          matching: find.byType(MenuItemButton),
+        ),
+      );
+      expect(item.onPressed, isNull);
+    },
+  );
+
+  dialogTest('switch memory with unstored edits asks and cancel keeps them', (
+    tester,
+  ) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    await flush(tester);
+
+    await tester.tap(find.text('PC-2'));
+    await tester.pumpAndSettle();
+    expect(find.text('Switch to PC-2 without storing?'), findsOneWidget);
+    expect(
+      find.textContaining('The changes to PC-1 are discarded'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('PC-2 is read'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(editState().unstored, isTrue);
+    expect(container.read(warpEditSessionProvider(_id)).slot, WarpSlot.pc1);
+    expect(fake.warpFor(_ip).mode, 3);
+
+    await tester.tap(find.text('PC-2'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard and switch'));
+    await settle(tester);
+    expect(container.read(warpEditSessionProvider(_id)).slot, WarpSlot.pc2);
+    expect(fake.warpFor(_ip).mode, 4);
+    expect(editState().unstored, isFalse);
+    expect(editState().history.canUndo, isFalse, reason: 'a switch clears it');
+    expect(fake.warpFor(_ip).saves, isEmpty);
+  });
+
+  dialogTest('leaving the mode with unstored edits asks', (tester) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    await flush(tester);
+    final stored = container.read(warpEditSessionProvider(_id)).table!;
+
+    await tester.tap(find.text('Corner Correction'));
+    await tester.pumpAndSettle();
+    expect(find.text('Leave Free grid without storing?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widgetList<ModeTile>(find.byType(ModeTile))
+          .singleWhere((t) => t.selected)
+          .label,
+      'Free grid',
+    );
+    expect(editState().unstored, isTrue);
+
+    await tester.tap(find.text('Corner Correction'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard and leave'));
+    await settle(tester);
+    expect(
+      tester
+          .widgetList<ModeTile>(find.byType(ModeTile))
+          .singleWhere((t) => t.selected)
+          .label,
+      'Corner Correction',
+    );
+    final baseline = MemoryWarpLink();
+    await writeWarpPreview(baseline, caps: _caps, full: stored);
+    expect(ram(), baseline.projector.blockOf(0x80));
+    expect(fake.warpFor(_ip).saves, isEmpty);
+  });
+
+  dialogTest('closing the dialog with unstored edits asks and discards', (
+    tester,
+  ) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    await flush(tester);
+    final stored = container.read(warpEditSessionProvider(_id)).table!;
+
+    // The close button.
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    expect(find.text('Close without storing?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(dialog, findsOneWidget);
+    expect(editState().unstored, isTrue);
+
+    // Esc with no selection asks too.
+    await key(tester, LogicalKeyboardKey.escape);
+    expect(editState().selection.isEmpty, isTrue);
+    await key(tester, LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Close without storing?'), findsOneWidget);
+    await tester.tap(find.text('Discard and close'));
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
+    final baseline = MemoryWarpLink();
+    await writeWarpPreview(baseline, caps: _caps, full: stored);
+    expect(ram(), baseline.projector.blockOf(0x80));
+    expect(fake.warpFor(_ip).saves, isEmpty);
+  });
+
+  dialogTest('window close discards unstored edits and logs', (tester) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    await flush(tester);
+    final stored = container.read(warpEditSessionProvider(_id)).table!;
+
+    final guard = container.read(warpWindowCloseGuardProvider);
+    await tester.runAsync(guard.settle);
+    final warnings = container
+        .read(eventLogProvider)
+        .where((e) => e.severity == LogSeverity.warning)
+        .toList();
+    expect(warnings, hasLength(1));
+    expect(
+      warnings.single.message,
+      'PT-RQ25K ($_ip): changes to PC-1 were not stored and were discarded',
+    );
+    final baseline = MemoryWarpLink();
+    await tester.runAsync(
+      () => writeWarpPreview(baseline, caps: _caps, full: stored),
+    );
+    expect(ram(), baseline.projector.blockOf(0x80));
+    expect(fake.warpFor(_ip).saves, isEmpty);
+  });
+
+  dialogTest('show the point selects a folded corner', (tester) async {
+    await open(tester, table: _gridTable(dx: -3000));
+    final folded = painter(tester).foldedCells;
+    expect(folded, isNotEmpty);
+    final expected = freeGridFoldedCorner(grid(tester))!;
+    final link = find.byKey(const ValueKey('free-grid-show-point'));
+    expect(link, findsOneWidget);
+    await tester.tap(link);
+    await tester.pump();
+    expect(editState().selection.points, {expected});
+    expect(editState().selection.last, expected);
+    expect(find.text('1 selected'), findsOneWidget);
+    // The point is on the canvas.
+    final at = pointAt(tester, expected);
+    final rect = tester.getRect(paintFinder);
+    expect(rect.contains(at), isTrue);
+  });
+
+  dialogTest('show the point is in the footer of a compact window', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      table: _gridTable(dx: -3000),
+      size: const Size(800, 590),
+    );
+    final link = find.byKey(const ValueKey('free-grid-show-point'));
+    expect(link, findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('free-grid-footer-warning')),
+        matching: link,
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(link);
+    await tester.pump();
+    expect(editState().selection.length, 1);
+  });
+
+  dialogTest('rubber band hint and pill texts', (tester) async {
+    await open(tester);
+    expect(find.text('3 x 3 points'), findsOneWidget);
+    String note() => tester
+        .widget<Text>(find.byKey(const ValueKey('free-grid-note')))
+        .textSpan!
+        .toPlainText(includePlaceholders: false);
+
+    final centre = pointAt(tester, 4);
+    final g = await tester.startGesture(
+      centre + const Offset(-40, -40),
+      kind: PointerDeviceKind.mouse,
+    );
+    await g.moveBy(const Offset(80, 80));
+    await tester.pump();
+    expect(find.text('1 in the area'), findsOneWidget);
+    expect(note(), startsWith('Release to select 1 point. Hold'));
+    expect(note(), endsWith('to add it to the selection.'));
+    // A band that holds nothing says so.
+    await g.moveTo(centre + const Offset(-30, -30));
+    await tester.pump();
+    expect(find.text('0 in the area'), findsOneWidget);
+    expect(note(), startsWith('No points in the area. Release to clear'));
+    // A band down to the far corner holds the four points there.
+    await g.moveTo(pointAt(tester, 8) + const Offset(30, 30));
+    await tester.pump();
+    expect(find.text('4 in the area'), findsOneWidget);
+    expect(note(), startsWith('Release to select 4 points. Hold'));
+    expect(note(), endsWith('to add them to the selection.'));
+    await g.up();
+    await tester.pump();
+    expect(find.textContaining('in the area'), findsNothing);
+    expect(editState().rubberCount, isNull);
+    expect(editState().selection.points, {4, 5, 7, 8});
+    expect(find.text('4 selected'), findsOneWidget);
+    expect(find.text('3 x 3 points'), findsNothing);
+  });
+
+  dialogTest('rubber band selects, and a modifier adds', (tester) async {
+    await open(tester);
+    final centre = pointAt(tester, 4);
+    var g = await tester.startGesture(
+      centre + const Offset(-40, -40),
+      kind: PointerDeviceKind.mouse,
+    );
+    await g.moveBy(const Offset(80, 80));
+    await g.up();
+    await tester.pump();
+    expect(editState().selection.points, {4});
+    expect(find.text('1 selected'), findsOneWidget);
+
+    // Around the top left corner, adding.
+    final corner = pointAt(tester, 0);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    g = await tester.startGesture(
+      corner + const Offset(-20, -20),
+      kind: PointerDeviceKind.mouse,
+    );
+    await g.moveBy(const Offset(40, 40));
+    await g.up();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    expect(editState().selection.points, {0, 4});
+
+    // Without it the band replaces.
+    g = await tester.startGesture(
+      corner + const Offset(-20, -20),
+      kind: PointerDeviceKind.mouse,
+    );
+    await g.moveBy(const Offset(40, 40));
+    await g.up();
+    await tester.pump();
+    expect(editState().selection.points, {0});
+  });
+
+  dialogTest(
+    'layout: header, fields and footer keep their rects between no selection, one point, mixed and dragging',
+    (tester) async {
+      await open(tester);
+      final keys = <Finder>[
+        find.byKey(freeGridCanvasCardKey),
+        find.byKey(freeGridControlsCardKey),
+        find.byKey(const ValueKey('free-grid-undo')),
+        find.byKey(const ValueKey('free-grid-redo')),
+        find.byKey(const ValueKey('free-grid-reset-positions')),
+        find.byKey(const ValueKey('free-grid-bezier')),
+        find.byKey(const ValueKey('free-grid-paint')),
+        find.byKey(const ValueKey('free-grid-note')),
+        find.byKey(const ValueKey('free-grid-memory-tabs')),
+        find.byKey(const ValueKey('free-grid-reload')),
+        field('position-x'),
+        field('position-y'),
+        field('offset-x'),
+        field('offset-y'),
+        find.byKey(const ValueKey('free-grid-switch-cursor')),
+        find.byKey(const ValueKey('free-grid-switch-live')),
+        storeButton,
+      ];
+      List<Rect> rects() => [for (final f in keys) tester.getRect(f)];
+      final none = rects();
+
+      await clickPoint(tester, 4);
+      expect(rects(), none, reason: 'one point');
+
+      await clickPoint(tester, 0);
+      await clickPoint(tester, 3, shift: true);
+      await clickPoint(tester, 6, shift: true);
+      expect(find.text('Mixed'), findsOneWidget);
+      expect(rects(), none, reason: 'mixed');
+
+      final g = await tester.startGesture(
+        pointAt(tester, 3),
+        kind: PointerDeviceKind.mouse,
+      );
+      await g.moveBy(const Offset(30, 10));
+      await tester.pump();
+      expect(editState().dragging, isTrue);
+      expect(rects(), none, reason: 'dragging');
+      await g.up();
+      await tester.pump();
+      expect(rects(), none, reason: 'edited and unstored');
+
+      // The same at the smallest window, where the count moves.
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+      await open(tester, size: const Size(800, 590));
+      final compactKeys = <Finder>[
+        find.byKey(freeGridCanvasCardKey),
+        find.byKey(const ValueKey('free-grid-undo')),
+        find.byKey(const ValueKey('free-grid-paint')),
+        field('position-x'),
+        field('offset-y'),
+        storeButton,
+      ];
+      List<Rect> compactRects() => [
+        for (final f in compactKeys) tester.getRect(f),
+      ];
+      final compactNone = compactRects();
+      await clickPoint(tester, 4);
+      expect(find.text('1 point, column 2, row 2'), findsOneWidget);
+      expect(compactRects(), compactNone);
+    },
+  );
+}
