@@ -36,6 +36,24 @@ class WarpEdgeCurve {
   String toString() => 'WarpEdgeCurve(($h1x, $h1y), ($h2x, $h2y))';
 }
 
+/// The handles of an edge that is switched to a curve without being dragged:
+/// a third of the edge's actual vector from each end, so the curve is the
+/// straight line and the image does not change, whatever the grid looks like.
+WarpEdgeCurve defaultEdgeCurve(
+  WarpControlGrid grid, {
+  required bool vertical,
+  required int row,
+  required int column,
+}) {
+  final a = grid.index(column, row);
+  final b = vertical
+      ? grid.index(column, row + 1)
+      : grid.index(column + 1, row);
+  final dx = (grid.xAt(b) - grid.xAt(a)) / 3;
+  final dy = (grid.yAt(b) - grid.yAt(a)) / 3;
+  return WarpEdgeCurve(h1x: dx, h1y: dy, h2x: -dx, h2y: -dy);
+}
+
 /// The edges between neighbouring control points. [hor] has one list per
 /// grid row, each with `columns - 1` edges running left to right; [ver] has
 /// `rows - 1` lists of `columns` edges running top to bottom. A null edge is
@@ -55,10 +73,9 @@ class WarpCurves {
     ],
   );
 
-  /// Every edge curved, with the default handles of an edge that is
-  /// switched to a curve without being dragged: a third of the
-  /// nominal cell along the edge. On a grid that has not been moved this
-  /// leaves the image unchanged.
+  /// Every edge curved, with a third of the nominal cell along the edge as
+  /// handles: the defaults of a grid that has not been moved (see
+  /// [defaultEdgeCurve] for any other grid). That leaves the image unchanged.
   factory WarpCurves.defaults(
     int columns,
     int rows,
@@ -83,6 +100,32 @@ class WarpCurves {
 
   final List<List<WarpEdgeCurve?>> hor;
   final List<List<WarpEdgeCurve?>> ver;
+
+  @override
+  bool operator ==(Object other) =>
+      other is WarpCurves &&
+      _sameEdges(hor, other.hor) &&
+      _sameEdges(ver, other.ver);
+
+  @override
+  int get hashCode => Object.hash(
+    Object.hashAll(hor.map(Object.hashAll)),
+    Object.hashAll(ver.map(Object.hashAll)),
+  );
+
+  static bool _sameEdges(
+    List<List<WarpEdgeCurve?>> a,
+    List<List<WarpEdgeCurve?>> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (var j = 0; j < a.length; j++) {
+      if (a[j].length != b[j].length) return false;
+      for (var i = 0; i < a[j].length; i++) {
+        if (a[j][i] != b[j][i]) return false;
+      }
+    }
+    return true;
+  }
 
   /// How many edges are curved.
   int get curvedCount =>
@@ -440,25 +483,26 @@ void _forSelectionEdges(
 
 /// Turns Bezier on or off for the edges that have at least one selected end.
 /// Turning it on gives an edge that is straight the default handles
-/// (a third of the nominal cell along the edge) and keeps the handles of an
-/// edge that is already curved. Turning it off straightens the edges.
+/// ([defaultEdgeCurve]: a third of the edge's actual vector, so the image does
+/// not change) and keeps the handles of an edge that is already curved.
+/// Turning it off straightens the edges.
 WarpCurveGrid setBezierOnSelection(
   WarpCurveGrid curveGrid,
   Set<int> selection, {
   required bool on,
 }) {
   final grid = curveGrid.grid;
-  final defaults = WarpCurves.defaults(
-    grid.columns,
-    grid.rows,
-    grid.panelWidth,
-    grid.panelHeight,
-  );
   var curves = curveGrid.curves;
   _forSelectionEdges(grid, selection, (vertical, row, column) {
     final current = (vertical ? curves.ver : curves.hor)[row][column];
     final next = on
-        ? (current ?? (vertical ? defaults.ver : defaults.hor)[row][column])
+        ? (current ??
+              defaultEdgeCurve(
+                grid,
+                vertical: vertical,
+                row: row,
+                column: column,
+              ))
         : null;
     curves = curves.withEdge(
       vertical: vertical,
@@ -490,19 +534,13 @@ WarpBezierState bezierSelectionState(
 }
 
 /// Puts the selected points back at their nominal positions and gives the
-/// curved edges around them the default handles. Straight edges stay
-/// straight.
+/// curved edges around them the default handles of the grid as it is then.
+/// Straight edges stay straight.
 WarpCurveGrid resetCurveGridPositions(
   WarpCurveGrid curveGrid,
   Set<int> selection,
 ) {
-  final grid = curveGrid.grid;
-  final defaults = WarpCurves.defaults(
-    grid.columns,
-    grid.rows,
-    grid.panelWidth,
-    grid.panelHeight,
-  );
+  final grid = resetControlPositions(curveGrid.grid, selection);
   var curves = curveGrid.curves;
   _forSelectionEdges(grid, selection, (vertical, row, column) {
     if ((vertical ? curves.ver : curves.hor)[row][column] == null) return;
@@ -510,13 +548,15 @@ WarpCurveGrid resetCurveGridPositions(
       vertical: vertical,
       row: row,
       column: column,
-      curve: (vertical ? defaults.ver : defaults.hor)[row][column],
+      curve: defaultEdgeCurve(
+        grid,
+        vertical: vertical,
+        row: row,
+        column: column,
+      ),
     );
   });
-  return WarpCurveGrid(
-    grid: resetControlPositions(grid, selection),
-    curves: curves,
-  );
+  return WarpCurveGrid(grid: grid, curves: curves);
 }
 
 /// [moveControlSelection] for a curve grid. The handles are relative to their
@@ -541,6 +581,129 @@ WarpCurveGrid resetCurveGridPositions(
     grid: WarpCurveGrid(grid: moved.grid, curves: curveGrid.curves),
     dx: moved.dx,
     dy: moved.dy,
+  );
+}
+
+/// The edge across the mirror axis from the edge at ([vertical], [row],
+/// [column]), and whether its end points swap places (the mirrored edge runs
+/// from the partner of the original's second point to the partner of its
+/// first).
+({bool vertical, int row, int column, bool swapped}) _mirroredEdge(
+  WarpControlGrid grid,
+  bool vertical,
+  int row,
+  int column, {
+  required bool horizontal,
+}) {
+  if (horizontal) {
+    return vertical
+        ? (
+            vertical: true,
+            row: row,
+            column: grid.columns - 1 - column,
+            swapped: false,
+          )
+        : (
+            vertical: false,
+            row: row,
+            column: grid.columns - 2 - column,
+            swapped: true,
+          );
+  }
+  return vertical
+      ? (
+          vertical: true,
+          row: grid.rows - 2 - row,
+          column: column,
+          swapped: true,
+        )
+      : (
+          vertical: false,
+          row: grid.rows - 1 - row,
+          column: column,
+          swapped: false,
+        );
+}
+
+WarpEdgeCurve _mirroredHandles(
+  WarpEdgeCurve edge, {
+  required bool horizontal,
+  required bool swapped,
+}) {
+  final sx = horizontal ? -1.0 : 1.0;
+  final sy = horizontal ? 1.0 : -1.0;
+  final first = swapped
+      ? (x: edge.h2x * sx, y: edge.h2y * sy)
+      : (x: edge.h1x * sx, y: edge.h1y * sy);
+  final second = swapped
+      ? (x: edge.h1x * sx, y: edge.h1y * sy)
+      : (x: edge.h2x * sx, y: edge.h2y * sy);
+  return WarpEdgeCurve(
+    h1x: first.x,
+    h1y: first.y,
+    h2x: second.x,
+    h2y: second.y,
+  );
+}
+
+/// [mirrorControlOffsets] for a curve grid. The point offsets are copied as
+/// there; the handles go with them: an edge that has a source point at one end
+/// is copied, mirrored, onto the edge on the other side of the axis, a
+/// straight edge as straight. With both partners selected the lower index is
+/// the source, as for the points, and where two edges would copy onto each
+/// other the first in grid order wins. Edges that lie on the axis are left
+/// alone.
+WarpCurveGrid mirrorCurveGridOffsets(
+  WarpCurveGrid curveGrid,
+  Set<int> selection, {
+  required bool horizontal,
+}) {
+  final grid = curveGrid.grid;
+  final sources = <int>{};
+  for (final p in selection) {
+    final column = p % grid.columns;
+    final row = p ~/ grid.columns;
+    final q = grid.index(
+      horizontal ? grid.columns - 1 - column : column,
+      horizontal ? row : grid.rows - 1 - row,
+    );
+    if (q == p || (selection.contains(q) && q < p)) continue;
+    sources.add(p);
+  }
+  if (sources.isEmpty) return curveGrid;
+
+  var curves = curveGrid.curves;
+  final copiedFrom = <(bool, int, int)>{};
+  _forSelectionEdges(grid, sources, (vertical, row, column) {
+    final m = _mirroredEdge(
+      grid,
+      vertical,
+      row,
+      column,
+      horizontal: horizontal,
+    );
+    if (m.vertical == vertical && m.row == row && m.column == column) return;
+    if (copiedFrom.contains((m.vertical, m.row, m.column))) return;
+    copiedFrom.add((vertical, row, column));
+    final source = (vertical
+        ? curveGrid.curves.ver
+        : curveGrid.curves.hor)[row][column];
+    curves = curves.withEdge(
+      vertical: m.vertical,
+      row: m.row,
+      column: m.column,
+      curve: source == null
+          ? null
+          : _mirroredHandles(
+              source,
+              horizontal: horizontal,
+              swapped: m.swapped,
+            ),
+    );
+  });
+  return WarpCurveGrid(
+    grid: mirrorControlOffsets(grid, selection, horizontal: horizontal),
+    curves: curves,
   );
 }
 
