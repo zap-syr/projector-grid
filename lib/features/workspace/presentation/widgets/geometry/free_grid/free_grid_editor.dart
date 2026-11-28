@@ -1,24 +1,29 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../domain/free_grid_edit_state.dart';
 import '../../../../domain/projector_node.dart';
 import '../../../../domain/warp_codec.dart';
+import '../../../../domain/warp_control_grid.dart';
 import '../../../../domain/warp_session_state.dart';
+import '../../../providers/free_grid_edit_provider.dart';
 import '../../../providers/warp_edit_session_provider.dart';
 import '../../dialog_title_bar.dart';
 import 'free_grid_canvas_card.dart';
 import 'free_grid_controls_card.dart';
 import 'free_grid_memory_menu.dart';
 import 'free_grid_parts.dart';
+import 'free_grid_projector_sync.dart';
 
 /// The body of the Geometry Correction dialog in the Free grid: the canvas
 /// card, the controls card, and what they do with the session of one
-/// projector ([warpEditSessionProvider]).
+/// projector ([warpEditSessionProvider]) and the edits ([freeGridEditProvider]).
 ///
-/// What this widget put on the projector (the grid overlay, the cursor) is
-/// taken off again when it goes: when the mode changes through
+/// What this widget put on the projector (the grid overlay, the cursor, the
+/// marks) is taken off again when it goes: when the mode changes through
 /// [turnOffProjectorOverlays] and, as a last resort, when it is disposed
 /// with the dialog.
 class FreeGridEditor extends ConsumerStatefulWidget {
@@ -42,6 +47,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   late final ProviderContainer _container;
   late final ProviderSubscription<WarpSessionState> _subscription;
   late final WarpEditSession _session;
+  late final FreeGridProjectorSync _sync;
 
   FreeGridProjectorSettings _settings = const FreeGridProjectorSettings();
 
@@ -49,16 +55,32 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
 
   WarpSessionState get _state => _container.read(warpEditSessionProvider(_id));
 
+  FreeGridEdit get _edit => ref.read(freeGridEditProvider(_id).notifier);
+
+  FreeGridEditState get _editState => ref.read(freeGridEditProvider(_id));
+
   @override
   void initState() {
     super.initState();
     _container = ProviderScope.containerOf(context, listen: false);
     _subscription = _container.listen(warpEditSessionProvider(_id), (_, _) {});
     _session = _container.read(warpEditSessionProvider(_id).notifier);
+    _sync = FreeGridProjectorSync(
+      session: _session,
+      readSession: () => _state,
+      settings: () => _settings.copyWith(livePreview: _editState.livePreview),
+    );
+    ref.listenManual(
+      freeGridEditProvider(_id),
+      _sync.onEdit,
+      fireImmediately: true,
+    );
+    ref.listenManual(warpEditSessionProvider(_id), _sync.onSession);
   }
 
   @override
   void dispose() {
+    _sync.dispose();
     final subscription = _subscription;
     unawaited(turnOffProjectorOverlays().whenComplete(subscription.close));
     super.dispose();
@@ -73,6 +95,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   /// could not be sent, so the next leave or close tries again, and logs it
   /// when the overlay may still be on.
   Future<void> turnOffProjectorOverlays() async {
+    await _sync.clearMarks();
     if (!_session.overlayMayBeOn()) return;
     await _session.switchOffTracked();
   }
@@ -121,6 +144,18 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
     if (_settings.gridOverlayOn) await _sendOverlay(on: true, rgb: rgb);
   }
 
+  void _setCursor(bool on) {
+    if (widget.locked) return;
+    setState(() => _settings = _settings.copyWith(cursorOn: on));
+    _sync.setCursorOn(on);
+  }
+
+  void _setLivePreview(bool on) {
+    if (widget.locked) return;
+    _edit.setLivePreview(on);
+    _sync.setLivePreview(on);
+  }
+
   // -------------------------------------------------------------- memory
 
   /// The overlay belongs to the memory on screen: after another memory (or
@@ -131,20 +166,111 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
     await _sendOverlay(on: true, rgb: _settings.overlayRgb);
   }
 
+  String get _projectorLabel =>
+      projectorLabel(widget.node.name, widget.node.ipAddress);
+
+  /// Edits that are not stored are about to go (a switch, a reload, leaving,
+  /// closing): asks, and when confirmed puts the memory as last stored back
+  /// on the projector and the grid back as last stored. True when there was
+  /// nothing to ask or the operator confirmed.
+  Future<bool> confirmDiscard(
+    FreeGridDiscardAction action, {
+    WarpSlot? target,
+  }) async {
+    if (!await askToDiscard(action, target: target)) return false;
+    await discardAndResend();
+    return true;
+  }
+
+  /// Only the question of [confirmDiscard]: true when there are no edits
+  /// that are not stored, or the operator confirmed.
+  Future<bool> askToDiscard(
+    FreeGridDiscardAction action, {
+    WarpSlot? target,
+  }) async {
+    if (!hasUnstoredEdits) return true;
+    final confirmed = await confirmFreeGridDiscard(
+      context,
+      action: action,
+      slotLabel: freeGridSlotLabel(_state.slot),
+      projector: _projectorLabel,
+      targetLabel: target == null ? null : freeGridSlotLabel(target),
+    );
+    // The edits may have been stored or undone while the question was open.
+    return confirmed && mounted;
+  }
+
+  /// The edits go: the projector goes back to the stored table first (no
+  /// Store, no SAVE), then the grid does. Done before the memory, the mode or
+  /// the dialog changes.
+  Future<void> discardAndResend() async {
+    final base = _editState.base;
+    if (base == null || !_editState.unstored) return;
+    await _session.resendStored();
+    if (!mounted) return;
+    _sync.markHandled(base);
+    _edit.discardChanges();
+  }
+
+  /// Whether the grid has edits that are not stored.
+  bool get hasUnstoredEdits => _editState.unstored;
+
   Future<void> _selectMemory(WarpSlot slot) async {
     if (widget.locked) return;
+    if (slot != _state.slot &&
+        !await confirmDiscard(
+          FreeGridDiscardAction.switchMemory,
+          target: slot,
+        )) {
+      return;
+    }
+    if (!mounted) return;
     await _session.selectMemory(slot);
     await _resendOverlay();
   }
 
   Future<void> _reload() async {
     if (widget.locked) return;
+    if (!await confirmDiscard(FreeGridDiscardAction.reload)) return;
+    if (!mounted) return;
     await _session.reload();
     await _resendOverlay();
   }
 
-  String get _projectorLabel =>
-      projectorLabel(widget.node.name, widget.node.ipAddress);
+  /// Discard changes: back to the memory as last read or stored, which is
+  /// sent to the projector's RAM. No confirmation: Undo brings the edits back.
+  Future<void> _discardChanges() async {
+    if (widget.locked) return;
+    final edit = _editState;
+    final base = edit.base;
+    if (base == null || !edit.unstored) return;
+    // Sent here, not as a live preview of the change that follows: also with
+    // the live preview off, and the stored table itself.
+    _sync.markHandled(base);
+    _edit.discardChanges();
+    await _session.resendStored();
+  }
+
+  /// Store to PC-n: the edited grid goes into the memory. The session refuses
+  /// a table the projector cannot take and says so in the footer.
+  Future<void> store() async {
+    if (widget.locked) return;
+    final edit = _editState;
+    final grid = edit.current;
+    final s = _state;
+    final caps = s.caps;
+    if (grid == null || caps == null || !edit.unstored || s.busy) return;
+    try {
+      await _session.store(
+        tableFromControlGrid(grid, caps.geometry, header: s.readHeader),
+        gridColumns: grid.columns,
+        gridRows: grid.rows,
+        grid: grid,
+      );
+    } on StateError {
+      // The memory went away or a read started: nothing to store.
+    }
+  }
 
   Future<void> _restoreBackup() async {
     if (widget.locked) return;
@@ -157,6 +283,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
       projector: _projectorLabel,
       backupTakenAt: taken,
       backupOfUnstored: s.backupOfUnstored,
+      unstoredChanges: _editState.unstored,
     );
     if (!confirmed || !mounted) return;
     try {
@@ -175,6 +302,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
       projector: _projectorLabel,
       backupDue: _session.takesBackupOnNextWrite(),
       backupTakenAt: s.backupTakenAt,
+      unstoredChanges: _editState.unstored,
     );
     if (!confirmed || !mounted) return;
     try {
@@ -187,40 +315,80 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
     }
   }
 
+  // ----------------------------------------------------------------- keys
+
+  /// Undo and Redo anywhere in the editor: Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z
+  /// (Cmd+Z and Cmd+Shift+Z on a Mac). They are used up here: they must not
+  /// go on to undo something in the workspace behind the dialog. A text field
+  /// keeps its own undo.
+  KeyEventResult _onUndoKey(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    final keys = HardwareKeyboard.instance;
+    final primary = freeGridIsMac ? keys.isMetaPressed : keys.isControlPressed;
+    if (!primary || keys.isAltPressed) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final shift = keys.isShiftPressed;
+    final undo = key == LogicalKeyboardKey.keyZ && !shift;
+    final redo =
+        (key == LogicalKeyboardKey.keyZ && shift) ||
+        (key == LogicalKeyboardKey.keyY && !shift && !freeGridIsMac);
+    if (!undo && !redo) return KeyEventResult.ignored;
+    final focus = FocusManager.instance.primaryFocus?.context;
+    if (focus?.findAncestorWidgetOfExactType<EditableText>() != null) {
+      return KeyEventResult.ignored;
+    }
+    if (!widget.locked) {
+      undo ? _edit.undo() : _edit.redo();
+    }
+    return KeyEventResult.handled;
+  }
+
   // --------------------------------------------------------------- build
 
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(warpEditSessionProvider(_id));
-    return FreeGridSplit(
-      // One focus group per card: Tab goes through the canvas card, then the
-      // controls card, each top to bottom, then on to the footer.
-      builder: (compact) => (
-        FocusTraversalGroup(
-          child: FreeGridCanvasCard(
-            session: session,
-            compact: compact,
-            onRetry: _reload,
-            locked: widget.locked,
+    final unstored = ref.watch(
+      freeGridEditProvider(_id).select((e) => e.unstored),
+    );
+    final livePreview = ref.watch(
+      freeGridEditProvider(_id).select((e) => e.livePreview),
+    );
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _onUndoKey,
+      child: FreeGridSplit(
+        // One focus group per card: Tab goes through the canvas card, then the
+        // controls card, each top to bottom, then on to the footer.
+        builder: (compact) => (
+          FocusTraversalGroup(
+            child: FreeGridCanvasCard(
+              nodeId: _id,
+              session: session,
+              compact: compact,
+              onRetry: _reload,
+              locked: widget.locked,
+            ),
           ),
-        ),
-        FocusTraversalGroup(
-          child: FreeGridControlsCard(
-            session: session,
-            locked: widget.locked,
-            settings: _settings,
-            onSelectMemory: _selectMemory,
-            onReload: _reload,
-            onRestoreBackup: _restoreBackup,
-            // There are no edits to discard until editing exists.
-            onDiscardChanges: null,
-            onReset: _reset,
-            onCursor: (on) =>
-                setState(() => _settings = _settings.copyWith(cursorOn: on)),
-            onGridOverlay: _setOverlay,
-            onOverlayColor: _setOverlayColor,
-            onLivePreview: (on) =>
-                setState(() => _settings = _settings.copyWith(livePreview: on)),
+          FocusTraversalGroup(
+            child: FreeGridControlsCard(
+              nodeId: _id,
+              compact: compact,
+              unstored: unstored,
+              session: session,
+              locked: widget.locked,
+              settings: _settings.copyWith(livePreview: livePreview),
+              onSelectMemory: _selectMemory,
+              onReload: _reload,
+              onRestoreBackup: _restoreBackup,
+              onDiscardChanges: unstored ? _discardChanges : null,
+              onReset: _reset,
+              onCursor: _setCursor,
+              onGridOverlay: _setOverlay,
+              onOverlayColor: _setOverlayColor,
+              onLivePreview: _setLivePreview,
+            ),
           ),
         ),
       ),

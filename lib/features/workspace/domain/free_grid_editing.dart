@@ -287,6 +287,27 @@ String freeGridDragChip(double dx, double dy) {
   return 'X ${signed(dx)} Y ${signed(dy)}';
 }
 
+/// The canvas card's hint line while [count] points are being dragged
+/// (followed by the Esc key cap and "cancels").
+String freeGridMovingNote(int count) => count == 1
+    ? 'Moving the point, it stops at the movable range.'
+    : 'Moving $count points together, they stop at the movable range.';
+
+/// The hint line while a rubber band holds [count] points, up to the key
+/// caps; [freeGridRubberNoteTail] follows them.
+String freeGridRubberNote(int count) => switch (count) {
+  0 => 'No points in the area. Release to clear the selection. Hold',
+  1 => 'Release to select 1 point. Hold',
+  _ => 'Release to select $count points. Hold',
+};
+
+/// What the rubber band hint says after "Hold Shift or Ctrl".
+String freeGridRubberNoteTail(int count) => switch (count) {
+  0 => ' to keep it.',
+  1 => ' to add it to the selection.',
+  _ => ' to add them to the selection.',
+};
+
 /// The point to show for the folded-cells warning: the corner of the first
 /// folded cell that is furthest from where it belongs. Null with no folded
 /// cell.

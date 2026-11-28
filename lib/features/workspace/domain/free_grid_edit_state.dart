@@ -37,7 +37,19 @@ class FreeGridEditState {
     this.history = FreeGridHistory.empty,
     this.drag,
     this.rubberCount,
+    this.livePreview = true,
+    this.reveal,
   });
+
+  /// A request to bring a point into view (the folded-cells link): the canvas
+  /// pans, keeping its zoom, when this changes. [seq] makes a second request
+  /// for the same point a new one.
+  final ({int point, int seq})? reveal;
+
+  /// "Live preview while dragging": edits are shown on the projector as they
+  /// are made. It is here, not in the editor, because the footer's message
+  /// depends on it too.
+  final bool livePreview;
 
   /// The memory's control grid as last read or stored; null while no memory
   /// can be edited (loading, failed, read-only).
@@ -70,7 +82,11 @@ class FreeGridEditState {
     FreeGridHistory? history,
     Object? drag = _keep,
     Object? rubberCount = _keep,
+    bool? livePreview,
+    ({int point, int seq})? reveal,
   }) => FreeGridEditState(
+    reveal: reveal ?? this.reveal,
+    livePreview: livePreview ?? this.livePreview,
     base: base ?? this.base,
     current: current ?? this.current,
     selection: selection ?? this.selection,

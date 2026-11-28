@@ -15,6 +15,7 @@ class FreeGridPaintColors {
     required this.line,
     required this.pointFill,
     required this.warning,
+    required this.selectedRing,
   });
 
   /// The panel and movable range frames.
@@ -29,16 +30,21 @@ class FreeGridPaintColors {
   /// Folded cells.
   final Color warning;
 
+  /// The outline of a selected point.
+  final Color selectedRing;
+
   @override
   bool operator ==(Object other) =>
       other is FreeGridPaintColors &&
       other.frame == frame &&
       other.line == line &&
       other.pointFill == pointFill &&
-      other.warning == warning;
+      other.warning == warning &&
+      other.selectedRing == selectedRing;
 
   @override
-  int get hashCode => Object.hash(frame, line, pointFill, warning);
+  int get hashCode =>
+      Object.hash(frame, line, pointFill, warning, selectedRing);
 }
 
 /// Draws the Free grid canvas in panel px through a [FreeGridView]: the
@@ -56,7 +62,22 @@ class FreeGridPainter extends CustomPainter {
     required this.foldedCells,
     required this.pointRadius,
     required this.showTableLines,
+    this.selected = const {},
+    this.anchor,
+    this.ghost,
+    this.rubber,
   });
+
+  /// The selected points (row-major indexes) and the one the cursor follows.
+  final Set<int> selected;
+  final int? anchor;
+
+  /// While a drag runs, the grid as it was when the drag began: the selected
+  /// points' old places are drawn faint and dashed.
+  final WarpControlGrid? ghost;
+
+  /// The rubber band, in canvas px.
+  final Rect? rubber;
 
   final FreeGridView view;
   final FreeGridFrame frame;
@@ -90,8 +111,81 @@ class FreeGridPainter extends CustomPainter {
     final grid = this.grid;
     if (grid == null) return;
     _drawFolded(canvas, size, grid);
+    final ghost = this.ghost;
+    if (ghost != null && selected.isNotEmpty) _drawGhost(canvas, ghost);
     _drawGrid(canvas, grid);
     _drawPoints(canvas, grid);
+    final rubber = this.rubber;
+    if (rubber != null) _drawRubber(canvas, rubber);
+  }
+
+  /// Where the selection was before the drag: dashed lines between selected
+  /// neighbours, a dashed ring for a point with none.
+  void _drawGhost(Canvas canvas, WarpControlGrid ghost) {
+    final paint = Paint()
+      ..color = colors.line.withValues(alpha: 0.5)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    final path = Path();
+    final ringed = <int>[];
+    for (final i in selected) {
+      final neighbours = [
+        if (i % ghost.columns < ghost.columns - 1) i + 1,
+        if (i ~/ ghost.columns < ghost.rows - 1) i + ghost.columns,
+      ].where(selected.contains);
+      for (final n in neighbours) {
+        path
+          ..moveTo(_screenOf(ghost, i).dx, _screenOf(ghost, i).dy)
+          ..lineTo(_screenOf(ghost, n).dx, _screenOf(ghost, n).dy);
+      }
+      final linked =
+          neighbours.isNotEmpty ||
+          (i % ghost.columns > 0 && selected.contains(i - 1)) ||
+          (i >= ghost.columns && selected.contains(i - ghost.columns));
+      if (!linked) ringed.add(i);
+    }
+    _dashedPath(canvas, path, paint, 3, 3);
+    for (final i in ringed) {
+      final ring = Path()
+        ..addOval(
+          Rect.fromCircle(center: _screenOf(ghost, i), radius: pointRadius),
+        );
+      _dashedPath(canvas, ring, paint, 3, 3);
+    }
+  }
+
+  Offset _screenOf(WarpControlGrid grid, int i) =>
+      view.toScreen(Offset(grid.xAt(i), grid.yAt(i)));
+
+  void _dashedPath(
+    Canvas canvas,
+    Path path,
+    Paint paint,
+    double on,
+    double off,
+  ) {
+    for (final metric in path.computeMetrics()) {
+      var at = 0.0;
+      while (at < metric.length) {
+        final end = math.min(at + on, metric.length);
+        canvas.drawPath(metric.extractPath(at, end), paint);
+        at += on + off;
+      }
+    }
+  }
+
+  void _drawRubber(Canvas canvas, Rect rect) {
+    canvas.drawRect(rect, Paint()..color = colors.line.withValues(alpha: 0.08));
+    _dashedPath(
+      canvas,
+      Path()..addRect(rect),
+      Paint()
+        ..color = colors.line
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+      4,
+      3,
+    );
   }
 
   void _drawFrames(Canvas canvas) {
@@ -249,6 +343,22 @@ class FreeGridPainter extends CustomPainter {
         canvas.drawCircle(p, pointRadius, outline);
       }
     }
+    // Selected points on top: a halo, a filled dot with a light ring. The one
+    // the cursor follows is a little bigger.
+    final halo = Paint()..color = colors.line.withValues(alpha: 0.22);
+    final solid = Paint()..color = colors.line;
+    final ring = Paint()
+      ..color = colors.selectedRing
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    for (final i in selected) {
+      if (i >= grid.columns * grid.rows) continue;
+      final p = _point(grid, i % grid.columns, i ~/ grid.columns);
+      final big = i == anchor;
+      canvas.drawCircle(p, pointRadius * (big ? 3 : 2.5), halo);
+      canvas.drawCircle(p, pointRadius + (big ? 2.5 : 1.5), solid);
+      canvas.drawCircle(p, pointRadius + (big ? 2.5 : 1.5), ring);
+    }
   }
 
   @override
@@ -260,6 +370,10 @@ class FreeGridPainter extends CustomPainter {
       !listEquals(old.foldedCells, foldedCells) ||
       old.pointRadius != pointRadius ||
       old.showTableLines != showTableLines ||
+      !setEquals(old.selected, selected) ||
+      old.anchor != anchor ||
+      !identical(old.ghost, ghost) ||
+      old.rubber != rubber ||
       old.frame.canvas != frame.canvas ||
       old.frame.panelWidth != frame.panelWidth ||
       old.frame.panelHeight != frame.panelHeight ||

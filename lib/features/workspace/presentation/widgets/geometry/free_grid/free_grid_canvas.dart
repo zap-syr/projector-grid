@@ -2,35 +2,47 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../../core/theme/app_theme.dart';
+import '../../../../domain/free_grid_edit_state.dart';
+import '../../../../domain/free_grid_editing.dart';
 import '../../../../domain/free_grid_view.dart';
 import '../../../../domain/warp_control_grid.dart';
 import '../../../../domain/warp_session_state.dart';
+import '../../../../domain/warp_table.dart';
+import '../../../providers/free_grid_edit_provider.dart';
 import '../../common/dialog_parts.dart';
 import '../../custom_tooltip.dart';
 import 'free_grid_painter.dart';
 import 'free_grid_parts.dart';
 
 /// The Free grid canvas: the loaded memory drawn in panel px, with the zoom
-/// cluster in its corner. Zooming and panning only; selecting and dragging
-/// points come later.
+/// cluster in its corner, and the selecting and dragging of control points.
 ///
 /// Ctrl (Cmd on a Mac) and the wheel zoom at the pointer, a pinch on a
 /// trackpad too; the wheel scrolls, with Shift sideways; the middle button,
-/// or Space and the primary button, pan. A drag on empty space is left for
-/// the rubber band.
-class FreeGridCanvas extends StatefulWidget {
+/// or Space and the primary button, pan. A click on a point selects it (Shift
+/// or Ctrl click adds), a drag on a point moves the selection, a drag on
+/// empty space draws a rubber band. Arrows move the selection, Tab steps
+/// through the points, Esc clears the selection (or cancels a drag), R resets
+/// the selected points' positions.
+class FreeGridCanvas extends ConsumerStatefulWidget {
   const FreeGridCanvas({
     super.key,
+    required this.nodeId,
     required this.session,
     required this.compact,
     required this.enabled,
+    required this.editable,
     required this.focusNode,
     this.clusterTrailing,
     this.onRangeFrameVisible,
   });
+
+  /// The projector whose edit state ([freeGridEditProvider]) this draws.
+  final String nodeId;
 
   /// Told, after a frame, when the dashed movable range frame comes into or
   /// leaves the view (the legend lists it only while it shows).
@@ -43,6 +55,10 @@ class FreeGridCanvas extends StatefulWidget {
 
   /// False while a write runs: the view stays as it is.
   final bool enabled;
+
+  /// Whether points can be selected and moved: the memory can be edited and
+  /// nothing runs.
+  final bool editable;
   final FocusNode focusNode;
 
   /// What follows a separator at the end of the zoom cluster (the help
@@ -50,12 +66,15 @@ class FreeGridCanvas extends StatefulWidget {
   final Widget? clusterTrailing;
 
   @override
-  State<FreeGridCanvas> createState() => _FreeGridCanvasState();
+  ConsumerState<FreeGridCanvas> createState() => _FreeGridCanvasState();
 }
 
-class _FreeGridCanvasState extends State<FreeGridCanvas>
+enum _Gesture { none, pending, drag, rubber, cancelled }
+
+class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas>
     with FreeGridKeyboardHighlight {
   FreeGridView? _view;
+  FreeGridFrame? _frame;
   Size? _lastSize;
 
   /// Whether the user moved the view: a resized window keeps the fit until
@@ -68,8 +87,41 @@ class _FreeGridCanvasState extends State<FreeGridCanvas>
   int? _panPointer;
   double _lastScale = 1;
 
+  // The press that may become a click, a drag of points or a rubber band.
+  _Gesture _gesture = _Gesture.none;
+  int? _gesturePointer;
+  Offset _downPos = Offset.zero;
+  int? _downHit;
+  bool _downAdd = false;
+  Rect? _rubber;
+
+  /// How far the pointer must move before a press is a drag.
+  static const double _slop = 3;
+
   WarpControlGrid? _foldedFor;
   List<int> _folded = const [];
+
+  WarpControlGrid? _denseFor;
+  WarpPlane? _dense;
+
+  FreeGridEditState get _edit => ref.read(freeGridEditProvider(widget.nodeId));
+
+  FreeGridEdit get _notifier =>
+      ref.read(freeGridEditProvider(widget.nodeId).notifier);
+
+  @override
+  void didUpdateWidget(FreeGridCanvas old) {
+    super.didUpdateWidget(old);
+    // A memory that stops being editable ends what was going on.
+    if (!widget.editable && _gesture != _Gesture.none) {
+      // Not while building: it changes the edit state.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || widget.editable) return;
+        if (_gesture == _Gesture.drag) _notifier.cancelDrag();
+        _endGesture();
+      });
+    }
+  }
 
   void _setView(FreeGridView view) {
     setState(() {
@@ -78,12 +130,40 @@ class _FreeGridCanvasState extends State<FreeGridCanvas>
     });
   }
 
+  void _reveal(Offset panelPoint) {
+    final view = _view;
+    final frame = _frame;
+    if (view == null || frame == null) return;
+    final next = frame.revealPoint(view, panelPoint);
+    if (next != view) _setView(next);
+  }
+
+  void _revealIndex(int index) {
+    final grid = _edit.current;
+    if (grid == null) return;
+    _reveal(Offset(grid.xAt(index), grid.yAt(index)));
+  }
+
   List<int> _foldedCells(WarpControlGrid? grid) {
     if (!identical(grid, _foldedFor)) {
       _foldedFor = grid;
       _folded = grid == null ? const [] : foldedControlCells(grid);
     }
     return _folded;
+  }
+
+  /// The projector's table lines while nothing is edited; the table the edits
+  /// build once there are some, so the faint lines follow the points.
+  WarpPlane? _planeFor(FreeGridEditState edit, WarpSessionState s) {
+    final grid = edit.current;
+    if (grid == null || !edit.unstored) {
+      return s.table!.planes.isEmpty ? null : s.table!.planes.first;
+    }
+    if (!identical(grid, _denseFor)) {
+      _denseFor = grid;
+      _dense = denseFromControl(grid, s.caps!.geometry);
+    }
+    return _dense;
   }
 
   FreeGridFrame _frameFor(Size size) {
@@ -122,6 +202,10 @@ class _FreeGridCanvasState extends State<FreeGridCanvas>
   bool get _modifierDown => freeGridIsMac
       ? HardwareKeyboard.instance.isMetaPressed
       : HardwareKeyboard.instance.isControlPressed;
+
+  /// Shift, or Ctrl (Cmd on a Mac): a click adds to the selection.
+  bool get _addDown =>
+      HardwareKeyboard.instance.isShiftPressed || _modifierDown;
 
   // ---------------------------------------------------------------- input
 
@@ -165,16 +249,113 @@ class _FreeGridCanvasState extends State<FreeGridCanvas>
     final middle = e.buttons == kMiddleMouseButton;
     if (middle || (e.buttons == kPrimaryButton && _spaceDown)) {
       setState(() => _panPointer = e.pointer);
+      return;
     }
+    final view = _view;
+    final grid = _edit.current;
+    final size = _lastSize;
+    if (e.buttons != kPrimaryButton ||
+        !widget.editable ||
+        view == null ||
+        grid == null ||
+        size == null ||
+        _gesture != _Gesture.none ||
+        // The zoom cluster is above the canvas: a press on it is its own.
+        _clusterRect(size).contains(e.localPosition)) {
+      return;
+    }
+    _gesture = _Gesture.pending;
+    _gesturePointer = e.pointer;
+    _downPos = e.localPosition;
+    _downAdd = _addDown;
+    _downHit = freeGridHitPoint(
+      grid,
+      view,
+      e.localPosition,
+      radius: freeGridPointRadius(grid.columns, compact: widget.compact),
+    );
   }
 
   void _onMove(PointerMoveEvent e, FreeGridFrame frame) {
-    if (e.pointer != _panPointer || _view == null) return;
-    _setView(frame.panBy(_view!, e.delta));
+    final view = _view;
+    if (view == null) return;
+    if (e.pointer == _panPointer) {
+      _setView(frame.panBy(view, e.delta));
+      return;
+    }
+    if (e.pointer != _gesturePointer) return;
+    final moved = e.localPosition - _downPos;
+    if (_gesture == _Gesture.pending && moved.distance > _slop) {
+      final hit = _downHit;
+      if (hit != null) {
+        _notifier.beginDrag(hit, add: _downAdd);
+        _gesture = _edit.dragging ? _Gesture.drag : _Gesture.cancelled;
+      } else {
+        _gesture = _Gesture.rubber;
+      }
+    }
+    switch (_gesture) {
+      case _Gesture.drag:
+        _notifier.dragTo(moved.dx / view.zoom, moved.dy / view.zoom);
+      case _Gesture.rubber:
+        final rect = Rect.fromPoints(_downPos, e.localPosition);
+        setState(() => _rubber = rect);
+        _notifier.setRubberCount(_rubberHits(view, rect).length);
+      case _Gesture.none || _Gesture.pending || _Gesture.cancelled:
+        break;
+    }
+  }
+
+  Set<int> _rubberHits(FreeGridView view, Rect screen) {
+    final grid = _edit.current;
+    if (grid == null) return const {};
+    return freeGridPointsInRect(
+      grid,
+      Rect.fromPoints(
+        view.toPanel(screen.topLeft),
+        view.toPanel(screen.bottomRight),
+      ),
+    );
   }
 
   void _onUp(PointerEvent e) {
     if (e.pointer == _panPointer) setState(() => _panPointer = null);
+    if (e.pointer != _gesturePointer) return;
+    final cancel = e is PointerCancelEvent;
+    final notifier = _notifier;
+    switch (_gesture) {
+      case _Gesture.pending:
+        if (cancel) break;
+        final hit = _downHit;
+        if (hit != null) {
+          notifier.clickPoint(hit, add: _downAdd);
+        } else if (!_downAdd) {
+          notifier.clearSelection();
+        }
+      case _Gesture.drag:
+        cancel ? notifier.cancelDrag() : notifier.endDrag();
+      case _Gesture.rubber:
+        final view = _view;
+        final rect = _rubber;
+        if (!cancel && view != null && rect != null) {
+          notifier.selectArea(_rubberHits(view, rect), add: _downAdd);
+        }
+      case _Gesture.none || _Gesture.cancelled:
+        break;
+    }
+    _endGesture();
+  }
+
+  /// The press is over (or was cancelled): nothing of it stays.
+  void _endGesture() {
+    final wasRubber = _gesture == _Gesture.rubber;
+    _gesture = _Gesture.none;
+    _gesturePointer = null;
+    _downHit = null;
+    if (wasRubber || _rubber != null) {
+      _notifier.setRubberCount(null);
+      if (mounted) setState(() => _rubber = null);
+    }
   }
 
   void _onPanZoomStart(PointerPanZoomStartEvent e) => _lastScale = 1;
@@ -190,12 +371,64 @@ class _FreeGridCanvasState extends State<FreeGridCanvas>
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event.logicalKey != LogicalKeyboardKey.space) {
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.space) {
+      final down = event is! KeyUpEvent;
+      if (down != _spaceDown) setState(() => _spaceDown = down);
+      return KeyEventResult.handled;
+    }
+    if (!widget.editable || event is KeyUpEvent) return KeyEventResult.ignored;
+    final keys = HardwareKeyboard.instance;
+    final plain =
+        !keys.isControlPressed && !keys.isMetaPressed && !keys.isAltPressed;
+    final notifier = _notifier;
+    if (key == LogicalKeyboardKey.escape) {
+      if (_gesture == _Gesture.drag || _gesture == _Gesture.rubber) {
+        // The press goes on until the button is released, doing nothing.
+        if (_gesture == _Gesture.drag) notifier.cancelDrag();
+        final pointer = _gesturePointer;
+        _endGesture();
+        _gesture = _Gesture.cancelled;
+        _gesturePointer = pointer;
+        return KeyEventResult.handled;
+      }
+      if (_edit.selection.isEmpty) return KeyEventResult.ignored;
+      notifier.clearSelection();
+      return KeyEventResult.handled;
+    }
+    if (_gesture == _Gesture.drag || _gesture == _Gesture.rubber) {
       return KeyEventResult.ignored;
     }
-    final down = event is! KeyUpEvent;
-    if (down != _spaceDown) setState(() => _spaceDown = down);
-    return KeyEventResult.handled;
+    if (plain) {
+      final step = keys.isShiftPressed ? 10 : 1;
+      final delta = switch (key) {
+        LogicalKeyboardKey.arrowLeft => (-step, 0),
+        LogicalKeyboardKey.arrowRight => (step, 0),
+        LogicalKeyboardKey.arrowUp => (0, -step),
+        LogicalKeyboardKey.arrowDown => (0, step),
+        _ => null,
+      };
+      if (delta != null) {
+        // Taken even with nothing selected: an arrow must not move the focus
+        // out of the canvas.
+        notifier.nudge(delta.$1, delta.$2);
+        final anchor = _edit.selection.anchor;
+        if (anchor != null) _revealIndex(anchor);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.tab) {
+        final target = notifier.tab(reverse: keys.isShiftPressed);
+        // With nothing selected Tab leaves the canvas: no keyboard trap.
+        if (target == null) return KeyEventResult.ignored;
+        _revealIndex(target);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyR && !keys.isShiftPressed) {
+        notifier.resetSelected();
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
   }
 
   // ---------------------------------------------------------------- build
@@ -206,11 +439,23 @@ class _FreeGridCanvasState extends State<FreeGridCanvas>
     final t = AppText.of(context);
     final s = widget.session;
     final caps = s.caps!;
-    final grid = s.controlGrid;
+    final edit = ref.watch(freeGridEditProvider(widget.nodeId));
+    final grid = edit.current;
+    // "Show the point" of the folded-cells warning: the point comes into view
+    // and the canvas takes the keys.
+    ref.listen(freeGridEditProvider(widget.nodeId).select((e) => e.reveal), (
+      _,
+      request,
+    ) {
+      if (request == null) return;
+      _revealIndex(request.point);
+      widget.focusNode.requestFocus();
+    });
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.biggest;
         final frame = _frameFor(size);
+        _frame = frame;
         if (_view == null || _lastSize != size) {
           _view = _view == null || !_touched
               ? frame.fitPanel()
@@ -234,21 +479,27 @@ class _FreeGridCanvasState extends State<FreeGridCanvas>
             line: cs.primary,
             pointFill: DialogSurfaces.of(context).card,
             warning: AppStatusColors.of(context).warning,
+            selectedRing: t.primary,
           ),
           geometry: caps.geometry,
-          plane: s.table!.planes.isEmpty ? null : s.table!.planes.first,
+          plane: _planeFor(edit, s),
           grid: grid,
           foldedCells: _foldedCells(grid),
           pointRadius: grid == null
               ? 0
               : freeGridPointRadius(columns, compact: widget.compact),
           showTableLines: columns < freeGridDenseLinesBelowColumns,
+          selected: edit.selection.points,
+          anchor: edit.selection.anchor,
+          ghost: edit.drag?.start,
+          rubber: _rubber,
         );
         final cursor = _panPointer != null
             ? SystemMouseCursors.grabbing
             : _spaceDown
             ? SystemMouseCursors.grab
             : MouseCursor.defer;
+        final drag = edit.drag;
         return Listener(
           onPointerSignal: (e) => _onSignal(e, frame),
           onPointerDown: _onDown,
@@ -277,9 +528,9 @@ class _FreeGridCanvasState extends State<FreeGridCanvas>
                           painter: painter,
                         ),
                       ),
-                      // The canvas takes keys (Space, later arrows and B R H
-                      // V): a 2 px ring inside its edge says it has them,
-                      // for keyboard focus only.
+                      // The canvas takes keys (Space, arrows, Tab, Esc, R): a
+                      // 2 px ring inside its edge says it has them, for
+                      // keyboard focus only.
                       Positioned.fill(
                         child: IgnorePointer(
                           child: DecoratedBox(
@@ -292,6 +543,22 @@ class _FreeGridCanvasState extends State<FreeGridCanvas>
                           ),
                         ),
                       ),
+                      if (drag != null && grid != null)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: CustomSingleChildLayout(
+                              delegate: _ChipLayout(
+                                view.toScreen(
+                                  Offset(
+                                    grid.xAt(drag.anchor),
+                                    grid.yAt(drag.anchor),
+                                  ),
+                                ),
+                              ),
+                              child: _DragChip(dx: drag.dx, dy: drag.dy),
+                            ),
+                          ),
+                        ),
                       Positioned(
                         right: widget.compact ? 8 : 10,
                         bottom: widget.compact ? 6 : 8,
@@ -327,6 +594,70 @@ class _FreeGridCanvasState extends State<FreeGridCanvas>
           ),
         );
       },
+    );
+  }
+}
+
+/// Puts the drag chip beside the pressed point: up and to the right, or to
+/// the left near the right edge, always inside the canvas.
+class _ChipLayout extends SingleChildLayoutDelegate {
+  const _ChipLayout(this.anchor);
+
+  final Offset anchor;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    var x = anchor.dx + 16;
+    if (x + childSize.width > size.width - 4) {
+      x = anchor.dx - 16 - childSize.width;
+    }
+    final y = anchor.dy - childSize.height - 12;
+    return Offset(
+      x.clamp(4.0, math.max(4.0, size.width - childSize.width - 4)),
+      y.clamp(4.0, math.max(4.0, size.height - childSize.height - 4)),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_ChipLayout old) => old.anchor != anchor;
+}
+
+/// `X +96 Y 0`: what the drag has moved the selection by.
+class _DragChip extends StatelessWidget {
+  const _DragChip({required this.dx, required this.dy});
+
+  final double dx;
+  final double dy;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppText.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final sc = AppStatusColors.of(context);
+    return Container(
+      key: const ValueKey('free-grid-drag-chip'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: sc.tooltipBackground,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: sc.tooltipBorder),
+        boxShadow: [
+          BoxShadow(
+            color: cs.shadow.withValues(alpha: 0.35),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Text(
+        freeGridDragChip(dx, dy),
+        maxLines: 1,
+        style: t.monoSmall.copyWith(color: t.primary),
+      ),
     );
   }
 }

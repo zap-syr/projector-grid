@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'warp_codec.dart';
 import 'warp_control_grid.dart';
 import 'warp_session_state.dart';
+import 'warp_table.dart';
 
 /// The Free grid canvas' view math: where panel pixels land on the canvas,
 /// and the zoom and pan rules. Pure, so it is tested without a widget.
@@ -328,8 +329,35 @@ String freeGridWarningText(FreeGridNote note, WarpSessionState s) {
   };
 }
 
-/// The note for the session as it is now.
-FreeGridNote freeGridNote(WarpSessionState s) {
+/// [freeGridNote] for the grid on screen: while there are edits, the control
+/// grid and the table they build take the place of the memory's, so a fold
+/// or a point below the limit shows as it appears and goes when it is undone.
+FreeGridNote freeGridNoteWithEdits(
+  WarpSessionState s,
+  WarpControlGrid? current, {
+  required bool unstored,
+}) {
+  final caps = s.caps;
+  if (current == null || !unstored || caps == null) return freeGridNote(s);
+  if (!identical(_editedTableFor, current)) {
+    _editedTableFor = current;
+    _editedTable = tableFromControlGrid(current, caps.geometry);
+  }
+  return freeGridNote(s, grid: current, table: _editedTable);
+}
+
+// The table of the grid [freeGridNoteWithEdits] saw last: a drag asks for
+// the note on every move.
+WarpControlGrid? _editedTableFor;
+WarpTable? _editedTable;
+
+/// The note for the session as it is now, or for [grid] and [table] when
+/// they are given (the edited ones).
+FreeGridNote freeGridNote(
+  WarpSessionState s, {
+  WarpControlGrid? grid,
+  WarpTable? table,
+}) {
   switch (s.readOnlyReason) {
     case WarpReadOnlyReason.fit:
       return const FreeGridNote(FreeGridNoteKind.readOnlyFit);
@@ -341,9 +369,9 @@ FreeGridNote freeGridNote(WarpSessionState s) {
   if (s.undescribedDetail) {
     return const FreeGridNote(FreeGridNoteKind.undescribed);
   }
-  final grid = s.controlGrid;
+  grid ??= s.controlGrid;
   final caps = s.caps;
-  final table = s.table;
+  table ??= s.table;
   if (table != null &&
       caps != null &&
       tableBreaksLegacyReader(table, caps.bits)) {

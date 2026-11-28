@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_theme.dart';
@@ -25,6 +26,19 @@ class SleekStepperInput extends StatefulWidget {
   /// no typing, and its arrows do nothing.
   final bool enabled;
 
+  /// Where the text sits: the middle by default, [TextAlign.end] for a column
+  /// of numbers that line up on their right.
+  final TextAlign textAlign;
+
+  /// What an empty field says (`Mixed`, a state placeholder). A field that
+  /// has it also leaves the arrows alone while it is empty: there is no value
+  /// to step from.
+  final String? hintText;
+
+  /// Esc puts the text back to [initialValue] (and is used up); with nothing
+  /// to put back it goes on.
+  final bool revertOnEscape;
+
   const SleekStepperInput({
     super.key,
     required this.initialValue,
@@ -35,6 +49,9 @@ class SleekStepperInput extends StatefulWidget {
     this.autofocus = false,
     this.width = 72,
     this.enabled = true,
+    this.textAlign = TextAlign.center,
+    this.hintText,
+    this.revertOnEscape = false,
   });
 
   @override
@@ -57,8 +74,14 @@ class _SleekStepperInputState extends State<SleekStepperInput> {
     super.didUpdateWidget(old);
     // Sync controller when parent pushes a new value (e.g. slider drag),
     // but only while the field is not focused so we don't clobber user input.
-    if (old.initialValue != widget.initialValue && !_focusNode.hasFocus) {
-      _controller.text = widget.initialValue;
+    // A focused field whose text is what it last reported has nothing typed
+    // in it: it follows too (a value the parent held in a range).
+    if (old.initialValue != widget.initialValue) {
+      if (!_focusNode.hasFocus) {
+        _controller.text = widget.initialValue;
+      } else if (_controller.text == _committed) {
+        _controller.text = _committed = widget.initialValue;
+      }
     }
   }
 
@@ -118,7 +141,25 @@ class _SleekStepperInputState extends State<SleekStepperInput> {
     widget.onValueChanged(formatted);
   }
 
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (!widget.revertOnEscape ||
+        event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        _controller.text == widget.initialValue) {
+      return KeyEventResult.ignored;
+    }
+    // What was typed is dropped, and the blur that follows reports nothing.
+    _controller.text = _committed = widget.initialValue;
+    _controller.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _controller.text.length,
+    );
+    return KeyEventResult.handled;
+  }
+
   void _step(int delta) {
+    // An empty field with a hint has no value to step from.
+    if (widget.hintText != null && _controller.text.trim().isEmpty) return;
     // Unfocus first so any partially typed text is committed before stepping.
     if (_focusNode.hasFocus) _focusNode.unfocus();
     final raw = _controller.text.trim().replaceAll('+', '');
@@ -174,22 +215,34 @@ class _SleekStepperInputState extends State<SleekStepperInput> {
       child: Row(
         children: [
           Expanded(
-            child: TextField(
-              controller: _controller,
-              focusNode: _focusNode,
-              enabled: widget.enabled,
-              textAlign: TextAlign.center,
-              style: t.mono,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-                signed: true,
+            child: Focus(
+              onKeyEvent: _onKey,
+              canRequestFocus: false,
+              skipTraversal: true,
+              child: TextField(
+                controller: _controller,
+                focusNode: _focusNode,
+                enabled: widget.enabled,
+                textAlign: widget.textAlign,
+                style: t.mono,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                  signed: true,
+                ),
+                decoration: InputDecoration(
+                  border: InputBorder.none,
+                  isDense: true,
+                  // Text that sits at the end keeps off the stepper's divider.
+                  contentPadding: widget.textAlign == TextAlign.center
+                      ? EdgeInsets.zero
+                      : const EdgeInsets.only(right: 6),
+                  hintText: widget.hintText,
+                  hintStyle: widget.hintText == null
+                      ? null
+                      : t.body.copyWith(color: t.tertiary),
+                ),
+                onSubmitted: (_) => _commit(),
               ),
-              decoration: const InputDecoration(
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
-              ),
-              onSubmitted: (_) => _commit(),
             ),
           ),
           // Vertical divider between text field and stepper buttons.

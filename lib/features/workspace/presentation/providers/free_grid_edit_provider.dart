@@ -57,14 +57,21 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
     final grid = _editableGrid(next);
     if (identical(grid, _seenSessionGrid)) return;
     _seenSessionGrid = grid;
+    // The live preview switch is the operator's: it outlives a read.
+    final live = state.livePreview;
     if (grid == null) {
-      state = const FreeGridEditState();
+      state = FreeGridEditState(livePreview: live);
     } else if (identical(grid, state.current)) {
       // The edits were stored: they are the memory now. The history stays.
       state = state.copyWith(base: grid);
     } else {
-      state = FreeGridEditState(base: grid, current: grid);
+      state = FreeGridEditState(base: grid, current: grid, livePreview: live);
     }
+  }
+
+  /// "Live preview while dragging" on or off.
+  void setLivePreview(bool on) {
+    if (state.livePreview != on) state = state.copyWith(livePreview: on);
   }
 
   /// Whether the grid can be edited now: a memory is shown and no read or
@@ -127,6 +134,16 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
     if (!_canEdit || state.dragging) return;
     state = state.copyWith(
       selection: FreeGridSelection(points: {point}, last: point),
+    );
+  }
+
+  /// "Show the point": [point] alone is selected and the canvas brings it
+  /// into view.
+  void showPoint(int point) {
+    if (!_canEdit || state.dragging) return;
+    state = state.copyWith(
+      selection: FreeGridSelection(points: {point}, last: point),
+      reveal: (point: point, seq: (state.reveal?.seq ?? 0) + 1),
     );
   }
 

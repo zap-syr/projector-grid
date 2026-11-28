@@ -1482,9 +1482,9 @@ void main() {
     ) async {
       await openReady(tester);
       final before = painter(tester).view;
-      // A plain drag on empty space is the rubber band, later.
+      // A plain drag on empty space is the rubber band: the view stays.
       var gesture = await tester.startGesture(
-        canvasCentre(tester),
+        canvasCentre(tester) + const Offset(40, 40),
         kind: PointerDeviceKind.mouse,
       );
       await gesture.moveBy(const Offset(30, 30));
@@ -2021,9 +2021,10 @@ void main() {
       await openDialog(tester, mode: 3, size: minimum);
       final warning = find.byKey(const ValueKey('free-grid-footer-warning'));
       expect(warning, findsOneWidget);
+      // The text, then the link that shows the point.
       final text = tester
           .widget<Text>(
-            find.descendant(of: warning, matching: find.byType(Text)),
+            find.descendant(of: warning, matching: find.byType(Text)).first,
           )
           .data!;
       expect(text, contains('folded'));
