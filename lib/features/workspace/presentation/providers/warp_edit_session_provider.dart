@@ -1103,6 +1103,12 @@ class WarpEditSession extends _$WarpEditSession
     }
   }
 
+  /// Completes when the write that runs now (if any) has ended.
+  Future<void> waitForActiveWrite() async {
+    final write = _activeWrite;
+    if (write != null) await write;
+  }
+
   /// Puts the memory as last read or stored ([WarpSessionState.table]) back
   /// into the projector's RAM, at once: the edits the live preview showed go
   /// away, nothing is stored (no Store, no SAVE). Waits for a write that runs

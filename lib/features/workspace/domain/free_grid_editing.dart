@@ -317,6 +317,10 @@ int? freeGridFoldedCorner(WarpControlGrid grid) {
 
 // ----------------------------------------------------------------- history
 
+/// Points closer than this (px) are the same point: far below what the table
+/// can hold, and what a step forward and back leaves of rounding.
+const double freeGridSamePointPx = 0.005;
+
 /// Whether two grids hold the same points.
 bool freeGridsEqual(WarpControlGrid a, WarpControlGrid b) {
   if (identical(a, b)) return true;
@@ -327,7 +331,7 @@ bool freeGridsEqual(WarpControlGrid a, WarpControlGrid b) {
     return false;
   }
   for (var i = 0; i < a.points.length; i++) {
-    if (a.points[i] != b.points[i]) return false;
+    if ((a.points[i] - b.points[i]).abs() > freeGridSamePointPx) return false;
   }
   return true;
 }
