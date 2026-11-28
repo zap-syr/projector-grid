@@ -7,13 +7,14 @@ import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/warp_diagnostics_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/warp_diagnostics_notice.dart';
 
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
-const _notice = 'Free grid is not available for this model yet.';
+const _notice = 'Free grid is not available for this model yet';
 
 final _states = <String, WarpDiagnosticsState>{
   'idle': const WarpDiagnosticsIdle(),
@@ -114,7 +115,7 @@ void main() {
         await _pump(tester, _states['saved']!, theme: theme);
 
         final text = find.text(
-          'Diagnostics saved to warp-diagnostics-PT-RZ34K.txt',
+          '$_notice, diagnostics saved to warp-diagnostics-PT-RZ34K.txt',
         );
         expect(text, findsOneWidget);
         expect(
@@ -132,7 +133,7 @@ void main() {
         await _pump(tester, _states['failed']!, theme: theme);
 
         final text = find.text(
-          'Could not save diagnostics: Projector busy, try again',
+          '$_notice, could not save diagnostics: Projector busy, try again',
         );
         expect(text, findsOneWidget);
         expect(tester.widget<Text>(text).style!.color, theme.colorScheme.error);
@@ -188,10 +189,15 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(tester.getSize(find.byType(WarpDiagnosticsStrip)).height, 36);
         final text = tester.widget<Text>(
-          find.textContaining('Could not save diagnostics'),
+          find.textContaining('could not save diagnostics'),
         );
         expect(text.maxLines, 1);
         expect(text.overflow, TextOverflow.ellipsis);
+        // Cut short, so the whole text is in a tooltip.
+        expect(
+          tester.widget<CustomTooltip>(find.byType(CustomTooltip)).message,
+          text.data,
+        );
         // The button stays inside the strip.
         expect(
           tester.getTopRight(_button).dx,
@@ -330,7 +336,10 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 500));
         await tester.pump();
 
-        expect(find.text('Diagnostics saved to saved.txt'), findsOneWidget);
+        expect(
+          find.text('$_notice, diagnostics saved to saved.txt'),
+          findsOneWidget,
+        );
         expect(_visibleText('Save diagnostics...'), findsOneWidget);
         expect(dialogNames, hasLength(1));
         expect(dialogNames.single, startsWith('warp-diagnostics-Proj-1-'));
