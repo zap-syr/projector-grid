@@ -7,6 +7,7 @@ import '../../../../core/services/app_config_dir.dart';
 import '../../../../core/services/app_log_file.dart';
 import '../../../../core/services/atomic_file.dart';
 import '../../../../core/services/native_file_dialog.dart';
+import '../../domain/free_grid_curves.dart';
 import '../../domain/log_event.dart';
 import '../../domain/projector_group.dart';
 import '../../domain/projector_node.dart';
@@ -98,7 +99,8 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
           p.x != node.x ||
           p.y != node.y ||
           p.groupId != node.groupId ||
-          p.lensLocked != node.lensLocked) {
+          p.lensLocked != node.lensLocked ||
+          p.freeGridCurves != node.freeGridCurves) {
         return true;
       }
     }
@@ -351,7 +353,22 @@ if ($r -eq 'OK') { Write-Output $dialog.FileName }
     'y': node.y,
     if (node.groupId != null) 'groupId': node.groupId,
     if (node.lensLocked) 'lensLocked': true,
+    if (node.freeGridCurves != null)
+      'freeGridCurves': node.freeGridCurves!.toJson(),
   };
+
+  /// The Free grid handles of a saved node. A field that does not read is
+  /// dropped with one log line; the rest of the node, and the project, load.
+  static FreeGridCurves? _deserializeFreeGridCurves(Map<dynamic, dynamic> n) {
+    final raw = n['freeGridCurves'];
+    if (raw == null) return null;
+    try {
+      return FreeGridCurves.fromJson(raw);
+    } catch (e, stack) {
+      AppLog.error('Reading the Free grid curves of ${n['id']}', e, stack);
+      return null;
+    }
+  }
 
   static Map<String, dynamic> _serializeGroup(ProjectorGroup group) => {
     'id': group.id,
@@ -380,6 +397,7 @@ if ($r -eq 'OK') { Write-Output $dialog.FileName }
             y: (n['y'] as num).toDouble(),
             groupId: n['groupId'] as String?,
             lensLocked: n['lensLocked'] as bool? ?? false,
+            freeGridCurves: _deserializeFreeGridCurves(n as Map),
           ),
         )
         .toList();

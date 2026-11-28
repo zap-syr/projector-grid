@@ -1,5 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'free_grid_curves.dart';
+
 part 'projector_node.freezed.dart';
 
 enum PowerStatus { standby, turningOn, on, cooling }
@@ -76,5 +78,10 @@ abstract class ProjectorNode with _$ProjectorNode {
     /// calibration) to this projector; NTCONTROL has no such lock of its
     /// own. Saved with the project, kept out of undo.
     @Default(false) bool lensLocked,
+
+    /// The Free grid curve handles of this projector's memories PC-1 to PC-3
+    /// (the projector holds only the dense table they make). Saved with the
+    /// project, written when a Store goes through, kept out of undo.
+    FreeGridCurves? freeGridCurves,
   }) = _ProjectorNode;
 }

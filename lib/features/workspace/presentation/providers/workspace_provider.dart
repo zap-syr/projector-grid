@@ -9,12 +9,14 @@ import '../../domain/card_layout.dart';
 import '../../domain/command_log.dart';
 import '../../domain/dispatch_result.dart';
 import '../../domain/event_log_rows.dart';
+import '../../domain/free_grid_curves.dart';
 import '../../domain/lens_commands.dart';
 import '../../domain/projector_node.dart';
 import '../../domain/projector_group.dart';
 import '../../domain/log_event.dart';
 import '../../domain/telemetry_parsing.dart';
 import '../../domain/test_patterns.dart';
+import '../../domain/warp_codec.dart';
 import '../../../../core/services/panasonic_protocol_service.dart';
 import '../../../../core/services/projector_web_status_service.dart';
 import 'app_settings_provider.dart';
@@ -141,6 +143,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           lastSeen: live.lastSeen,
           // A safety lock: a run of Ctrl+Z must never quietly lift it.
           lensLocked: live.lensLocked,
+          // What the projector holds: an undo of a layout edit must not
+          // bring back handles an older Store wrote.
+          freeGridCurves: live.freeGridCurves,
         );
       }
       return saved;
@@ -1253,6 +1258,26 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     final nodes = state.where((n) => selected.contains(n.id));
     final lockState = lensLockState(nodes.map((n) => n.lensLocked));
     setLensLocked(selected, lockState != LensLockState.all, source: source);
+  }
+
+  /// Saves the Free grid handles of memory [slot] on node [id] when a Store
+  /// has gone through, or clears them with a null [memory] (a Store of a
+  /// grid without curved edges). A project edit (it marks the project
+  /// changed) but no undo step: see [_mergeWithTelemetry].
+  void setFreeGridCurves(
+    String id,
+    WarpSlot slot,
+    FreeGridMemoryCurves? memory,
+  ) {
+    final index = state.indexWhere((n) => n.id == id);
+    if (index == -1) return;
+    final node = state[index];
+    final next = FreeGridCurves.withMemory(node.freeGridCurves, slot, memory);
+    if (next == node.freeGridCurves) return;
+    state = [
+      for (final n in state) n.id == id ? n.copyWith(freeGridCurves: next) : n,
+    ];
+    _notifyStateChanged();
   }
 
   // How long a power-transition tracking loop (below) may keep polling
