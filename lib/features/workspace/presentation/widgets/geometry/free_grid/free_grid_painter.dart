@@ -4,8 +4,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../domain/free_grid_editing.dart';
 import '../../../../domain/free_grid_view.dart';
 import '../../../../domain/warp_control_grid.dart';
+import '../../../../domain/warp_curve_grid.dart';
 import '../../../../domain/warp_table.dart';
 
 /// The colours the canvas draws with, taken from the theme by the widget.
@@ -17,7 +19,11 @@ class FreeGridPaintColors {
     required this.warning,
     required this.selectedRing,
     required this.bandFill,
+    required this.bezier,
   });
+
+  /// Bezier edges, their handles and the lines to them: the text colour.
+  final Color bezier;
 
   /// The inside of a point that a rubber band holds.
   final Color bandFill;
@@ -45,12 +51,23 @@ class FreeGridPaintColors {
       other.pointFill == pointFill &&
       other.warning == warning &&
       other.selectedRing == selectedRing &&
-      other.bandFill == bandFill;
+      other.bandFill == bandFill &&
+      other.bezier == bezier;
 
   @override
-  int get hashCode =>
-      Object.hash(frame, line, pointFill, warning, selectedRing, bandFill);
+  int get hashCode => Object.hash(
+    frame,
+    line,
+    pointFill,
+    warning,
+    selectedRing,
+    bandFill,
+    bezier,
+  );
 }
+
+/// The side of a square handle, in screen px.
+const double freeGridHandleSize = 6;
 
 /// Draws the Free grid canvas in panel px through a [FreeGridView]: the
 /// movable range, the panel, the projector's own table, folded cells, the
@@ -72,7 +89,18 @@ class FreeGridPainter extends CustomPainter {
     this.ghost,
     this.rubber,
     this.rubberHits = const {},
+    this.curves,
+    this.handles = const [],
+    this.activeHandle,
   });
+
+  /// The curved edges of [grid]; null or empty draws straight lines only.
+  final WarpCurves? curves;
+
+  /// The handles to draw (those of the curved edges of the selection) and
+  /// the one that is being dragged.
+  final List<FreeGridHandle> handles;
+  final FreeGridHandle? activeHandle;
 
   /// The points the rubber band holds now: they show what a release selects.
   final Set<int> rubberHits;
@@ -124,6 +152,7 @@ class FreeGridPainter extends CustomPainter {
     if (ghost != null && selected.isNotEmpty) _drawGhost(canvas, ghost);
     _drawGrid(canvas, grid);
     _drawPoints(canvas, grid);
+    _drawHandles(canvas, grid);
     final rubber = this.rubber;
     if (rubber != null) _drawRubber(canvas, rubber);
   }
@@ -310,22 +339,53 @@ class FreeGridPainter extends CustomPainter {
     }
   }
 
+  /// The screen position of a handle with the vector ([hx], [hy]) (panel px)
+  /// from the edge end [end].
+  Offset _handleAt(Offset end, double hx, double hy) =>
+      end + Offset(hx, hy) * view.zoom;
+
+  /// Adds the edge from [a] to [b] to [path]: a line, or a cubic when [e] is
+  /// curved. The path is at [a] already.
+  void _edgeTo(Path path, Offset a, Offset b, WarpEdgeCurve? e) {
+    if (e == null) {
+      path.lineTo(b.dx, b.dy);
+      return;
+    }
+    final c1 = _handleAt(a, e.h1x, e.h1y);
+    final c2 = _handleAt(b, e.h2x, e.h2y);
+    path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, b.dx, b.dy);
+  }
+
   void _drawGrid(Canvas canvas, WarpControlGrid grid) {
+    final curves = this.curves;
     final path = Path();
+    final bezier = Path();
     for (var j = 0; j < grid.rows; j++) {
-      final first = _point(grid, 0, j);
-      path.moveTo(first.dx, first.dy);
+      var a = _point(grid, 0, j);
+      path.moveTo(a.dx, a.dy);
       for (var i = 1; i < grid.columns; i++) {
-        final p = _point(grid, i, j);
-        path.lineTo(p.dx, p.dy);
+        final b = _point(grid, i, j);
+        final e = curves?.hor[j][i - 1];
+        _edgeTo(path, a, b, e);
+        if (e != null) {
+          bezier.moveTo(a.dx, a.dy);
+          _edgeTo(bezier, a, b, e);
+        }
+        a = b;
       }
     }
     for (var i = 0; i < grid.columns; i++) {
-      final first = _point(grid, i, 0);
-      path.moveTo(first.dx, first.dy);
+      var a = _point(grid, i, 0);
+      path.moveTo(a.dx, a.dy);
       for (var j = 1; j < grid.rows; j++) {
-        final p = _point(grid, i, j);
-        path.lineTo(p.dx, p.dy);
+        final b = _point(grid, i, j);
+        final e = curves?.ver[j - 1][i];
+        _edgeTo(path, a, b, e);
+        if (e != null) {
+          bezier.moveTo(a.dx, a.dy);
+          _edgeTo(bezier, a, b, e);
+        }
+        a = b;
       }
     }
     canvas.drawPath(
@@ -337,6 +397,50 @@ class FreeGridPainter extends CustomPainter {
         ..strokeJoin = StrokeJoin.round
         ..strokeCap = StrokeCap.round,
     );
+    // The Bezier edges over the grid, thicker and in the text colour.
+    canvas.drawPath(
+      bezier,
+      Paint()
+        ..color = colors.bezier
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.25
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  /// The square handles of the curved edges of the selection, each with a
+  /// thin line to its end point; the one that is dragged is filled.
+  void _drawHandles(Canvas canvas, WarpControlGrid grid) {
+    final curves = this.curves;
+    if (curves == null || handles.isEmpty) return;
+    final curveGrid = WarpCurveGrid(grid: grid, curves: curves);
+    final line = Paint()
+      ..color = colors.bezier
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    final fill = Paint()..color = colors.pointFill;
+    final solid = Paint()..color = colors.bezier;
+    final outline = Paint()
+      ..color = colors.bezier
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    for (final h in handles) {
+      final end = view.toScreen(
+        Offset(
+          grid.xAt(freeGridHandlePoint(grid, h)),
+          grid.yAt(freeGridHandlePoint(grid, h)),
+        ),
+      );
+      final at = view.toScreen(freeGridHandlePosition(curveGrid, h));
+      canvas.drawLine(end, at, line);
+      final square = Rect.fromCenter(
+        center: at,
+        width: freeGridHandleSize,
+        height: freeGridHandleSize,
+      );
+      canvas.drawRect(square, h == activeHandle ? solid : fill);
+      canvas.drawRect(square, outline);
+    }
   }
 
   void _drawPoints(Canvas canvas, WarpControlGrid grid) {
@@ -391,6 +495,9 @@ class FreeGridPainter extends CustomPainter {
       old.colors != colors ||
       !identical(old.plane, plane) ||
       !identical(old.grid, grid) ||
+      !identical(old.curves, curves) ||
+      !listEquals(old.handles, handles) ||
+      old.activeHandle != activeHandle ||
       !listEquals(old.foldedCells, foldedCells) ||
       old.pointRadius != pointRadius ||
       old.showTableLines != showTableLines ||

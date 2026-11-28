@@ -37,10 +37,11 @@ int halveFreeGridPoints(int points) {
     (columns: halveFreeGridPoints(columns), rows: halveFreeGridPoints(rows));
 
 /// [curveGrid] on a grid of [columns] x [rows] points (clamped to the
-/// steppers' ranges). The shape is kept: [resampleCurveGrid] reads the new
-/// points off the old surface. The old handles are not carried over; an edge
-/// that was curved is fitted again, one that was straight stays straight.
-/// The same grid comes back when the size does not change.
+/// steppers' ranges). The shape is kept: the new points are read off the old
+/// surface ([resampleCurveGrid]). Every edge of the result is straight, no
+/// handles: the operator turns Bezier on again where needed, and the default
+/// handles then leave the image as it is. The same grid comes back when the
+/// size does not change.
 WarpCurveGrid resizeFreeGrid(
   WarpCurveGrid curveGrid,
   WarpGeometry geometry, {
@@ -52,5 +53,6 @@ WarpCurveGrid resizeFreeGrid(
   if (c == curveGrid.grid.columns && r == curveGrid.grid.rows) {
     return curveGrid;
   }
-  return resampleCurveGrid(curveGrid, geometry, columns: c, rows: r);
+  final resampled = resampleCurveGrid(curveGrid, geometry, columns: c, rows: r);
+  return WarpCurveGrid(grid: resampled.grid, curves: WarpCurves.straight(c, r));
 }

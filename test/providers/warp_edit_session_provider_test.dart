@@ -652,7 +652,16 @@ void main() {
     test('a store sends the frames, SAVE and both values', () async {
       final c = await opened();
       final next = _gridTable(_caps, dx: -60);
-      final before = DateTime.now().toUtc();
+      // The stored time is kept in whole seconds, as the projector keeps it.
+      final now = DateTime.now().toUtc();
+      final before = DateTime.utc(
+        now.year,
+        now.month,
+        now.day,
+        now.hour,
+        now.minute,
+        now.second,
+      );
       await session(c).store(next, gridColumns: 4, gridRows: 3);
 
       final s = stateOf(c);

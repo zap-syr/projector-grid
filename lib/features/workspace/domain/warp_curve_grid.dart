@@ -325,6 +325,19 @@ WarpPlane denseFromCurveGrid(WarpCurveGrid curveGrid, WarpGeometry geometry) =>
     ? denseFromControl(curveGrid.grid, geometry)
     : curveEngineDense(curveGrid, geometry);
 
+/// [denseFromCurveGrid] as a table, as [tableFromControlGrid] does for a grid
+/// without curves: a header that was read is kept.
+WarpTable tableFromCurveGrid(
+  WarpCurveGrid curveGrid,
+  WarpGeometry geometry, {
+  Uint8List? header,
+}) => WarpTable(
+  columns: geometry.columns,
+  rows: geometry.rows,
+  header: header ?? defaultWarpHeader(1),
+  planes: [denseFromCurveGrid(curveGrid, geometry)],
+);
+
 // ------------------------------------------------------- reading a table
 
 WarpEdgeCurve? _fit(
@@ -451,6 +464,95 @@ WarpEdgeCurve? _fit(
   return (curves: WarpCurves(hor: hor, ver: ver), unrecoverable: unrecoverable);
 }
 
+/// The largest difference in px between [a] and [b] over the nodes inside
+/// the panel: [controlFromDense]'s residual, for any two tables.
+double _panelResidual(
+  WarpPlane a,
+  WarpPlane b,
+  WarpGeometry geometry,
+  int panelWidth,
+  int panelHeight,
+) {
+  var residual = 0.0;
+  for (var r = 0; r < a.rows; r++) {
+    for (var c = 0; c < a.columns; c++) {
+      if (c * geometry.stepX > panelWidth || r * geometry.stepY > panelHeight) {
+        continue;
+      }
+      final dx = (a.x(c, r) - b.x(c, r)).abs();
+      final dy = (a.y(c, r) - b.y(c, r)).abs();
+      if (dx > residual) residual = dx;
+      if (dy > residual) residual = dy;
+    }
+  }
+  return residual;
+}
+
+/// The control points of the table [plane] when its edges are the known
+/// [curves] (the handles a project saved with it): every point is the table at
+/// its nominal position, corrected a few times so the curve engine rebuilds
+/// the table from them. The residual is the largest difference in px between
+/// [plane] and the rebuilt table, as for [controlFromDense].
+({WarpCurveGrid curveGrid, double residual}) curveGridFromDense(
+  WarpPlane plane,
+  WarpCurves curves,
+  WarpGeometry geometry, {
+  required int columns,
+  required int rows,
+}) {
+  final panelWidth = geometry.panelWidth;
+  final panelHeight = geometry.panelHeight;
+  final target = Float64List(columns * rows * 2);
+  for (var j = 0; j < rows; j++) {
+    for (var i = 0; i < columns; i++) {
+      final s = sampleWarpPlane(
+        plane,
+        panelWidth * i / (columns - 1),
+        panelHeight * j / (rows - 1),
+        geometry,
+      );
+      target[(j * columns + i) * 2] = s.x;
+      target[(j * columns + i) * 2 + 1] = s.y;
+    }
+  }
+  var points = Float64List.fromList(target);
+  late WarpCurveGrid curveGrid;
+  late WarpPlane rebuilt;
+  for (var pass = 0; ; pass++) {
+    curveGrid = WarpCurveGrid(
+      grid: WarpControlGrid(
+        columns: columns,
+        rows: rows,
+        panelWidth: panelWidth,
+        panelHeight: panelHeight,
+        points: points,
+      ),
+      curves: curves,
+    );
+    rebuilt = curveEngineDense(curveGrid, geometry);
+    if (pass == 3) break;
+    final next = Float64List.fromList(points);
+    for (var j = 0; j < rows; j++) {
+      for (var i = 0; i < columns; i++) {
+        final s = sampleWarpPlane(
+          rebuilt,
+          panelWidth * i / (columns - 1),
+          panelHeight * j / (rows - 1),
+          geometry,
+        );
+        final k = (j * columns + i) * 2;
+        next[k] += target[k] - s.x;
+        next[k + 1] += target[k + 1] - s.y;
+      }
+    }
+    points = next;
+  }
+  return (
+    curveGrid: curveGrid,
+    residual: _panelResidual(plane, rebuilt, geometry, panelWidth, panelHeight),
+  );
+}
+
 // ------------------------------------------------- editing a selection
 
 /// Whether the toggle for a selection shows off, on or mixed.
@@ -514,9 +616,9 @@ WarpCurveGrid setBezierOnSelection(
   return WarpCurveGrid(grid: grid, curves: curves);
 }
 
-/// Off when none of the edges of the selection is curved, on when all of them
-/// are, mixed otherwise. No selection (no edges) is off.
-WarpBezierState bezierSelectionState(
+/// How many edges have at least one end in [selection] and how many of them
+/// are curved.
+({int total, int curved}) bezierSelectionCounts(
   WarpCurveGrid curveGrid,
   Set<int> selection,
 ) {
@@ -529,8 +631,39 @@ WarpBezierState bezierSelectionState(
       curved++;
     }
   });
-  if (curved == 0) return WarpBezierState.off;
-  return curved == total ? WarpBezierState.on : WarpBezierState.mixed;
+  return (total: total, curved: curved);
+}
+
+/// Off when none of the edges of the selection is curved, on when all of them
+/// are, mixed otherwise. No selection (no edges) is off.
+WarpBezierState bezierSelectionState(
+  WarpCurveGrid curveGrid,
+  Set<int> selection,
+) {
+  final counts = bezierSelectionCounts(curveGrid, selection);
+  if (counts.curved == 0) return WarpBezierState.off;
+  return counts.curved == counts.total
+      ? WarpBezierState.on
+      : WarpBezierState.mixed;
+}
+
+/// An edge: [vertical] ones run from the point at ([column], [row]) down to
+/// the one below, the others to the one on the right.
+typedef WarpEdgeRef = ({bool vertical, int row, int column});
+
+/// The curved edges that have at least one end in [selection].
+List<WarpEdgeRef> curvedSelectionEdges(
+  WarpCurveGrid curveGrid,
+  Set<int> selection,
+) {
+  final edges = <WarpEdgeRef>[];
+  _forSelectionEdges(curveGrid.grid, selection, (vertical, row, column) {
+    if ((vertical ? curveGrid.curves.ver : curveGrid.curves.hor)[row][column] !=
+        null) {
+      edges.add((vertical: vertical, row: row, column: column));
+    }
+  });
+  return edges;
 }
 
 /// Puts the selected points back at their nominal positions and gives the

@@ -6,11 +6,13 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../../core/services/panasonic_protocol_service.dart';
 import '../../../../core/services/warp_backup_store.dart';
 import '../../../../core/services/warp_transfer.dart';
+import '../../domain/free_grid_curves.dart';
 import '../../domain/geometry_modes.dart';
 import '../../domain/log_event.dart';
 import '../../domain/projector_node.dart';
 import '../../domain/warp_codec.dart';
 import '../../domain/warp_control_grid.dart';
+import '../../domain/warp_curve_grid.dart';
 import '../../domain/warp_model_caps.dart';
 import '../../domain/warp_session_state.dart';
 import '../../domain/warp_table.dart';
@@ -38,6 +40,14 @@ const Duration _claimStep = Duration(milliseconds: 100);
 const Duration _previewGap = Duration(milliseconds: 120);
 
 const String _busyMessage = 'Projector busy, try again';
+
+/// The time of a Store, in UTC and whole seconds, which is all the projector
+/// keeps (`GDTS1`): what the session holds and what the project saves with
+/// the handles equal what a read returns.
+DateTime _storeTime() {
+  final n = DateTime.now().toUtc();
+  return DateTime.utc(n.year, n.month, n.day, n.hour, n.minute, n.second);
+}
 
 enum _WriteKind {
   store('Storing', 'stored', 'store'),
@@ -471,6 +481,7 @@ class WarpEditSession extends _$WarpEditSession
       readHeader: null,
       rawBlock: null,
       controlGrid: null,
+      curves: null,
       residual: null,
       readOnlyReason: null,
       undescribedDetail: false,
@@ -585,6 +596,7 @@ class WarpEditSession extends _$WarpEditSession
 
     final counts = result.gridCounts;
     WarpControlGrid? grid;
+    WarpCurves? curves;
     double? residual;
     WarpReadOnlyReason? readOnlyReason;
     if (rawBlock == null) {
@@ -607,6 +619,30 @@ class WarpEditSession extends _$WarpEditSession
         );
         grid = fit.grid;
         residual = fit.residual;
+        // The handles the project saved for this very memory (same stored
+        // time, same grid size) describe a curved table far better than the
+        // bilinear fit does; used when they really do.
+        final saved = curvesForMemory(
+          node.freeGridCurves,
+          slot,
+          result.storedAt,
+          counts.columns,
+          counts.rows,
+        );
+        if (saved != null) {
+          final read = curveGridFromDense(
+            table.planes.first,
+            saved,
+            caps.geometry,
+            columns: counts.columns,
+            rows: counts.rows,
+          );
+          if (read.residual < fit.residual) {
+            grid = read.curveGrid.grid;
+            curves = saved;
+            residual = read.residual;
+          }
+        }
       } on StateError {
         readOnlyReason = WarpReadOnlyReason.fit;
       }
@@ -630,6 +666,7 @@ class WarpEditSession extends _$WarpEditSession
       readMethod: method,
       rawBlock: rawBlock,
       controlGrid: grid,
+      curves: curves,
       residual: residual,
       readOnlyReason: readOnlyReason,
       undescribedDetail: residual != null && hasUndescribedDetail(residual),
@@ -658,12 +695,15 @@ class WarpEditSession extends _$WarpEditSession
   /// Stores [full], the table the editor built, into the current memory:
   /// the first write of the session backs the memory up first. [grid] is the
   /// control grid [full] was built from: once the write went through it is
-  /// what the memory holds ([WarpSessionState.controlGrid]).
+  /// what the memory holds ([WarpSessionState.controlGrid]), and [curves], the
+  /// curved edges it was built with, are what the project keeps for it (see
+  /// [WorkspaceNotifier.setFreeGridCurves]).
   Future<void> store(
     WarpTable full, {
     required int gridColumns,
     required int gridRows,
     WarpControlGrid? grid,
+    WarpCurves? curves,
   }) async {
     _requireWritable(allowReadOnly: false);
     _working = true;
@@ -674,9 +714,10 @@ class WarpEditSession extends _$WarpEditSession
         gridColumns: gridColumns,
         gridRows: gridRows,
         header: state.readHeader,
-        now: DateTime.now().toUtc(),
+        now: _storeTime(),
         takeBackup: true,
         writtenGrid: grid,
+        writtenCurves: curves,
       );
     } finally {
       _working = false;
@@ -701,7 +742,7 @@ class WarpEditSession extends _$WarpEditSession
         gridColumns: gridColumns,
         gridRows: gridRows,
         header: state.readHeader,
-        now: DateTime.now().toUtc(),
+        now: _storeTime(),
         takeBackup: true,
         // A memory with one plane is a flat grid now, whatever it was before:
         // editable again. One with three planes stays out of the editor.
@@ -777,6 +818,7 @@ class WarpEditSession extends _$WarpEditSession
     required DateTime now,
     required bool takeBackup,
     WarpControlGrid? writtenGrid,
+    WarpCurves? writtenCurves,
   }) async {
     final run = _writeInner(
       kind,
@@ -787,6 +829,7 @@ class WarpEditSession extends _$WarpEditSession
       now: now,
       takeBackup: takeBackup,
       writtenGrid: writtenGrid,
+      writtenCurves: writtenCurves,
     );
     _activeWrite = run.then<void>((_) {}, onError: (Object _) {});
     try {
@@ -807,6 +850,7 @@ class WarpEditSession extends _$WarpEditSession
     required DateTime now,
     required bool takeBackup,
     WarpControlGrid? writtenGrid,
+    WarpCurves? writtenCurves,
   }) async {
     final caps = state.caps!;
     final slot = state.slot;
@@ -949,6 +993,28 @@ class WarpEditSession extends _$WarpEditSession
       );
       return (ok: false, incomplete: false);
     }
+    // The project keeps the handles of what the memory holds, with the time
+    // it was stored at: only a Store of curved edges that set the time leaves
+    // an entry, and every other write (a Store without curves, a Reset, a
+    // Restore, a time that could not be saved) removes the one that was
+    // there, as it no longer describes the memory.
+    final curved =
+        kind == _WriteKind.store &&
+        writtenCurves != null &&
+        writtenCurves.curvedCount > 0 &&
+        warpResult.dateSaved;
+    _workspace.setFreeGridCurves(
+      node.id,
+      slot,
+      curved
+          ? FreeGridMemoryCurves(
+              storedAt: now,
+              columns: gridColumns,
+              rows: gridRows,
+              curves: writtenCurves,
+            )
+          : null,
+    );
     state = state.copyWith(
       phase: WarpSessionPhase.ready,
       table: table,
@@ -956,6 +1022,7 @@ class WarpEditSession extends _$WarpEditSession
       // stored shape has no detail the grid cannot describe, and it is the
       // new "as last stored" the editor compares its edits with.
       controlGrid: writtenGrid ?? state.controlGrid,
+      curves: writtenGrid != null ? writtenCurves : state.curves,
       residual: writtenGrid != null ? 0.0 : state.residual,
       undescribedDetail: writtenGrid != null ? false : state.undescribedDetail,
       readOnlyReason: writtenGrid != null ? null : state.readOnlyReason,

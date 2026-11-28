@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../domain/free_grid_edit_state.dart';
 import '../../../../domain/projector_node.dart';
 import '../../../../domain/warp_codec.dart';
-import '../../../../domain/warp_control_grid.dart';
+import '../../../../domain/warp_curve_grid.dart';
 import '../../../../domain/warp_session_state.dart';
 import '../../../providers/free_grid_edit_provider.dart';
 import '../../../providers/warp_edit_session_provider.dart';
@@ -80,6 +80,19 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
       fireImmediately: true,
     );
     ref.listenManual(warpEditSessionProvider(_id), _sync.onSession);
+    // A resize (or its undo) changes the grid the overlay must show: it is
+    // sent again with the new size. A memory that is read has no grid in
+    // between and is sent by its own path.
+    ref.listenManual(
+      freeGridEditProvider(_id).select(
+        (e) => e.current == null ? null : (e.current!.columns, e.current!.rows),
+      ),
+      (previous, next) {
+        if (previous != null && next != null && previous != next) {
+          unawaited(_resendOverlay());
+        }
+      },
+    );
   }
 
   @override
@@ -111,8 +124,11 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
 
   Future<void> _sendOverlay({required bool on, required int rgb}) {
     final s = _state;
-    _overlayColumns = s.controlGrid?.columns ?? s.gridCounts.columns;
-    _overlayRows = s.controlGrid?.rows ?? s.gridCounts.rows;
+    // The grid on screen: a resize is shown on the projector's overlay before
+    // it is stored.
+    final shown = _editState.current ?? s.controlGrid;
+    _overlayColumns = shown?.columns ?? s.gridCounts.columns;
+    _overlayRows = shown?.rows ?? s.gridCounts.rows;
     return _session.showGridOverlay(
       on: on,
       columns: _overlayColumns,
@@ -217,7 +233,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   /// must not go on. The footer says so, with the reason in its tooltip, and
   /// the event log names the projector and the memory.
   Future<bool> discardAndResend() async {
-    final base = _editState.base;
+    final base = _editState.curveBase;
     if (base == null || !_editState.unstored) return true;
     // One at a time: a second action while the projector is still being
     // waited for does not start (and does not go ahead).
@@ -275,7 +291,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   Future<void> store() async {
     if (_locked) return;
     final edit = _editState;
-    final grid = edit.current;
+    final grid = edit.curveCurrent;
     final s = _state;
     final caps = s.caps;
     // Not under a drag that goes on: Store stores what the canvas shows, and
@@ -289,10 +305,11 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
     }
     try {
       await _session.store(
-        tableFromControlGrid(grid, caps.geometry, header: s.readHeader),
-        gridColumns: grid.columns,
-        gridRows: grid.rows,
-        grid: grid,
+        tableFromCurveGrid(grid, caps.geometry, header: s.readHeader),
+        gridColumns: grid.grid.columns,
+        gridRows: grid.grid.rows,
+        grid: grid.grid,
+        curves: grid.curves,
       );
     } on StateError {
       // The memory went away or a read started: nothing to store.

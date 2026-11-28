@@ -10,6 +10,7 @@ import '../../../../domain/free_grid_edit_state.dart';
 import '../../../../domain/free_grid_editing.dart';
 import '../../../../domain/free_grid_view.dart';
 import '../../../../domain/warp_control_grid.dart';
+import '../../../../domain/warp_curve_grid.dart';
 import '../../../../domain/warp_session_state.dart';
 import '../../../../domain/warp_table.dart';
 import '../../../providers/free_grid_edit_provider.dart';
@@ -113,8 +114,11 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
   WarpControlGrid? _foldedFor;
   List<int> _folded = const [];
 
-  WarpControlGrid? _denseFor;
+  WarpCurveGrid? _denseFor;
   WarpPlane? _dense;
+
+  /// The handle the press began on, when it did.
+  FreeGridHandle? _downHandle;
 
   FreeGridEditState get _edit => ref.read(freeGridEditProvider(widget.nodeId));
 
@@ -169,13 +173,13 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
   /// The projector's table lines while nothing is edited; the table the edits
   /// build once there are some, so the faint lines follow the points.
   WarpPlane? _planeFor(FreeGridEditState edit, WarpSessionState s) {
-    final grid = edit.current;
+    final grid = edit.curveCurrent;
     if (grid == null || !edit.unstored) {
       return s.table!.planes.isEmpty ? null : s.table!.planes.first;
     }
     if (!identical(grid, _denseFor)) {
       _denseFor = grid;
-      _dense = denseFromControl(grid, s.caps!.geometry);
+      _dense = denseFromCurveGrid(grid, s.caps!.geometry);
     }
     return _dense;
   }
@@ -282,12 +286,22 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
     _gesturePointer = e.pointer;
     _downPos = e.localPosition;
     _downAdd = _addDown;
-    _downHit = freeGridHitPoint(
-      grid,
+    // The squares of the selection's Bezier edges sit above the points.
+    final curveGrid = _edit.curveCurrent!;
+    _downHandle = freeGridHitHandle(
+      curveGrid,
+      freeGridVisibleHandles(curveGrid, _edit.selection.points),
       view,
       e.localPosition,
-      radius: freeGridPointRadius(grid.columns, compact: widget.compact),
     );
+    _downHit = _downHandle != null
+        ? null
+        : freeGridHitPoint(
+            grid,
+            view,
+            e.localPosition,
+            radius: freeGridPointRadius(grid.columns, compact: widget.compact),
+          );
   }
 
   void _onMove(PointerMoveEvent e, FreeGridFrame frame) {
@@ -301,7 +315,11 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
     final moved = e.localPosition - _downPos;
     if (_gesture == _Gesture.pending && moved.distance > _slop) {
       final hit = _downHit;
-      if (hit != null) {
+      final handle = _downHandle;
+      if (handle != null) {
+        _notifier.beginHandleDrag(handle);
+        _gesture = _edit.dragging ? _Gesture.drag : _Gesture.cancelled;
+      } else if (hit != null) {
         _notifier.beginDrag(hit, add: _downAdd);
         _gesture = _edit.dragging ? _Gesture.drag : _Gesture.cancelled;
       } else {
@@ -343,7 +361,9 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
     final notifier = _notifier;
     switch (_gesture) {
       case _Gesture.pending:
-        if (cancel) break;
+        // A click on a handle that did not move selects nothing and keeps the
+        // selection, which the handle belongs to.
+        if (cancel || _downHandle != null) break;
         final hit = _downHit;
         if (hit != null) {
           notifier.clickPoint(hit, add: _downAdd);
@@ -370,6 +390,7 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
     _gesture = _Gesture.none;
     _gesturePointer = null;
     _downHit = null;
+    _downHandle = null;
     if (wasRubber || _rubber != null) {
       _notifier.setRubberCount(null);
       if (mounted) {
@@ -472,9 +493,19 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
         _revealIndex(target);
         return KeyEventResult.handled;
       }
-      if (key == LogicalKeyboardKey.keyR && !keys.isShiftPressed) {
-        notifier.resetSelected();
-        return KeyEventResult.handled;
+      if (!keys.isShiftPressed) {
+        if (key == LogicalKeyboardKey.keyR) {
+          notifier.resetSelected();
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.keyB) {
+          notifier.toggleBezier();
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.keyH || key == LogicalKeyboardKey.keyV) {
+          notifier.mirror(horizontal: key == LogicalKeyboardKey.keyH);
+          return KeyEventResult.handled;
+        }
       }
     }
     return KeyEventResult.ignored;
@@ -490,6 +521,7 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
     final caps = s.caps!;
     final edit = ref.watch(freeGridEditProvider(widget.nodeId));
     final grid = edit.current;
+    final curveGrid = edit.curveCurrent;
     // "Show the point" of the folded-cells warning: the point comes into view
     // and the canvas takes the keys.
     ref.listen(freeGridEditProvider(widget.nodeId).select((e) => e.reveal), (
@@ -530,6 +562,7 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
             warning: AppStatusColors.of(context).warning,
             selectedRing: t.primary,
             bandFill: cs.primaryContainer,
+            bezier: t.primary,
           ),
           geometry: caps.geometry,
           plane: _planeFor(edit, s),
@@ -541,7 +574,12 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
           showTableLines: columns < freeGridDenseLinesBelowColumns,
           selected: edit.selection.points,
           anchor: edit.selection.anchor,
-          ghost: edit.drag?.start,
+          ghost: edit.drag?.handle != null ? null : edit.drag?.start.grid,
+          curves: edit.curves,
+          handles: curveGrid == null
+              ? const []
+              : freeGridVisibleHandles(curveGrid, edit.selection.points),
+          activeHandle: edit.drag?.handle,
           rubber: _rubber,
           rubberHits: _held,
         );
@@ -600,19 +638,33 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
                           ),
                         ),
                       ),
-                      if (drag != null && grid != null)
+                      if (drag != null && grid != null && curveGrid != null)
                         Positioned.fill(
                           child: IgnorePointer(
                             child: CustomSingleChildLayout(
                               delegate: _ChipLayout(
-                                view.toScreen(
-                                  Offset(
-                                    grid.xAt(drag.anchor),
-                                    grid.yAt(drag.anchor),
-                                  ),
-                                ),
+                                drag.handle != null
+                                    ? view.toScreen(
+                                        freeGridHandlePosition(
+                                          curveGrid,
+                                          drag.handle!,
+                                        ),
+                                      )
+                                    : view.toScreen(
+                                        Offset(
+                                          grid.xAt(drag.anchor),
+                                          grid.yAt(drag.anchor),
+                                        ),
+                                      ),
                               ),
-                              child: _DragChip(dx: drag.dx, dy: drag.dy),
+                              child: drag.handle != null
+                                  ? _DragChip.handle(
+                                      offset: freeGridHandleOffset(
+                                        curveGrid,
+                                        drag.handle!,
+                                      ),
+                                    )
+                                  : _DragChip(dx: drag.dx, dy: drag.dy),
                             ),
                           ),
                         ),
@@ -688,10 +740,17 @@ class _ChipLayout extends SingleChildLayoutDelegate {
 
 /// `X +96 Y 0`: what the drag has moved the selection by.
 class _DragChip extends StatelessWidget {
-  const _DragChip({required this.dx, required this.dy});
+  const _DragChip({required this.dx, required this.dy}) : handle = false;
+
+  /// `Handle X +6 Y -113`: how far a handle is from its default place.
+  _DragChip.handle({required ({double dx, double dy}) offset})
+    : dx = offset.dx,
+      dy = offset.dy,
+      handle = true;
 
   final double dx;
   final double dy;
+  final bool handle;
 
   @override
   Widget build(BuildContext context) {
@@ -714,7 +773,7 @@ class _DragChip extends StatelessWidget {
         ],
       ),
       child: Text(
-        freeGridDragChip(dx, dy),
+        handle ? freeGridHandleChip(dx, dy) : freeGridDragChip(dx, dy),
         maxLines: 1,
         style: t.monoSmall.copyWith(color: t.primary),
       ),

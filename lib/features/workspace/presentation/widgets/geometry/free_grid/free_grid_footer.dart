@@ -152,7 +152,7 @@ class FreeGridFooter extends ConsumerWidget {
     // with the whole text in a tooltip.
     final note = freeGridNoteWithEdits(
       session,
-      edit.current,
+      edit.curveCurrent,
       unstored: edit.unstored,
     );
     if (compact && note.isWarning) {

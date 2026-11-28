@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../../../domain/free_grid_edit_state.dart';
 import '../../../../domain/free_grid_editing.dart';
 import '../../../../domain/geometry_overlay.dart';
-import '../../../../domain/warp_control_grid.dart';
+import '../../../../domain/warp_curve_grid.dart';
 import '../../../../domain/warp_session_state.dart';
 import '../../../providers/warp_edit_session_provider.dart';
 import 'free_grid_controls_card.dart';
@@ -36,7 +36,7 @@ class FreeGridProjectorSync {
 
   // The grid the preview was last decided for (sent, or not sent because the
   // preview is off): the next change is judged against it.
-  WarpControlGrid? _handled;
+  WarpCurveGrid? _handled;
 
   // What the projector was last told about the selection.
   FreeGridSelection _selection = FreeGridSelection.empty;
@@ -69,7 +69,7 @@ class FreeGridProjectorSync {
   }
 
   void _syncPreview(FreeGridEditState? previous, FreeGridEditState next) {
-    final grid = next.current;
+    final grid = next.curveCurrent;
     if (grid == null) {
       _handled = null;
       return;
@@ -78,7 +78,8 @@ class FreeGridProjectorSync {
     final loaded =
         _handled == null ||
         previous == null ||
-        (!identical(previous.base, next.base) && identical(grid, next.base));
+        (!identical(previous.curveBase, next.curveBase) &&
+            identical(grid, next.curveBase));
     _handled = grid;
     // A memory that was just read or stored is what the projector has.
     if (loaded || !settings().livePreview) return;
@@ -86,7 +87,7 @@ class FreeGridProjectorSync {
   }
 
   void _sendPreview(FreeGridEditState edit) {
-    final grid = edit.current;
+    final grid = edit.curveCurrent;
     final s = readSession();
     final caps = s.caps;
     if (grid == null || caps == null || s.table == null) return;
@@ -94,7 +95,7 @@ class FreeGridProjectorSync {
     // the grid cannot describe.
     session.preview(
       edit.unstored
-          ? tableFromControlGrid(grid, caps.geometry, header: s.readHeader)
+          ? tableFromCurveGrid(grid, caps.geometry, header: s.readHeader)
           : s.table!,
     );
   }
@@ -107,7 +108,7 @@ class FreeGridProjectorSync {
 
   /// The grid was put back as last stored by the caller (Discard changes),
   /// which sends the table itself: the change that follows is not previewed.
-  void markHandled(WarpControlGrid grid) => _handled = grid;
+  void markHandled(WarpCurveGrid grid) => _handled = grid;
 
   // ------------------------------------------------------- the selection
 

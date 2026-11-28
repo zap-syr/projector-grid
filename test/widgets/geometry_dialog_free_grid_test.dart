@@ -30,6 +30,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/geometry/
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_controls_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_painter.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/sleek_stepper_input.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/fake_protocol_service.dart';
@@ -1002,7 +1003,7 @@ void main() {
       expect(find.text('Not stored yet'), findsOneWidget);
     });
 
-    dialogTest('Grid shows the loaded counts, disabled', (tester) async {
+    dialogTest('Grid shows the loaded counts and can resize', (tester) async {
       _seed(fake, WarpSlot.pc1, _gridTable(columns: 5, rows: 4));
       fake.warpFor(_ip).gridCounts[1] = '5:4';
       await openDialog(tester, mode: 3);
@@ -1013,7 +1014,7 @@ void main() {
           tester
               .widget<FilledButton>(find.widgetWithText(FilledButton, label))
               .onPressed,
-          isNull,
+          isNotNull,
         );
       }
       expect(find.text('5'), findsOneWidget);
@@ -2084,10 +2085,16 @@ void main() {
           await tab(tester);
           final context = FocusManager.instance.primaryFocus?.context;
           if (context == null) continue;
+          // The H and V fields of the Grid group work now; the Position and
+          // Offset fields stay out with nothing selected.
+          final stepper = context
+              .findAncestorWidgetOfExactType<SleekStepperInput>();
           expect(
-            context.findAncestorWidgetOfExactType<EditableText>(),
-            isNull,
-            reason: 'stop $i is inside a text field',
+            context.findAncestorWidgetOfExactType<EditableText>() == null ||
+                stepper?.key == const ValueKey('free-grid-columns') ||
+                stepper?.key == const ValueKey('free-grid-rows'),
+            isTrue,
+            reason: 'stop $i is inside a disabled text field',
           );
         }
       });

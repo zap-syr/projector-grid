@@ -79,7 +79,7 @@ void main() {
   });
 
   group('resize', () {
-    test('resize resamples the shape and resets handles', () {
+    test('resize makes every edge straight', () {
       final grid = _moved(5, 4);
       var source = WarpCurveGrid(grid: grid, curves: WarpCurves.straight(5, 4));
       // One edge with handles of its own, the rest straight.
@@ -100,18 +100,16 @@ void main() {
       expect(resized.curves.hor.first.length, 8);
       expect(resized.curves.ver.length, 6);
       expect(resized.curves.ver.first.length, 9);
-      expect(
-        resized.curves.hor.expand((r) => r).whereType<WarpEdgeCurve>(),
-        isNot(contains(custom)),
-        reason: 'the old handles are not carried over',
-      );
-      // The shape is kept, within what a refit of the handles can hold.
+      expect(resized.curves.curvedCount, 0, reason: 'no handles, Bezier off');
+      // The points keep the shape: each is the old table at its nominal
+      // position.
       final before = denseFromCurveGrid(source, _geo);
-      final after = denseFromCurveGrid(resized, _geo);
-      for (var r = 0; r <= 75; r += 5) {
-        for (var c = 0; c <= 120; c += 5) {
-          expect(after.x(c, r), closeTo(before.x(c, r), 6), reason: '$c,$r x');
-          expect(after.y(c, r), closeTo(before.y(c, r), 6), reason: '$c,$r y');
+      for (var j = 0; j < 7; j++) {
+        for (var i = 0; i < 9; i++) {
+          final s = sampleWarpPlane(before, 1920 * i / 8, 1200 * j / 6, _geo);
+          final p = resized.grid.index(i, j);
+          expect(resized.grid.xAt(p), closeTo(s.x, 1e-6), reason: '$i,$j x');
+          expect(resized.grid.yAt(p), closeTo(s.y, 1e-6), reason: '$i,$j y');
         }
       }
     });
