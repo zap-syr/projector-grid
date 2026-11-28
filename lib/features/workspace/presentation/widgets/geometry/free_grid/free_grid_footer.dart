@@ -53,6 +53,7 @@ class FreeGridFooter extends ConsumerWidget {
     final canStore =
         edit.unstored &&
         !edit.dragging &&
+        !edit.puttingBack &&
         !session.busy &&
         !session.readOnly &&
         session.table != null &&
@@ -77,6 +78,15 @@ class FreeGridFooter extends ConsumerWidget {
   ) {
     final t = AppText.of(context);
     final cs = Theme.of(context).colorScheme;
+    // The projector is waited for, up to many seconds: the dialog says what
+    // it is doing, and an old error line has no place beside it.
+    if (edit.puttingBack) {
+      return _Line(
+        key: const ValueKey('free-grid-footer-putting-back'),
+        leading: const _Spinner(14),
+        text: 'Putting $label back on the projector',
+      );
+    }
     final failure = session.failureMessage;
     // A write that failed leaves the memory on screen: say what happened, in
     // the error colour, where the operator is looking. One line that ends

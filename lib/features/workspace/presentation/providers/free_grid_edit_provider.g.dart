@@ -91,7 +91,7 @@ final class FreeGridEditProvider
   }
 }
 
-String _$freeGridEditHash() => r'8bd88089001e411b1853795e18026fa82fd80e31';
+String _$freeGridEditHash() => r'4b53a17bed3d6af0dbefd3315e77b81109b81fac';
 
 /// The Free grid editor's state for one projector: the control grid being
 /// edited, the selection, the drag that runs and the undo history. Not

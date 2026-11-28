@@ -39,7 +39,13 @@ class FreeGridEditState {
     this.rubberCount,
     this.livePreview = true,
     this.reveal,
+    this.puttingBack = false,
   });
+
+  /// The memory as last stored is being put back on the projector, because
+  /// edits are about to be discarded: nothing can be edited, stored or left
+  /// until it is done.
+  final bool puttingBack;
 
   /// A request to bring a point into view (the folded-cells link): the canvas
   /// pans, keeping its zoom, when this changes. [seq] makes a second request
@@ -84,7 +90,9 @@ class FreeGridEditState {
     Object? rubberCount = _keep,
     bool? livePreview,
     ({int point, int seq})? reveal,
+    bool? puttingBack,
   }) => FreeGridEditState(
+    puttingBack: puttingBack ?? this.puttingBack,
     reveal: reveal ?? this.reveal,
     livePreview: livePreview ?? this.livePreview,
     base: base ?? this.base,

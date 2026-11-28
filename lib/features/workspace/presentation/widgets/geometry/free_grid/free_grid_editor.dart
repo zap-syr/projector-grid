@@ -59,6 +59,10 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
 
   FreeGridEditState get _editState => ref.read(freeGridEditProvider(_id));
 
+  /// The dialog is leaving the mode, or the stored table is being put back on
+  /// the projector: nothing here may start.
+  bool get _locked => widget.locked || _editState.puttingBack;
+
   @override
   void initState() {
     super.initState();
@@ -118,7 +122,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   }
 
   Future<void> _setOverlay(bool on) async {
-    if (widget.locked) return;
+    if (_locked) return;
     setState(() => _settings = _settings.copyWith(gridOverlayOn: on));
     if (on) {
       await _sendOverlay(on: true, rgb: _settings.overlayRgb);
@@ -140,19 +144,19 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   }
 
   Future<void> _setOverlayColor(int rgb) async {
-    if (widget.locked) return;
+    if (_locked) return;
     setState(() => _settings = _settings.copyWith(overlayRgb: rgb));
     if (_settings.gridOverlayOn) await _sendOverlay(on: true, rgb: rgb);
   }
 
   void _setCursor(bool on) {
-    if (widget.locked) return;
+    if (_locked) return;
     setState(() => _settings = _settings.copyWith(cursorOn: on));
     _sync.setCursorOn(on);
   }
 
   void _setLivePreview(bool on) {
-    if (widget.locked) return;
+    if (_locked) return;
     _edit.setLivePreview(on);
     _sync.setLivePreview(on);
   }
@@ -211,10 +215,19 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   Future<bool> discardAndResend() async {
     final base = _editState.base;
     if (base == null || !_editState.unstored) return true;
-    if (!await _session.resendStored()) return false;
+    // One at a time: a second action while the projector is still being
+    // waited for does not start (and does not go ahead).
+    if (_editState.puttingBack) return false;
+    final edit = _edit;
+    edit.setPuttingBack(true);
+    try {
+      if (!await _session.resendStored()) return false;
+    } finally {
+      edit.setPuttingBack(false);
+    }
     if (!mounted) return true;
     _sync.markHandled(base);
-    _edit.discardChanges();
+    edit.discardChanges();
     return true;
   }
 
@@ -222,7 +235,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   bool get hasUnstoredEdits => _editState.unstored;
 
   Future<void> _selectMemory(WarpSlot slot) async {
-    if (widget.locked) return;
+    if (_locked) return;
     if (slot != _state.slot &&
         !await confirmDiscard(
           FreeGridDiscardAction.switchMemory,
@@ -236,7 +249,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   }
 
   Future<void> _reload() async {
-    if (widget.locked) return;
+    if (_locked) return;
     if (!await confirmDiscard(FreeGridDiscardAction.reload)) return;
     if (!mounted) return;
     await _session.reload();
@@ -246,7 +259,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   /// Discard changes: back to the memory as last read or stored, which is
   /// sent to the projector's RAM. No confirmation: Undo brings the edits back.
   Future<void> _discardChanges() async {
-    if (widget.locked) return;
+    if (_locked) return;
     // Sent here, not as a live preview of the change that follows: also with
     // the live preview off, and the stored table itself. When it cannot be
     // sent the edits stay.
@@ -256,7 +269,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   /// Store to PC-n: the edited grid goes into the memory. The session refuses
   /// a table the projector cannot take and says so in the footer.
   Future<void> store() async {
-    if (widget.locked) return;
+    if (_locked) return;
     final edit = _editState;
     final grid = edit.current;
     final s = _state;
@@ -283,7 +296,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   }
 
   Future<void> _restoreBackup() async {
-    if (widget.locked) return;
+    if (_locked) return;
     final s = _state;
     final taken = s.backupTakenAt;
     if (taken == null) return;
@@ -304,7 +317,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   }
 
   Future<void> _reset() async {
-    if (widget.locked) return;
+    if (_locked) return;
     final s = _state;
     final confirmed = await confirmFreeGridReset(
       context,
@@ -347,7 +360,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
     if (focus?.findAncestorWidgetOfExactType<EditableText>() != null) {
       return KeyEventResult.ignored;
     }
-    if (!widget.locked) {
+    if (!_locked) {
       undo ? _edit.undo() : _edit.redo();
     }
     return KeyEventResult.handled;
@@ -364,6 +377,9 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
     final livePreview = ref.watch(
       freeGridEditProvider(_id).select((e) => e.livePreview),
     );
+    final locked =
+        widget.locked ||
+        ref.watch(freeGridEditProvider(_id).select((e) => e.puttingBack));
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
@@ -378,7 +394,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
               session: session,
               compact: compact,
               onRetry: _reload,
-              locked: widget.locked,
+              locked: locked,
             ),
           ),
           FocusTraversalGroup(
@@ -387,7 +403,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
               compact: compact,
               unstored: unstored,
               session: session,
-              locked: widget.locked,
+              locked: locked,
               settings: _settings.copyWith(livePreview: livePreview),
               onSelectMemory: _selectMemory,
               onReload: _reload,

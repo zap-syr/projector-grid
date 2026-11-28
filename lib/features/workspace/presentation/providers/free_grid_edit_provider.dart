@@ -59,14 +59,26 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
     _seenSessionGrid = grid;
     // The live preview switch is the operator's: it outlives a read.
     final live = state.livePreview;
+    final putting = state.puttingBack;
     if (grid == null) {
-      state = FreeGridEditState(livePreview: live);
+      state = FreeGridEditState(livePreview: live, puttingBack: putting);
     } else if (identical(grid, state.current)) {
       // The edits were stored: they are the memory now. The history stays.
       state = state.copyWith(base: grid);
     } else {
-      state = FreeGridEditState(base: grid, current: grid, livePreview: live);
+      state = FreeGridEditState(
+        base: grid,
+        current: grid,
+        livePreview: live,
+        puttingBack: putting,
+      );
     }
+  }
+
+  /// The stored table is being put back on the projector (or that is over).
+  void setPuttingBack(bool on) {
+    if (!ref.mounted || state.puttingBack == on) return;
+    state = state.copyWith(puttingBack: on);
   }
 
   /// "Live preview while dragging" on or off.
@@ -76,7 +88,8 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
 
   /// Whether the grid can be edited now: a memory is shown and no read or
   /// write runs.
-  bool get _canEdit => state.current != null && !_sessionState.busy;
+  bool get _canEdit =>
+      state.current != null && !_sessionState.busy && !state.puttingBack;
 
   ({int x, int y}) get _range {
     final caps = _sessionState.caps!;

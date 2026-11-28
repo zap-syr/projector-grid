@@ -285,6 +285,10 @@ class _GeometryCorrectionDialogState
     if (m.isFreeGrid) return _selectFreeGrid();
     if (m == _mode || _leavingFreeGrid) return;
     if (_mode.isFreeGrid) {
+      // The stored table is being put back: one discard action at a time.
+      if (_container.read(freeGridEditProvider(widget.node.id)).puttingBack) {
+        return;
+      }
       // Not while the session reads or writes: its own GMMI0 could land
       // after this one and leave the projector in a memory.
       if (_container.read(warpEditSessionProvider(widget.node.id)).busy) {
@@ -424,10 +428,17 @@ class _GeometryCorrectionDialogState
         ref.watch(
           freeGridEditProvider(widget.node.id).select((e) => e.unstored),
         );
+    // The stored table is being put back on the projector: like a write, it
+    // is not left unseen.
+    final puttingBack =
+        freeGrid &&
+        ref.watch(
+          freeGridEditProvider(widget.node.id).select((e) => e.puttingBack),
+        );
     return PopScope(
-      canPop: !writing && !unstored,
+      canPop: !writing && !unstored && !puttingBack,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !writing) _closeWithUnstored();
+        if (!didPop && !writing && !puttingBack) _closeWithUnstored();
       },
       child: Dialog(
         clipBehavior: Clip.antiAlias,
@@ -468,7 +479,8 @@ class _GeometryCorrectionDialogState
                               // race the session's.
                               othersEnabled:
                                   !((session?.busy ?? false) ||
-                                      _leavingFreeGrid),
+                                      _leavingFreeGrid ||
+                                      puttingBack),
                             ),
                             if (_diagnosticsShown) ...[
                               // The strip of a model whose free grid format

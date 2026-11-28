@@ -2,6 +2,7 @@
 // failed does not go ahead), QA-021 (the marks are tracked and taken off),
 // QA-022 (a Store does not start under a drag), UI-R-22 to UI-R-24.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -26,10 +27,14 @@ import 'package:projector_grid/features/workspace/presentation/providers/warp_ba
 import 'package:projector_grid/features/workspace/presentation/providers/warp_edit_session_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/warp_window_close_guard_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/mode_tile.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/segmented_tabs.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_canvas_card.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_controls_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_painter.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
 
 import '../helpers/app_fonts.dart';
@@ -413,6 +418,196 @@ void main() {
       reason: 'the window close has its own row',
     );
     recover();
+  });
+
+  // ------------------------------------------------------------- QA-023
+
+  const progress = 'Putting PC-1 back on the projector';
+
+  /// Edited, then Discard and close with the projector holding the frame:
+  /// the re-send is running.
+  Future<Completer<void>> startHeldDiscard(
+    WidgetTester tester, {
+    bool withStaleError = false,
+  }) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    await flush(tester);
+    if (withStaleError) {
+      inject(_Failure.refused);
+      await trigger(tester, _Action.close);
+      await waitOut(tester);
+      await tester.pump();
+      expect(find.text(_putBack), findsOneWidget);
+      recover();
+    }
+    final hold = Completer<void>();
+    fake.holdBinary[_ip] = hold;
+    await trigger(tester, _Action.close);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    return hold;
+  }
+
+  Future<void> finishHeldDiscard(
+    WidgetTester tester,
+    Completer<void> hold,
+  ) async {
+    fake.holdBinary.remove(_ip);
+    hold.complete();
+    await settle(tester);
+    await flush(tester);
+  }
+
+  dialogTest('QA-023 discard re-send locks the dialog and shows progress', (
+    tester,
+  ) async {
+    final hold = await startHeldDiscard(tester, withStaleError: true);
+    expect(editState().puttingBack, isTrue);
+    expect(find.text(progress), findsOneWidget);
+    expect(find.text(_putBack), findsNothing, reason: 'no stale error line');
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('free-grid-footer-putting-back')),
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+    // Everything that could start something is out of reach.
+    expect(tester.widget<FilledButton>(storeButton).onPressed, isNull);
+    expect(
+      tester
+          .widget<SegmentedTabs<WarpSlot?>>(
+            find.byType(SegmentedTabs<WarpSlot?>),
+          )
+          .enabled,
+      isFalse,
+    );
+    for (final k in [
+      'free-grid-memory-more',
+      'free-grid-reload',
+      'free-grid-undo',
+      'free-grid-reset-positions',
+    ]) {
+      expect(
+        tester.widget<FreeGridIconButton>(find.byKey(ValueKey(k))).onPressed,
+        isNull,
+        reason: k,
+      );
+    }
+    expect(
+      tester
+          .widgetList<ModeTile>(find.byType(ModeTile))
+          .where((t) => t.label != 'Free grid')
+          .every((t) => t.onTap == null),
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<Switch>(find.byKey(const ValueKey('free-grid-switch-live')))
+          .onChanged,
+      isNull,
+    );
+
+    // The projector answers: the action goes ahead.
+    await finishHeldDiscard(tester, hold);
+    expect(dialog, findsNothing);
+  });
+
+  dialogTest('QA-023 a second discard action cannot start while one runs', (
+    tester,
+  ) async {
+    final hold = await startHeldDiscard(tester);
+    // The footer spinner never settles: pump for a while instead.
+    const wait = Duration(milliseconds: 300);
+    await tester.tap(find.text('PC-2'), warnIfMissed: false);
+    await tester.pump(wait);
+    expect(find.text('Switch to PC-2 without storing?'), findsNothing);
+    await tester.tap(tileOf('Keystone'), warnIfMissed: false);
+    await tester.pump(wait);
+    expect(find.text('Leave Free grid without storing?'), findsNothing);
+    await tester.tap(
+      find.byKey(const ValueKey('free-grid-reload')),
+      warnIfMissed: false,
+    );
+    await tester.pump(wait);
+    expect(find.text('Reload PC-1 without storing?'), findsNothing);
+    await tester.tap(
+      find.byKey(const ValueKey('free-grid-memory-more')),
+      warnIfMissed: false,
+    );
+    await tester.pump(wait);
+    expect(find.byKey(const ValueKey('free-grid-menu-discard')), findsNothing);
+    expect(editState().puttingBack, isTrue);
+    await finishHeldDiscard(tester, hold);
+    expect(dialog, findsNothing);
+  });
+
+  dialogTest('QA-023 close is refused while the re-send runs', (tester) async {
+    final hold = await startHeldDiscard(tester);
+    const wait = Duration(milliseconds: 300);
+    await tester.tap(find.byIcon(Icons.close), warnIfMissed: false);
+    await tester.pump(wait);
+    expect(find.text('Close without storing?'), findsNothing);
+    expect(dialog, findsOneWidget);
+    await key(tester, LogicalKeyboardKey.escape);
+    await tester.pump(wait);
+    expect(find.text('Close without storing?'), findsNothing);
+    expect(dialog, findsOneWidget);
+    expect(editState().unstored, isTrue, reason: 'nothing was dropped yet');
+    await finishHeldDiscard(tester, hold);
+    expect(dialog, findsNothing);
+  });
+
+  dialogTest('QA-023 a failed re-send frees the dialog and says why', (
+    tester,
+  ) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    await flush(tester);
+    inject(_Failure.refused);
+    await trigger(tester, _Action.switchMemory);
+    await waitOut(tester);
+    await tester.pump();
+    expect(editState().puttingBack, isFalse);
+    expect(find.text(progress), findsNothing);
+    expect(find.text(_putBack), findsOneWidget);
+    expect(tester.widget<FilledButton>(storeButton).onPressed, isNotNull);
+    recover();
+  });
+
+  dialogTest('QA-023 layout: footer and header keep their rects during the '
+      're-send', (tester) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    await flush(tester);
+    final keys = <Finder>[
+      find.byType(DialogFooter),
+      storeButton,
+      find.byKey(freeGridCanvasCardKey),
+      find.byKey(freeGridControlsCardKey),
+      find.byKey(const ValueKey('free-grid-undo')),
+      find.byKey(const ValueKey('free-grid-redo')),
+      find.byKey(const ValueKey('free-grid-reset-positions')),
+      find.byKey(const ValueKey('free-grid-paint')),
+      find.byKey(const ValueKey('free-grid-note')),
+      find.byKey(const ValueKey('free-grid-memory-tabs')),
+      find.byKey(const ValueKey('free-grid-reload')),
+      find.byKey(const ValueKey('geometry-mode-tiles')),
+    ];
+    List<Rect> rects() => [for (final f in keys) tester.getRect(f)];
+    final before = rects();
+    final hold = Completer<void>();
+    fake.holdBinary[_ip] = hold;
+    await trigger(tester, _Action.close);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text(progress), findsOneWidget);
+    expect(rects(), before);
+    await finishHeldDiscard(tester, hold);
   });
 
   // ------------------------------------------------------------- QA-021
