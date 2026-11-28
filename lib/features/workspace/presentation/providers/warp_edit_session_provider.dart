@@ -650,11 +650,14 @@ class WarpEditSession extends _$WarpEditSession
   }
 
   /// Stores [full], the table the editor built, into the current memory:
-  /// the first write of the session backs the memory up first.
+  /// the first write of the session backs the memory up first. [grid] is the
+  /// control grid [full] was built from: once the write went through it is
+  /// what the memory holds ([WarpSessionState.controlGrid]).
   Future<void> store(
     WarpTable full, {
     required int gridColumns,
     required int gridRows,
+    WarpControlGrid? grid,
   }) async {
     _requireWritable(allowReadOnly: false);
     _working = true;
@@ -667,6 +670,7 @@ class WarpEditSession extends _$WarpEditSession
         header: state.readHeader,
         now: DateTime.now().toUtc(),
         takeBackup: true,
+        writtenGrid: grid,
       );
     } finally {
       _working = false;
@@ -684,14 +688,25 @@ class WarpEditSession extends _$WarpEditSession
     _working = true;
     try {
       final current = state.table!;
+      final caps = state.caps!;
       await _write(
         _WriteKind.reset,
-        identityWarpTable(state.caps!.geometry, planes: current.planes.length),
+        identityWarpTable(caps.geometry, planes: current.planes.length),
         gridColumns: gridColumns,
         gridRows: gridRows,
         header: state.readHeader,
         now: DateTime.now().toUtc(),
         takeBackup: true,
+        // A memory with one plane is a flat grid now, whatever it was before:
+        // editable again. One with three planes stays out of the editor.
+        writtenGrid: current.planes.length == 1
+            ? WarpControlGrid.identity(
+                columns: gridColumns,
+                rows: gridRows,
+                panelWidth: caps.panelWidth,
+                panelHeight: caps.panelHeight,
+              )
+            : null,
       );
     } finally {
       _working = false;
@@ -755,6 +770,7 @@ class WarpEditSession extends _$WarpEditSession
     required Uint8List? header,
     required DateTime now,
     required bool takeBackup,
+    WarpControlGrid? writtenGrid,
   }) async {
     final run = _writeInner(
       kind,
@@ -764,6 +780,7 @@ class WarpEditSession extends _$WarpEditSession
       header: header,
       now: now,
       takeBackup: takeBackup,
+      writtenGrid: writtenGrid,
     );
     _activeWrite = run.then<void>((_) {}, onError: (Object _) {});
     try {
@@ -783,6 +800,7 @@ class WarpEditSession extends _$WarpEditSession
     required Uint8List? header,
     required DateTime now,
     required bool takeBackup,
+    WarpControlGrid? writtenGrid,
   }) async {
     final caps = state.caps!;
     final slot = state.slot;
@@ -928,6 +946,13 @@ class WarpEditSession extends _$WarpEditSession
     state = state.copyWith(
       phase: WarpSessionPhase.ready,
       table: table,
+      // What the memory holds now is the grid the table was built from: the
+      // stored shape has no detail the grid cannot describe, and it is the
+      // new "as last stored" the editor compares its edits with.
+      controlGrid: writtenGrid ?? state.controlGrid,
+      residual: writtenGrid != null ? 0.0 : state.residual,
+      undescribedDetail: writtenGrid != null ? false : state.undescribedDetail,
+      readOnlyReason: writtenGrid != null ? null : state.readOnlyReason,
       storedAt: warpResult.dateSaved ? now : state.storedAt,
       gridCounts: warpResult.gridCountsSaved
           ? (columns: gridColumns, rows: gridRows)
@@ -1076,6 +1101,47 @@ class WarpEditSession extends _$WarpEditSession
       _previewInFlight = false;
       _pumpPreview();
     }
+  }
+
+  /// Puts the memory as last read or stored ([WarpSessionState.table]) back
+  /// into the projector's RAM, at once: the edits the live preview showed go
+  /// away, nothing is stored (no Store, no SAVE). Waits for a write that runs
+  /// and for the preview in flight, drops the previews still waiting, and
+  /// waits for the projector like a close does. True when it went out; on a
+  /// failure [WarpSessionState.previewError] says so.
+  Future<bool> resendStored() async {
+    final write = _activeWrite;
+    if (write != null) await write;
+    // A preview still waiting would land after this and bring the edits back.
+    _previewTimer?.cancel();
+    _previewTimer = null;
+    _pendingPreview = null;
+    while (ref.mounted && _previewInFlight) {
+      await Future<void>.delayed(_claimStep);
+    }
+    if (!ref.mounted) return false;
+    final caps = state.caps;
+    final table = state.table;
+    if (caps == null || table == null) return false;
+    final link = _linkFor(_node);
+    if (!await _claim(_switchOffClaimTimeout)) {
+      _setPreviewError(_busyMessage);
+      return false;
+    }
+    String? error;
+    try {
+      await writeWarpPreview(link, caps: caps, full: table);
+    } on WarpProtocolException catch (e) {
+      error = e.message;
+    } on WarpTransportException catch (e) {
+      error = e.message;
+    } catch (e) {
+      error = '$e';
+    } finally {
+      _release();
+    }
+    _setPreviewError(error);
+    return error == null;
   }
 
   void _setPreviewError(String? error) {
