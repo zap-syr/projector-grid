@@ -29,6 +29,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/common/se
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_canvas_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_controls_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_painter.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
 
 import '../helpers/app_fonts.dart';
@@ -1125,6 +1126,51 @@ void main() {
     await g.up();
     await tester.pump();
     expect(editState().selection.points, {0});
+  });
+
+  dialogTest('store and undo keep their enabled look during a drag', (
+    tester,
+  ) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    await flush(tester);
+    expect(editState().unstored, isTrue);
+    final undoButton = find.byKey(const ValueKey('free-grid-undo'));
+    final redoButton = find.byKey(const ValueKey('free-grid-redo'));
+    VoidCallback? onPressed(Finder f) =>
+        tester.widget<FreeGridIconButton>(f).onPressed;
+    expect(tester.widget<FilledButton>(storeButton).onPressed, isNotNull);
+    expect(onPressed(undoButton), isNotNull);
+    final undoDepth = editState().history.undoStack.length;
+    final saves = fake.warpFor(_ip).saves.length;
+
+    final g = await tester.startGesture(
+      pointAt(tester, 4),
+      kind: PointerDeviceKind.mouse,
+    );
+    await g.moveBy(const Offset(30, 10));
+    await tester.pump();
+    expect(editState().dragging, isTrue);
+    // Nothing fades while the point moves.
+    expect(tester.widget<FilledButton>(storeButton).onPressed, isNotNull);
+    expect(onPressed(undoButton), isNotNull);
+
+    // A click on them mid-drag does nothing.
+    await tester.tap(storeButton, warnIfMissed: false);
+    await tester.tap(undoButton, warnIfMissed: false);
+    await tester.tap(redoButton, warnIfMissed: false);
+    await tester.pump();
+    expect(editState().dragging, isTrue);
+    expect(editState().history.undoStack.length, undoDepth);
+    expect(editState().unstored, isTrue);
+    expect(fake.warpFor(_ip).saves.length, saves);
+
+    await g.up();
+    await tester.pump();
+    expect(editState().dragging, isFalse);
+    expect(tester.widget<FilledButton>(storeButton).onPressed, isNotNull);
+    expect(onPressed(undoButton), isNotNull);
   });
 
   dialogTest(

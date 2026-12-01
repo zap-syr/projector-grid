@@ -701,7 +701,13 @@ void main() {
     await g.moveBy(const Offset(30, 0));
     await tester.pump();
     expect(editState().dragging, isTrue);
-    expect(tester.widget<FilledButton>(storeButton).onPressed, isNull);
+    // The button keeps its look (UI-R-29); the click does nothing.
+    expect(tester.widget<FilledButton>(storeButton).onPressed, isNotNull);
+    final saves = fake.warpFor(_ip).saves.length;
+    await tester.tap(storeButton, warnIfMissed: false);
+    await tester.pump();
+    expect(fake.warpFor(_ip).saves.length, saves);
+    expect(editState().dragging, isTrue);
     await g.up();
     await tester.pump();
     expect(tester.widget<FilledButton>(storeButton).onPressed, isNotNull);

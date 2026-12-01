@@ -291,13 +291,21 @@ class _Header extends StatelessWidget {
               key: const ValueKey('free-grid-undo'),
               icon: FreeGridIcons.undo,
               tooltip: 'Undo',
-              onPressed: editable && edit.canUndo ? notifier.undo : null,
+              // The history, not `edit.canUndo`: a drag must not flash the
+              // buttons. `undo` and `redo` ignore a click while it goes on.
+              // The history, not `edit.canUndo`: a drag must not flash the
+              // buttons. `undo` and `redo` ignore a click while it goes on.
+              onPressed: editable && edit.history.canUndo
+                  ? notifier.undo
+                  : null,
             ),
             FreeGridIconButton(
               key: const ValueKey('free-grid-redo'),
               icon: FreeGridIcons.redo,
               tooltip: 'Redo',
-              onPressed: editable && edit.canRedo ? notifier.redo : null,
+              onPressed: editable && edit.history.canRedo
+                  ? notifier.redo
+                  : null,
             ),
             separator,
             FreeGridIconButton(
