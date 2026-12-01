@@ -332,16 +332,31 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
   }
 
   /// Mirror the selection's offsets (and the handles with them) to the
-  /// partners across the grid's middle.
+  /// partners across the grid's middle. The partners join the selection (the
+  /// source points stay in it), so the next nudge moves both sides; still one
+  /// history step.
   void mirror({required bool horizontal}) {
     if (!_canEditSelection) return;
+    final grid = state.curveCurrent!;
+    final selection = freeGridWithMirrorPartners(
+      state.selection,
+      columns: grid.grid.columns,
+      rows: grid.grid.rows,
+      horizontal: horizontal,
+    );
     _commit(
       mirrorCurveGridOffsets(
-        state.curveCurrent!,
+        grid,
         state.selection.points,
         horizontal: horizontal,
       ),
+      selection: selection,
     );
+    // A mirror that changes nothing (the partners already match) adds no
+    // history step, but the partners still join the selection.
+    if (state.selection != selection) {
+      state = state.copyWith(selection: selection);
+    }
   }
 
   /// A value typed in a Selected points field, given to every selected point.

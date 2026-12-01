@@ -92,6 +92,26 @@ FreeGridSelection freeGridSelectArea(
   );
 }
 
+/// [selection] after a Mirror: the points it had, plus the partner of each
+/// across the grid's middle (the points the mirror wrote), so the next nudge
+/// moves both sides. A point on the axis is its own partner and adds nothing.
+FreeGridSelection freeGridWithMirrorPartners(
+  FreeGridSelection selection, {
+  required int columns,
+  required int rows,
+  required bool horizontal,
+}) {
+  final points = {...selection.points};
+  for (final p in selection.points) {
+    final column = p % columns;
+    final row = p ~/ columns;
+    final partnerColumn = horizontal ? columns - 1 - column : column;
+    final partnerRow = horizontal ? row : rows - 1 - row;
+    points.add(partnerRow * columns + partnerColumn);
+  }
+  return FreeGridSelection(points: points, last: selection.last);
+}
+
 /// The points of [grid] that lie inside [area] (panel px, edges included).
 Set<int> freeGridPointsInRect(WarpControlGrid grid, Rect area) => {
   for (var i = 0; i < grid.columns * grid.rows; i++)

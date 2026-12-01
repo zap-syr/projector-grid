@@ -198,6 +198,47 @@ void main() {
     expect(state().history.canUndo, isFalse);
   });
 
+  test('mirror adds the partners to the selection', () async {
+    await opened();
+    // Horizontal: the corner's partner is the other corner of its row.
+    edit().selectPoint(0);
+    edit().nudge(10, 0);
+    final steps = state().history.undoStack.length;
+    edit().mirror(horizontal: true);
+    expect(state().selection.points, {0, 2});
+    expect(state().selection.last, 0);
+    expect(state().history.undoStack.length, steps + 1);
+    expectOffset(state().current!, 2, -10, 0);
+
+    // The next nudge moves both sides together.
+    edit().nudge(0, 5);
+    expectOffset(state().current!, 0, 10, 5);
+    expectOffset(state().current!, 2, -10, 5);
+
+    // Vertical: the partner is in the last row.
+    edit().selectPoint(0);
+    edit().mirror(horizontal: false);
+    expect(state().selection.points, {0, 6});
+    expectOffset(state().current!, 6, 10, -5);
+
+    // A partner that is selected already stays one selected point.
+    edit().clickPoint(0, add: false);
+    edit().clickPoint(2, add: true);
+    edit().mirror(horizontal: true);
+    expect(state().selection.points, {0, 2});
+
+    // A point on the axis is its own partner and adds nothing.
+    edit().selectPoint(3);
+    edit().nudge(4, 0);
+    final before = state().history.undoStack.length;
+    edit().mirror(horizontal: false);
+    expect(state().selection.points, {3});
+    expect(state().history.undoStack.length, before);
+    edit().clickPoint(1, add: true);
+    edit().mirror(horizontal: false);
+    expect(state().selection.points, {3, 1, 7});
+  });
+
   test('discard goes back to the grid as read, and can be undone', () async {
     await opened();
     drag(4, 40, 0);
