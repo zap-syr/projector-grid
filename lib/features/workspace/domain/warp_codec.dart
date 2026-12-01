@@ -49,12 +49,16 @@ const int warpMaxChunk = 0x1000;
 /// Raised for an error the projector reported, or a reply that is not the
 /// one that was asked for.
 class WarpProtocolException implements Exception {
-  const WarpProtocolException(this.message, {this.code});
+  const WarpProtocolException(this.message, {this.code, this.frame});
 
   final String message;
 
   /// The code of an `FF xx` error frame, when there was one.
   final int? code;
+
+  /// The error frame as it was received, for the diagnostics report; null
+  /// when the error did not come as a frame.
+  final Uint8List? frame;
 
   @override
   String toString() => 'WarpProtocolException: $message';
@@ -432,6 +436,7 @@ Uint8List parseWarpBinaryReply(String line) {
     throw WarpProtocolException(
       'projector error 0x${code.toRadixString(16)} (${warpErrorMeaning(code)})',
       code: code,
+      frame: bytes,
     );
   }
   return bytes;

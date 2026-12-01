@@ -3,11 +3,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../../providers/warp_diagnostics_provider.dart';
+import '../custom_tooltip.dart';
 
 /// Height of the strip in every state.
 const double warpDiagnosticsNoticeHeight = 36;
 
-const String _noticeText = 'Free grid is not available for this model yet.';
+const String _noticeText = 'Free grid is not available for this model yet';
 const String _saveLabel = 'Save diagnostics...';
 const String _readingLabel = 'Reading';
 
@@ -47,13 +48,21 @@ class WarpDiagnosticsStrip extends StatelessWidget {
     final t = AppText.of(context);
     final failed = state is WarpDiagnosticsFailed;
     final reading = state is WarpDiagnosticsReading;
+    // While the save dialog waits for the operator nothing is read: the
+    // button is off with its own label, no spinner.
+    final choosing = state is WarpDiagnosticsChoosing;
+    // The reason stays; the result is added to it, so after a save the
+    // operator still sees why the tile is missing. No full stop, as the
+    // footers have none.
     final message = switch (state) {
-      WarpDiagnosticsSaved(:final fileName) => 'Diagnostics saved to $fileName',
+      WarpDiagnosticsSaved(:final fileName) =>
+        '$_noticeText, diagnostics saved to $fileName',
       WarpDiagnosticsFailed(:final message) =>
-        'Could not save diagnostics: $message',
+        '$_noticeText, could not save diagnostics: $message',
       _ => _noticeText,
     };
     final color = failed ? cs.error : t.secondary;
+    final textStyle = t.description.copyWith(color: color);
 
     return SizedBox(
       height: warpDiagnosticsNoticeHeight,
@@ -66,18 +75,47 @@ class WarpDiagnosticsStrip extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              message,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: t.description.copyWith(color: color),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final line = Text(
+                  message,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textStyle,
+                );
+                // Measured with the ambient style: the line is cut short
+                // only when it does not fit, and then the whole text is in
+                // a tooltip.
+                final painter = TextPainter(
+                  text: TextSpan(
+                    text: message,
+                    style: DefaultTextStyle.of(context).style.merge(textStyle),
+                  ),
+                  textDirection: Directionality.of(context),
+                  textScaler: MediaQuery.textScalerOf(context),
+                  maxLines: 1,
+                )..layout(maxWidth: constraints.maxWidth);
+                final cut = painter.didExceedMaxLines;
+                painter.dispose();
+                return cut
+                    ? CustomTooltip(
+                        message: message,
+                        placement: TooltipPlacement.top,
+                        maxWidth: 420,
+                        child: line,
+                      )
+                    : line;
+              },
             ),
           ),
           const SizedBox(width: 8),
           TextButton(
-            onPressed: reading ? null : onSave,
+            onPressed: reading || choosing ? null : onSave,
             style: TextButton.styleFrom(
               minimumSize: const Size(0, 32),
+              // No end padding: the label ends on the right edge of the
+              // mode tiles above and the cards below.
+              padding: const EdgeInsetsDirectional.only(start: 12),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               splashFactory: NoSplash.splashFactory,
             ),
