@@ -429,7 +429,7 @@ class _GridGroup extends ConsumerWidget {
     return _Group(
       header: const _GroupHeader(
         title: 'Grid',
-        caption: Text('Resizing keeps the shape'),
+        caption: Text('Resizing straightens curved edges'),
       ),
       rows: [
         _Row(

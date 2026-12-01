@@ -1007,7 +1007,7 @@ void main() {
       _seed(fake, WarpSlot.pc1, _gridTable(columns: 5, rows: 4));
       fake.warpFor(_ip).gridCounts[1] = '5:4';
       await openDialog(tester, mode: 3);
-      expect(find.text('Resizing keeps the shape'), findsOneWidget);
+      expect(find.text('Resizing straightens curved edges'), findsOneWidget);
       expect(find.text('5 x 4 points'), findsOneWidget);
       for (final label in ['1/2', '2x']) {
         expect(
