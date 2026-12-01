@@ -169,6 +169,67 @@ class _FreeGridIconButtonState extends State<FreeGridIconButton>
   }
 }
 
+/// A link inside a line of text (`Show the point`): the primary colour, an
+/// underline under the pointer or the keyboard focus, no ink.
+class FreeGridLink extends StatefulWidget {
+  const FreeGridLink({
+    super.key,
+    required this.label,
+    required this.style,
+    required this.onTap,
+  });
+
+  final String label;
+
+  /// The line's style; the link takes its colour and weight.
+  final TextStyle style;
+  final VoidCallback onTap;
+
+  @override
+  State<FreeGridLink> createState() => _FreeGridLinkState();
+}
+
+class _FreeGridLinkState extends State<FreeGridLink> {
+  bool _hover = false;
+  bool _focus = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return FocusableActionDetector(
+      mouseCursor: SystemMouseCursors.click,
+      onShowHoverHighlight: (v) => setState(() => _hover = v),
+      onShowFocusHighlight: (v) => setState(() => _focus = v),
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onTap();
+            return null;
+          },
+        ),
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: Semantics(
+          link: true,
+          child: Text(
+            widget.label,
+            style: widget.style.copyWith(
+              color: cs.primary,
+              fontWeight: FontWeight.w600,
+              decoration: _hover || _focus
+                  ? TextDecoration.underline
+                  : TextDecoration.none,
+              decorationColor: cs.primary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The body below the mode tiles in the Free grid: the canvas card, a 16 px
 /// gap and the controls card at a fixed 296 px. The canvas takes the rest of
 /// the width, up to 560 px.

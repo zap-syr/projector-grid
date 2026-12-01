@@ -220,6 +220,94 @@ Future<bool> confirmFreeGridReset(
   return result ?? false;
 }
 
+/// What a confirm about unstored edits is for.
+enum FreeGridDiscardAction { switchMemory, reload, leaveMode, closeDialog }
+
+/// Asks before edits that are not stored go away: a memory switch, leaving the
+/// Free grid, closing the dialog. True when the operator confirmed; the edits
+/// are then the caller's to discard. [targetLabel] is the memory a switch goes
+/// to (`PC-2`).
+Future<bool> confirmFreeGridDiscard(
+  BuildContext context, {
+  required FreeGridDiscardAction action,
+  required String slotLabel,
+  required String projector,
+  String? targetLabel,
+  String? modeLabel,
+}) async {
+  final discarded = ConfirmChange(
+    icon: Icons.undo,
+    lead: 'The changes to $slotLabel are discarded',
+    rest: action == FreeGridDiscardAction.leaveMode
+        ? ''
+        : ', the projector goes back to $slotLabel as last stored',
+  );
+  final (title, button, changes) = switch (action) {
+    FreeGridDiscardAction.switchMemory => (
+      'Switch to $targetLabel without storing?',
+      'Discard and switch',
+      [
+        discarded,
+        ConfirmChange(
+          icon: Icons.refresh,
+          lead: '$targetLabel is read',
+          rest: 'from the projector',
+        ),
+      ],
+    ),
+    FreeGridDiscardAction.reload => (
+      'Reload $slotLabel without storing?',
+      'Discard and reload',
+      [
+        discarded,
+        ConfirmChange(
+          icon: Icons.refresh,
+          lead: '$slotLabel is read',
+          rest: 'from the projector again',
+        ),
+      ],
+    ),
+    FreeGridDiscardAction.leaveMode => (
+      'Leave Free grid without storing?',
+      'Discard and leave',
+      [
+        discarded,
+        if (modeLabel != null)
+          ConfirmChange(
+            icon: Icons.tune,
+            lead: '$modeLabel is selected',
+            rest: 'on the projector',
+          ),
+      ],
+    ),
+    FreeGridDiscardAction.closeDialog => (
+      'Close without storing?',
+      'Discard and close',
+      [discarded],
+    ),
+  };
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (_) => ConfirmDialog<bool>(
+      icon: Icons.error_outline,
+      title: title,
+      subtitle: projector,
+      monoSubtitle: true,
+      destructive: true,
+      changes: changes,
+      actions: [
+        const ConfirmAction(label: 'Cancel', value: false),
+        ConfirmAction(
+          label: button,
+          value: true,
+          kind: ConfirmActionKind.destructive,
+        ),
+      ],
+    ),
+  );
+  return result ?? false;
+}
+
 /// Asks before the memory's backup is written back. True when confirmed.
 Future<bool> confirmFreeGridRestore(
   BuildContext context, {

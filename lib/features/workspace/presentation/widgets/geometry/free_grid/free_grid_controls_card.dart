@@ -1,11 +1,14 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../../core/theme/app_theme.dart';
+import '../../../../domain/free_grid_editing.dart';
 import '../../../../domain/free_grid_view.dart';
 import '../../../../domain/warp_codec.dart';
 import '../../../../domain/warp_control_grid.dart';
 import '../../../../domain/warp_session_state.dart';
+import '../../../providers/free_grid_edit_provider.dart';
 import '../../common/dialog_parts.dart';
 import '../../common/segmented_tabs.dart';
 import '../../common/skeleton.dart';
@@ -60,6 +63,9 @@ class FreeGridControlsCard extends StatelessWidget {
   const FreeGridControlsCard({
     super.key,
     this.locked = false,
+    required this.nodeId,
+    required this.compact,
+    required this.unstored,
     required this.session,
     required this.settings,
     required this.onSelectMemory,
@@ -73,6 +79,14 @@ class FreeGridControlsCard extends StatelessWidget {
     required this.onLivePreview,
   });
 
+  /// The projector whose edit state the Selected points group shows.
+  final String nodeId;
+
+  /// The canvas card is compact: the selection's count is in this card.
+  final bool compact;
+
+  /// The memory on screen has edits that are not stored: its tab has a dot.
+  final bool unstored;
   final WarpSessionState session;
   final FreeGridProjectorSettings settings;
   final ValueChanged<WarpSlot> onSelectMemory;
@@ -107,6 +121,7 @@ class FreeGridControlsCard extends StatelessWidget {
         : [
             _MemoryGroup(
               locked: locked,
+              unstored: unstored,
               session: session,
               onSelectMemory: onSelectMemory,
               onReload: onReload,
@@ -115,7 +130,12 @@ class FreeGridControlsCard extends StatelessWidget {
               onReset: onReset,
             ),
             _GridGroup(session: session),
-            _SelectedGroup(session: session),
+            _SelectedGroup(
+              nodeId: nodeId,
+              session: session,
+              compact: compact,
+              locked: locked,
+            ),
             _ProjectorGroup(
               locked: locked,
               session: session,
@@ -282,6 +302,7 @@ class _SkeletonGroup extends StatelessWidget {
 class _MemoryGroup extends StatelessWidget {
   const _MemoryGroup({
     required this.locked,
+    required this.unstored,
     required this.session,
     required this.onSelectMemory,
     required this.onReload,
@@ -291,6 +312,7 @@ class _MemoryGroup extends StatelessWidget {
   });
 
   final bool locked;
+  final bool unstored;
   final WarpSessionState session;
   final ValueChanged<WarpSlot> onSelectMemory;
   final VoidCallback onReload;
@@ -350,8 +372,8 @@ class _MemoryGroup extends StatelessWidget {
                     SegmentedTab<WarpSlot?>(
                       value: slot,
                       label: freeGridSlotLabel(slot),
-                      // Unstored edits set it; none can exist yet.
-                      marker: false,
+                      // Edits that are not stored are the shown memory's.
+                      marker: unstored && slot == session.slot,
                     ),
                 ],
               ),
@@ -442,63 +464,137 @@ class _TonalButton extends StatelessWidget {
 
 // ---------------------------------------------------------------- selected
 
-class _SelectedGroup extends StatelessWidget {
-  const _SelectedGroup({required this.session});
+class _SelectedGroup extends ConsumerWidget {
+  const _SelectedGroup({
+    required this.nodeId,
+    required this.session,
+    required this.compact,
+    required this.locked,
+  });
 
+  final String nodeId;
   final WarpSessionState session;
 
+  /// A compact canvas moves the count here.
+  final bool compact;
+  final bool locked;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final edit = ref.watch(freeGridEditProvider(nodeId));
+    final notifier = ref.read(freeGridEditProvider(nodeId).notifier);
+    final grid = edit.current;
+    final points = edit.selection.points;
+    // Fields work on a selection of a memory that can be edited, while
+    // nothing reads, writes or leaves. Otherwise they stay, empty or as they
+    // were, and out of reach.
+    final enabled =
+        grid != null && !session.busy && !locked && points.isNotEmpty;
+    FreeGridFieldValue valueOf(FreeGridField f) => grid == null
+        ? const FreeGridFieldValue.none()
+        : freeGridFieldValue(grid, points, f);
     return _Group(
-      header: const _GroupHeader(
+      header: _GroupHeader(
         title: 'Selected points',
-        caption: Text('none'),
+        caption: Text(
+          // A compact canvas has no pill: while a rubber band runs, the count
+          // of what it holds is here.
+          compact && edit.rubberCount != null
+              ? '${edit.rubberCount} in the area'
+              : grid == null
+              ? 'none'
+              : freeGridSelectionCaption(grid, points, compact: compact),
+        ),
       ),
       rows: [
-        _PositionRow(label: 'Position'),
-        _PositionRow(label: 'Offset'),
+        for (final (label, fx, fy) in [
+          ('Position', FreeGridField.positionX, FreeGridField.positionY),
+          ('Offset', FreeGridField.offsetX, FreeGridField.offsetY),
+        ])
+          _PositionRow(
+            label: label,
+            enabled: enabled,
+            x: valueOf(fx),
+            y: valueOf(fy),
+            onX: (v) => notifier.applyField(fx, v),
+            onY: (v) => notifier.applyField(fy, v),
+          ),
       ],
     );
   }
 }
 
-/// `Position X [ ] Y [ ]`: empty and dimmed with no selection.
+/// `Position X [ ] Y [ ]`: empty and dimmed with no selection, `Mixed` where
+/// the selected points differ.
 class _PositionRow extends StatelessWidget {
-  const _PositionRow({required this.label});
+  const _PositionRow({
+    required this.label,
+    required this.enabled,
+    required this.x,
+    required this.y,
+    required this.onX,
+    required this.onY,
+  });
 
   final String label;
+  final bool enabled;
+  final FreeGridFieldValue x;
+  final FreeGridFieldValue y;
+  final ValueChanged<int> onX;
+  final ValueChanged<int> onY;
+
+  Widget _field(
+    String key,
+    FreeGridFieldValue v,
+    ValueChanged<int> onChanged,
+  ) => CustomTooltip(
+    message: 'The points differ. A value typed here goes to all of them.',
+    placement: TooltipPlacement.top,
+    enabled: v.mixed,
+    child: SleekStepperInput(
+      key: ValueKey(key),
+      enabled: enabled,
+      initialValue: v.value == null ? '' : '${v.value}',
+      hintText: v.mixed ? 'Mixed' : null,
+      textAlign: TextAlign.end,
+      revertOnEscape: true,
+      min: -99999,
+      max: 99999,
+      // Text that is not a whole number comes back as the value shown
+      // (or nothing for Mixed): nothing to apply. So is the value shown
+      // itself: the field shows whole px, and focusing it must not move
+      // a point that sits between two.
+      onValueChanged: (text) {
+        final value = int.tryParse(text.trim());
+        if (value != null && value != v.value) onChanged(value);
+      },
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
-    return _Disabled(
-      child: _Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: t.body.copyWith(color: t.secondary),
+    final id = label.toLowerCase();
+    return Opacity(
+      opacity: enabled ? 1 : 0.38,
+      child: IgnorePointer(
+        ignoring: !enabled,
+        child: _Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.body.copyWith(color: t.secondary),
+              ),
             ),
-          ),
-          const _FieldLetter('X'),
-          SleekStepperInput(
-            enabled: false,
-            initialValue: '',
-            min: -99999,
-            max: 99999,
-            onValueChanged: (_) {},
-          ),
-          const _FieldLetter('Y'),
-          SleekStepperInput(
-            enabled: false,
-            initialValue: '',
-            min: -99999,
-            max: 99999,
-            onValueChanged: (_) {},
-          ),
-        ],
+            const _FieldLetter('X'),
+            _field('free-grid-field-$id-x', x, onX),
+            const _FieldLetter('Y'),
+            _field('free-grid-field-$id-y', y, onY),
+          ],
+        ),
       ),
     );
   }

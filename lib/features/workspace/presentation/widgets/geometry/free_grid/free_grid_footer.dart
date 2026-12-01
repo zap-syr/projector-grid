@@ -1,8 +1,12 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../../core/theme/app_theme.dart';
+import '../../../../domain/free_grid_edit_state.dart';
+import '../../../../domain/free_grid_editing.dart';
 import '../../../../domain/free_grid_view.dart';
 import '../../../../domain/warp_session_state.dart';
+import '../../../providers/free_grid_edit_provider.dart';
 import '../../common/dialog_parts.dart';
 import '../../custom_tooltip.dart';
 import 'free_grid_canvas_card.dart';
@@ -11,18 +15,28 @@ import 'free_grid_parts.dart';
 /// The footer of the dialog in the Free grid: what is going on, and the one
 /// filled button, `Store to PC-n`. The footer keeps the height every mode
 /// has.
-class FreeGridFooter extends StatelessWidget {
+class FreeGridFooter extends ConsumerWidget {
   const FreeGridFooter({
     super.key,
+    required this.nodeId,
     required this.session,
     required this.compact,
+    required this.onStore,
+    this.locked = false,
   });
 
+  final String nodeId;
   final WarpSessionState session;
 
   /// The canvas card is compact: it has no note line, so a warning that
   /// applies is the footer's message.
   final bool compact;
+
+  /// Stores the edited grid into the memory.
+  final VoidCallback onStore;
+
+  /// The dialog is leaving the mode: nothing can be stored.
+  final bool locked;
 
   static const double storeMinWidth = 150;
 
@@ -33,17 +47,46 @@ class FreeGridFooter extends StatelessWidget {
       session.phase == WarpSessionPhase.loading;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final label = freeGridSlotLabel(session.slot);
+    final edit = ref.watch(freeGridEditProvider(nodeId));
+    final canStore =
+        edit.unstored &&
+        !edit.dragging &&
+        !edit.puttingBack &&
+        !session.busy &&
+        !session.readOnly &&
+        session.table != null &&
+        !locked;
     return DialogFooter(
-      message: _message(context, label),
-      actions: [_StoreButton(label: label, storing: _storing)],
+      message: _message(context, ref, label, edit),
+      actions: [
+        _StoreButton(
+          label: label,
+          storing: _storing,
+          onPressed: canStore ? onStore : null,
+        ),
+      ],
     );
   }
 
-  Widget _message(BuildContext context, String label) {
+  Widget _message(
+    BuildContext context,
+    WidgetRef ref,
+    String label,
+    FreeGridEditState edit,
+  ) {
     final t = AppText.of(context);
     final cs = Theme.of(context).colorScheme;
+    // The projector is waited for, up to many seconds: the dialog says what
+    // it is doing, and an old error line has no place beside it.
+    if (edit.puttingBack) {
+      return _Line(
+        key: const ValueKey('free-grid-footer-putting-back'),
+        leading: const _Spinner(14),
+        text: 'Putting $label back on the projector',
+      );
+    }
     final failure = session.failureMessage;
     // A write that failed leaves the memory on screen: say what happened, in
     // the error colour, where the operator is looking. One line that ends
@@ -72,6 +115,7 @@ class FreeGridFooter extends StatelessWidget {
       return _Line(
         leading: Icon(FreeGridIcons.error, size: 16, color: cs.error),
         text: overlayError,
+        tooltip: session.previewErrorDetail,
         style: t.description.copyWith(color: cs.error),
       );
     }
@@ -106,15 +150,52 @@ class FreeGridFooter extends StatelessWidget {
     }
     // A compact canvas has no note line: what it would warn about goes here,
     // with the whole text in a tooltip.
-    final note = freeGridNote(session);
+    final note = freeGridNoteWithEdits(
+      session,
+      edit.current,
+      unstored: edit.unstored,
+    );
     if (compact && note.isWarning) {
       final text = freeGridWarningText(note, session);
+      final grid = edit.current;
+      final corner = note.kind == FreeGridNoteKind.folded && grid != null
+          ? freeGridFoldedCorner(grid)
+          : null;
+      final style = t.description.copyWith(color: t.primary);
       return _Line(
         key: const ValueKey('free-grid-footer-warning'),
         leading: Icon(FreeGridIcons.warning, size: 16, color: warning),
         text: text,
         tooltip: text,
-        style: t.description.copyWith(color: t.primary),
+        style: style,
+        // The text gives way to the link: it is always whole.
+        trailing: corner != null && !session.busy
+            ? FreeGridLink(
+                key: const ValueKey('free-grid-show-point'),
+                label: 'Show the point',
+                style: style,
+                onTap: () => ref
+                    .read(freeGridEditProvider(nodeId).notifier)
+                    .showPoint(corner),
+              )
+            : null,
+      );
+    }
+    // Edits that exist only on the projector's live picture: said where the
+    // operator looks, after anything that needs attention more.
+    if (edit.unstored) {
+      return _Line(
+        key: const ValueKey('free-grid-footer-unstored'),
+        leading: Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: warning, shape: BoxShape.circle),
+        ),
+        text: edit.livePreview
+            ? '$label has changes that are not stored. The projector shows '
+                  'them live.'
+            : '$label has changes that are not stored. Live preview is off.',
+        style: t.description,
       );
     }
     return _Line(
@@ -131,11 +212,15 @@ class _Line extends StatelessWidget {
     required this.text,
     this.style,
     this.tooltip,
+    this.trailing,
   });
 
   final Widget leading;
   final String text;
   final TextStyle? style;
+
+  /// After the text, which gives way to it (a link).
+  final Widget? trailing;
 
   /// The whole text or the reason behind it, for a line that is cut short.
   final String? tooltip;
@@ -164,6 +249,7 @@ class _Line extends StatelessWidget {
                   child: line,
                 ),
         ),
+        if (trailing != null) ...[const SizedBox(width: 8), trailing!],
       ],
     );
   }
@@ -183,10 +269,17 @@ class _Spinner extends StatelessWidget {
 }
 
 class _StoreButton extends StatelessWidget {
-  const _StoreButton({required this.label, required this.storing});
+  const _StoreButton({
+    required this.label,
+    required this.storing,
+    required this.onPressed,
+  });
 
   final String label;
   final bool storing;
+
+  /// Null while there is nothing to store or it cannot be stored now.
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -196,7 +289,7 @@ class _StoreButton extends StatelessWidget {
       key: const ValueKey('free-grid-store'),
       // Nothing can be stored until something is edited. While a write runs
       // the button stays filled, and a click on it does nothing.
-      onPressed: storing ? () {} : null,
+      onPressed: storing ? () {} : onPressed,
       // The height every footer button has, so the footer keeps its 56 px.
       style: FilledButton.styleFrom(
         minimumSize: const Size(FreeGridFooter.storeMinWidth, 32),

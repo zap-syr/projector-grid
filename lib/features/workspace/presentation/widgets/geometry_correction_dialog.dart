@@ -8,6 +8,7 @@ import '../../domain/geometry_values.dart';
 import '../../domain/projector_node.dart';
 import '../../domain/warp_model_caps.dart';
 import '../../domain/warp_session_state.dart';
+import '../providers/free_grid_edit_provider.dart';
 import '../providers/protocol_service_provider.dart';
 import '../providers/warp_edit_session_provider.dart';
 import 'command_failure_notice.dart';
@@ -19,6 +20,7 @@ import 'geometry/corner_controls.dart';
 import 'geometry/curved_controls.dart';
 import 'geometry/free_grid/free_grid_editor.dart';
 import 'geometry/free_grid/free_grid_footer.dart';
+import 'geometry/free_grid/free_grid_memory_menu.dart';
 import 'geometry/free_grid/free_grid_parts.dart';
 import 'geometry/geometry_loading.dart';
 import 'geometry/geometry_mode_tiles.dart';
@@ -134,6 +136,24 @@ class _GeometryCorrectionDialogState
     _corners.dispose();
     _canvasFocus.dispose();
     super.dispose();
+  }
+
+  bool _askingToClose = false;
+
+  /// Close, Esc or a click outside with edits that are not stored: asks, and
+  /// when confirmed puts the stored table back on the projector and closes.
+  Future<void> _closeWithUnstored() async {
+    if (_askingToClose) return;
+    _askingToClose = true;
+    try {
+      final editor = _editorKey.currentState;
+      final ok =
+          editor == null ||
+          await editor.confirmDiscard(FreeGridDiscardAction.closeDialog);
+      if (ok && mounted) Navigator.of(context).pop();
+    } finally {
+      _askingToClose = false;
+    }
   }
 
   /// Derived rather than a flag, so a load finishing for a mode the user
@@ -265,22 +285,45 @@ class _GeometryCorrectionDialogState
     if (m.isFreeGrid) return _selectFreeGrid();
     if (m == _mode || _leavingFreeGrid) return;
     if (_mode.isFreeGrid) {
+      // The stored table is being put back: one discard action at a time.
+      if (_container.read(freeGridEditProvider(widget.node.id)).puttingBack) {
+        return;
+      }
       // Not while the session reads or writes: its own GMMI0 could land
       // after this one and leave the projector in a memory.
       if (_container.read(warpEditSessionProvider(widget.node.id)).busy) {
         return;
       }
+      // Edits that were never stored are asked about first: leaving drops
+      // them.
+      final editor = _editorKey.currentState;
+      if (editor != null &&
+          !await editor.askToDiscard(
+            FreeGridDiscardAction.leaveMode,
+            modeLabel: m.label,
+          )) {
+        return;
+      }
+      if (!mounted) return;
       // The grid overlay and the cursor go off before the mode changes, so
       // the projector is not left showing them over another correction.
       // The editor is locked meanwhile: nothing in it may start a read or a
-      // write whose GMMI0 could land after the mode change.
+      // write whose GMMI0 could land after the mode change. The table as
+      // stored goes back on the projector first, when edits are dropped.
       setState(() => _leavingFreeGrid = true);
+      var stays = false;
       try {
-        await _editorKey.currentState?.turnOffProjectorOverlays();
+        // The stored table could not be put back: the projector may still
+        // show the edits, so the mode stays and the edits are kept (the
+        // footer says why).
+        stays = !(await _editorKey.currentState?.discardAndResend() ?? true);
+        if (!stays) {
+          await _editorKey.currentState?.turnOffProjectorOverlays();
+        }
       } finally {
         if (mounted) setState(() => _leavingFreeGrid = false);
       }
-      if (!mounted) return;
+      if (!mounted || stays) return;
     }
     final wasOff = _mode == GeometryMode.off;
     // The selection and the layout switch at once; the round trips below
@@ -382,8 +425,24 @@ class _GeometryCorrectionDialogState
     // dialog stays (Esc, a click outside and the close button all ask the
     // route to pop, which is refused) until the write has ended.
     final writing = session?.phase == WarpSessionPhase.storing;
+    // Edits that are not stored are asked about before the dialog goes.
+    final unstored =
+        freeGrid &&
+        ref.watch(
+          freeGridEditProvider(widget.node.id).select((e) => e.unstored),
+        );
+    // The stored table is being put back on the projector: like a write, it
+    // is not left unseen.
+    final puttingBack =
+        freeGrid &&
+        ref.watch(
+          freeGridEditProvider(widget.node.id).select((e) => e.puttingBack),
+        );
     return PopScope(
-      canPop: !writing,
+      canPop: !writing && !unstored && !puttingBack,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !writing && !puttingBack) _closeWithUnstored();
+      },
       child: Dialog(
         clipBehavior: Clip.antiAlias,
         // A cap the dialog fills: one size in every mode and while loading;
@@ -423,7 +482,8 @@ class _GeometryCorrectionDialogState
                               // race the session's.
                               othersEnabled:
                                   !((session?.busy ?? false) ||
-                                      _leavingFreeGrid),
+                                      _leavingFreeGrid ||
+                                      puttingBack),
                             ),
                             if (_diagnosticsShown) ...[
                               // The strip of a model whose free grid format
@@ -443,8 +503,11 @@ class _GeometryCorrectionDialogState
                     ),
                     if (session != null)
                       FreeGridFooter(
+                        nodeId: widget.node.id,
                         session: session,
                         compact: FreeGridSplit.isCompact(constraints.maxWidth),
+                        onStore: () => _editorKey.currentState?.store(),
+                        locked: _leavingFreeGrid,
                       )
                     else
                       DialogFooter(

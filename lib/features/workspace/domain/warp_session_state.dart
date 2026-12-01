@@ -85,6 +85,7 @@ class WarpSessionState {
     this.backupOfUnstored = false,
     this.lastStoreIncomplete = false,
     this.previewError,
+    this.previewErrorDetail,
     this.failureMessage,
     this.failureDetail,
     this.progressDone = 0,
@@ -157,6 +158,10 @@ class WarpSessionState {
   /// that works. It never changes [phase].
   final String? previewError;
 
+  /// The reason behind [previewError] as the projector or the protocol gave
+  /// it, for a tooltip; null when there is none to give.
+  final String? previewErrorDetail;
+
   /// What went wrong, in words for the operator, while [phase] is
   /// [WarpSessionPhase.failed]. It ends with what to do.
   final String? failureMessage;
@@ -198,6 +203,7 @@ class WarpSessionState {
     bool? backupOfUnstored,
     bool? lastStoreIncomplete,
     Object? previewError = _keep,
+    Object? previewErrorDetail = _keep,
     Object? failureMessage = _keep,
     Object? failureDetail = _keep,
     int? progressDone,
@@ -238,6 +244,9 @@ class WarpSessionState {
     previewError: identical(previewError, _keep)
         ? this.previewError
         : previewError as String?,
+    previewErrorDetail: identical(previewErrorDetail, _keep)
+        ? this.previewErrorDetail
+        : previewErrorDetail as String?,
     failureMessage: identical(failureMessage, _keep)
         ? this.failureMessage
         : failureMessage as String?,

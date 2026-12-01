@@ -1,10 +1,14 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../../core/theme/app_theme.dart';
+import '../../../../domain/free_grid_edit_state.dart';
+import '../../../../domain/free_grid_editing.dart';
 import '../../../../domain/free_grid_view.dart';
 import '../../../../domain/geometry_modes.dart';
 import '../../../../domain/warp_codec.dart';
 import '../../../../domain/warp_session_state.dart';
+import '../../../providers/free_grid_edit_provider.dart';
 import '../../common/canvas_card.dart';
 import '../../common/controls_card.dart';
 import '../../common/dashed_border.dart';
@@ -27,16 +31,20 @@ String freeGridSlotLabel(WarpSlot slot) => GeometryMode.forWarpSlot(slot).label;
 /// canvas (or what stands in for it while a memory is read, fails to read or
 /// is written), and a footer with the legend and one note line.
 ///
-/// The actions are placed and disabled; selection, dragging and the actions
-/// themselves come later.
-class FreeGridCanvasCard extends StatefulWidget {
+/// Undo, Redo and Reset positions work; Bezier and the two mirrors are placed
+/// and disabled.
+class FreeGridCanvasCard extends ConsumerStatefulWidget {
   const FreeGridCanvasCard({
     super.key,
+    required this.nodeId,
     required this.session,
     required this.compact,
     required this.onRetry,
     this.locked = false,
   });
+
+  /// The projector whose edit state ([freeGridEditProvider]) the card shows.
+  final String nodeId;
 
   /// The dialog is leaving the mode: the card looks as it is and does
   /// nothing.
@@ -51,10 +59,10 @@ class FreeGridCanvasCard extends StatefulWidget {
   final VoidCallback onRetry;
 
   @override
-  State<FreeGridCanvasCard> createState() => _FreeGridCanvasCardState();
+  ConsumerState<FreeGridCanvasCard> createState() => _FreeGridCanvasCardState();
 }
 
-class _FreeGridCanvasCardState extends State<FreeGridCanvasCard> {
+class _FreeGridCanvasCardState extends ConsumerState<FreeGridCanvasCard> {
   final _focus = FocusNode(debugLabel: 'free grid canvas');
 
   /// Whether the movable range frame shows on the canvas, set by the canvas
@@ -79,14 +87,35 @@ class _FreeGridCanvasCardState extends State<FreeGridCanvasCard> {
       _s.phase == WarpSessionPhase.detecting ||
       _s.phase == WarpSessionPhase.loading;
 
+  /// Points can be selected and moved: a memory with a control grid is shown
+  /// and nothing reads, writes or leaves.
+  bool get _editable =>
+      _showsDrawing &&
+      !widget.locked &&
+      !_s.busy &&
+      !_s.readOnly &&
+      ref.read(freeGridEditProvider(widget.nodeId)).hasGrid;
+
+  /// "Show the point" of the folded-cells note.
+  void _showFoldedPoint() {
+    final grid = ref.read(freeGridEditProvider(widget.nodeId)).current;
+    if (grid == null) return;
+    final corner = freeGridFoldedCorner(grid);
+    if (corner == null) return;
+    ref.read(freeGridEditProvider(widget.nodeId).notifier).showPoint(corner);
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final edit = ref.watch(freeGridEditProvider(widget.nodeId));
+    final notifier = ref.read(freeGridEditProvider(widget.nodeId).notifier);
     final divider = Divider(
       height: 1,
       thickness: 1,
       color: cs.outlineVariant.withValues(alpha: 0.6),
     );
+    final editable = _editable;
     return DialogCard(
       key: freeGridCanvasCardKey,
       child: Column(
@@ -96,21 +125,26 @@ class _FreeGridCanvasCardState extends State<FreeGridCanvasCard> {
             session: _s,
             compact: widget.compact,
             active: _showsDrawing && !widget.locked,
+            edit: edit,
+            editable: editable,
+            notifier: notifier,
           ),
           divider,
-          Expanded(child: _body(context)),
+          Expanded(child: _body(context, editable)),
           divider,
           _Footer(
             session: _s,
             compact: widget.compact,
             rangeVisible: _rangeVisible,
+            edit: edit,
+            onShowPoint: editable ? _showFoldedPoint : null,
           ),
         ],
       ),
     );
   }
 
-  Widget _body(BuildContext context) {
+  Widget _body(BuildContext context, bool editable) {
     final label = freeGridSlotLabel(_s.slot);
     if (_reading) {
       return GeometryLoadingView(
@@ -138,9 +172,11 @@ class _FreeGridCanvasCardState extends State<FreeGridCanvasCard> {
       children: [
         Positioned.fill(
           child: FreeGridCanvas(
+            nodeId: widget.nodeId,
             session: _s,
             compact: widget.compact,
             enabled: !storing && !widget.locked,
+            editable: editable,
             focusNode: _focus,
             onRangeFrameVisible: (visible) => _rangeVisible.value = visible,
             clusterTrailing: widget.compact
@@ -165,6 +201,9 @@ class _Header extends StatelessWidget {
     required this.session,
     required this.compact,
     required this.active,
+    required this.edit,
+    required this.editable,
+    required this.notifier,
   });
 
   final WarpSessionState session;
@@ -172,14 +211,31 @@ class _Header extends StatelessWidget {
 
   /// A memory is shown and no transfer runs.
   final bool active;
+  final FreeGridEditState edit;
+
+  /// Points can be selected and edited.
+  final bool editable;
+  final FreeGridEdit notifier;
 
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
     final cs = Theme.of(context).colorScheme;
     final counts = session.gridCounts;
+    final selected = edit.selection.length;
+    final rubber = edit.rubberCount;
+    // The count of the selection, or of the rubber band that runs, takes the
+    // pill's place with the primary colour.
+    final String? stateful = !editable || compact
+        ? null
+        : rubber != null
+        ? '$rubber in the area'
+        : selected > 0
+        ? '$selected selected'
+        : null;
     final String? pill = switch (session.phase) {
       _ when compact => null,
+      _ when stateful != null => stateful,
       WarpSessionPhase.storing => 'Storing',
       // A read-only memory has no control grid to count.
       _ when session.table != null && !session.busy && !session.readOnly =>
@@ -192,8 +248,8 @@ class _Header extends StatelessWidget {
       margin: const EdgeInsets.symmetric(horizontal: 4),
       color: cs.outlineVariant,
     );
-    // Placed for the actions that come with selection and editing; none can
-    // run yet.
+    // Bezier and the mirrors are placed for what comes next; they cannot run
+    // yet.
     return SizedBox(
       height: compact ? 40 : CanvasCard.headerHeight,
       child: Padding(
@@ -213,22 +269,22 @@ class _Header extends StatelessWidget {
                   ),
                   if (pill != null) ...[
                     const SizedBox(width: 10),
-                    Flexible(child: CardPill(pill)),
+                    Flexible(child: CardPill(pill, selected: stateful != null)),
                   ],
                 ],
               ),
             ),
-            const FreeGridIconButton(
-              key: ValueKey('free-grid-undo'),
+            FreeGridIconButton(
+              key: const ValueKey('free-grid-undo'),
               icon: FreeGridIcons.undo,
               tooltip: 'Undo',
-              onPressed: null,
+              onPressed: editable && edit.canUndo ? notifier.undo : null,
             ),
-            const FreeGridIconButton(
-              key: ValueKey('free-grid-redo'),
+            FreeGridIconButton(
+              key: const ValueKey('free-grid-redo'),
               icon: FreeGridIcons.redo,
               tooltip: 'Redo',
-              onPressed: null,
+              onPressed: editable && edit.canRedo ? notifier.redo : null,
             ),
             separator,
             const FreeGridIconButton(
@@ -237,11 +293,13 @@ class _Header extends StatelessWidget {
               tooltip: 'Bezier on selection (B)',
               onPressed: null,
             ),
-            const FreeGridIconButton(
-              key: ValueKey('free-grid-reset-positions'),
+            FreeGridIconButton(
+              key: const ValueKey('free-grid-reset-positions'),
               icon: FreeGridIcons.resetPositions,
               tooltip: 'Reset positions (R)',
-              onPressed: null,
+              onPressed: editable && edit.selection.isNotEmpty
+                  ? notifier.resetSelected
+                  : null,
             ),
             const FreeGridIconButton(
               key: ValueKey('free-grid-mirror-horizontally'),
@@ -415,11 +473,17 @@ class _Footer extends StatelessWidget {
     required this.session,
     required this.compact,
     required this.rangeVisible,
+    required this.edit,
+    required this.onShowPoint,
   });
 
   final WarpSessionState session;
   final bool compact;
   final ValueNotifier<bool> rangeVisible;
+  final FreeGridEditState edit;
+
+  /// The folded-cells note's link; null while nothing can be selected.
+  final VoidCallback? onShowPoint;
 
   @override
   Widget build(BuildContext context) {
@@ -438,7 +502,8 @@ class _Footer extends StatelessWidget {
               showGrid: !session.readOnly,
             ),
           ),
-          if (!compact) _NoteLine(session: session),
+          if (!compact)
+            _NoteLine(session: session, edit: edit, onShowPoint: onShowPoint),
         ],
       ),
     );
@@ -497,17 +562,34 @@ class _Legend extends StatelessWidget {
   }
 }
 
+enum _Gesture { moving, rubber }
+
 /// The one note line under the legend. Its height holds two lines in every
 /// state, so a longer warning never moves the drawing above it.
 class _NoteLine extends StatelessWidget {
-  const _NoteLine({required this.session});
+  const _NoteLine({
+    required this.session,
+    required this.edit,
+    required this.onShowPoint,
+  });
 
   final WarpSessionState session;
+  final FreeGridEditState edit;
+  final VoidCallback? onShowPoint;
 
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
-    final note = freeGridNote(session);
+    // What the pointer is doing speaks first, even over a warning: the line
+    // keeps its place and its two-line height.
+    final gesture = edit.dragging
+        ? _Gesture.moving
+        : edit.rubberCount != null
+        ? _Gesture.rubber
+        : null;
+    final note = gesture != null
+        ? const FreeGridNote(FreeGridNoteKind.hint)
+        : freeGridNoteWithEdits(session, edit.current, unstored: edit.unstored);
     final warning = AppStatusColors.of(context).warning;
     final style = t.description.copyWith(
       color: note.isWarning ? t.primary : t.secondary,
@@ -541,7 +623,9 @@ class _NoteLine extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(
               child: Text.rich(
-                _span(context, note, style),
+                gesture == null
+                    ? _span(context, note, style)
+                    : _gestureSpan(gesture),
                 key: const ValueKey('free-grid-note'),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -554,22 +638,66 @@ class _NoteLine extends StatelessWidget {
     );
   }
 
+  static InlineSpan _cap(String key) => WidgetSpan(
+    alignment: PlaceholderAlignment.middle,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 1),
+      child: KeyCap(key, small: true),
+    ),
+  );
+
+  /// The line while the pointer drags points or draws a rubber band.
+  InlineSpan _gestureSpan(_Gesture gesture) {
+    switch (gesture) {
+      case _Gesture.moving:
+        return TextSpan(
+          children: [
+            TextSpan(text: '${freeGridMovingNote(edit.selection.length)} '),
+            _cap('Esc'),
+            const TextSpan(text: ' cancels.'),
+          ],
+        );
+      case _Gesture.rubber:
+        final count = edit.rubberCount ?? 0;
+        return TextSpan(
+          children: [
+            TextSpan(text: '${freeGridRubberNote(count)} '),
+            _cap('Shift'),
+            const TextSpan(text: ' or '),
+            _cap(freeGridModifierName),
+            TextSpan(text: freeGridRubberNoteTail(count)),
+          ],
+        );
+    }
+  }
+
   InlineSpan _span(BuildContext context, FreeGridNote note, TextStyle style) {
     final s = session;
     final label = freeGridSlotLabel(s.slot);
-    InlineSpan cap(String key) => WidgetSpan(
-      alignment: PlaceholderAlignment.middle,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 1),
-        child: KeyCap(key, small: true),
-      ),
-    );
+    final cap = _cap;
     return switch (note.kind) {
+      FreeGridNoteKind.folded => TextSpan(
+        children: [
+          TextSpan(text: '${freeGridWarningText(note, s)} '),
+          if (onShowPoint != null)
+            WidgetSpan(
+              alignment: PlaceholderAlignment.baseline,
+              baseline: TextBaseline.alphabetic,
+              child: FreeGridLink(
+                key: const ValueKey('free-grid-show-point'),
+                label: 'Show the point',
+                style: style,
+                onTap: onShowPoint!,
+              ),
+            ),
+        ],
+      ),
       FreeGridNoteKind.readOnlyFit ||
       FreeGridNoteKind.readOnlyPlanes ||
       FreeGridNoteKind.undescribed ||
-      FreeGridNoteKind.belowLegacyLimit ||
-      FreeGridNoteKind.folded => TextSpan(text: freeGridWarningText(note, s)),
+      FreeGridNoteKind.belowLegacyLimit => TextSpan(
+        text: freeGridWarningText(note, s),
+      ),
       FreeGridNoteKind.notRead => TextSpan(
         text: 'There is nothing to edit until $label has been read.',
       ),

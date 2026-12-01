@@ -1,0 +1,420 @@
+import 'dart:math' as math;
+import 'dart:ui';
+
+import 'free_grid_view.dart';
+import 'warp_control_grid.dart';
+
+// The pure rules of editing the Free grid's control points: which points are
+// selected, what a click, a rubber band and Tab do to the selection, what the
+// Selected points fields show and apply, and the undo history. The editor's
+// state (`free_grid_edit_provider.dart`) and the widgets call these; none of
+// them touches state, so each is tested on its own.
+
+/// The selected control points (row-major indexes) and the one clicked last.
+///
+/// Treat it as immutable: every function returns a new one.
+class FreeGridSelection {
+  const FreeGridSelection({this.points = const {}, this.last});
+
+  static const FreeGridSelection empty = FreeGridSelection();
+
+  final Set<int> points;
+
+  /// The point clicked (or reached with Tab) last. It is in [points] or null.
+  final int? last;
+
+  bool get isEmpty => points.isEmpty;
+  bool get isNotEmpty => points.isNotEmpty;
+  int get length => points.length;
+
+  bool contains(int index) => points.contains(index);
+
+  /// The point the cursor on the projector follows, and the one Tab steps
+  /// from: the last clicked, else (after a rubber band) the first of the
+  /// selection. Null with no selection.
+  int? get anchor {
+    if (points.isEmpty) return null;
+    final l = last;
+    return l != null && points.contains(l) ? l : points.reduce(math.min);
+  }
+
+  /// The same selection with the points that no longer exist on a grid of
+  /// [count] points dropped.
+  FreeGridSelection within(int count) {
+    if (points.every((i) => i < count)) return this;
+    final kept = {
+      for (final i in points)
+        if (i < count) i,
+    };
+    return FreeGridSelection(
+      points: kept,
+      last: last != null && kept.contains(last) ? last : null,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is FreeGridSelection &&
+      other.last == last &&
+      other.points.length == points.length &&
+      other.points.containsAll(points);
+
+  @override
+  int get hashCode => Object.hash(last, Object.hashAllUnordered(points));
+}
+
+/// A click on point [index]: it becomes the whole selection. With [add]
+/// (Shift or Ctrl) it only joins the selection; a point that is in it already
+/// is left alone, there is no toggling off.
+FreeGridSelection freeGridClickPoint(
+  FreeGridSelection selection,
+  int index, {
+  required bool add,
+}) {
+  if (!add) return FreeGridSelection(points: {index}, last: index);
+  if (selection.contains(index)) return selection;
+  return FreeGridSelection(points: {...selection.points, index}, last: index);
+}
+
+/// The end of a rubber band that caught [hit]: it replaces the selection, or
+/// with [add] joins it.
+FreeGridSelection freeGridSelectArea(
+  FreeGridSelection selection,
+  Set<int> hit, {
+  required bool add,
+}) {
+  if (!add) return FreeGridSelection(points: hit);
+  if (hit.isEmpty) return selection;
+  return FreeGridSelection(
+    points: {...selection.points, ...hit},
+    last: selection.last,
+  );
+}
+
+/// The points of [grid] that lie inside [area] (panel px, edges included).
+Set<int> freeGridPointsInRect(WarpControlGrid grid, Rect area) => {
+  for (var i = 0; i < grid.columns * grid.rows; i++)
+    if (grid.xAt(i) >= area.left &&
+        grid.xAt(i) <= area.right &&
+        grid.yAt(i) >= area.top &&
+        grid.yAt(i) <= area.bottom)
+      i,
+};
+
+/// Where Tab goes: the point after the selection's anchor in reading order
+/// (along the row, then the next row), or with [reverse] the point before it.
+/// It wraps from the last point to the first and back. Null with no
+/// selection: Tab then leaves the canvas.
+int? freeGridTabTarget(
+  WarpControlGrid grid,
+  FreeGridSelection selection, {
+  required bool reverse,
+}) {
+  final from = selection.anchor;
+  if (from == null) return null;
+  final count = grid.columns * grid.rows;
+  return reverse ? (from - 1 + count) % count : (from + 1) % count;
+}
+
+/// The control point under [screen], if one is within [radius] of it (the
+/// drawn radius plus a little, so a small dot is not hard to catch); the
+/// nearest when several are.
+int? freeGridHitPoint(
+  WarpControlGrid grid,
+  FreeGridView view,
+  Offset screen, {
+  required double radius,
+}) {
+  final reach = math.max(radius + 5, 8.0);
+  int? best;
+  var bestDistance = reach * reach;
+  for (var i = 0; i < grid.columns * grid.rows; i++) {
+    final p = view.toScreen(Offset(grid.xAt(i), grid.yAt(i)));
+    final d = (p - screen).distanceSquared;
+    if (d <= bestDistance) {
+      best = i;
+      bestDistance = d;
+    }
+  }
+  return best;
+}
+
+// ------------------------------------------------------------------ fields
+
+/// The four numbers the Selected points group shows.
+enum FreeGridField {
+  positionX,
+  positionY,
+  offsetX,
+  offsetY;
+
+  bool get isPosition => this == positionX || this == positionY;
+  bool get isX => this == positionX || this == offsetX;
+}
+
+/// What one field shows: nothing (no selection), one number, or "Mixed".
+class FreeGridFieldValue {
+  const FreeGridFieldValue._(this.value, this.mixed);
+
+  const FreeGridFieldValue.none() : this._(null, false);
+  const FreeGridFieldValue.single(int value) : this._(value, false);
+  const FreeGridFieldValue.mixed() : this._(null, true);
+
+  final int? value;
+  final bool mixed;
+
+  bool get isNone => value == null && !mixed;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FreeGridFieldValue &&
+      other.value == value &&
+      other.mixed == mixed;
+
+  @override
+  int get hashCode => Object.hash(value, mixed);
+
+  @override
+  String toString() => mixed ? 'Mixed' : '${value ?? ''}';
+}
+
+/// The value of [field] over [points], in whole px. The points differ when
+/// their rounded values do.
+FreeGridFieldValue freeGridFieldValue(
+  WarpControlGrid grid,
+  Set<int> points,
+  FreeGridField field,
+) {
+  if (points.isEmpty) return const FreeGridFieldValue.none();
+  int? first;
+  for (final i in points) {
+    final offset = grid.offsetAt(i);
+    final v = switch (field) {
+      FreeGridField.positionX => grid.xAt(i),
+      FreeGridField.positionY => grid.yAt(i),
+      FreeGridField.offsetX => offset.dx,
+      FreeGridField.offsetY => offset.dy,
+    }.round();
+    if (first == null) {
+      first = v;
+    } else if (first != v) {
+      return const FreeGridFieldValue.mixed();
+    }
+  }
+  return FreeGridFieldValue.single(first!);
+}
+
+/// A typed [value] for [field] given to every point of [points]: Position
+/// aligns them, Offset gives them the same offset, each held within the
+/// movable range.
+WarpControlGrid freeGridApplyField(
+  WarpControlGrid grid,
+  Set<int> points,
+  FreeGridField field,
+  num value, {
+  required num rangeX,
+  required num rangeY,
+}) {
+  final v = value.toDouble();
+  return switch (field) {
+    FreeGridField.positionX => setControlPosition(
+      grid,
+      points,
+      x: v,
+      rangeX: rangeX,
+      rangeY: rangeY,
+    ),
+    FreeGridField.positionY => setControlPosition(
+      grid,
+      points,
+      y: v,
+      rangeX: rangeX,
+      rangeY: rangeY,
+    ),
+    FreeGridField.offsetX => setControlOffset(
+      grid,
+      points,
+      dx: v,
+      rangeX: rangeX,
+      rangeY: rangeY,
+    ),
+    FreeGridField.offsetY => setControlOffset(
+      grid,
+      points,
+      dy: v,
+      rangeX: rangeX,
+      rangeY: rangeY,
+    ),
+  };
+}
+
+/// The Selected points header's caption: `none`, `column 9, row 4`, `7 points,
+/// column 5`. A compact window moves the count here, so one point reads `1
+/// point, column 9, row 4`.
+String freeGridSelectionCaption(
+  WarpControlGrid grid,
+  Set<int> points, {
+  required bool compact,
+}) {
+  if (points.isEmpty) return 'none';
+  final columns = {for (final i in points) i % grid.columns};
+  final rows = {for (final i in points) i ~/ grid.columns};
+  final where = [
+    if (columns.length == 1) 'column ${columns.first + 1}',
+    if (rows.length == 1) 'row ${rows.first + 1}',
+  ];
+  if (points.length == 1) {
+    return compact ? '1 point, ${where.join(', ')}' : where.join(', ');
+  }
+  // Points that share a column and a row cannot be two.
+  final shared = columns.length == 1
+      ? 'column ${columns.first + 1}'
+      : rows.length == 1
+      ? 'row ${rows.first + 1}'
+      : null;
+  return shared == null
+      ? '${points.length} points'
+      : '${points.length} points, $shared';
+}
+
+/// `X +96 Y 0`: the offset a drag has applied so far, signed.
+String freeGridDragChip(double dx, double dy) {
+  String signed(double v) {
+    final r = v.round();
+    return r > 0 ? '+$r' : '$r';
+  }
+
+  return 'X ${signed(dx)} Y ${signed(dy)}';
+}
+
+/// The canvas card's hint line while [count] points are being dragged
+/// (followed by the Esc key cap and "cancels").
+String freeGridMovingNote(int count) => count == 1
+    ? 'Moving the point, it stops at the movable range.'
+    : 'Moving $count points together, they stop at the movable range.';
+
+/// The hint line while a rubber band holds [count] points, up to the key
+/// caps; [freeGridRubberNoteTail] follows them.
+String freeGridRubberNote(int count) => switch (count) {
+  0 => 'No points in the area. Release to clear the selection. Hold',
+  1 => 'Release to select 1 point. Hold',
+  _ => 'Release to select $count points. Hold',
+};
+
+/// What the rubber band hint says after "Hold Shift or Ctrl".
+String freeGridRubberNoteTail(int count) => switch (count) {
+  0 => ' to keep it.',
+  1 => ' to add it to the selection.',
+  _ => ' to add them to the selection.',
+};
+
+/// The point to show for the folded-cells warning: the corner of the first
+/// folded cell that is furthest from where it belongs. Null with no folded
+/// cell.
+int? freeGridFoldedCorner(WarpControlGrid grid) {
+  final folded = foldedControlCells(grid);
+  if (folded.isEmpty) return null;
+  final cell = folded.first;
+  final i = cell % (grid.columns - 1);
+  final j = cell ~/ (grid.columns - 1);
+  final corners = [
+    grid.index(i, j),
+    grid.index(i + 1, j),
+    grid.index(i + 1, j + 1),
+    grid.index(i, j + 1),
+  ];
+  var best = corners.first;
+  var bestMoved = -1.0;
+  for (final c in corners) {
+    final o = grid.offsetAt(c);
+    final moved = o.dx * o.dx + o.dy * o.dy;
+    if (moved > bestMoved) {
+      best = c;
+      bestMoved = moved;
+    }
+  }
+  return best;
+}
+
+// ----------------------------------------------------------------- history
+
+/// Points closer than this (px) are the same point: far below what the table
+/// can hold, and what a step forward and back leaves of rounding.
+const double freeGridSamePointPx = 0.005;
+
+/// Whether two grids hold the same points.
+bool freeGridsEqual(WarpControlGrid a, WarpControlGrid b) {
+  if (identical(a, b)) return true;
+  if (a.columns != b.columns ||
+      a.rows != b.rows ||
+      a.panelWidth != b.panelWidth ||
+      a.panelHeight != b.panelHeight) {
+    return false;
+  }
+  for (var i = 0; i < a.points.length; i++) {
+    if ((a.points[i] - b.points[i]).abs() > freeGridSamePointPx) return false;
+  }
+  return true;
+}
+
+/// Whether [current] holds edits that are not in the memory: it differs from
+/// [base], the grid as last read or stored.
+bool freeGridUnstored(WarpControlGrid? current, WarpControlGrid? base) {
+  if (current == null || base == null) return false;
+  return !freeGridsEqual(current, base);
+}
+
+/// The undo and redo stacks: the grids before each step. One step per drag,
+/// arrow press, typed value, Reset positions and Discard changes. Selection
+/// is not part of it.
+class FreeGridHistory {
+  const FreeGridHistory({this.undoStack = const [], this.redoStack = const []});
+
+  static const FreeGridHistory empty = FreeGridHistory();
+
+  /// The oldest step is dropped beyond this many.
+  static const int limit = 100;
+
+  /// Oldest first.
+  final List<WarpControlGrid> undoStack;
+  final List<WarpControlGrid> redoStack;
+
+  bool get canUndo => undoStack.isNotEmpty;
+  bool get canRedo => redoStack.isNotEmpty;
+
+  /// A step was taken from [before]: it can be undone, and what could be
+  /// redone is gone.
+  FreeGridHistory push(WarpControlGrid before) {
+    final stack = [...undoStack, before];
+    if (stack.length > limit) stack.removeRange(0, stack.length - limit);
+    return FreeGridHistory(undoStack: stack);
+  }
+
+  /// Takes the last step back from [current]. Null when there is none.
+  ({FreeGridHistory history, WarpControlGrid grid})? undo(
+    WarpControlGrid current,
+  ) {
+    if (undoStack.isEmpty) return null;
+    return (
+      history: FreeGridHistory(
+        undoStack: undoStack.sublist(0, undoStack.length - 1),
+        redoStack: [...redoStack, current],
+      ),
+      grid: undoStack.last,
+    );
+  }
+
+  /// Takes the last undone step again from [current]. Null when there is none.
+  ({FreeGridHistory history, WarpControlGrid grid})? redo(
+    WarpControlGrid current,
+  ) {
+    if (redoStack.isEmpty) return null;
+    return (
+      history: FreeGridHistory(
+        undoStack: [...undoStack, current],
+        redoStack: redoStack.sublist(0, redoStack.length - 1),
+      ),
+      grid: redoStack.last,
+    );
+  }
+}

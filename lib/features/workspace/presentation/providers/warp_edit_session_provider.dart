@@ -104,6 +104,11 @@ class WarpEditSession extends _$WarpEditSession
   // sent, so a failed off is tried again when the mode or the window goes.
   bool _overlayOn = false;
   bool _cursorOn = false;
+
+  // Marks of the selection that were sent and not taken off (an all-zero
+  // frame that went out), and how many points the frame has.
+  bool _marksOn = false;
+  int _marksCount = 0;
   ({int columns, int rows, int rgb}) _overlayArgs = (
     columns: 3,
     rows: 3,
@@ -126,7 +131,8 @@ class WarpEditSession extends _$WarpEditSession
   }
 
   @override
-  bool needsCloseSettle() => _activeWrite != null || _overlayOn || _cursorOn;
+  bool needsCloseSettle() =>
+      _activeWrite != null || _overlayOn || _cursorOn || _marksOn;
 
   @override
   Future<void> settleForClose() async {
@@ -650,11 +656,14 @@ class WarpEditSession extends _$WarpEditSession
   }
 
   /// Stores [full], the table the editor built, into the current memory:
-  /// the first write of the session backs the memory up first.
+  /// the first write of the session backs the memory up first. [grid] is the
+  /// control grid [full] was built from: once the write went through it is
+  /// what the memory holds ([WarpSessionState.controlGrid]).
   Future<void> store(
     WarpTable full, {
     required int gridColumns,
     required int gridRows,
+    WarpControlGrid? grid,
   }) async {
     _requireWritable(allowReadOnly: false);
     _working = true;
@@ -667,6 +676,7 @@ class WarpEditSession extends _$WarpEditSession
         header: state.readHeader,
         now: DateTime.now().toUtc(),
         takeBackup: true,
+        writtenGrid: grid,
       );
     } finally {
       _working = false;
@@ -684,14 +694,25 @@ class WarpEditSession extends _$WarpEditSession
     _working = true;
     try {
       final current = state.table!;
+      final caps = state.caps!;
       await _write(
         _WriteKind.reset,
-        identityWarpTable(state.caps!.geometry, planes: current.planes.length),
+        identityWarpTable(caps.geometry, planes: current.planes.length),
         gridColumns: gridColumns,
         gridRows: gridRows,
         header: state.readHeader,
         now: DateTime.now().toUtc(),
         takeBackup: true,
+        // A memory with one plane is a flat grid now, whatever it was before:
+        // editable again. One with three planes stays out of the editor.
+        writtenGrid: current.planes.length == 1
+            ? WarpControlGrid.identity(
+                columns: gridColumns,
+                rows: gridRows,
+                panelWidth: caps.panelWidth,
+                panelHeight: caps.panelHeight,
+              )
+            : null,
       );
     } finally {
       _working = false;
@@ -755,6 +776,7 @@ class WarpEditSession extends _$WarpEditSession
     required Uint8List? header,
     required DateTime now,
     required bool takeBackup,
+    WarpControlGrid? writtenGrid,
   }) async {
     final run = _writeInner(
       kind,
@@ -764,6 +786,7 @@ class WarpEditSession extends _$WarpEditSession
       header: header,
       now: now,
       takeBackup: takeBackup,
+      writtenGrid: writtenGrid,
     );
     _activeWrite = run.then<void>((_) {}, onError: (Object _) {});
     try {
@@ -783,6 +806,7 @@ class WarpEditSession extends _$WarpEditSession
     required Uint8List? header,
     required DateTime now,
     required bool takeBackup,
+    WarpControlGrid? writtenGrid,
   }) async {
     final caps = state.caps!;
     final slot = state.slot;
@@ -928,6 +952,13 @@ class WarpEditSession extends _$WarpEditSession
     state = state.copyWith(
       phase: WarpSessionPhase.ready,
       table: table,
+      // What the memory holds now is the grid the table was built from: the
+      // stored shape has no detail the grid cannot describe, and it is the
+      // new "as last stored" the editor compares its edits with.
+      controlGrid: writtenGrid ?? state.controlGrid,
+      residual: writtenGrid != null ? 0.0 : state.residual,
+      undescribedDetail: writtenGrid != null ? false : state.undescribedDetail,
+      readOnlyReason: writtenGrid != null ? null : state.readOnlyReason,
       storedAt: warpResult.dateSaved ? now : state.storedAt,
       gridCounts: warpResult.gridCountsSaved
           ? (columns: gridColumns, rows: gridRows)
@@ -1078,9 +1109,75 @@ class WarpEditSession extends _$WarpEditSession
     }
   }
 
-  void _setPreviewError(String? error) {
-    if (!ref.mounted || state.previewError == error) return;
-    state = state.copyWith(previewError: error);
+  /// Completes when the write that runs now (if any) has ended.
+  Future<void> waitForActiveWrite() async {
+    final write = _activeWrite;
+    if (write != null) await write;
+  }
+
+  /// Puts the memory as last read or stored ([WarpSessionState.table]) back
+  /// into the projector's RAM, at once: the edits the live preview showed go
+  /// away, nothing is stored (no Store, no SAVE). Waits for a write that runs
+  /// and for the preview in flight, drops the previews still waiting, and
+  /// waits for the projector like a close does. True when it went out; on a
+  /// failure [WarpSessionState.previewError] says what to do (with the
+  /// reason as [WarpSessionState.previewErrorDetail]) and, unless
+  /// [logFailure] is false, an event log row names the projector and the
+  /// memory: the caller then keeps what it was going to discard.
+  Future<bool> resendStored({bool logFailure = true}) async {
+    final write = _activeWrite;
+    if (write != null) await write;
+    // A preview still waiting would land after this and bring the edits back.
+    _previewTimer?.cancel();
+    _previewTimer = null;
+    _pendingPreview = null;
+    while (ref.mounted && _previewInFlight) {
+      await Future<void>.delayed(_claimStep);
+    }
+    if (!ref.mounted) return false;
+    final caps = state.caps;
+    final table = state.table;
+    if (caps == null || table == null) return false;
+    final link = _linkFor(_node);
+    String? error;
+    if (!await _claim(_switchOffClaimTimeout)) {
+      error = _busyMessage;
+    } else {
+      try {
+        await writeWarpPreview(link, caps: caps, full: table);
+      } on WarpProtocolException catch (e) {
+        error = e.message;
+      } on WarpTransportException catch (e) {
+        error = e.message;
+      } catch (e) {
+        error = '$e';
+      } finally {
+        _release();
+      }
+    }
+    if (!ref.mounted) return error == null;
+    if (error == null) {
+      _setPreviewError(null);
+      return true;
+    }
+    final label = GeometryMode.forWarpSlot(state.slot).label;
+    _setPreviewError(
+      '$label could not be put back on the projector. Try again, or Store '
+      'the changes',
+      detail: error,
+    );
+    if (logFailure) {
+      _logProblem('$label could not be put back on the projector: $error');
+    }
+    return false;
+  }
+
+  void _setPreviewError(String? error, {String? detail}) {
+    if (!ref.mounted ||
+        (state.previewError == error && state.previewErrorDetail == detail)) {
+      return;
+    }
+    state = state.copyWith(previewError: error, previewErrorDetail: detail);
   }
 
   // -------------------------------------------------------------- overlay
@@ -1121,8 +1218,11 @@ class WarpEditSession extends _$WarpEditSession
   });
 
   /// Highlights the control points whose mark is 1.
-  Future<void> markPoints(List<int> marks) =>
-      _overlay((link) => sendWarpPointMarks(link, marks));
+  Future<void> markPoints(List<int> marks) => _overlay((link) async {
+    _trackMarks(marks);
+    await sendWarpPointMarks(link, marks);
+    if (!marks.any((m) => m != 0)) _marksOn = false;
+  });
 
   /// The cursor on the point at ([x], [y]) and the marks of the selection.
   Future<void> sendSelection({
@@ -1131,8 +1231,17 @@ class WarpEditSession extends _$WarpEditSession
     required List<int> marks,
   }) => _overlay((link) async {
     _cursorOn = true;
+    _trackMarks(marks);
     await sendWarpSelection(link, x: x, y: y, marks: marks);
+    if (!marks.any((m) => m != 0)) _marksOn = false;
   });
+
+  /// Marked before the send, like the cursor: a frame that failed half way
+  /// may have shown them. Only an all-zero frame that went out clears it.
+  void _trackMarks(List<int> marks) {
+    _marksCount = marks.length;
+    if (marks.any((m) => m != 0)) _marksOn = true;
+  }
 
   /// One overlay command at a time and in call order, each under the claim.
   /// Dropped while a read or a write runs. A projector that stays busy for a
@@ -1188,8 +1297,9 @@ class WarpEditSession extends _$WarpEditSession
     required int columns,
     required int rows,
     required int rgb,
+    bool marks = false,
   }) async {
-    if (!overlay && !cursor) return true;
+    if (!overlay && !cursor && !marks) return true;
     var ok = false;
     await _enqueueOverlay(() async {
       if (!ref.mounted) return;
@@ -1213,6 +1323,10 @@ class WarpEditSession extends _$WarpEditSession
             );
             _overlayOn = false;
           }
+          if (marks && _marksCount > 0) {
+            await sendWarpPointMarks(link, List<int>.filled(_marksCount, 0));
+          }
+          if (marks) _marksOn = false;
           ok = true;
         } on WarpProtocolException catch (e) {
           reason = e.message;
@@ -1235,18 +1349,24 @@ class WarpEditSession extends _$WarpEditSession
       _setPreviewError(
         overlay
             ? 'The grid overlay could not be turned off. Try again.'
-            : 'The cursor could not be turned off. Try again.',
+            : cursor
+            ? 'The cursor could not be turned off. Try again.'
+            : 'The point marks could not be taken off. Try again.',
       );
       _logProblem(
-        '${overlay ? 'Grid overlay' : 'Cursor'} may still be on: $reason',
+        '${overlay
+            ? 'Grid overlay'
+            : cursor
+            ? 'Cursor'
+            : 'Point marks'} may still be on: $reason',
       );
     });
     return ok;
   }
 
-  /// Whether this session left the grid overlay or the cursor on the
-  /// projector, as far as it knows.
-  bool overlayMayBeOn() => _overlayOn || _cursorOn;
+  /// Whether this session left the grid overlay, the cursor or the marks of
+  /// a selection on the projector, as far as it knows.
+  bool overlayMayBeOn() => _overlayOn || _cursorOn || _marksOn;
 
   /// Takes off what this session put on the projector and could not take off
   /// yet: the editor leaving the mode or the dialog, and the window close.
@@ -1257,6 +1377,7 @@ class WarpEditSession extends _$WarpEditSession
     columns: _overlayArgs.columns,
     rows: _overlayArgs.rows,
     rgb: _overlayArgs.rgb,
+    marks: _marksOn,
   );
 }
 

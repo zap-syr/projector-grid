@@ -1216,6 +1216,199 @@ void main() {
     });
   });
 
+  group('the selection marks (QA-021)', () {
+    setUp(() => seed(WarpSlot.pc1, _gridTable(_caps, dx: 40), _caps));
+
+    test(
+      'are tracked like the cursor, and only an all-zero frame clears',
+      () async {
+        final c = await opened();
+        final s = session(c);
+        expect(s.overlayMayBeOn(), isFalse);
+        expect(s.needsCloseSettle(), isFalse);
+
+        await s.markPoints([0, 0, 1, 0, 0, 0, 0, 0, 0]);
+        expect(s.overlayMayBeOn(), isTrue);
+        expect(s.needsCloseSettle(), isTrue);
+        // Marks that cover nothing leave it as it was; the zero frame clears.
+        await s.markPoints(List<int>.filled(9, 0));
+        expect(s.overlayMayBeOn(), isFalse);
+        expect(s.needsCloseSettle(), isFalse);
+
+        await s.sendSelection(x: 1, y: 2, marks: [1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        expect(s.overlayMayBeOn(), isTrue);
+        expect(await s.switchOffTracked(), isTrue);
+        expect(s.overlayMayBeOn(), isFalse);
+        expect(projector().marks!.every((m) => m == 0), isTrue);
+      },
+    );
+
+    test('come off whatever the session is doing', () async {
+      final c = await opened();
+      final s = session(c);
+      await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+      // A read that failed: no table, and the commands of the overlay are
+      // dropped.
+      projector().corruptReadChecksum = true;
+      await s.reload();
+      expect(stateOf(c).table, isNull);
+      await s.markPoints(List<int>.filled(9, 0));
+      expect(s.overlayMayBeOn(), isTrue, reason: 'the zero frame was dropped');
+      expect(await s.switchOffTracked(), isTrue);
+      expect(projector().marks!.every((m) => m == 0), isTrue);
+      expect(s.overlayMayBeOn(), isFalse);
+    });
+
+    test('a zero frame that failed leaves them marked, and says so', () async {
+      final c = await opened();
+      final s = session(c);
+      await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+      fake.workerFailsBinaryCalls = 1;
+      expect(await s.switchOffTracked(), isFalse);
+      expect(s.overlayMayBeOn(), isTrue);
+      expect(stateOf(c).previewError, contains('marks'));
+      expect(await s.switchOffTracked(), isTrue);
+    });
+
+    test('are settled by the window close', () async {
+      final c = await opened();
+      await session(c).markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+      await c.read(warpWindowCloseGuardProvider).settle();
+      expect(projector().marks!.every((m) => m == 0), isTrue);
+    });
+  });
+
+  group('resendStored failures (QA-020)', () {
+    test('say what to do, keep the reason and log the memory', () async {
+      seed(WarpSlot.pc1, _gridTable(_caps, dx: 40), _caps);
+      final c = await opened();
+      fake.workerFailsBinaryCalls = 1;
+      expect(await session(c).resendStored(), isFalse);
+      expect(
+        stateOf(c).previewError,
+        'PC-1 could not be put back on the projector. Try again, or Store '
+        'the changes',
+      );
+      expect(stateOf(c).previewErrorDetail, contains('worker'));
+      expect(logRows(c).first.severity, LogSeverity.error);
+      expect(logRows(c).first.projectorIp, _ip);
+      expect(
+        logRows(c).first.message,
+        startsWith('PC-1 could not be put back on the projector'),
+      );
+      // A good one takes the message away.
+      expect(await session(c).resendStored(), isTrue);
+      expect(stateOf(c).previewError, isNull);
+      expect(stateOf(c).previewErrorDetail, isNull);
+    });
+
+    test('with logFailure off the caller says it', () async {
+      seed(WarpSlot.pc1, _gridTable(_caps, dx: 40), _caps);
+      final c = await opened();
+      fake.workerFailsBinaryCalls = 1;
+      expect(await session(c).resendStored(logFailure: false), isFalse);
+      expect(logRows(c), isEmpty);
+    });
+  });
+
+  group('what the memory holds after a write', () {
+    WarpControlGrid movedGrid() => setControlPosition(
+      WarpControlGrid.identity(
+        columns: 3,
+        rows: 3,
+        panelWidth: _caps.panelWidth,
+        panelHeight: _caps.panelHeight,
+      ),
+      {4},
+      x: _caps.panelWidth / 2 + 25,
+      rangeX: _caps.movableRangeX,
+      rangeY: _caps.movableRangeY,
+    );
+
+    test('a store with its grid makes that grid the stored one', () async {
+      seed(WarpSlot.pc1, _gridTable(_caps, dx: 40), _caps);
+      final c = await opened();
+      final grid = movedGrid();
+      await session(c).store(
+        tableFromControlGrid(grid, _caps.geometry),
+        gridColumns: 3,
+        gridRows: 3,
+        grid: grid,
+      );
+      expect(stateOf(c).controlGrid, same(grid));
+      expect(stateOf(c).residual, 0);
+      expect(stateOf(c).undescribedDetail, isFalse);
+    });
+
+    test('a store without a grid keeps the grid it had', () async {
+      seed(WarpSlot.pc1, _gridTable(_caps, dx: 40), _caps);
+      final c = await opened();
+      final before = stateOf(c).controlGrid;
+      await session(c)
+          .store(_gridTable(_caps, dx: 30), gridColumns: 3, gridRows: 3);
+      expect(stateOf(c).controlGrid, same(before));
+    });
+
+    test('a reset leaves a flat grid, also for a read-only memory', () async {
+      seed(WarpSlot.pc1, _shortTable(_caps), _caps);
+      final c = await opened();
+      expect(stateOf(c).readOnly, isTrue);
+      await session(c).resetToNeutral(gridColumns: 3, gridRows: 3);
+      final grid = stateOf(c).controlGrid!;
+      expect(stateOf(c).readOnly, isFalse);
+      expect(grid.offsetAt(4), (dx: 0.0, dy: 0.0));
+      expect(grid.columns, 3);
+    });
+  });
+
+  group('resendStored', () {
+    int previewSets() => writeFrames()
+        .where((f) => f[6] == 0x80 && (f[8] == 1 || f[8] == 3))
+        .length;
+
+    test('puts the table as read back into the RAM, with no store', () async {
+      final stored = _gridTable(_caps, dx: 40);
+      seed(WarpSlot.pc1, stored, _caps);
+      final c = await opened();
+      session(c).preview(_gridTable(_caps, dx: 90));
+      await until(() => previewSets() == 1);
+
+      expect(await session(c).resendStored(), isTrue);
+
+      // The table as read (the encoding rounds a little).
+      final baseline = MemoryWarpLink();
+      await writeWarpPreview(baseline, caps: _caps, full: stateOf(c).table!);
+      expect(projector().blockOf(0x80), baseline.projector.blockOf(0x80));
+      expect(projector().saves, isEmpty);
+      expect(stateOf(c).phase, WarpSessionPhase.ready);
+      expect(stateOf(c).previewError, isNull);
+    });
+
+    test('drops a preview that is still waiting', () async {
+      final stored = _gridTable(_caps, dx: 40);
+      seed(WarpSlot.pc1, stored, _caps);
+      final c = await opened();
+      session(c).preview(_gridTable(_caps, dx: 90));
+      await until(() => previewSets() == 1);
+      // Waits for the 120 ms gap: still pending when the resend goes.
+      session(c).preview(_gridTable(_caps, dx: 95));
+      expect(await session(c).resendStored(), isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+
+      final baseline = MemoryWarpLink();
+      await writeWarpPreview(baseline, caps: _caps, full: stateOf(c).table!);
+      expect(projector().blockOf(0x80), baseline.projector.blockOf(0x80));
+    });
+
+    test('a failure is the preview error', () async {
+      seed(WarpSlot.pc1, _gridTable(_caps, dx: 40), _caps);
+      final c = await opened();
+      projector().failFrame(projector().frames.length, 0x8B);
+      expect(await session(c).resendStored(), isFalse);
+      expect(stateOf(c).previewError, isNotNull);
+    });
+  });
+
   group('overlay', () {
     setUp(() => seed(WarpSlot.pc1, _gridTable(_caps), _caps));
 
