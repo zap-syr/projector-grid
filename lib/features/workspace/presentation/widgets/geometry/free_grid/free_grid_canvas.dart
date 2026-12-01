@@ -71,8 +71,7 @@ class FreeGridCanvas extends ConsumerStatefulWidget {
 
 enum _Gesture { none, pending, drag, rubber, cancelled }
 
-class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas>
-    with FreeGridKeyboardHighlight {
+class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
   FreeGridView? _view;
   FreeGridFrame? _frame;
   Size? _lastSize;
@@ -83,6 +82,16 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas>
 
   bool? _rangeReported;
   bool _focused = false;
+
+  /// The ring shows when the keyboard has the canvas: Tab brought focus in,
+  /// or an arrow or Tab was handled here. A press with the mouse (Shift and
+  /// Ctrl included) hides it. Flutter's own highlight mode flips on any key,
+  /// a held Shift for a click among them, so it is not used.
+  bool _keyRing = false;
+
+  /// A pointer or the app asked for focus and the change has not arrived yet:
+  /// that focus is not the keyboard's.
+  bool _pointerFocusPending = false;
   bool _spaceDown = false;
   int? _panPointer;
   double _lastScale = 1;
@@ -250,7 +259,7 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas>
 
   void _onDown(PointerDownEvent e) {
     if (!widget.enabled) return;
-    if (e.buttons == kPrimaryButton) widget.focusNode.requestFocus();
+    if (e.buttons == kPrimaryButton) _focusWithoutRing();
     final middle = e.buttons == kMiddleMouseButton;
     if (middle || (e.buttons == kPrimaryButton && _spaceDown)) {
       setState(() => _panPointer = e.pointer);
@@ -384,7 +393,33 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas>
     );
   }
 
+  /// Takes focus for a pointer or a button: the ring goes off.
+  void _focusWithoutRing() {
+    if (_keyRing) setState(() => _keyRing = false);
+    _pointerFocusPending = true;
+    widget.focusNode.requestFocus();
+    // No focus change comes when the canvas already has focus.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pointerFocusPending = false;
+    });
+  }
+
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    final result = _handleKey(event);
+    if (result == KeyEventResult.handled &&
+        event is! KeyUpEvent &&
+        (event.logicalKey == LogicalKeyboardKey.tab ||
+            event.logicalKey == LogicalKeyboardKey.arrowLeft ||
+            event.logicalKey == LogicalKeyboardKey.arrowRight ||
+            event.logicalKey == LogicalKeyboardKey.arrowUp ||
+            event.logicalKey == LogicalKeyboardKey.arrowDown) &&
+        !_keyRing) {
+      setState(() => _keyRing = true);
+    }
+    return result;
+  }
+
+  KeyEventResult _handleKey(KeyEvent event) {
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.space) {
       final down = event is! KeyUpEvent;
@@ -463,7 +498,7 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas>
     ) {
       if (request == null) return;
       _revealIndex(request.point);
-      widget.focusNode.requestFocus();
+      _focusWithoutRing();
     });
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -529,7 +564,13 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas>
             onKeyEvent: _onKey,
             onFocusChange: (focused) => setState(() {
               _focused = focused;
-              if (!focused) _spaceDown = false;
+              if (focused) {
+                _keyRing = !_pointerFocusPending;
+                _pointerFocusPending = false;
+              } else {
+                _keyRing = false;
+                _spaceDown = false;
+              }
             }),
             child: MouseRegion(
               cursor: cursor,
@@ -552,7 +593,7 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas>
                           child: DecoratedBox(
                             key: const ValueKey('free-grid-focus-ring'),
                             decoration: BoxDecoration(
-                              border: _focused && keyboardHighlight
+                              border: _focused && _keyRing
                                   ? Border.all(color: cs.primary, width: 2)
                                   : null,
                             ),
@@ -614,12 +655,16 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas>
   }
 }
 
-/// Puts the drag chip beside the pressed point: up and to the right, or to
-/// the left near the right edge, always inside the canvas.
+/// Puts the drag chip above the pressed point, like a tooltip, so it hides
+/// no neighbour: centred on it, below it when the top edge leaves no room,
+/// always inside the canvas.
 class _ChipLayout extends SingleChildLayoutDelegate {
   const _ChipLayout(this.anchor);
 
   final Offset anchor;
+
+  /// Distance from the point to the chip's near edge.
+  static const double gap = 24;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
@@ -627,11 +672,10 @@ class _ChipLayout extends SingleChildLayoutDelegate {
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
-    var x = anchor.dx + 16;
-    if (x + childSize.width > size.width - 4) {
-      x = anchor.dx - 16 - childSize.width;
-    }
-    final y = anchor.dy - childSize.height - 12;
+    final x = anchor.dx - childSize.width / 2;
+    // Above the pointer, below it when the top edge leaves no room.
+    var y = anchor.dy - gap - childSize.height;
+    if (y < 4) y = anchor.dy + gap;
     return Offset(
       x.clamp(4.0, math.max(4.0, size.width - childSize.width - 4)),
       y.clamp(4.0, math.max(4.0, size.height - childSize.height - 4)),

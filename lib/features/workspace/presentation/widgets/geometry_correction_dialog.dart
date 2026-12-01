@@ -298,7 +298,10 @@ class _GeometryCorrectionDialogState
       // them.
       final editor = _editorKey.currentState;
       if (editor != null &&
-          !await editor.askToDiscard(FreeGridDiscardAction.leaveMode)) {
+          !await editor.askToDiscard(
+            FreeGridDiscardAction.leaveMode,
+            modeLabel: m.label,
+          )) {
         return;
       }
       if (!mounted) return;

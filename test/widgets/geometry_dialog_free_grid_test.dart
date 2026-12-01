@@ -25,6 +25,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/common/se
 import 'package:projector_grid/features/workspace/presentation/widgets/common/skeleton.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/dialog_title_bar.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_canvas.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_canvas_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_controls_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_painter.dart';
@@ -2297,7 +2298,7 @@ void main() {
       expect(bubble.width, lessThanOrEqualTo(420));
     });
 
-    dialogTest('the canvas shows a ring for keyboard focus only', (
+    dialogTest('canvas focus ring shows only for keyboard focus', (
       tester,
     ) async {
       _seed(fake, WarpSlot.pc1, _gridTable());
@@ -2311,22 +2312,42 @@ void main() {
                   as BoxDecoration)
               .border !=
           null;
-      expect(ringShown(), isFalse);
-      // A click focuses the canvas, with no ring.
-      FocusManager.instance.highlightStrategy =
-          FocusHighlightStrategy.alwaysTouch;
-      await tester.tapAt(
-        tester.getCenter(find.byKey(const ValueKey('free-grid-paint'))),
+      final canvasFocus = tester
+          .widget<FreeGridCanvas>(find.byType(FreeGridCanvas))
+          .focusNode;
+      final center = tester.getCenter(
+        find.byKey(const ValueKey('free-grid-paint')),
       );
-      await tester.pump();
+      Future<void> click({bool shift = false}) async {
+        if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        final g = await tester.startGesture(
+          center,
+          kind: PointerDeviceKind.mouse,
+        );
+        await g.up();
+        if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+      }
+
       expect(ringShown(), isFalse);
-      // The keyboard has it.
-      FocusManager.instance.highlightStrategy =
-          FocusHighlightStrategy.alwaysTraditional;
+      // Tab brings the focus in: the ring shows.
+      for (var i = 0; i < 60 && !canvasFocus.hasPrimaryFocus; i++) {
+        await tab(tester);
+      }
+      expect(canvasFocus.hasPrimaryFocus, isTrue);
+      expect(ringShown(), isTrue);
+      // A click with Shift held hides it, though a key event just happened.
+      await click(shift: true);
+      expect(canvasFocus.hasPrimaryFocus, isTrue);
+      expect(ringShown(), isFalse);
+      // An arrow handled on the canvas brings it back.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pump();
       expect(ringShown(), isTrue);
-      FocusManager.instance.highlightStrategy =
-          FocusHighlightStrategy.automatic;
+      await tester.pump(const Duration(seconds: 1));
+      // A plain click hides it again.
+      await click();
+      expect(ringShown(), isFalse);
     });
 
     dialogTest('a round icon button shows a ring when the keyboard is on it', (

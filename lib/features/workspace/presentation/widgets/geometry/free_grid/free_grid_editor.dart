@@ -188,9 +188,12 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
 
   /// Only the question of [confirmDiscard]: true when there are no edits
   /// that are not stored, or the operator confirmed.
+  ///
+  /// [modeLabel] is the mode a leave goes to (`Corner Correction`).
   Future<bool> askToDiscard(
     FreeGridDiscardAction action, {
     WarpSlot? target,
+    String? modeLabel,
   }) async {
     if (!hasUnstoredEdits) return true;
     final confirmed = await confirmFreeGridDiscard(
@@ -199,6 +202,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
       slotLabel: freeGridSlotLabel(_state.slot),
       projector: _projectorLabel,
       targetLabel: target == null ? null : freeGridSlotLabel(target),
+      modeLabel: modeLabel,
     );
     // The edits may have been stored or undone while the question was open.
     return confirmed && mounted;

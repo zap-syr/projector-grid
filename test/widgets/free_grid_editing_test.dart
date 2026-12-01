@@ -893,6 +893,66 @@ void main() {
     expect(fake.warpFor(_ip).saves, isEmpty);
   });
 
+  dialogTest('leave confirm names the mode selected on the projector', (
+    tester,
+  ) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    await flush(tester);
+
+    await tester.tap(find.text('Corner Correction'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('The changes to PC-1 are discarded'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Corner Correction is selected on the projector'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+  });
+
+  dialogTest(
+    'drag chip sits above the pointer and flips below at the top edge',
+    (tester) async {
+      await open(tester);
+      final chip = find.byKey(const ValueKey('free-grid-drag-chip'));
+      final canvas = tester.getRect(paintFinder);
+
+      // A point in the middle: the chip is centred above it, 24 px clear.
+      await clickPoint(tester, 4);
+      final start = pointAt(tester, 4);
+      final g = await tester.startGesture(start, kind: PointerDeviceKind.mouse);
+      await g.moveBy(const Offset(10, 0));
+      await tester.pump();
+      var box = tester.getRect(chip);
+      // The anchor is the dragged point, which has moved 10 px.
+      expect(box.center.dx, closeTo(start.dx + 10, 1));
+      expect(box.bottom, closeTo(start.dy - 24, 1));
+      expect(canvas.contains(box.topLeft), isTrue);
+      await g.up();
+      await tester.pump();
+
+      // A point on the top row: no room above, the chip goes below.
+      final top = pointAt(tester, 0);
+      await clickPoint(tester, 0);
+      final g2 = await tester.startGesture(top, kind: PointerDeviceKind.mouse);
+      // Up until the point is a few px from the canvas' top edge.
+      await g2.moveBy(Offset(0, canvas.top + 10 - top.dy));
+      await tester.pump();
+      final raised = pointAt(tester, 0);
+      expect(raised.dy - canvas.top, lessThan(24));
+      box = tester.getRect(chip);
+      expect(box.top, greaterThan(raised.dy));
+      expect(canvas.contains(box.bottomRight), isTrue);
+      await g2.up();
+      await tester.pump();
+    },
+  );
+
   dialogTest('closing the dialog with unstored edits asks and discards', (
     tester,
   ) async {

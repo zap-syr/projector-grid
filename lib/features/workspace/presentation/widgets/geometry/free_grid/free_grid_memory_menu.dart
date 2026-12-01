@@ -233,6 +233,7 @@ Future<bool> confirmFreeGridDiscard(
   required String slotLabel,
   required String projector,
   String? targetLabel,
+  String? modeLabel,
 }) async {
   final discarded = ConfirmChange(
     icon: Icons.undo,
@@ -269,7 +270,15 @@ Future<bool> confirmFreeGridDiscard(
     FreeGridDiscardAction.leaveMode => (
       'Leave Free grid without storing?',
       'Discard and leave',
-      [discarded],
+      [
+        discarded,
+        if (modeLabel != null)
+          ConfirmChange(
+            icon: Icons.tune,
+            lead: '$modeLabel is selected',
+            rest: 'on the projector',
+          ),
+      ],
     ),
     FreeGridDiscardAction.closeDialog => (
       'Close without storing?',
