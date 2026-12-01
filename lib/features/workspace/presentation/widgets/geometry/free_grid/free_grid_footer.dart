@@ -52,8 +52,6 @@ class FreeGridFooter extends ConsumerWidget {
     final edit = ref.watch(freeGridEditProvider(nodeId));
     // A drag does not disable the button (it would flash on every drag):
     // `FreeGridEdit.store` ignores the click while a drag goes on.
-    // A drag does not disable the button (it would flash on every drag):
-    // `FreeGridEdit.store` ignores the click while a drag goes on.
     final canStore =
         edit.unstored &&
         !edit.puttingBack &&

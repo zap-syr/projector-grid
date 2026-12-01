@@ -293,8 +293,6 @@ class _Header extends StatelessWidget {
               tooltip: 'Undo',
               // The history, not `edit.canUndo`: a drag must not flash the
               // buttons. `undo` and `redo` ignore a click while it goes on.
-              // The history, not `edit.canUndo`: a drag must not flash the
-              // buttons. `undo` and `redo` ignore a click while it goes on.
               onPressed: editable && edit.history.canUndo
                   ? notifier.undo
                   : null,
