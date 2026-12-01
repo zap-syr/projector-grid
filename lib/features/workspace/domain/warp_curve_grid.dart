@@ -782,14 +782,15 @@ WarpEdgeCurve _mirroredHandles(
 /// [mirrorControlOffsets] for a curve grid. The point offsets are copied as
 /// there; the handles go with them: an edge that has a source point at one end
 /// is copied, mirrored, onto the edge on the other side of the axis, a
-/// straight edge as straight. With both partners selected the lower index is
-/// the source, as for the points, and where two edges would copy onto each
+/// straight edge as straight. With both partners selected [last] is the
+/// source, else the lower index, as for the points, and where two edges would copy onto each
 /// other the first in grid order wins. Edges that lie on the axis are left
 /// alone.
 WarpCurveGrid mirrorCurveGridOffsets(
   WarpCurveGrid curveGrid,
   Set<int> selection, {
   required bool horizontal,
+  int? last,
 }) {
   final grid = curveGrid.grid;
   final sources = <int>{};
@@ -800,7 +801,7 @@ WarpCurveGrid mirrorCurveGridOffsets(
       horizontal ? grid.columns - 1 - column : column,
       horizontal ? row : grid.rows - 1 - row,
     );
-    if (q == p || (selection.contains(q) && q < p)) continue;
+    if (q == p || mirrorYieldsToPartner(p, q, selection, last)) continue;
     sources.add(p);
   }
   if (sources.isEmpty) return curveGrid;
@@ -835,7 +836,12 @@ WarpCurveGrid mirrorCurveGridOffsets(
     );
   });
   return WarpCurveGrid(
-    grid: mirrorControlOffsets(grid, selection, horizontal: horizontal),
+    grid: mirrorControlOffsets(
+      grid,
+      selection,
+      horizontal: horizontal,
+      last: last,
+    ),
     curves: curves,
   );
 }

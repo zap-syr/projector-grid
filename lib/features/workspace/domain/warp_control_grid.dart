@@ -236,17 +236,28 @@ WarpControlGrid resetControlPositions(
   return grid._withPoints(points);
 }
 
+/// Whether point [p] is not the source of its mirror pair with [q]: both are
+/// selected and [q] is [last], or neither is and [q] has the lower index.
+bool mirrorYieldsToPartner(int p, int q, Set<int> selection, int? last) {
+  if (!selection.contains(q)) return false;
+  if (q == last) return true;
+  if (p == last) return false;
+  return q < p;
+}
+
 /// Mirror as symmetric offsets: the offset of every selected point is copied
 /// to its partner on the other side of the grid, with the sign flipped on
 /// the mirrored axis. [horizontal] pairs column i with column
 /// `columns - 1 - i` and flips the x offset, otherwise rows are paired and
 /// the y offset flips. A point on the axis has no partner and is left alone.
-/// When both partners are selected, the one with the lower index is the
-/// source.
+/// When both partners are selected, the source is [last] (the point selected
+/// most recently) if it is one of them; otherwise the one with the lower
+/// index, because the order of a selection is not kept.
 WarpControlGrid mirrorControlOffsets(
   WarpControlGrid grid,
   Set<int> selection, {
   required bool horizontal,
+  int? last,
 }) {
   final points = Float64List.fromList(grid.points);
   for (final p in selection) {
@@ -256,7 +267,7 @@ WarpControlGrid mirrorControlOffsets(
     final partnerRow = horizontal ? row : grid.rows - 1 - row;
     final q = grid.index(partnerColumn, partnerRow);
     if (q == p) continue;
-    if (selection.contains(q) && q < p) continue;
+    if (mirrorYieldsToPartner(p, q, selection, last)) continue;
     final offset = grid.offsetAt(p);
     final dx = horizontal ? -offset.dx : offset.dx;
     final dy = horizontal ? offset.dy : -offset.dy;

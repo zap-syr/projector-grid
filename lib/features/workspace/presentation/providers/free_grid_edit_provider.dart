@@ -349,6 +349,7 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
         grid,
         state.selection.points,
         horizontal: horizontal,
+        last: state.selection.last,
       ),
       selection: selection,
     );

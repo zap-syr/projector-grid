@@ -1173,6 +1173,48 @@ void main() {
     expect(onPressed(undoButton), isNotNull);
   });
 
+  dialogTest('selection actions keep their enabled look during a drag', (
+    tester,
+  ) async {
+    await open(tester);
+    await clickPoint(tester, 0);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    await flush(tester);
+    const keys = [
+      'free-grid-bezier',
+      'free-grid-reset-positions',
+      'free-grid-mirror-horizontally',
+      'free-grid-mirror-vertically',
+    ];
+    bool enabled(String k) =>
+        tester.widget<FreeGridIconButton>(find.byKey(ValueKey(k))).onPressed !=
+        null;
+    expect(keys.every(enabled), isTrue);
+    final depth = editState().history.undoStack.length;
+
+    final g = await tester.startGesture(
+      pointAt(tester, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await g.moveBy(const Offset(30, 10));
+    await tester.pump();
+    expect(editState().dragging, isTrue);
+    expect(keys.where((k) => !enabled(k)), isEmpty);
+
+    final during = editState().curveCurrent;
+    for (final k in keys) {
+      await tester.tap(find.byKey(ValueKey(k)), warnIfMissed: false);
+    }
+    await tester.pump();
+    expect(editState().dragging, isTrue);
+    expect(editState().curveCurrent, same(during));
+    expect(editState().history.undoStack.length, depth);
+
+    await g.up();
+    await tester.pump();
+    expect(keys.every(enabled), isTrue);
+  });
+
   dialogTest(
     'layout: header, fields and footer keep their rects between no selection, one point, mixed and dragging',
     (tester) async {

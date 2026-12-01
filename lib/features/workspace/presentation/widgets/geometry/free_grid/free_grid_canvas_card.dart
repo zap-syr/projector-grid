@@ -254,8 +254,9 @@ class _Header extends StatelessWidget {
       color: cs.outlineVariant,
     );
     // The four selection actions need a selection, a grid that can be
-    // edited and nothing running.
-    final actions = editable && edit.selection.isNotEmpty && !edit.dragging;
+    // edited and nothing running. A drag does not dim them (it would flash on
+    // every drag): the notifier ignores a click while it goes on.
+    final actions = editable && edit.selection.isNotEmpty;
     final curveGrid = edit.curveCurrent;
     final bezier = curveGrid == null
         ? (total: 0, curved: 0)
