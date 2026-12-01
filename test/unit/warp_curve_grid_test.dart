@@ -608,4 +608,289 @@ void main() {
       expect(r.curves.curvedCount, greaterThan(0));
     });
   });
+
+  group('default handles on a moved grid', () {
+    WarpControlGrid moved() {
+      var grid = _identity(5, 4);
+      for (final (index, dx, dy) in [
+        (6, 60.0, 35.0),
+        (7, -40.0, 20.0),
+        (13, 25.0, -50.0),
+        (4, -30.0, 45.0),
+      ]) {
+        grid = moveControlSelection(
+          grid,
+          {index},
+          dx,
+          dy,
+          rangeX: 600,
+          rangeY: 600,
+        ).grid;
+      }
+      return grid;
+    }
+
+    test('default handles leave the image unchanged', () {
+      final grid = moved();
+      final straight = denseFromControl(grid, _geo);
+      final everything = {for (var i = 0; i < 20; i++) i};
+      final on = setBezierOnSelection(
+        WarpCurveGrid(grid: grid, curves: WarpCurves.straight(5, 4)),
+        everything,
+        on: true,
+      );
+      expect(on.curves.curvedCount, 4 * 4 + 3 * 5);
+      final dense = denseFromCurveGrid(on, _geo);
+      var worst = 0.0;
+      for (var r = 0; r < _geo.rows; r++) {
+        for (var c = 0; c < _geo.columns; c++) {
+          worst = [
+            worst,
+            (dense.x(c, r) - straight.x(c, r)).abs(),
+            (dense.y(c, r) - straight.y(c, r)).abs(),
+          ].reduce((a, b) => a > b ? a : b);
+        }
+      }
+      expect(worst, lessThan(0.05));
+    });
+
+    test('the handles are a third of the actual edge vector', () {
+      final grid = moved();
+      final on = setBezierOnSelection(
+        WarpCurveGrid(grid: grid, curves: WarpCurves.straight(5, 4)),
+        {6},
+        on: true,
+      );
+      final a = grid.index(0, 1);
+      final b = grid.index(1, 1);
+      expect(
+        on.curves.hor[1][0],
+        WarpEdgeCurve(
+          h1x: (grid.xAt(b) - grid.xAt(a)) / 3,
+          h1y: (grid.yAt(b) - grid.yAt(a)) / 3,
+          h2x: -(grid.xAt(b) - grid.xAt(a)) / 3,
+          h2y: -(grid.yAt(b) - grid.yAt(a)) / 3,
+        ),
+      );
+      expect(on.curves.hor[1][0]!.h1y, isNot(0));
+    });
+
+    test('reset positions gives the edges handles for the reset grid', () {
+      final grid = moved();
+      final on = setBezierOnSelection(
+        WarpCurveGrid(grid: grid, curves: WarpCurves.straight(5, 4)),
+        {6},
+        on: true,
+      );
+      final reset = resetCurveGridPositions(on, {6});
+      expect(
+        reset.curves.hor[1][1],
+        defaultEdgeCurve(reset.grid, vertical: false, row: 1, column: 1),
+      );
+      final dense = denseFromCurveGrid(reset, _geo);
+      final straight = denseFromControl(reset.grid, _geo);
+      for (var r = 0; r < _geo.rows; r++) {
+        for (var c = 0; c < _geo.columns; c++) {
+          expect(dense.x(c, r), closeTo(straight.x(c, r), 0.05));
+          expect(dense.y(c, r), closeTo(straight.y(c, r), 0.05));
+        }
+      }
+    });
+  });
+
+  group('mirror', () {
+    WarpControlGrid shift(
+      WarpControlGrid grid,
+      Map<int, (double, double)> moves,
+    ) {
+      var g = grid;
+      moves.forEach((index, d) {
+        g = moveControlSelection(
+          g,
+          {index},
+          d.$1,
+          d.$2,
+          rangeX: 900,
+          rangeY: 900,
+        ).grid;
+      });
+      return g;
+    }
+
+    test('mirror horizontally copies mirrored offsets to partners', () {
+      final g = WarpCurveGrid(
+        grid: shift(_identity(3, 3), {0: (30, 12), 3: (45, -20), 6: (-10, 8)}),
+        curves: WarpCurves.straight(3, 3),
+      );
+      final r = mirrorCurveGridOffsets(g, {0, 3, 6}, horizontal: true);
+      for (final (source, partner) in [(0, 2), (3, 5), (6, 8)]) {
+        final s = g.grid.offsetAt(source);
+        final p = r.grid.offsetAt(partner);
+        expect(p.dx, closeTo(-s.dx, 1e-9));
+        expect(p.dy, closeTo(s.dy, 1e-9));
+        expect(r.grid.offsetAt(source), s, reason: 'the source stays');
+      }
+      expect(r.grid.offsetAt(4), (dx: 0.0, dy: 0.0), reason: 'on the axis');
+      expect(r.grid.offsetAt(1), (dx: 0.0, dy: 0.0));
+    });
+
+    test('mirror horizontally on a 9 x 7 grid with a half selected', () {
+      var grid = _identity(9, 7);
+      final left = <int>{};
+      for (var j = 0; j < 7; j++) {
+        for (var i = 0; i < 4; i++) {
+          left.add(grid.index(i, j));
+        }
+      }
+      grid = shift(grid, {
+        for (final p in left) p: (p * 1.5 % 40 - 10, p * 0.7 % 30 - 8),
+      });
+      final r = mirrorCurveGridOffsets(
+        WarpCurveGrid(grid: grid, curves: WarpCurves.straight(9, 7)),
+        left,
+        horizontal: true,
+      );
+      for (var j = 0; j < 7; j++) {
+        for (var i = 0; i < 4; i++) {
+          final s = grid.offsetAt(grid.index(i, j));
+          final p = r.grid.offsetAt(grid.index(8 - i, j));
+          expect(p.dx, closeTo(-s.dx, 1e-9));
+          expect(p.dy, closeTo(s.dy, 1e-9));
+        }
+        expect(r.grid.offsetAt(grid.index(4, j)), (dx: 0.0, dy: 0.0));
+      }
+    });
+
+    test('mirror with both partners selected mirrors the handles too', () {
+      final grid = _identity(3, 3);
+      const left = WarpEdgeCurve(h1x: 90, h1y: 14, h2x: -50, h2y: -22);
+      const down = WarpEdgeCurve(h1x: 8, h1y: 120, h2x: -16, h2y: -70);
+      final curves = WarpCurves.defaults(3, 3, 1920, 1200)
+          .withEdge(vertical: false, row: 1, column: 0, curve: left)
+          .withEdge(vertical: true, row: 0, column: 0, curve: down);
+      final g = WarpCurveGrid(grid: grid, curves: curves);
+      final r = mirrorCurveGridOffsets(g, {3, 4, 5, 0, 2}, horizontal: true);
+      // The row 1 edge 3-4 becomes edge 4-5 with the two ends swapped.
+      expect(
+        r.curves.hor[1][1],
+        const WarpEdgeCurve(h1x: 50, h1y: -22, h2x: -90, h2y: 14),
+      );
+      // The vertical edge down from point 0 becomes the one down from 2.
+      expect(
+        r.curves.ver[0][2],
+        const WarpEdgeCurve(h1x: -8, h1y: 120, h2x: 16, h2y: -70),
+      );
+      expect(r.curves.hor[1][0], left, reason: 'the source edge stays');
+      expect(r.curves.ver[0][0], down);
+    });
+
+    test('mirror copies a straight edge as straight', () {
+      final curves = WarpCurves.defaults(
+        3,
+        3,
+        1920,
+        1200,
+      ).withEdge(vertical: false, row: 0, column: 0, curve: null);
+      final r = mirrorCurveGridOffsets(
+        WarpCurveGrid(grid: _identity(3, 3), curves: curves),
+        {0},
+        horizontal: true,
+      );
+      expect(r.curves.hor[0][1], isNull);
+    });
+
+    test('the mirrored 9 x 7 curve grid is symmetric', () {
+      var grid = _identity(9, 7);
+      final left = <int>{
+        for (var j = 0; j < 7; j++)
+          for (var i = 0; i < 4; i++) grid.index(i, j),
+      };
+      grid = shift(grid, {
+        grid.index(1, 1): (40, 25),
+        grid.index(3, 4): (-35, 18),
+        grid.index(2, 5): (22, -30),
+      });
+      var g = setBezierOnSelection(
+        WarpCurveGrid(grid: grid, curves: WarpCurves.straight(9, 7)),
+        left,
+        on: true,
+      );
+      g = WarpCurveGrid(
+        grid: g.grid,
+        curves: g.curves.withEdge(
+          vertical: false,
+          row: 3,
+          column: 1,
+          curve: const WarpEdgeCurve(h1x: 30, h1y: -45, h2x: -12, h2y: 38),
+        ),
+      );
+      final r = mirrorCurveGridOffsets(g, left, horizontal: true);
+      final dense = denseFromCurveGrid(r, _geo);
+      // Nodes 0 to 120 cover the panel (16 px steps): the table mirrors.
+      for (var row = 0; row < _geo.rows; row++) {
+        for (var c = 0; c <= 120; c++) {
+          expect(
+            dense.x(c, row) + dense.x(120 - c, row),
+            closeTo(1920, 0.05),
+            reason: 'x $c,$row',
+          );
+          expect(
+            dense.y(c, row),
+            closeTo(dense.y(120 - c, row), 0.05),
+            reason: 'y $c,$row',
+          );
+        }
+      }
+    });
+
+    test('mirror vertically on an even grid', () {
+      final grid = shift(_identity(4, 4), {
+        0: (20, 30),
+        1: (-15, 44),
+        2: (10, -12),
+        3: (5, 18),
+      });
+      const down = WarpEdgeCurve(h1x: 7, h1y: 90, h2x: -13, h2y: -60);
+      const across = WarpEdgeCurve(h1x: 100, h1y: 11, h2x: -75, h2y: -9);
+      final curves = WarpCurves.defaults(4, 4, 1920, 1200)
+          .withEdge(vertical: true, row: 0, column: 1, curve: down)
+          .withEdge(vertical: false, row: 0, column: 1, curve: across);
+      final top = {0, 1, 2, 3};
+      final r = mirrorCurveGridOffsets(
+        WarpCurveGrid(grid: grid, curves: curves),
+        top,
+        horizontal: false,
+      );
+      for (var i = 0; i < 4; i++) {
+        final s = grid.offsetAt(grid.index(i, 0));
+        final p = r.grid.offsetAt(grid.index(i, 3));
+        expect(p.dx, closeTo(s.dx, 1e-9));
+        expect(p.dy, closeTo(-s.dy, 1e-9));
+      }
+      expect(r.grid.offsetAt(grid.index(1, 1)), (dx: 0.0, dy: 0.0));
+      // Row 0 edge 1-2 goes to row 3 with the y of the handles flipped.
+      expect(
+        r.curves.hor[3][1],
+        const WarpEdgeCurve(h1x: 100, h1y: -11, h2x: -75, h2y: 9),
+      );
+      // The edge from row 0 to row 1 goes to the one from row 2 to row 3,
+      // read from the bottom: the ends swap.
+      expect(
+        r.curves.ver[2][1],
+        const WarpEdgeCurve(h1x: -13, h1y: 60, h2x: 7, h2y: -90),
+      );
+      // The edge across the axis (rows 1 to 2) has no partner.
+      expect(r.curves.ver[1][1], curves.ver[1][1]);
+    });
+
+    test('mirroring a point on the axis changes nothing', () {
+      final g = WarpCurveGrid(
+        grid: shift(_identity(3, 3), {4: (30, 30)}),
+        curves: WarpCurves.defaults(3, 3, 1920, 1200),
+      );
+      final r = mirrorCurveGridOffsets(g, {4}, horizontal: true);
+      expect(r.grid.points, g.grid.points);
+      expect(r.curves, g.curves);
+    });
+  });
 }

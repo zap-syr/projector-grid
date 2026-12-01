@@ -652,7 +652,16 @@ void main() {
     test('a store sends the frames, SAVE and both values', () async {
       final c = await opened();
       final next = _gridTable(_caps, dx: -60);
-      final before = DateTime.now().toUtc();
+      // The stored time is kept in whole seconds, as the projector keeps it.
+      final now = DateTime.now().toUtc();
+      final before = DateTime.utc(
+        now.year,
+        now.month,
+        now.day,
+        now.hour,
+        now.minute,
+        now.second,
+      );
       await session(c).store(next, gridColumns: 4, gridRows: 3);
 
       final s = stateOf(c);
@@ -803,7 +812,10 @@ void main() {
       expect(s.phase, WarpSessionPhase.failed);
       expect(s.failureMessage, contains('step 3 of'));
       // One line that ends with what to do, no hex code in it.
-      expect(s.failureMessage, endsWith('Reload to check.'));
+      expect(
+        s.failureMessage,
+        endsWith('Store again, or Reload to see what it holds.'),
+      );
       expect(s.failureMessage, isNot(contains('0x')));
       expect(s.failureDetail, isNotNull);
       expect(frames().where(_isSave), isEmpty);
@@ -1286,8 +1298,8 @@ void main() {
       expect(await session(c).resendStored(), isFalse);
       expect(
         stateOf(c).previewError,
-        'PC-1 could not be put back on the projector. Try again, or Store '
-        'the changes',
+        'PC-1 could not be put back on the projector. Discard the changes '
+        'again to retry, or Store them.',
       );
       expect(stateOf(c).previewErrorDetail, contains('worker'));
       expect(logRows(c).first.severity, LogSeverity.error);

@@ -45,8 +45,8 @@ const _id = '1';
 const _ip = '10.0.0.1';
 const _mids = 'MIDS1=0028:00:26';
 const _putBack =
-    'PC-1 could not be put back on the projector. Try again, or Store the '
-    'changes';
+    'PC-1 could not be put back on the projector. Discard the changes again '
+    'to retry, or Store them.';
 
 final WarpModelCaps _caps = lookupWarpModelCaps('001c_00_26')!;
 
@@ -701,7 +701,13 @@ void main() {
     await g.moveBy(const Offset(30, 0));
     await tester.pump();
     expect(editState().dragging, isTrue);
-    expect(tester.widget<FilledButton>(storeButton).onPressed, isNull);
+    // The button keeps its look (UI-R-29); the click does nothing.
+    expect(tester.widget<FilledButton>(storeButton).onPressed, isNotNull);
+    final saves = fake.warpFor(_ip).saves.length;
+    await tester.tap(storeButton, warnIfMissed: false);
+    await tester.pump();
+    expect(fake.warpFor(_ip).saves.length, saves);
+    expect(editState().dragging, isTrue);
     await g.up();
     await tester.pump();
     expect(tester.widget<FilledButton>(storeButton).onPressed, isNotNull);

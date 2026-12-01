@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'free_grid_view.dart';
 import 'warp_control_grid.dart';
+import 'warp_curve_grid.dart';
 
 // The pure rules of editing the Free grid's control points: which points are
 // selected, what a click, a rubber band and Tab do to the selection, what the
@@ -89,6 +90,26 @@ FreeGridSelection freeGridSelectArea(
     points: {...selection.points, ...hit},
     last: selection.last,
   );
+}
+
+/// [selection] after a Mirror: the points it had, plus the partner of each
+/// across the grid's middle (the points the mirror wrote), so the next nudge
+/// moves both sides. A point on the axis is its own partner and adds nothing.
+FreeGridSelection freeGridWithMirrorPartners(
+  FreeGridSelection selection, {
+  required int columns,
+  required int rows,
+  required bool horizontal,
+}) {
+  final points = {...selection.points};
+  for (final p in selection.points) {
+    final column = p % columns;
+    final row = p ~/ columns;
+    final partnerColumn = horizontal ? columns - 1 - column : column;
+    final partnerRow = horizontal ? row : rows - 1 - row;
+    points.add(partnerRow * columns + partnerColumn);
+  }
+  return FreeGridSelection(points: points, last: selection.last);
 }
 
 /// The points of [grid] that lie inside [area] (panel px, edges included).
@@ -357,16 +378,43 @@ bool freeGridsEqual(WarpControlGrid a, WarpControlGrid b) {
   return true;
 }
 
-/// Whether [current] holds edits that are not in the memory: it differs from
-/// [base], the grid as last read or stored.
-bool freeGridUnstored(WarpControlGrid? current, WarpControlGrid? base) {
-  if (current == null || base == null) return false;
-  return !freeGridsEqual(current, base);
+bool _sameEdge(WarpEdgeCurve? a, WarpEdgeCurve? b) {
+  if (a == null || b == null) return a == null && b == null;
+  return (a.h1x - b.h1x).abs() <= freeGridSamePointPx &&
+      (a.h1y - b.h1y).abs() <= freeGridSamePointPx &&
+      (a.h2x - b.h2x).abs() <= freeGridSamePointPx &&
+      (a.h2y - b.h2y).abs() <= freeGridSamePointPx;
 }
 
-/// The undo and redo stacks: the grids before each step. One step per drag,
-/// arrow press, typed value, Reset positions and Discard changes. Selection
-/// is not part of it.
+/// Whether two curve grids hold the same points and the same curved edges
+/// (handles to the same tolerance as points).
+bool freeGridCurveGridsEqual(WarpCurveGrid a, WarpCurveGrid b) {
+  if (identical(a, b)) return true;
+  if (!freeGridsEqual(a.grid, b.grid)) return false;
+  bool same(List<List<WarpEdgeCurve?>> x, List<List<WarpEdgeCurve?>> y) {
+    if (x.length != y.length) return false;
+    for (var j = 0; j < x.length; j++) {
+      if (x[j].length != y[j].length) return false;
+      for (var i = 0; i < x[j].length; i++) {
+        if (!_sameEdge(x[j][i], y[j][i])) return false;
+      }
+    }
+    return true;
+  }
+
+  return same(a.curves.hor, b.curves.hor) && same(a.curves.ver, b.curves.ver);
+}
+
+/// Whether [current] holds edits that are not in the memory: it differs from
+/// [base], the grid as last read or stored, in a point or an edge.
+bool freeGridUnstored(WarpCurveGrid? current, WarpCurveGrid? base) {
+  if (current == null || base == null) return false;
+  return !freeGridCurveGridsEqual(current, base);
+}
+
+/// The undo and redo stacks: the curve grids before each step. One step per
+/// drag, arrow press, typed value, Reset positions, Bezier toggle, mirror,
+/// grid resize and Discard changes. Selection is not part of it.
 class FreeGridHistory {
   const FreeGridHistory({this.undoStack = const [], this.redoStack = const []});
 
@@ -376,24 +424,22 @@ class FreeGridHistory {
   static const int limit = 100;
 
   /// Oldest first.
-  final List<WarpControlGrid> undoStack;
-  final List<WarpControlGrid> redoStack;
+  final List<WarpCurveGrid> undoStack;
+  final List<WarpCurveGrid> redoStack;
 
   bool get canUndo => undoStack.isNotEmpty;
   bool get canRedo => redoStack.isNotEmpty;
 
   /// A step was taken from [before]: it can be undone, and what could be
   /// redone is gone.
-  FreeGridHistory push(WarpControlGrid before) {
+  FreeGridHistory push(WarpCurveGrid before) {
     final stack = [...undoStack, before];
     if (stack.length > limit) stack.removeRange(0, stack.length - limit);
     return FreeGridHistory(undoStack: stack);
   }
 
   /// Takes the last step back from [current]. Null when there is none.
-  ({FreeGridHistory history, WarpControlGrid grid})? undo(
-    WarpControlGrid current,
-  ) {
+  ({FreeGridHistory history, WarpCurveGrid grid})? undo(WarpCurveGrid current) {
     if (undoStack.isEmpty) return null;
     return (
       history: FreeGridHistory(
@@ -405,9 +451,7 @@ class FreeGridHistory {
   }
 
   /// Takes the last undone step again from [current]. Null when there is none.
-  ({FreeGridHistory history, WarpControlGrid grid})? redo(
-    WarpControlGrid current,
-  ) {
+  ({FreeGridHistory history, WarpCurveGrid grid})? redo(WarpCurveGrid current) {
     if (redoStack.isEmpty) return null;
     return (
       history: FreeGridHistory(
@@ -417,4 +461,169 @@ class FreeGridHistory {
       grid: redoStack.last,
     );
   }
+}
+
+// ----------------------------------------------------------------- handles
+
+/// One square handle of a curved edge: the first one belongs to the edge's
+/// first point (left or top), the second to its other end.
+class FreeGridHandle {
+  const FreeGridHandle({
+    required this.vertical,
+    required this.row,
+    required this.column,
+    required this.second,
+  });
+
+  /// The edge, as [WarpEdgeRef] names it.
+  final bool vertical;
+  final int row;
+  final int column;
+  final bool second;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FreeGridHandle &&
+      other.vertical == vertical &&
+      other.row == row &&
+      other.column == column &&
+      other.second == second;
+
+  @override
+  int get hashCode => Object.hash(vertical, row, column, second);
+
+  @override
+  String toString() =>
+      'FreeGridHandle(${vertical ? 'ver' : 'hor'} $row,$column, '
+      '${second ? 'second' : 'first'})';
+}
+
+/// The handles that are drawn and can be dragged: both ends of every curved
+/// edge that has at least one selected end.
+List<FreeGridHandle> freeGridVisibleHandles(
+  WarpCurveGrid curveGrid,
+  Set<int> selection,
+) => [
+  for (final e in curvedSelectionEdges(curveGrid, selection))
+    for (final second in const [false, true])
+      FreeGridHandle(
+        vertical: e.vertical,
+        row: e.row,
+        column: e.column,
+        second: second,
+      ),
+];
+
+/// The end point of the edge a handle belongs to: its own point, which the
+/// handle is measured from.
+int freeGridHandlePoint(WarpControlGrid grid, FreeGridHandle h) {
+  if (!h.second) return grid.index(h.column, h.row);
+  return h.vertical
+      ? grid.index(h.column, h.row + 1)
+      : grid.index(h.column + 1, h.row);
+}
+
+WarpEdgeCurve _edgeOf(WarpCurveGrid g, FreeGridHandle h) =>
+    (h.vertical ? g.curves.ver : g.curves.hor)[h.row][h.column]!;
+
+/// Where the handle sits, in panel px.
+Offset freeGridHandlePosition(WarpCurveGrid g, FreeGridHandle h) {
+  final p = freeGridHandlePoint(g.grid, h);
+  final e = _edgeOf(g, h);
+  return Offset(
+    g.grid.xAt(p) + (h.second ? e.h2x : e.h1x),
+    g.grid.yAt(p) + (h.second ? e.h2y : e.h1y),
+  );
+}
+
+/// The handle that is under [screen], if one is within reach of it; the
+/// nearest when several are. Only the handles of [handles] count.
+FreeGridHandle? freeGridHitHandle(
+  WarpCurveGrid curveGrid,
+  Iterable<FreeGridHandle> handles,
+  FreeGridView view,
+  Offset screen, {
+  double reach = 7,
+}) {
+  FreeGridHandle? best;
+  var bestDistance = reach * reach;
+  for (final h in handles) {
+    final p = view.toScreen(freeGridHandlePosition(curveGrid, h));
+    final d = (p - screen).distanceSquared;
+    if (d <= bestDistance) {
+      best = h;
+      bestDistance = d;
+    }
+  }
+  return best;
+}
+
+/// [curveGrid] with [handle] put at ([x], [y]) in panel px; its edge keeps
+/// the other handle.
+WarpCurveGrid freeGridSetHandle(
+  WarpCurveGrid curveGrid,
+  FreeGridHandle handle,
+  double x,
+  double y,
+) {
+  final grid = curveGrid.grid;
+  final p = freeGridHandlePoint(grid, handle);
+  final e = _edgeOf(curveGrid, handle);
+  final hx = x - grid.xAt(p);
+  final hy = y - grid.yAt(p);
+  return WarpCurveGrid(
+    grid: grid,
+    curves: curveGrid.curves.withEdge(
+      vertical: handle.vertical,
+      row: handle.row,
+      column: handle.column,
+      curve: handle.second
+          ? WarpEdgeCurve(h1x: e.h1x, h1y: e.h1y, h2x: hx, h2y: hy)
+          : WarpEdgeCurve(h1x: hx, h1y: hy, h2x: e.h2x, h2y: e.h2y),
+    ),
+  );
+}
+
+/// How far [handle] is from where the default handle of its edge would be:
+/// what the drag chip shows.
+({double dx, double dy}) freeGridHandleOffset(
+  WarpCurveGrid curveGrid,
+  FreeGridHandle handle,
+) {
+  final e = _edgeOf(curveGrid, handle);
+  final d = defaultEdgeCurve(
+    curveGrid.grid,
+    vertical: handle.vertical,
+    row: handle.row,
+    column: handle.column,
+  );
+  return handle.second
+      ? (dx: e.h2x - d.h2x, dy: e.h2y - d.h2y)
+      : (dx: e.h1x - d.h1x, dy: e.h1y - d.h1y);
+}
+
+/// `Handle X +6 Y -113`: the offset of a handle from its default place.
+String freeGridHandleChip(double dx, double dy) =>
+    'Handle ${freeGridDragChip(dx, dy)}';
+
+/// The canvas card's hint line while the selection has [edges] Bezier edges
+/// and nothing else is going on.
+String freeGridBezierNote(int edges) => edges == 1
+    ? 'Only the 1 edge of the selection is Bezier. Drag a square handle to '
+          'bend it.'
+    : 'Only the $edges edges of the selection are Bezier. Drag a square '
+          'handle to bend one.';
+
+/// The Bezier toggle's tooltip for what the selection holds: [total] edges
+/// with at least one selected end, [curved] of them Bezier.
+String freeGridBezierTooltip(int total, int curved) {
+  const lead = 'Bezier on selection (B)';
+  if (total == 0 || curved == 0) return lead;
+  String edges(int n) => n == 1 ? '1 edge' : '$n edges';
+  if (curved == total) {
+    return '$lead: on for the ${edges(total)} of the selection';
+  }
+  final verb = curved == 1 ? 'is' : 'are';
+  return '$lead: $curved of the $total edges of the selection $verb Bezier. '
+      'Click to make all $total Bezier.';
 }

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../../../core/services/warp_transfer.dart';
 import 'warp_codec.dart';
 import 'warp_control_grid.dart';
+import 'warp_curve_grid.dart';
 import 'warp_model_caps.dart';
 import 'warp_table.dart';
 
@@ -78,6 +79,7 @@ class WarpSessionState {
     this.readMethod = warpMethodFull,
     this.rawBlock,
     this.controlGrid,
+    this.curves,
     this.residual,
     this.readOnlyReason,
     this.undescribedDetail = false,
@@ -130,6 +132,11 @@ class WarpSessionState {
   /// The control points recovered from [table]; null when [readOnly] and
   /// while nothing is loaded.
   final WarpControlGrid? controlGrid;
+
+  /// The curved edges of [controlGrid]: the handles the project holds for
+  /// this memory when its stored time and grid size still match, otherwise
+  /// null (all edges straight). Null together with [controlGrid].
+  final WarpCurves? curves;
 
   /// The largest difference in px between [table] and the table [controlGrid]
   /// builds; null together with [controlGrid].
@@ -196,6 +203,7 @@ class WarpSessionState {
     int? readMethod,
     Object? rawBlock = _keep,
     Object? controlGrid = _keep,
+    Object? curves = _keep,
     Object? residual = _keep,
     Object? readOnlyReason = _keep,
     bool? undescribedDetail,
@@ -231,6 +239,7 @@ class WarpSessionState {
     controlGrid: identical(controlGrid, _keep)
         ? this.controlGrid
         : controlGrid as WarpControlGrid?,
+    curves: identical(curves, _keep) ? this.curves : curves as WarpCurves?,
     residual: identical(residual, _keep) ? this.residual : residual as double?,
     readOnlyReason: identical(readOnlyReason, _keep)
         ? this.readOnlyReason

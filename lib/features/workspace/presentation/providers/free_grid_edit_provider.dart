@@ -4,9 +4,11 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../domain/free_grid_edit_state.dart';
 import '../../domain/free_grid_editing.dart';
+import '../../domain/free_grid_size.dart';
 import '../../domain/geometry_modes.dart';
 import '../../domain/log_event.dart';
 import '../../domain/warp_control_grid.dart';
+import '../../domain/warp_curve_grid.dart';
 import '../../domain/warp_session_state.dart';
 import '../widgets/dialog_title_bar.dart' show projectorLabel;
 import 'event_log_provider.dart';
@@ -29,9 +31,10 @@ part 'free_grid_edit_provider.g.dart';
 /// the selection is not part of the history.
 @riverpod
 class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
-  // The session grid the state was last taken from: a new one means the
-  // memory was read again (or reset), which starts the edits over.
+  // The session grid and curves the state was last taken from: a new grid
+  // means the memory was read again (or reset), which starts the edits over.
   WarpControlGrid? _seenSessionGrid;
+  WarpCurves? _seenSessionCurves;
 
   @override
   FreeGridEditState build(String nodeId) {
@@ -39,9 +42,11 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
     guard.register(this);
     ref.onDispose(() => guard.unregister(this));
     ref.listen(warpEditSessionProvider(nodeId), _onSession);
-    final grid = _editableGrid(ref.read(warpEditSessionProvider(nodeId)));
-    _seenSessionGrid = grid;
-    return FreeGridEditState(base: grid, current: grid);
+    final session = ref.read(warpEditSessionProvider(nodeId));
+    _seenSessionGrid = _editableGrid(session);
+    _seenSessionCurves = session.curves;
+    final grid = _curveGridOf(session);
+    return FreeGridEditState(curveBase: grid, curveCurrent: grid);
   }
 
   WarpEditSession get _session =>
@@ -53,22 +58,40 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
   WarpControlGrid? _editableGrid(WarpSessionState s) =>
       s.readOnly ? null : s.controlGrid;
 
+  /// The memory as a curve grid: its control points with the curved edges
+  /// the session holds for it, none when there are none.
+  WarpCurveGrid? _curveGridOf(WarpSessionState s) {
+    final grid = _editableGrid(s);
+    if (grid == null) return null;
+    return WarpCurveGrid(
+      grid: grid,
+      curves: s.curves ?? WarpCurves.straight(grid.columns, grid.rows),
+    );
+  }
+
   void _onSession(WarpSessionState? previous, WarpSessionState next) {
     final grid = _editableGrid(next);
-    if (identical(grid, _seenSessionGrid)) return;
+    if (identical(grid, _seenSessionGrid) &&
+        identical(next.curves, _seenSessionCurves)) {
+      return;
+    }
     _seenSessionGrid = grid;
+    _seenSessionCurves = next.curves;
     // The live preview switch is the operator's: it outlives a read.
     final live = state.livePreview;
     final putting = state.puttingBack;
-    if (grid == null) {
+    final curveGrid = _curveGridOf(next);
+    if (curveGrid == null) {
       state = FreeGridEditState(livePreview: live, puttingBack: putting);
-    } else if (identical(grid, state.current)) {
+    } else if (identical(grid, state.current) &&
+        (identical(next.curves, state.curves) ||
+            (next.curves == null && state.curves?.curvedCount == 0))) {
       // The edits were stored: they are the memory now. The history stays.
-      state = state.copyWith(base: grid);
+      state = state.copyWith(curveBase: state.curveCurrent);
     } else {
       state = FreeGridEditState(
-        base: grid,
-        current: grid,
+        curveBase: curveGrid,
+        curveCurrent: curveGrid,
         livePreview: live,
         puttingBack: putting,
       );
@@ -97,11 +120,23 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
   }
 
   /// One history step to [next]; nothing when it changes nothing.
-  void _commit(WarpControlGrid next) {
-    final current = state.current!;
-    if (freeGridsEqual(current, next)) return;
-    state = state.copyWith(current: next, history: state.history.push(current));
+  void _commit(WarpCurveGrid next, {FreeGridSelection? selection}) {
+    final current = state.curveCurrent!;
+    if (freeGridCurveGridsEqual(current, next)) return;
+    state = state.copyWith(
+      curveCurrent: next,
+      history: state.history.push(current),
+      selection: selection,
+    );
   }
+
+  /// An edit of the selection can run: a grid is shown, nothing reads or
+  /// writes, no drag runs and something is selected.
+  bool get _canEditSelection =>
+      state.curveCurrent != null &&
+      _canEdit &&
+      !state.dragging &&
+      state.selection.isNotEmpty;
 
   // ------------------------------------------------------------ selection
 
@@ -166,7 +201,7 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
   /// selection (with [add], joins it) and a selected one keeps it, and the
   /// pressed point is the last clicked either way.
   void beginDrag(int point, {required bool add}) {
-    final grid = state.current;
+    final grid = state.curveCurrent;
     if (grid == null || !_canEdit || state.dragging) return;
     final sel = state.selection;
     final selection = sel.contains(point)
@@ -175,6 +210,22 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
     state = state.copyWith(
       selection: selection,
       drag: FreeGridDrag(start: grid, anchor: point),
+    );
+  }
+
+  /// A drag starts on [handle] of a curved edge of the selection: the
+  /// selection stays as it is.
+  void beginHandleDrag(FreeGridHandle handle) {
+    final grid = state.curveCurrent;
+    if (grid == null || !_canEdit || state.dragging) return;
+    final visible = freeGridVisibleHandles(grid, state.selection.points);
+    if (!visible.contains(handle)) return;
+    state = state.copyWith(
+      drag: FreeGridDrag(
+        start: grid,
+        anchor: freeGridHandlePoint(grid.grid, handle),
+        handle: handle,
+      ),
     );
   }
 
@@ -188,8 +239,24 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
   void dragTo(double dx, double dy) {
     final drag = state.drag;
     if (drag == null || !_canEdit) return;
+    final handle = drag.handle;
+    if (handle != null) {
+      // The handle goes where the pointer took it; the table nodes that end
+      // outside the movable range are caught before a preview or a Store.
+      final from = freeGridHandlePosition(drag.start, handle);
+      state = state.copyWith(
+        curveCurrent: freeGridSetHandle(
+          drag.start,
+          handle,
+          from.dx + dx,
+          from.dy + dy,
+        ),
+        drag: drag.moved(dx, dy),
+      );
+      return;
+    }
     final range = _range;
-    final moved = moveControlSelection(
+    final moved = moveCurveGridSelection(
       drag.start,
       state.selection.points,
       dx,
@@ -198,47 +265,42 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
       rangeY: range.y,
     );
     state = state.copyWith(
-      current: moved.grid,
+      curveCurrent: moved.grid,
       drag: drag.moved(moved.dx, moved.dy),
     );
   }
 
-  /// The drag ends where it is: one history step when the points moved.
-  /// Also while the session is busy, so what was moved before is kept.
+  /// The drag ends where it is: one history step when the points or the
+  /// handle moved. Also while the session is busy, so what was moved before
+  /// is kept.
   void endDrag() {
     final drag = state.drag;
     if (drag == null) return;
-    final current = state.current!;
+    final current = state.curveCurrent!;
     state = state.copyWith(
       drag: null,
-      history: freeGridsEqual(drag.start, current)
+      history: freeGridCurveGridsEqual(drag.start, current)
           ? state.history
           : state.history.push(drag.start),
     );
   }
 
-  /// Esc during a drag: the points go back, no history step.
+  /// Esc during a drag: the points or the handle go back, no history step.
   void cancelDrag() {
     final drag = state.drag;
     if (drag == null) return;
-    state = state.copyWith(current: drag.start, drag: null);
+    state = state.copyWith(curveCurrent: drag.start, drag: null);
   }
 
   // ---------------------------------------------------------------- edits
 
   /// Arrow keys: the selection moves by ([dx], [dy]) px, one step.
   void nudge(int dx, int dy) {
-    final grid = state.current;
-    if (grid == null ||
-        !_canEdit ||
-        state.dragging ||
-        state.selection.isEmpty) {
-      return;
-    }
+    if (!_canEditSelection) return;
     final range = _range;
     _commit(
-      moveControlSelection(
-        grid,
+      moveCurveGridSelection(
+        state.curveCurrent!,
         state.selection.points,
         dx.toDouble(),
         dy.toDouble(),
@@ -248,65 +310,150 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
     );
   }
 
-  /// Reset positions: the selected points go back to their nominal place.
+  /// Reset positions: the selected points go back to their nominal place,
+  /// and the curved edges around them get the default handles again.
   void resetSelected() {
-    final grid = state.current;
-    if (grid == null ||
-        !_canEdit ||
-        state.dragging ||
-        state.selection.isEmpty) {
-      return;
+    if (!_canEditSelection) return;
+    _commit(
+      resetCurveGridPositions(state.curveCurrent!, state.selection.points),
+    );
+  }
+
+  /// Bezier on selection: off or mixed turns every edge with a selected end
+  /// to Bezier (the default handles leave the image as it is); on turns them
+  /// all to straight.
+  void toggleBezier() {
+    if (!_canEditSelection) return;
+    final grid = state.curveCurrent!;
+    final on =
+        bezierSelectionState(grid, state.selection.points) !=
+        WarpBezierState.on;
+    _commit(setBezierOnSelection(grid, state.selection.points, on: on));
+  }
+
+  /// Mirror the selection's offsets (and the handles with them) to the
+  /// partners across the grid's middle. The partners join the selection (the
+  /// source points stay in it), so the next nudge moves both sides; still one
+  /// history step.
+  void mirror({required bool horizontal}) {
+    if (!_canEditSelection) return;
+    final grid = state.curveCurrent!;
+    final selection = freeGridWithMirrorPartners(
+      state.selection,
+      columns: grid.grid.columns,
+      rows: grid.grid.rows,
+      horizontal: horizontal,
+    );
+    _commit(
+      mirrorCurveGridOffsets(
+        grid,
+        state.selection.points,
+        horizontal: horizontal,
+        last: state.selection.last,
+      ),
+      selection: selection,
+    );
+    // A mirror that changes nothing (the partners already match) adds no
+    // history step, but the partners still join the selection.
+    if (state.selection != selection) {
+      state = state.copyWith(selection: selection);
     }
-    _commit(resetControlPositions(grid, state.selection.points));
   }
 
   /// A value typed in a Selected points field, given to every selected point.
   void applyField(FreeGridField field, int value) {
-    final grid = state.current;
-    if (grid == null ||
-        !_canEdit ||
-        state.dragging ||
-        state.selection.isEmpty) {
-      return;
-    }
+    if (!_canEditSelection) return;
+    final grid = state.curveCurrent!;
     final range = _range;
     _commit(
-      freeGridApplyField(
-        grid,
-        state.selection.points,
-        field,
-        value,
-        rangeX: range.x,
-        rangeY: range.y,
+      WarpCurveGrid(
+        grid: freeGridApplyField(
+          grid.grid,
+          state.selection.points,
+          field,
+          value,
+          rangeX: range.x,
+          rangeY: range.y,
+        ),
+        curves: grid.curves,
       ),
     );
   }
 
-  void undo() {
+  /// The grid becomes [columns] x [rows] points (held to 3..33 and 3..21):
+  /// the shape is resampled and every edge is straight. One history step; the
+  /// selection goes, its points no longer exist. Nothing happens when the
+  /// size does not change.
+  void resize({required int columns, required int rows}) {
+    final grid = state.curveCurrent;
+    if (grid == null || !_canEdit || state.dragging) return;
+    final caps = _sessionState.caps;
+    if (caps == null) return;
+    final next = resizeFreeGrid(
+      grid,
+      caps.geometry,
+      columns: columns,
+      rows: rows,
+    );
+    if (identical(next, grid)) return;
+    _commit(next, selection: FreeGridSelection.empty);
+  }
+
+  /// 2x: twice the cells, each axis up to its limit.
+  void doubleSize() {
     final grid = state.current;
+    if (grid == null) return;
+    final size = doubledFreeGridSize(grid.columns, grid.rows);
+    resize(columns: size.columns, rows: size.rows);
+  }
+
+  /// 1/2: half the cells, rounded up, never below two.
+  void halveSize() {
+    final grid = state.current;
+    if (grid == null) return;
+    final size = halvedFreeGridSize(grid.columns, grid.rows);
+    resize(columns: size.columns, rows: size.rows);
+  }
+
+  void undo() {
+    final grid = state.curveCurrent;
     if (grid == null || !_canEdit || state.dragging) return;
     final step = state.history.undo(grid);
     if (step == null) return;
-    state = state.copyWith(current: step.grid, history: step.history);
+    _takeStep(step.grid, step.history);
   }
 
   void redo() {
-    final grid = state.current;
+    final grid = state.curveCurrent;
     if (grid == null || !_canEdit || state.dragging) return;
     final step = state.history.redo(grid);
     if (step == null) return;
-    state = state.copyWith(current: step.grid, history: step.history);
+    _takeStep(step.grid, step.history);
+  }
+
+  /// An undo or redo: the grid may have another size (a resize), so the
+  /// selection keeps only the points that exist on it.
+  void _takeStep(WarpCurveGrid grid, FreeGridHistory history) {
+    state = state.copyWith(
+      curveCurrent: grid,
+      history: history,
+      selection: state.selection.within(grid.grid.columns * grid.grid.rows),
+    );
   }
 
   /// Discard changes: back to the grid as last read or stored, one history
   /// step (Undo brings the edits back). Sends nothing: the caller puts the
   /// stored table back on the projector.
   void discardChanges() {
-    final grid = state.current;
-    final base = state.base;
+    final grid = state.curveCurrent;
+    final base = state.curveBase;
     if (grid == null || base == null || !_canEdit || state.dragging) return;
     if (!state.unstored) return;
-    state = state.copyWith(current: base, history: state.history.push(grid));
+    state = state.copyWith(
+      curveCurrent: base,
+      history: state.history.push(grid),
+      selection: state.selection.within(base.grid.columns * base.grid.rows),
+    );
   }
 
   // --------------------------------------------------------- window close

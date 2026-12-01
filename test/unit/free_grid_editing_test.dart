@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/free_grid_editing.dart';
 import 'package:projector_grid/features/workspace/domain/free_grid_view.dart';
 import 'package:projector_grid/features/workspace/domain/warp_control_grid.dart';
+import 'package:projector_grid/features/workspace/domain/warp_curve_grid.dart';
 
 WarpControlGrid _grid({int columns = 5, int rows = 4}) =>
     WarpControlGrid.identity(
@@ -12,6 +13,11 @@ WarpControlGrid _grid({int columns = 5, int rows = 4}) =>
       panelWidth: 400,
       panelHeight: 300,
     );
+
+WarpCurveGrid _cg(WarpControlGrid grid) => WarpCurveGrid(
+  grid: grid,
+  curves: WarpCurves.straight(grid.columns, grid.rows),
+);
 
 void main() {
   test('selection click replaces, modifier click adds', () {
@@ -203,9 +209,13 @@ void main() {
   });
 
   test('history undo redo and limits', () {
-    final a = _grid();
-    final b = moveControlSelection(a, {0}, 5, 0, rangeX: 600, rangeY: 600).grid;
-    final c = moveControlSelection(b, {0}, 5, 0, rangeX: 600, rangeY: 600).grid;
+    final a = _cg(_grid());
+    final b = _cg(
+      moveControlSelection(a.grid, {0}, 5, 0, rangeX: 600, rangeY: 600).grid,
+    );
+    final c = _cg(
+      moveControlSelection(b.grid, {0}, 5, 0, rangeX: 600, rangeY: 600).grid,
+    );
 
     var h = FreeGridHistory.empty;
     expect(h.canUndo, isFalse);
@@ -236,32 +246,52 @@ void main() {
   });
 
   test('unstored compares with last stored', () {
-    final base = _grid();
+    final base = _cg(_grid());
     expect(freeGridUnstored(null, base), isFalse);
     expect(freeGridUnstored(base, null), isFalse);
     expect(freeGridUnstored(base, base), isFalse);
     // Equal points in another object are not an edit.
-    expect(freeGridUnstored(_grid(), base), isFalse);
+    expect(freeGridUnstored(_cg(_grid()), base), isFalse);
 
-    final moved = moveControlSelection(
-      base,
-      {4},
-      1,
-      0,
-      rangeX: 600,
-      rangeY: 600,
-    ).grid;
+    final moved = _cg(
+      moveControlSelection(base.grid, {4}, 1, 0, rangeX: 600, rangeY: 600).grid,
+    );
     expect(freeGridUnstored(moved, base), isTrue);
-    final back = moveControlSelection(
-      moved,
-      {4},
-      -1,
-      0,
-      rangeX: 600,
-      rangeY: 600,
-    ).grid;
+    final back = _cg(
+      moveControlSelection(
+        moved.grid,
+        {4},
+        -1,
+        0,
+        rangeX: 600,
+        rangeY: 600,
+      ).grid,
+    );
     expect(freeGridUnstored(back, base), isFalse);
-    expect(freeGridUnstored(_grid(columns: 6), base), isTrue);
+    expect(freeGridUnstored(_cg(_grid(columns: 6)), base), isTrue);
+  });
+
+  test('unstored sees an edge that turned Bezier or a handle that moved', () {
+    final base = _cg(_grid());
+    final bezier = setBezierOnSelection(base, {6}, on: true);
+    expect(freeGridUnstored(bezier, base), isTrue);
+    expect(
+      freeGridUnstored(setBezierOnSelection(bezier, {6}, on: false), base),
+      isFalse,
+    );
+    final handle = FreeGridHandle(
+      vertical: false,
+      row: 1,
+      column: 1,
+      second: false,
+    );
+    final bent = freeGridSetHandle(bezier, handle, 220, 190);
+    expect(freeGridUnstored(bent, bezier), isTrue);
+    expect(
+      freeGridUnstored(freeGridSetHandle(bent, handle, 220.001, 190.001), bent),
+      isFalse,
+      reason: 'below the tolerance of a point',
+    );
   });
 
   test('selection captions name the count, column and row', () {

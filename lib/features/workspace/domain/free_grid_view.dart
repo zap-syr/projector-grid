@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'warp_codec.dart';
 import 'warp_control_grid.dart';
+import 'warp_curve_grid.dart';
 import 'warp_session_state.dart';
 import 'warp_table.dart';
 
@@ -334,21 +335,21 @@ String freeGridWarningText(FreeGridNote note, WarpSessionState s) {
 /// or a point below the limit shows as it appears and goes when it is undone.
 FreeGridNote freeGridNoteWithEdits(
   WarpSessionState s,
-  WarpControlGrid? current, {
+  WarpCurveGrid? current, {
   required bool unstored,
 }) {
   final caps = s.caps;
   if (current == null || !unstored || caps == null) return freeGridNote(s);
   if (!identical(_editedTableFor, current)) {
     _editedTableFor = current;
-    _editedTable = tableFromControlGrid(current, caps.geometry);
+    _editedTable = tableFromCurveGrid(current, caps.geometry);
   }
-  return freeGridNote(s, grid: current, table: _editedTable);
+  return freeGridNote(s, grid: current.grid, table: _editedTable);
 }
 
 // The table of the grid [freeGridNoteWithEdits] saw last: a drag asks for
 // the note on every move.
-WarpControlGrid? _editedTableFor;
+WarpCurveGrid? _editedTableFor;
 WarpTable? _editedTable;
 
 /// The note for the session as it is now, or for [grid] and [table] when

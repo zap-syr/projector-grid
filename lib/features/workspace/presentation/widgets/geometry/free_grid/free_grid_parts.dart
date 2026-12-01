@@ -64,6 +64,9 @@ bool get freeGridIsMac => defaultTargetPlatform == TargetPlatform.macOS;
 
 String get freeGridModifierName => freeGridIsMac ? 'Cmd' : 'Ctrl';
 
+/// The state of a toggle icon button.
+enum FreeGridToggle { off, on, mixed }
+
 /// A round icon button of the editor's headers and zoom cluster: no ink on a
 /// click, a soft fill under the pointer, the whole [size] square hit area.
 class FreeGridIconButton extends StatefulWidget {
@@ -79,7 +82,12 @@ class FreeGridIconButton extends StatefulWidget {
     this.tooltipBody,
     this.tooltipMaxWidth = 260,
     this.showTooltip = true,
+    this.toggle,
   });
+
+  /// A button that holds a state (Bezier on selection): null for a plain
+  /// one. On is a filled circle, mixed an outline ring.
+  final FreeGridToggle? toggle;
 
   final IconData icon;
   final String tooltip;
@@ -115,6 +123,10 @@ class _FreeGridIconButtonState extends State<FreeGridIconButton>
     final enabled = w.onPressed != null;
     // The ring shows for keyboard focus only: a click leaves none.
     final ring = _focused && keyboardHighlight;
+    final cs = Theme.of(context).colorScheme;
+    final toggle = w.toggle;
+    final on = toggle == FreeGridToggle.on;
+    final mixed = toggle == FreeGridToggle.mixed;
     return CustomTooltip(
       message: w.tooltip,
       placement: w.placement,
@@ -128,6 +140,8 @@ class _FreeGridIconButtonState extends State<FreeGridIconButton>
         button: true,
         enabled: enabled,
         label: w.tooltip,
+        toggled: toggle == null ? null : on,
+        mixed: mixed ? true : null,
         child: SizedBox.square(
           dimension: w.size,
           child: DecoratedBox(
@@ -135,12 +149,18 @@ class _FreeGridIconButtonState extends State<FreeGridIconButton>
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               border: Border.all(
-                color: ring ? t.primary : Colors.transparent,
-                width: 2,
+                color: ring
+                    ? t.primary
+                    : mixed
+                    ? cs.primary
+                    : Colors.transparent,
+                width: ring ? 2 : 1.5,
               ),
             ),
             child: Material(
-              type: MaterialType.transparency,
+              type: on ? MaterialType.canvas : MaterialType.transparency,
+              color: on ? cs.primaryContainer : null,
+              shape: on ? const CircleBorder() : null,
               child: InkResponse(
                 onTap: w.onPressed,
                 onFocusChange: (focused) => setState(() => _focused = focused),
@@ -156,7 +176,13 @@ class _FreeGridIconButtonState extends State<FreeGridIconButton>
                     child: Icon(
                       w.icon,
                       size: w.iconSize,
-                      color: enabled ? t.secondary : t.disabled,
+                      color: !enabled
+                          ? t.disabled
+                          : on
+                          ? cs.onPrimaryContainer
+                          : mixed
+                          ? cs.primary
+                          : t.secondary,
                     ),
                   ),
                 ),

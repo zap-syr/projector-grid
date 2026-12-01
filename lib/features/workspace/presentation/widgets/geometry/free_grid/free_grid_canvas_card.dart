@@ -7,6 +7,7 @@ import '../../../../domain/free_grid_editing.dart';
 import '../../../../domain/free_grid_view.dart';
 import '../../../../domain/geometry_modes.dart';
 import '../../../../domain/warp_codec.dart';
+import '../../../../domain/warp_curve_grid.dart';
 import '../../../../domain/warp_session_state.dart';
 import '../../../providers/free_grid_edit_provider.dart';
 import '../../common/canvas_card.dart';
@@ -221,7 +222,11 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppText.of(context);
     final cs = Theme.of(context).colorScheme;
-    final counts = session.gridCounts;
+    // What the grid on screen has, which a resize changes before a Store.
+    final counts = (
+      columns: edit.current?.columns ?? session.gridCounts.columns,
+      rows: edit.current?.rows ?? session.gridCounts.rows,
+    );
     final selected = edit.selection.length;
     final rubber = edit.rubberCount;
     // The count of the selection, or of the rubber band that runs, takes the
@@ -248,8 +253,17 @@ class _Header extends StatelessWidget {
       margin: const EdgeInsets.symmetric(horizontal: 4),
       color: cs.outlineVariant,
     );
-    // Bezier and the mirrors are placed for what comes next; they cannot run
-    // yet.
+    // The four selection actions need a selection, a grid that can be
+    // edited and nothing running. A drag does not dim them (it would flash on
+    // every drag): the notifier ignores a click while it goes on.
+    final actions = editable && edit.selection.isNotEmpty;
+    final curveGrid = edit.curveCurrent;
+    final bezier = curveGrid == null
+        ? (total: 0, curved: 0)
+        : bezierSelectionCounts(curveGrid, edit.selection.points);
+    final bezierState = curveGrid == null
+        ? WarpBezierState.off
+        : bezierSelectionState(curveGrid, edit.selection.points);
     return SizedBox(
       height: compact ? 40 : CanvasCard.headerHeight,
       child: Padding(
@@ -278,41 +292,54 @@ class _Header extends StatelessWidget {
               key: const ValueKey('free-grid-undo'),
               icon: FreeGridIcons.undo,
               tooltip: 'Undo',
-              onPressed: editable && edit.canUndo ? notifier.undo : null,
+              // The history, not `edit.canUndo`: a drag must not flash the
+              // buttons. `undo` and `redo` ignore a click while it goes on.
+              onPressed: editable && edit.history.canUndo
+                  ? notifier.undo
+                  : null,
             ),
             FreeGridIconButton(
               key: const ValueKey('free-grid-redo'),
               icon: FreeGridIcons.redo,
               tooltip: 'Redo',
-              onPressed: editable && edit.canRedo ? notifier.redo : null,
+              onPressed: editable && edit.history.canRedo
+                  ? notifier.redo
+                  : null,
             ),
             separator,
-            const FreeGridIconButton(
-              key: ValueKey('free-grid-bezier'),
+            FreeGridIconButton(
+              key: const ValueKey('free-grid-bezier'),
               icon: FreeGridIcons.bezier,
-              tooltip: 'Bezier on selection (B)',
-              onPressed: null,
+              tooltip: freeGridBezierTooltip(bezier.total, bezier.curved),
+              toggle: switch (bezierState) {
+                WarpBezierState.off => FreeGridToggle.off,
+                WarpBezierState.on => FreeGridToggle.on,
+                WarpBezierState.mixed => FreeGridToggle.mixed,
+              },
+              onPressed: actions ? notifier.toggleBezier : null,
             ),
             FreeGridIconButton(
               key: const ValueKey('free-grid-reset-positions'),
               icon: FreeGridIcons.resetPositions,
               tooltip: 'Reset positions (R)',
-              onPressed: editable && edit.selection.isNotEmpty
-                  ? notifier.resetSelected
-                  : null,
+              onPressed: actions ? notifier.resetSelected : null,
             ),
-            const FreeGridIconButton(
-              key: ValueKey('free-grid-mirror-horizontally'),
+            FreeGridIconButton(
+              key: const ValueKey('free-grid-mirror-horizontally'),
               icon: FreeGridIcons.mirrorHorizontally,
               tooltip: 'Mirror horizontally (H)',
-              onPressed: null,
+              onPressed: actions
+                  ? () => notifier.mirror(horizontal: true)
+                  : null,
             ),
-            const FreeGridIconButton(
-              key: ValueKey('free-grid-mirror-vertically'),
+            FreeGridIconButton(
+              key: const ValueKey('free-grid-mirror-vertically'),
               icon: FreeGridIcons.mirrorVertically,
               quarterTurns: 1,
               tooltip: 'Mirror vertically (V)',
-              onPressed: null,
+              onPressed: actions
+                  ? () => notifier.mirror(horizontal: false)
+                  : null,
             ),
             if (!compact) ...[separator, FreeGridHelpButton(enabled: active)],
           ],
@@ -500,6 +527,7 @@ class _Footer extends StatelessWidget {
               showRange: visible && !compact,
               // A read-only memory has no control grid to explain.
               showGrid: !session.readOnly,
+              showBezier: (edit.curves?.curvedCount ?? 0) > 0,
             ),
           ),
           if (!compact)
@@ -515,11 +543,15 @@ class _Legend extends StatelessWidget {
     required this.compact,
     required this.showRange,
     required this.showGrid,
+    required this.showBezier,
   });
 
   final bool compact;
   final bool showRange;
   final bool showGrid;
+
+  /// Some edge is curved: the legend names them.
+  final bool showBezier;
 
   @override
   Widget build(BuildContext context) {
@@ -542,6 +574,11 @@ class _Legend extends StatelessWidget {
             Center(child: Container(height: 2, color: cs.primary)),
             compact ? 'Grid' : 'Control grid',
           ),
+        if (showBezier && showGrid)
+          (
+            Center(child: Container(height: 2, color: t.primary)),
+            compact ? 'Bezier' : 'Bezier edge',
+          ),
         if (showRange)
           (
             DashedBorder(
@@ -562,7 +599,7 @@ class _Legend extends StatelessWidget {
   }
 }
 
-enum _Gesture { moving, rubber }
+enum _Gesture { moving, bending, rubber }
 
 /// The one note line under the legend. Its height holds two lines in every
 /// state, so a longer warning never moves the drawing above it.
@@ -577,19 +614,31 @@ class _NoteLine extends StatelessWidget {
   final FreeGridEditState edit;
   final VoidCallback? onShowPoint;
 
+  /// How many Bezier edges the selection has: the hint then says how to bend
+  /// one.
+  int get bezierEdges {
+    final grid = edit.curveCurrent;
+    if (grid == null || edit.selection.isEmpty) return 0;
+    return bezierSelectionCounts(grid, edit.selection.points).curved;
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
     // What the pointer is doing speaks first, even over a warning: the line
     // keeps its place and its two-line height.
     final gesture = edit.dragging
-        ? _Gesture.moving
+        ? (edit.drag!.handle != null ? _Gesture.bending : _Gesture.moving)
         : edit.rubberCount != null
         ? _Gesture.rubber
         : null;
     final note = gesture != null
         ? const FreeGridNote(FreeGridNoteKind.hint)
-        : freeGridNoteWithEdits(session, edit.current, unstored: edit.unstored);
+        : freeGridNoteWithEdits(
+            session,
+            edit.curveCurrent,
+            unstored: edit.unstored,
+          );
     final warning = AppStatusColors.of(context).warning;
     final style = t.description.copyWith(
       color: note.isWarning ? t.primary : t.secondary,
@@ -657,6 +706,14 @@ class _NoteLine extends StatelessWidget {
             const TextSpan(text: ' cancels.'),
           ],
         );
+      case _Gesture.bending:
+        return TextSpan(
+          children: [
+            const TextSpan(text: 'Bending the edge. '),
+            _cap('Esc'),
+            const TextSpan(text: ' cancels.'),
+          ],
+        );
       case _Gesture.rubber:
         final count = edit.rubberCount ?? 0;
         return TextSpan(
@@ -710,6 +767,9 @@ class _NoteLine extends StatelessWidget {
         text:
             'The previous $label table is saved as a backup on this '
             'computer. Polling is paused.',
+      ),
+      FreeGridNoteKind.hint when bezierEdges > 0 => TextSpan(
+        text: freeGridBezierNote(bezierEdges),
       ),
       FreeGridNoteKind.hint => TextSpan(
         children: [

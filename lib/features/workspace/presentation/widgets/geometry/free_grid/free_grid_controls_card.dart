@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../../core/theme/app_theme.dart';
 import '../../../../domain/free_grid_editing.dart';
+import '../../../../domain/free_grid_size.dart';
 import '../../../../domain/free_grid_view.dart';
 import '../../../../domain/warp_codec.dart';
 import '../../../../domain/warp_control_grid.dart';
@@ -129,7 +130,7 @@ class FreeGridControlsCard extends StatelessWidget {
               onDiscardChanges: onDiscardChanges,
               onReset: onReset,
             ),
-            _GridGroup(session: session),
+            _GridGroup(nodeId: nodeId, session: session, locked: locked),
             _SelectedGroup(
               nodeId: nodeId,
               session: session,
@@ -258,13 +259,19 @@ class _FieldLetter extends StatelessWidget {
 
 /// A field that cannot be used yet: shown dimmed and out of reach.
 class _Disabled extends StatelessWidget {
-  const _Disabled({required this.child});
+  const _Disabled({required this.child, this.enabled = false});
 
   final Widget child;
 
+  /// False dims the child and takes the pointer; the widget tree is the same
+  /// either way, so a field keeps its state when it comes back.
+  final bool enabled;
+
   @override
-  Widget build(BuildContext context) =>
-      IgnorePointer(child: Opacity(opacity: 0.38, child: child));
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: !enabled,
+    child: Opacity(opacity: enabled ? 1 : 0.38, child: child),
+  );
 }
 
 class _SkeletonGroup extends StatelessWidget {
@@ -394,50 +401,92 @@ class _MemoryGroup extends StatelessWidget {
 
 // -------------------------------------------------------------------- grid
 
-class _GridGroup extends StatelessWidget {
-  const _GridGroup({required this.session});
+class _GridGroup extends ConsumerWidget {
+  const _GridGroup({
+    required this.nodeId,
+    required this.session,
+    required this.locked,
+  });
 
+  final String nodeId;
   final WarpSessionState session;
+  final bool locked;
 
   @override
-  Widget build(BuildContext context) {
-    final counts = session.gridCounts;
-    // The size of what the projector holds: nothing to show while no memory
-    // is on screen, and none for a memory that has no control grid.
-    final shown = session.table != null && !session.readOnly;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final grid = ref.watch(freeGridEditProvider(nodeId)).current;
+    final notifier = ref.read(freeGridEditProvider(nodeId).notifier);
+    // The size of the grid on screen (a resize shows before it is stored):
+    // nothing while no memory is on screen, and none for a memory that has no
+    // control grid.
+    final enabled = grid != null && !session.busy && !locked;
+    final columns = grid?.columns ?? session.gridCounts.columns;
+    final rows = grid?.rows ?? session.gridCounts.rows;
+    final shown = grid != null;
+    int? typed(String text) => int.tryParse(text.trim());
+    final half = halvedFreeGridSize(columns, rows);
+    final twice = doubledFreeGridSize(columns, rows);
     return _Group(
       header: const _GroupHeader(
         title: 'Grid',
-        caption: Text('Resizing keeps the shape'),
+        caption: Text('Resizing straightens curved edges'),
       ),
       rows: [
         _Row(
           children: [
             const _FieldLetter('H'),
             _Disabled(
+              enabled: enabled,
               child: SleekStepperInput(
+                key: const ValueKey('free-grid-columns'),
                 width: 60,
-                enabled: false,
-                initialValue: shown ? '${counts.columns}' : '',
-                min: 2,
+                enabled: enabled,
+                initialValue: shown ? '$columns' : '',
+                min: freeGridMinPoints.toDouble(),
                 max: warpGridMaxColumns.toDouble(),
-                onValueChanged: (_) {},
+                onValueChanged: (text) {
+                  final v = typed(text);
+                  if (v != null && v != columns) {
+                    notifier.resize(columns: v, rows: rows);
+                  }
+                },
               ),
             ),
             const _FieldLetter('V'),
             _Disabled(
+              enabled: enabled,
               child: SleekStepperInput(
+                key: const ValueKey('free-grid-rows'),
                 width: 60,
-                enabled: false,
-                initialValue: shown ? '${counts.rows}' : '',
-                min: 2,
+                enabled: enabled,
+                initialValue: shown ? '$rows' : '',
+                min: freeGridMinPoints.toDouble(),
                 max: warpGridMaxRows.toDouble(),
-                onValueChanged: (_) {},
+                onValueChanged: (text) {
+                  final v = typed(text);
+                  if (v != null && v != rows) {
+                    notifier.resize(columns: columns, rows: v);
+                  }
+                },
               ),
             ),
             const Spacer(),
-            const _TonalButton(label: '1/2'),
-            const _TonalButton(label: '2x'),
+            _TonalButton(
+              key: const ValueKey('free-grid-half'),
+              label: '1/2',
+              onPressed:
+                  enabled && (half.columns != columns || half.rows != rows)
+                  ? notifier.halveSize
+                  : null,
+            ),
+            _TonalButton(
+              key: const ValueKey('free-grid-double'),
+              label: '2x',
+              onPressed:
+                  enabled && (twice.columns != columns || twice.rows != rows)
+                  ? notifier.doubleSize
+                  : null,
+            ),
           ],
         ),
       ],
@@ -445,15 +494,17 @@ class _GridGroup extends StatelessWidget {
   }
 }
 
-/// A 32 px rounded tonal button; disabled until the grid can be resized.
+/// A 32 px rounded tonal button; disabled when the grid cannot be resized
+/// that way.
 class _TonalButton extends StatelessWidget {
-  const _TonalButton({required this.label});
+  const _TonalButton({super.key, required this.label, required this.onPressed});
 
   final String label;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) => FilledButton.tonal(
-    onPressed: null,
+    onPressed: onPressed,
     style: FilledButton.styleFrom(
       minimumSize: const Size(0, 32),
       padding: const EdgeInsets.symmetric(horizontal: 12),

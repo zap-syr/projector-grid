@@ -3,10 +3,14 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:projector_grid/core/services/app_log_file.dart';
 import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
+import 'package:projector_grid/features/workspace/domain/free_grid_curves.dart';
 import 'package:projector_grid/features/workspace/domain/projector_group.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/domain/scheduled_task.dart';
+import 'package:projector_grid/features/workspace/domain/warp_codec.dart';
+import 'package:projector_grid/features/workspace/domain/warp_curve_grid.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/project_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/scheduled_tasks_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
@@ -264,5 +268,168 @@ void main() {
       ];
     await project().openProject(writeProject('big.pgrid', big).path);
     expect(c.read(workspaceProvider), isEmpty);
+  });
+
+  group('free grid curves', () {
+    // PC-1 on a 3 x 3 grid: one horizontal edge in the middle row and one
+    // vertical edge in the right column are curved.
+    const curves = {
+      'pc1': {
+        'storedAt': '2026-11-28T10:05:07.000Z',
+        'columns': 3,
+        'rows': 3,
+        'hor': [
+          [null, null],
+          [
+            [106.67, -3.14, -106.66, 0],
+            null,
+          ],
+          [null, null],
+        ],
+        'ver': [
+          [
+            null,
+            null,
+            [0, 133.33, 12.5, -66.6],
+          ],
+          [null, null, null],
+        ],
+      },
+    };
+
+    Map<String, dynamic> projectWith(Object? field, {String node = 'n1'}) {
+      final nodes = [
+        for (final n in _projectV2['nodes']! as List)
+          {
+            ...(n as Map<String, dynamic>),
+            if ((n)['id'] == node && field != null) 'freeGridCurves': field,
+          },
+      ];
+      return {..._projectV2, 'nodes': nodes};
+    }
+
+    test('pgrid without curves loads as before', () async {
+      final file = writeProject('a.pgrid', _projectV2);
+      await project().openProject(file.path);
+      expect(
+        c.read(workspaceProvider).map((n) => n.freeGridCurves),
+        everyElement(isNull),
+      );
+      await project().saveProject();
+      final saved = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      expect(saved, _projectV2);
+      expect(
+        (saved['nodes'] as List).cast<Map>().expand((n) => n.keys),
+        isNot(contains('freeGridCurves')),
+      );
+    });
+
+    test('pgrid curves round trip', () async {
+      final source = projectWith(curves);
+      final file = writeProject('a.pgrid', source);
+      await project().openProject(file.path);
+
+      final node = c.read(workspaceProvider).first;
+      final memory = node.freeGridCurves![WarpSlot.pc1]!;
+      expect(memory.storedAt, DateTime.utc(2026, 11, 28, 10, 5, 7));
+      expect((memory.columns, memory.rows), (3, 3));
+      expect(memory.curves.curvedCount, 2);
+      expect(c.read(workspaceProvider).last.freeGridCurves, isNull);
+      expect(c.read(projectStateProvider).isDirty, isFalse);
+
+      expect(await project().saveProject(), isTrue);
+      final saved = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      expect(saved['version'], 2);
+      expect(saved, source);
+    });
+
+    test('malformed curves field is dropped and logged', () async {
+      final errors = <String>[];
+      AppLog.debugOnError = (source, error, stack) => errors.add(source);
+      addTearDown(() => AppLog.debugOnError = null);
+
+      final bad = Map.of(curves['pc1']!)..['columns'] = 40;
+      final file = writeProject('a.pgrid', projectWith({'pc1': bad}));
+      await project().openProject(file.path);
+
+      final nodes = c.read(workspaceProvider);
+      expect(nodes.map((n) => n.id), ['n1', 'n2'], reason: 'the load goes on');
+      expect(nodes.first.freeGridCurves, isNull);
+      expect(nodes.first.name, 'Left');
+      expect(nodes.first.groupId, 'g1');
+      expect(c.read(scheduledTasksProvider), hasLength(1));
+      expect(errors, hasLength(1));
+      expect(errors.single, contains('n1'));
+      expect(c.read(projectStateProvider).currentFilePath, endsWith('a.pgrid'));
+
+      // A field of the wrong type is dropped the same way.
+      errors.clear();
+      await project().openProject(
+        writeProject('b.pgrid', projectWith('curved', node: 'n2')).path,
+      );
+      expect(c.read(workspaceProvider).last.freeGridCurves, isNull);
+      expect(errors, hasLength(1));
+    });
+
+    test(
+      'writing curves marks the project dirty without an undo step',
+      () async {
+        final ws = c.read(workspaceProvider.notifier);
+        final file = writeProject('a.pgrid', _projectV2);
+        await project().openProject(file.path);
+        await pumpEventQueue(); // openProject's own refresh
+        expect(c.read(projectStateProvider).isDirty, isFalse);
+        expect(ws.canUndo, isFalse);
+
+        final memory = FreeGridMemoryCurves(
+          storedAt: DateTime.utc(2026, 11, 28, 10, 5, 7),
+          columns: 3,
+          rows: 3,
+          curves: WarpCurves.straight(3, 3).withEdge(
+            vertical: false,
+            row: 1,
+            column: 0,
+            curve: const WarpEdgeCurve(h1x: 5, h1y: 6, h2x: 7, h2y: 8),
+          ),
+        );
+        ws.setFreeGridCurves('n1', WarpSlot.pc1, memory);
+
+        expect(c.read(projectStateProvider).isDirty, isTrue);
+        expect(ws.canUndo, isFalse, reason: 'no undo step');
+        expect(
+          c.read(workspaceProvider).first.freeGridCurves![WarpSlot.pc1],
+          memory,
+        );
+
+        // The same write again is not a change.
+        await project().saveProject();
+        ws.setFreeGridCurves('n1', WarpSlot.pc1, memory);
+        expect(c.read(projectStateProvider).isDirty, isFalse);
+
+        // An undo of an earlier layout edit leaves the handles alone.
+        drag(c, 'n2', const Offset(30, 0));
+        ws.setFreeGridCurves('n1', WarpSlot.pc2, memory);
+        ws.undo();
+        expect(
+          c.read(workspaceProvider).last.x,
+          180,
+          reason: 'the move is undone',
+        );
+        final field = c.read(workspaceProvider).first.freeGridCurves!;
+        expect(field[WarpSlot.pc1], memory);
+        expect(field[WarpSlot.pc2], memory, reason: 'the handles are not');
+        ws.redo();
+        expect(
+          c.read(workspaceProvider).first.freeGridCurves![WarpSlot.pc2],
+          memory,
+        );
+
+        // A Store of a grid without curves clears the memory.
+        ws.setFreeGridCurves('n1', WarpSlot.pc1, null);
+        ws.setFreeGridCurves('n1', WarpSlot.pc2, null);
+        expect(c.read(workspaceProvider).first.freeGridCurves, isNull);
+        expect(c.read(projectStateProvider).isDirty, isTrue);
+      },
+    );
   });
 }
