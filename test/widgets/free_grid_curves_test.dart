@@ -818,8 +818,8 @@ void main() {
     await tester.pump();
     expect(
       find.text(
-        'PC-1 could not be put back on the projector. Try again, or Store '
-        'the changes',
+        'PC-1 could not be put back on the projector. Discard the changes '
+        'again to retry, or Store them.',
       ),
       findsOneWidget,
     );

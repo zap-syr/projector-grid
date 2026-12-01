@@ -1796,7 +1796,13 @@ void main() {
       final line = find.textContaining('Resetting PC-1 failed at step');
       expect(line, findsOneWidget);
       final text = tester.widget<Text>(line).data!;
-      expect(text, endsWith('it may be partly written. Reload to check.'));
+      expect(
+        text,
+        endsWith(
+          'it may be partly written. Reset again, or Reload to see what it '
+          'holds.',
+        ),
+      );
       expect(text, isNot(contains('0x')));
       // The reason is in the tooltip and in the event log.
       final tooltip = tester.widget<CustomTooltip>(

@@ -45,8 +45,8 @@ const _id = '1';
 const _ip = '10.0.0.1';
 const _mids = 'MIDS1=0028:00:26';
 const _putBack =
-    'PC-1 could not be put back on the projector. Try again, or Store the '
-    'changes';
+    'PC-1 could not be put back on the projector. Discard the changes again '
+    'to retry, or Store them.';
 
 final WarpModelCaps _caps = lookupWarpModelCaps('001c_00_26')!;
 

@@ -50,11 +50,15 @@ DateTime _storeTime() {
 }
 
 enum _WriteKind {
-  store('Storing', 'stored', 'store'),
-  restore('Restoring', 'restored from backup', 'restore'),
-  reset('Resetting', 'reset to neutral', 'reset');
+  store('Storing', 'stored', 'store', 'Store again'),
+  restore('Restoring', 'restored from backup', 'restore', 'Restore again'),
+  reset('Resetting', 'reset to neutral', 'reset', 'Reset again');
 
-  const _WriteKind(this.progressive, this.done, this.noun);
+  const _WriteKind(this.progressive, this.done, this.noun, this.again);
+
+  /// The retry the operator has: "Store again, or Reload to see what it
+  /// holds."
+  final String again;
 
   /// "Storing PC-1 failed at step 3 of 12".
   final String progressive;
@@ -950,7 +954,7 @@ class WarpEditSession extends _$WarpEditSession
       failure = nothingSent
           ? '${kind.progressive} $label failed, nothing was sent. Try again.'
           : '${kind.progressive} $label failed at $step, it may be partly '
-                'written. Reload to check.';
+                'written. ${kind.again}, or Reload to see what it holds.';
       failureDetail = reason;
       logMessage = nothingSent
           ? 'Free grid $label ${kind.noun} failed, nothing was sent: $reason'
@@ -1232,8 +1236,8 @@ class WarpEditSession extends _$WarpEditSession
     }
     final label = GeometryMode.forWarpSlot(state.slot).label;
     _setPreviewError(
-      '$label could not be put back on the projector. Try again, or Store '
-      'the changes',
+      '$label could not be put back on the projector. Discard the changes '
+      'again to retry, or Store them.',
       detail: error,
     );
     if (logFailure) {
