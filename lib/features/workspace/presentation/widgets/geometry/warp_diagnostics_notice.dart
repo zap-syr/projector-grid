@@ -113,6 +113,9 @@ class WarpDiagnosticsStrip extends StatelessWidget {
             onPressed: reading || choosing ? null : onSave,
             style: TextButton.styleFrom(
               minimumSize: const Size(0, 32),
+              // No end padding: the label ends on the right edge of the
+              // mode tiles above and the cards below.
+              padding: const EdgeInsetsDirectional.only(start: 12),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               splashFactory: NoSplash.splashFactory,
             ),

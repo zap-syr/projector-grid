@@ -217,6 +217,16 @@ void main() {
         );
       });
 
+      testWidgets('the button label ends on the strip right edge', (
+        tester,
+      ) async {
+        await _pump(tester, _states['idle']!, theme: theme, width: 500);
+        expect(
+          tester.getTopRight(_visibleText('Save diagnostics...')).dx,
+          closeTo(500, 0.5),
+        );
+      });
+
       testWidgets('no SnackBar and no ink splash', (tester) async {
         await _pump(tester, _states['failed']!, theme: theme);
 
