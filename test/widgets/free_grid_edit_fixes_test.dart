@@ -1,4 +1,4 @@
-// The fix round of Free grid point editing: QA-020 (a discard whose re-send
+// The fix round of Free Grid point editing: QA-020 (a discard whose re-send
 // failed does not go ahead), QA-021 (the marks are tracked and taken off),
 // QA-022 (a Store does not start under a drag), UI-R-22 to UI-R-24.
 
@@ -329,7 +329,7 @@ void main() {
 
         // Nothing went ahead.
         expect(dialog, findsOneWidget);
-        expect(selectedTile(tester), 'Free grid');
+        expect(selectedTile(tester), 'Free Grid');
         expect(selectedSlot(tester), WarpSlot.pc1);
         expect(editState().unstored, isTrue);
         expect(editState().current, same(edited));
@@ -502,7 +502,7 @@ void main() {
     expect(
       tester
           .widgetList<ModeTile>(find.byType(ModeTile))
-          .where((t) => t.label != 'Free grid')
+          .where((t) => t.label != 'Free Grid')
           .every((t) => t.onTap == null),
       isTrue,
     );
@@ -529,7 +529,7 @@ void main() {
     expect(find.text('Switch to PC-2 without storing?'), findsNothing);
     await tester.tap(tileOf('Keystone'), warnIfMissed: false);
     await tester.pump(wait);
-    expect(find.text('Leave Free grid without storing?'), findsNothing);
+    expect(find.text('Leave Free Grid without storing?'), findsNothing);
     await tester.tap(
       find.byKey(const ValueKey('free-grid-reload')),
       warnIfMissed: false,

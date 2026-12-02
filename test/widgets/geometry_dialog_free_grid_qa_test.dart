@@ -1,4 +1,4 @@
-// QA probes for the Free grid mode of the Geometry Correction dialog (W3a).
+// QA probes for the Free Grid mode of the Geometry Correction dialog (W3a).
 // Each test here shows a finding in projector-grid-notes/QA_FINDINGS.md; the
 // id is in the test name. They fail until the finding is fixed.
 
@@ -287,7 +287,7 @@ void main() {
 
   // ------------------------------------------------------------- QA-003
 
-  group('QA-003 leaving the Free grid while a GMMI0 switch waits', () {
+  group('QA-003 leaving the Free Grid while a GMMI0 switch waits', () {
     dialogTest('QA-003 tile then Keystone while a poll runs: the projector '
         'ends in Keystone', (tester) async {
       _seed(fake, WarpSlot.pc1, _gridTable());
@@ -295,7 +295,7 @@ void main() {
 
       // A poll is in flight: the session's switch waits for it.
       expect(workspace().claimNodeForExternalPoll(_node.id), isTrue);
-      await tester.tap(tileOf('Free grid'));
+      await tester.tap(tileOf('Free Grid'));
       await tester.pump(const Duration(milliseconds: 50));
       // The other tiles wait while the session reads, so no GMMI0 of the
       // dialog can race the session's (this probe used to click Keystone
@@ -313,7 +313,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       await settle(tester);
-      expect(selectedTile(tester), 'Free grid');
+      expect(selectedTile(tester), 'Free Grid');
       expect(
         fake.warpFor(_ip).mode,
         3,
@@ -348,7 +348,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       await settle(tester);
-      expect(selectedTile(tester), 'Free grid');
+      expect(selectedTile(tester), 'Free Grid');
       expect(fake.warpFor(_ip).mode, 4);
 
       await tester.tap(tileOf('Keystone'));
@@ -366,7 +366,7 @@ void main() {
       _seed(fake, WarpSlot.pc1, _gridTable(dx: 40));
       await openDialog(tester, mode: 0);
       fake.warpFor(_ip).droppedAscii.add('VXX:GMMI0');
-      await tester.tap(tileOf('Free grid'));
+      await tester.tap(tileOf('Free Grid'));
       await settle(tester);
       expect(session().phase, WarpSessionPhase.failed);
       expect(fake.warpFor(_ip).mode, 0);
@@ -424,10 +424,10 @@ void main() {
       fake.rawResponses['QVX:MIDS1'] = noInverseMids;
       await openDialog(tester, mode: 0);
       expect(
-        find.byWidgetPredicate((w) => w is ModeTile && w.label == 'Free grid'),
+        find.byWidgetPredicate((w) => w is ModeTile && w.label == 'Free Grid'),
         findsOneWidget,
       );
-      await tester.tap(tileOf('Free grid'));
+      await tester.tap(tileOf('Free Grid'));
       await settle(tester);
       expect(session().phase, WarpSessionPhase.unsupported);
       expect(
@@ -442,7 +442,7 @@ void main() {
     dialogTest('QA-005 the unsupported state explains itself', (tester) async {
       fake.rawResponses['QVX:MIDS1'] = noInverseMids;
       await openDialog(tester, mode: 0);
-      await tester.tap(tileOf('Free grid'));
+      await tester.tap(tileOf('Free Grid'));
       await settle(tester);
       expect(session().phase, WarpSessionPhase.unsupported);
       expect(

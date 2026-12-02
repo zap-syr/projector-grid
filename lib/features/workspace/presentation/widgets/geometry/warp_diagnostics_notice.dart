@@ -8,7 +8,7 @@ import '../custom_tooltip.dart';
 /// Height of the strip in every state.
 const double warpDiagnosticsNoticeHeight = 36;
 
-const String _noticeText = 'Free grid is not available for this model yet';
+const String _noticeText = 'Free Grid is not available for this model yet';
 const String _saveLabel = 'Save diagnostics...';
 const String _readingLabel = 'Reading';
 

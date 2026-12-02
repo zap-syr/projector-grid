@@ -19,7 +19,7 @@ import '../helpers/fake_protocol_service.dart';
 import '../helpers/test_config_dir.dart';
 
 const _ip = '10.0.0.1';
-const _reason = 'Free grid is not available for this model yet';
+const _reason = 'Free Grid is not available for this model yet';
 
 const _node = ProjectorNode(
   id: '1',
@@ -101,7 +101,7 @@ void main() {
       await open(tester, mids: 'MIDS1=0024:00:30');
       expect(strip, findsOneWidget);
       expect(find.text(_reason), findsOneWidget);
-      expect(tileLabels(tester), isNot(contains('Free grid')));
+      expect(tileLabels(tester), isNot(contains('Free Grid')));
       expect(
         tester.getSize(strip).height,
         warpDiagnosticsNoticeHeight,
@@ -110,16 +110,16 @@ void main() {
       expect(find.text('Save diagnostics...'), findsWidgets);
     });
 
-    dialogTest('a supported row: the Free grid tile, no strip', (tester) async {
+    dialogTest('a supported row: the Free Grid tile, no strip', (tester) async {
       await open(tester, mids: 'MIDS1=0028:00:26');
       expect(strip, findsNothing);
-      expect(tileLabels(tester), contains('Free grid'));
+      expect(tileLabels(tester), contains('Free Grid'));
     });
 
     dialogTest('no MIDS1 reply: no strip and no tile', (tester) async {
       await open(tester, mids: null);
       expect(strip, findsNothing);
-      expect(tileLabels(tester), isNot(contains('Free grid')));
+      expect(tileLabels(tester), isNot(contains('Free Grid')));
     });
 
     dialogTest('a model that is not in the table: no strip, no tile', (
@@ -127,7 +127,7 @@ void main() {
     ) async {
       await open(tester, mids: 'MIDS1=0027:00:26');
       expect(strip, findsNothing);
-      expect(tileLabels(tester), isNot(contains('Free grid')));
+      expect(tileLabels(tester), isNot(contains('Free Grid')));
     });
 
     dialogTest('a model with no memories (FF 8B): no strip', (tester) async {
@@ -135,10 +135,10 @@ void main() {
       fake.warpFor(_ip);
       await open(tester, mids: 'MIDS1=0010:00:26');
       expect(strip, findsNothing);
-      await tester.tap(tileOf('Free grid'));
+      await tester.tap(tileOf('Free Grid'));
       await tester.pumpAndSettle();
       expect(strip, findsNothing);
-      expect(tileLabels(tester), isNot(contains('Free grid')));
+      expect(tileLabels(tester), isNot(contains('Free Grid')));
     });
 
     dialogTest('nothing is sent to the projector until the button is pressed', (
@@ -250,7 +250,7 @@ void main() {
     String shown(WidgetTester tester) => tester
         .widgetList<Text>(find.byType(Text))
         .map((t) => t.data ?? '')
-        .firstWhere((s) => s.startsWith('Free grid'));
+        .firstWhere((s) => s.startsWith('Free Grid'));
 
     testWidgets('notice keeps the reason after a save and after a failure', (
       tester,

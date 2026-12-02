@@ -22,13 +22,13 @@ import '../../custom_tooltip.dart';
 import 'free_grid_painter.dart';
 import 'free_grid_parts.dart';
 
-/// The key of the Free grid's canvas card, for tests.
+/// The key of the Free Grid's canvas card, for tests.
 const freeGridCanvasCardKey = ValueKey('free-grid-canvas-card');
 
 /// `PC-1`: the label of the memory a session shows.
 String freeGridSlotLabel(WarpSlot slot) => GeometryMode.forWarpSlot(slot).label;
 
-/// The Free grid's left card: header with the count and the actions, the
+/// The Free Grid's left card: header with the count and the actions, the
 /// canvas (or what stands in for it while a memory is read, fails to read or
 /// is written), and a footer with the legend and one note line.
 ///
@@ -153,7 +153,7 @@ class _FreeGridCanvasCardState extends ConsumerState<FreeGridCanvasCard> {
             ? 'Reading the memory from the projector'
             : 'Reading $label from the projector',
         detail:
-            'Free grid is already selected on the projector. The control '
+            'Free Grid is already selected on the projector. The control '
             'points appear once the $label table is read, in about a second.',
       );
     }

@@ -103,10 +103,10 @@ enum _WriteKind {
   /// "Storing PC-1 failed at step 3 of 12".
   final String progressive;
 
-  /// "Free grid PC-1 stored".
+  /// "Free Grid PC-1 stored".
   final String done;
 
-  /// "Free grid PC-1 store failed".
+  /// "Free Grid PC-1 store failed".
   final String noun;
 }
 
@@ -499,7 +499,7 @@ class WarpEditSession extends _$WarpEditSession
               'it is not busy.';
     final detail = 'Could not read $label: $reason';
     _fail(message, detail: detail);
-    _logProblem('Free grid $label read failed: $reason');
+    _logProblem('Free Grid $label read failed: $reason');
   }
 
   void _logProblem(String message, {LogSeverity severity = LogSeverity.error}) {
@@ -636,7 +636,7 @@ class WarpEditSession extends _$WarpEditSession
             '$label holds a table this app cannot read. Try another memory.',
             detail: 'Could not read $label: ${e.message}',
           );
-          _logProblem('Free grid $label read failed: ${e.message}');
+          _logProblem('Free Grid $label read failed: ${e.message}');
           return;
         }
         rawBlock = read.block;
@@ -1006,18 +1006,18 @@ class WarpEditSession extends _$WarpEditSession
                 'written. ${kind.again}, or Reload to see what it holds.';
       failureDetail = reason;
       logMessage = nothingSent
-          ? 'Free grid $label ${kind.noun} failed, nothing was sent: $reason'
-          : 'Free grid $label ${kind.noun} failed at $step: $reason';
+          ? 'Free Grid $label ${kind.noun} failed, nothing was sent: $reason'
+          : 'Free Grid $label ${kind.noun} failed at $step: $reason';
       severity = LogSeverity.error;
     } else if (!warpResult.complete) {
       failure = null;
       logMessage =
-          'Free grid $label ${kind.done}, but the stored time or the number '
+          'Free Grid $label ${kind.done}, but the stored time or the number '
           'of control points could not be saved';
       severity = LogSeverity.warning;
     } else {
       failure = null;
-      logMessage = 'Free grid $label ${kind.done}';
+      logMessage = 'Free Grid $label ${kind.done}';
     }
     _eventLog.log(
       LogEvent(
@@ -1388,7 +1388,7 @@ class WarpEditSession extends _$WarpEditSession
     if (status != 0) {
       if (!_marksUnsupported) {
         AppLog.info(
-          'Free grid point marks rejected by ${_nodeOrNull?.ipAddress}, '
+          'Free Grid point marks rejected by ${_nodeOrNull?.ipAddress}, '
           'status 0x${status.toRadixString(16)}: no more marks are sent this '
           'session',
         );
@@ -1458,7 +1458,7 @@ class WarpEditSession extends _$WarpEditSession
     // The footer gets a sentence, the protocol reason is its tooltip and the
     // event log row.
     _setPreviewError(command.message, detail: _detailText(error));
-    _logProblem('Free grid could not show ${command.what}: $error');
+    _logProblem('Free Grid could not show ${command.what}: $error');
   }
 
   /// Takes the grid overlay and the cursor off the projector, whatever the

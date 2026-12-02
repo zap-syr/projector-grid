@@ -358,7 +358,7 @@ if ($r -eq 'OK') { Write-Output $dialog.FileName }
       'freeGridCurves': node.freeGridCurves!.toJson(),
   };
 
-  /// The Free grid handles of a saved node. A field that does not read is
+  /// The Free Grid handles of a saved node. A field that does not read is
   /// dropped with one log line; the rest of the node, and the project, load.
   static FreeGridCurves? _deserializeFreeGridCurves(Map<dynamic, dynamic> n) {
     final raw = n['freeGridCurves'];
@@ -366,7 +366,7 @@ if ($r -eq 'OK') { Write-Output $dialog.FileName }
     try {
       return FreeGridCurves.fromJson(raw);
     } catch (e, stack) {
-      AppLog.error('Reading the Free grid curves of ${n['id']}', e, stack);
+      AppLog.error('Reading the Free Grid curves of ${n['id']}', e, stack);
       return null;
     }
   }

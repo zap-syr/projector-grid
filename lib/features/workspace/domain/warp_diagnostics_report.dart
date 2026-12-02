@@ -173,7 +173,7 @@ String buildWarpDiagnosticsReport({
       : serialNumber;
   final caps = result.caps;
 
-  out.writeln('Projector Grid free grid diagnostics');
+  out.writeln('Projector Grid Free Grid diagnostics');
   out.writeln(
     'Created: ${_stamp(createdAt.toLocal())} local, '
     '${_stamp(createdAt.toUtc())} UTC',
@@ -187,7 +187,7 @@ String buildWarpDiagnosticsReport({
   out.writeln(
     'Model row: ${caps == null ? "not in the app's table" : _rowLine(caps)}',
   );
-  out.writeln('Free grid status: ${_statusLine(caps)}');
+  out.writeln('Free Grid status: ${_statusLine(caps)}');
   out.writeln('Mode (QVX:GMMI0): ${_answer(result.mode)}');
 
   for (final memory in result.memories) {

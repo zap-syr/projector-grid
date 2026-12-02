@@ -304,7 +304,7 @@ void main() {
 
   // ------------------------------------------------------------------ tile
 
-  group('the Free grid tile', () {
+  group('the Free Grid tile', () {
     dialogTest('is shown after Corner Correction for a supported model', (
       tester,
     ) async {
@@ -314,7 +314,7 @@ void main() {
         'Keystone',
         'Curved Correction',
         'Corner Correction',
-        'Free grid',
+        'Free Grid',
       ]);
       expect(selectedTile(tester), 'Off');
     });
@@ -362,7 +362,7 @@ void main() {
       expect(find.byType(ModeTile), findsNWidgets(5));
     });
 
-    dialogTest('short labels below 860 px, Free grid is never shortened', (
+    dialogTest('short labels below 860 px, Free Grid is never shortened', (
       tester,
     ) async {
       // A 960 px window gives a dialog of 880 and a tile row of 832.
@@ -373,7 +373,7 @@ void main() {
         'Keystone',
         'Curved',
         'Corner',
-        'Free grid',
+        'Free Grid',
       ]);
     });
 
@@ -387,7 +387,7 @@ void main() {
         'without writing', (tester) async {
       _seed(fake, WarpSlot.pc2, _gridTable(dx: 30));
       await openDialog(tester, mode: 4);
-      expect(selectedTile(tester), 'Free grid');
+      expect(selectedTile(tester), 'Free Grid');
       expect(selectedSlot(tester), WarpSlot.pc2);
       expect(find.text('Control points'), findsOneWidget);
       expect(gmmiWrites(), isEmpty);
@@ -422,11 +422,11 @@ void main() {
     ) async {
       _seed(fake, WarpSlot.pc1, _gridTable(dx: 40));
       await openDialog(tester);
-      await tester.tap(tileOf('Free grid'));
+      await tester.tap(tileOf('Free Grid'));
       await settle(tester);
       expect(gmmiWrites(), ['VXX:GMMI0=+00003']);
       expect(fake.warpFor(_ip).mode, 3);
-      expect(selectedTile(tester), 'Free grid');
+      expect(selectedTile(tester), 'Free Grid');
       expect(selectedSlot(tester), WarpSlot.pc1);
       expect(find.text('Control points'), findsOneWidget);
       expect(painter(tester).grid, isNotNull);
@@ -467,7 +467,7 @@ void main() {
       await settle(tester);
       expect(selectedTile(tester), 'Keystone');
       fake.timeline.clear();
-      await tester.tap(tileOf('Free grid'));
+      await tester.tap(tileOf('Free Grid'));
       await settle(tester);
       // One write, for the memory the session was on.
       expect(fake.timeline.where((e) => e.startsWith('VXX:GMMI0')), [
@@ -509,7 +509,7 @@ void main() {
     });
 
     dialogTest('the title bar, the tiles and the footer do not move between '
-        'Off, Keystone and the Free grid', (tester) async {
+        'Off, Keystone and the Free Grid', (tester) async {
       _seed(fake, WarpSlot.pc1, _gridTable());
       await openDialog(tester);
       Rect rect(Finder f) => tester.getRect(f);
@@ -526,7 +526,7 @@ void main() {
       await tester.tap(tileOf('Keystone'));
       await settle(tester);
       same();
-      await tester.tap(tileOf('Free grid'));
+      await tester.tap(tileOf('Free Grid'));
       await settle(tester);
       same();
       await tester.tap(tileOf('Off'));
@@ -670,7 +670,7 @@ void main() {
       _seed(fake, WarpSlot.pc1, _gridTable());
       await openDialog(tester, mode: 0);
       final other = tester.getSize(find.byType(DialogFooter));
-      await tester.tap(tileOf('Free grid'));
+      await tester.tap(tileOf('Free Grid'));
       await settle(tester);
       expect(tester.getSize(find.byType(DialogFooter)), other);
     });
@@ -986,7 +986,7 @@ void main() {
       expect(find.text('Reading PC-1 from the projector'), findsWidgets);
       expect(
         find.text(
-          'Free grid is already selected on the projector. The control '
+          'Free Grid is already selected on the projector. The control '
           'points appear once the PC-1 table is read, in about a second.',
         ),
         findsOneWidget,
@@ -2248,10 +2248,10 @@ void main() {
     ) async {
       fake.rawResponses['QVX:MIDS1'] = 'MIDS1=0010:00:26';
       await openDialog(tester, mode: 0);
-      await tester.tap(tileOf('Free grid'));
+      await tester.tap(tileOf('Free Grid'));
       await settle(tester);
       expect(selectedTile(tester), 'Off', reason: 'back to the earlier mode');
-      expect(tileLabels(tester), isNot(contains('Free grid')));
+      expect(tileLabels(tester), isNot(contains('Free Grid')));
       expect(fake.warpFor(_ip).mode, 0);
       expect(gmmiWrites(), isEmpty);
       expect(
@@ -2269,10 +2269,10 @@ void main() {
     dialogTest('from Keystone it goes back to Keystone', (tester) async {
       fake.rawResponses['QVX:MIDS1'] = 'MIDS1=0010:00:26';
       await openDialog(tester, mode: 1);
-      await tester.tap(tileOf('Free grid'));
+      await tester.tap(tileOf('Free Grid'));
       await settle(tester);
       expect(selectedTile(tester), 'Keystone');
-      expect(tileLabels(tester), isNot(contains('Free grid')));
+      expect(tileLabels(tester), isNot(contains('Free Grid')));
       expect(gmmiWrites(), isEmpty);
     });
   });
@@ -2749,7 +2749,7 @@ void main() {
         tester.widget<ModeTile>(tileOf('Corner Correction')).icon,
         Icons.zoom_out_map,
       );
-      expect(tester.widget<ModeTile>(tileOf('Free grid')).icon, Icons.grid_on);
+      expect(tester.widget<ModeTile>(tileOf('Free Grid')).icon, Icons.grid_on);
     });
   });
 

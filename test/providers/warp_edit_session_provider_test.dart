@@ -830,7 +830,7 @@ void main() {
       expect(row.severity, LogSeverity.error);
       expect(
         row.message,
-        startsWith('Free grid PC-1 store failed at step 3 of'),
+        startsWith('Free Grid PC-1 store failed at step 3 of'),
       );
       expect(row.projectorIp, _ip);
 
@@ -919,7 +919,7 @@ void main() {
           0xE1,
         ], reason: 'the memory is not left half written');
         expect(isBusy(c), isFalse);
-        expect(logRows(c).single.message, 'Free grid PC-1 stored');
+        expect(logRows(c).single.message, 'Free Grid PC-1 stored');
       },
     );
 
@@ -930,7 +930,7 @@ void main() {
       final rows = logRows(c);
       expect(rows, hasLength(1));
       expect(rows.single.severity, LogSeverity.success);
-      expect(rows.single.message, 'Free grid PC-1 stored');
+      expect(rows.single.message, 'Free Grid PC-1 stored');
       expect(rows.single.projectorIp, _ip);
       expect(rows.single.projectorName, 'Proj 1');
       expect(rows.single.type, LogEventType.command);
@@ -1034,7 +1034,7 @@ void main() {
 
       final row = logRows(c).first;
       expect(row.severity, LogSeverity.success);
-      expect(row.message, 'Free grid PC-1 restored from backup');
+      expect(row.message, 'Free Grid PC-1 restored from backup');
     });
 
     test('the default 3 x 3 stands in for unknown counts', () async {
@@ -1066,7 +1066,7 @@ void main() {
       expect(row.severity, LogSeverity.error);
       expect(
         row.message,
-        startsWith('Free grid PC-1 restore failed at step 2'),
+        startsWith('Free Grid PC-1 restore failed at step 2'),
       );
     });
   });
@@ -1093,7 +1093,7 @@ void main() {
         _blockOf(original, _caps),
       );
       expect(stateOf(c).phase, WarpSessionPhase.ready);
-      expect(logRows(c).first.message, 'Free grid PC-1 reset to neutral');
+      expect(logRows(c).first.message, 'Free Grid PC-1 reset to neutral');
     });
 
     test('is allowed for a read-only memory', () async {
@@ -1113,7 +1113,7 @@ void main() {
       expect(stateOf(c).phase, WarpSessionPhase.failed);
       expect(
         logRows(c).first.message,
-        startsWith('Free grid PC-1 reset failed at step 2 of'),
+        startsWith('Free Grid PC-1 reset failed at step 2 of'),
       );
     });
   });

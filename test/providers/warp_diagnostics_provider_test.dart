@@ -139,7 +139,7 @@ void main() {
       ]);
 
       final text = File(outPath()).readAsStringSync();
-      expect(text, startsWith('Projector Grid free grid diagnostics\n'));
+      expect(text, startsWith('Projector Grid Free Grid diagnostics\n'));
       expect(text, contains('App version: 2.0.1+13'));
       expect(text, contains('Projector: Proj 1 (10.0.0.1), port 1024'));
       expect(text, contains('Model id (QVX:MIDS1): $_mids'));
@@ -272,7 +272,7 @@ void main() {
 
       final row = logRows(c).single;
       expect(row.severity, LogSeverity.success);
-      expect(row.message, 'Free grid diagnostics saved to out.txt');
+      expect(row.message, 'Free Grid diagnostics saved to out.txt');
       expect(row.projectorIp, _ip);
       expect(row.projectorName, 'Proj 1');
       expect(row.nodeId, _id);
@@ -352,7 +352,7 @@ void main() {
         expect(row.severity, LogSeverity.error);
         expect(
           row.message,
-          'Free grid diagnostics failed: Projector busy, try again',
+          'Free Grid diagnostics failed: Projector busy, try again',
         );
         // The claim is still the other caller's.
         expect(isBusy(c), isTrue);
@@ -372,7 +372,7 @@ void main() {
       expect(isBusy(c), isFalse);
       final row = logRows(c).single;
       expect(row.severity, LogSeverity.error);
-      expect(row.message, startsWith('Free grid diagnostics failed: '));
+      expect(row.message, startsWith('Free Grid diagnostics failed: '));
     });
 
     test('a file that cannot be written is a failure', () async {
@@ -484,9 +484,9 @@ void main() {
       await done;
 
       expect(File(outPath()).existsSync(), isTrue);
-      expect(File(outPath()).readAsStringSync(), contains('Free grid'));
+      expect(File(outPath()).readAsStringSync(), contains('Free Grid'));
       final rows = logRows(c)
-          .where((e) => e.message.startsWith('Free grid diagnostics saved to'));
+          .where((e) => e.message.startsWith('Free Grid diagnostics saved to'));
       expect(rows, hasLength(1));
       expect(rows.single.message, endsWith('out.txt'));
       expect(rows.single.severity, LogSeverity.success);
@@ -510,7 +510,7 @@ void main() {
       await done;
 
       final rows = logRows(c)
-          .where((e) => e.message.startsWith('Free grid diagnostics failed'));
+          .where((e) => e.message.startsWith('Free Grid diagnostics failed'));
       expect(rows, hasLength(1));
       expect(rows.single.severity, LogSeverity.error);
     });
@@ -529,7 +529,7 @@ void main() {
 
       expect(File(outPath()).existsSync(), isFalse);
       expect(
-        logRows(c).where((e) => e.message.startsWith('Free grid diagnostics')),
+        logRows(c).where((e) => e.message.startsWith('Free Grid diagnostics')),
         isEmpty,
       );
       expect(isBusy(c), isFalse);

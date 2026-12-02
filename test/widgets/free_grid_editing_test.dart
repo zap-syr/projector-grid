@@ -918,7 +918,7 @@ void main() {
     final row = container.read(eventLogProvider).first;
     expect(row.severity, LogSeverity.error);
     expect(row.projectorIp, _ip);
-    expect(row.message, startsWith('Free grid PC-1 store failed at step 2'));
+    expect(row.message, startsWith('Free Grid PC-1 store failed at step 2'));
   });
 
   dialogTest(
@@ -1000,7 +1000,7 @@ void main() {
 
     await tester.tap(find.text('Corner Correction'));
     await tester.pumpAndSettle();
-    expect(find.text('Leave Free grid without storing?'), findsOneWidget);
+    expect(find.text('Leave Free Grid without storing?'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(
@@ -1008,7 +1008,7 @@ void main() {
           .widgetList<ModeTile>(find.byType(ModeTile))
           .singleWhere((t) => t.selected)
           .label,
-      'Free grid',
+      'Free Grid',
     );
     expect(editState().unstored, isTrue);
 
