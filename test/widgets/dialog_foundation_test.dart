@@ -278,13 +278,16 @@ void main() {
         );
         final anchor = tester.getRect(find.text('anchor'));
         final bubble = tester.getRect(find.byType(TooltipBubble));
+        // Both arrows are built, the one that is not used has no size.
         final arrow = tester.getRect(
           find
               .descendant(
                 of: find.byType(CustomMultiChildLayout),
                 matching: find.byType(CustomPaint),
               )
-              .last,
+              .evaluate()
+              .map((e) => find.byWidget(e.widget))
+              .firstWhere((f) => tester.getSize(f) != Size.zero),
         );
         if (placement == TooltipPlacement.top) {
           expect(bubble.bottom, lessThanOrEqualTo(arrow.top));

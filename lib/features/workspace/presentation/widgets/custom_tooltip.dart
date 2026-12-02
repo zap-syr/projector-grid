@@ -11,7 +11,8 @@ enum TooltipPlacement { top, bottom }
 ///
 /// Transparent to the mouse pointer via [IgnorePointer]. Placed above the
 /// anchor by default, below with [TooltipPlacement.bottom], clamped to the
-/// window horizontally.
+/// window horizontally. On the other side when the asked one has no room for
+/// it and the other has more.
 class CustomTooltip extends StatefulWidget {
   final String message;
   final String? detail;
@@ -92,13 +93,19 @@ class _CustomTooltipState extends State<CustomTooltip> {
               ),
             ),
           ),
+          // Both arrows are built: the delegate sizes the one that fits the
+          // side the bubble ends up on (it flips when there is no room) and
+          // gives the other no size.
           LayoutId(
-            id: _TooltipSlot.arrow,
+            id: _TooltipSlot.arrowDown,
             child: IgnorePointer(
-              child: _TooltipArrow(
-                pointsDown: widget.placement == TooltipPlacement.top,
-                warning: widget.warning,
-              ),
+              child: _TooltipArrow(pointsDown: true, warning: widget.warning),
+            ),
+          ),
+          LayoutId(
+            id: _TooltipSlot.arrowUp,
+            child: IgnorePointer(
+              child: _TooltipArrow(pointsDown: false, warning: widget.warning),
             ),
           ),
         ],
@@ -366,11 +373,13 @@ class _ArrowPainter extends CustomPainter {
 
 // ── Layout delegate ───────────────────────────────────────────────────────────
 
-enum _TooltipSlot { bubble, arrow }
+enum _TooltipSlot { bubble, arrowDown, arrowUp }
 
 /// Lays out bubble and arrow together: once the bubble is clamped to the
 /// window edge, the arrow still has to point at the anchor's centre, which a
-/// single-child layout can't hand to its child.
+/// single-child layout can't hand to its child. The bubble goes to the other
+/// side of the anchor when the asked side has no room for it and the other
+/// has more.
 class _TooltipLayoutDelegate extends MultiChildLayoutDelegate {
   final Offset anchorPosition;
   final Size anchorSize;
@@ -391,20 +400,40 @@ class _TooltipLayoutDelegate extends MultiChildLayoutDelegate {
       _TooltipSlot.bubble,
       BoxConstraints(maxWidth: size.width - _margin * 2),
     );
-    layoutChild(_TooltipSlot.arrow, BoxConstraints.tight(_arrowSize));
 
     final centerX = anchorPosition.dx + anchorSize.width / 2;
     final left = (centerX - bubble.width / 2).clamp(
       _margin,
       size.width - bubble.width - _margin,
     );
-    final above = placement == TooltipPlacement.top;
+    // The room each side of the anchor has for the arrow and the bubble.
+    final roomAbove = anchorPosition.dy - _gap - _arrowSize.height - _margin;
+    final roomBelow =
+        size.height -
+        (anchorPosition.dy + anchorSize.height) -
+        _gap -
+        _arrowSize.height -
+        _margin;
+    var above = placement == TooltipPlacement.top;
+    final asked = above ? roomAbove : roomBelow;
+    final other = above ? roomBelow : roomAbove;
+    if (bubble.height > asked && other > asked) above = !above;
+    final arrow = above ? _TooltipSlot.arrowDown : _TooltipSlot.arrowUp;
+    layoutChild(arrow, BoxConstraints.tight(_arrowSize));
+    final unused = above ? _TooltipSlot.arrowUp : _TooltipSlot.arrowDown;
+    layoutChild(unused, BoxConstraints.tight(Size.zero));
+    positionChild(unused, Offset.zero);
     final arrowTop = above
         ? anchorPosition.dy - _gap - _arrowSize.height
         : anchorPosition.dy + anchorSize.height + _gap;
-    final bubbleTop = above
+    var bubbleTop = above
         ? arrowTop - bubble.height
         : arrowTop + _arrowSize.height;
+    // When neither side has the room, the bubble at least stays in the window.
+    bubbleTop = bubbleTop.clamp(
+      _margin,
+      (size.height - bubble.height - _margin).clamp(_margin, double.infinity),
+    );
     positionChild(_TooltipSlot.bubble, Offset(left, bubbleTop));
 
     // Keep the arrow off the bubble's rounded corners.
@@ -416,7 +445,7 @@ class _TooltipLayoutDelegate extends MultiChildLayoutDelegate {
         double.infinity,
       ),
     );
-    positionChild(_TooltipSlot.arrow, Offset(arrowLeft, arrowTop));
+    positionChild(arrow, Offset(arrowLeft, arrowTop));
   }
 
   @override
