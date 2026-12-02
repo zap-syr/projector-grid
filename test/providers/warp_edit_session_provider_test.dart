@@ -1463,7 +1463,8 @@ void main() {
         await session(c).markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
         expect(
           stateOf(c).previewError,
-          'The projector did not take the point marks. Try again.',
+          'The projector did not take the point marks. Change the selection to '
+          'retry.',
         );
         expect(stateOf(c).previewErrorDetail, contains('worker'));
       });
@@ -1631,9 +1632,13 @@ void main() {
       await session(c).showCursor(on: true, x: 1, y: 2);
       expect(
         stateOf(c).previewError,
-        'The projector did not take the cursor. Try again.',
+        'The projector did not move the cursor. Select another point to retry.',
       );
-      expect(stateOf(c).previewErrorDetail, contains('8c'));
+      // Sentence case, the code in capitals.
+      expect(
+        stateOf(c).previewErrorDetail,
+        startsWith('Projector error 0x8C ('),
+      );
       expect(logRows(c).single.severity, LogSeverity.error);
       expect(logRows(c).single.message, contains('the cursor'));
       expect(logRows(c).single.message, contains('8c'));
@@ -1642,7 +1647,8 @@ void main() {
       await session(c).showGridOverlay(on: true, columns: 3, rows: 3, rgb: 7);
       expect(
         stateOf(c).previewError,
-        'The projector did not take the grid overlay. Try again.',
+        'The projector did not show the grid overlay. Switch it off and on to '
+        'retry.',
       );
       // A command that went out clears the sentence and its detail.
       await session(c).showCursor(on: true, x: 1, y: 2);

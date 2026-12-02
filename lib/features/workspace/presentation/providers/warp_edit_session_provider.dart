@@ -50,6 +50,45 @@ DateTime _storeTime() {
   return DateTime.utc(n.year, n.month, n.day, n.hour, n.minute, n.second);
 }
 
+/// What an overlay command shows, for the event log row of a failure, and the
+/// footer line that says how the operator tries again: what the app really
+/// resends is the cursor when the selection moves, the marks when it changes,
+/// and the overlay when its switch goes off and on.
+typedef _OverlayCommand = ({String what, String message});
+
+const _OverlayCommand _cursorCommand = (
+  what: 'the cursor',
+  message:
+      'The projector did not move the cursor. Select another point to retry.',
+);
+const _OverlayCommand _gridCommand = (
+  what: 'the grid overlay',
+  message:
+      'The projector did not show the grid overlay. Switch it off and on to '
+      'retry.',
+);
+const _OverlayCommand _marksCommand = (
+  what: 'the point marks',
+  message:
+      'The projector did not take the point marks. Change the selection to '
+      'retry.',
+);
+const _OverlayCommand _selectionCommand = (
+  what: 'the cursor and the point marks',
+  message:
+      'The projector did not move the cursor. Select another point to retry.',
+);
+
+/// A protocol reason as a tooltip line: the first letter and the hex of an
+/// error code in capitals ("Projector error 0x8C (unknown error)").
+String _detailText(String raw) {
+  final text = raw.replaceAllMapped(
+    RegExp(r'0x[0-9a-fA-F]+'),
+    (m) => '0x${m[0]!.substring(2).toUpperCase()}',
+  );
+  return text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
+}
+
 enum _WriteKind {
   store('Storing', 'stored', 'store', 'Store again'),
   restore('Restoring', 'restored from backup', 'restore', 'Restore again'),
@@ -1248,7 +1287,7 @@ class WarpEditSession extends _$WarpEditSession
     _setPreviewError(
       '$label could not be put back on the projector. Discard the changes '
       'again to retry, or Store them.',
-      detail: error,
+      detail: _detailText(error),
     );
     if (logFailure) {
       _logProblem('$label could not be put back on the projector: $error');
@@ -1272,7 +1311,7 @@ class WarpEditSession extends _$WarpEditSession
     required int x,
     required int y,
     int kind = 0,
-  }) => _overlay('the cursor', (link) async {
+  }) => _overlay(_cursorCommand, (link) async {
     // Marked before the send: a command that failed half way may have shown
     // it. It is cleared when an off went out.
     if (on) _cursorOn = true;
@@ -1286,7 +1325,7 @@ class WarpEditSession extends _$WarpEditSession
     required int columns,
     required int rows,
     required int rgb,
-  }) => _overlay('the grid overlay', (link) async {
+  }) => _overlay(_gridCommand, (link) async {
     if (on) {
       _overlayOn = true;
       _overlayArgs = (columns: columns, rows: rows, rgb: rgb);
@@ -1305,7 +1344,7 @@ class WarpEditSession extends _$WarpEditSession
   /// that rejects the frame loses the marks for the rest of the session (see
   /// [_marksUnsupported]), the cursor goes on.
   Future<void> markPoints(List<int> marks) =>
-      _overlay('the point marks', (link) async {
+      _overlay(_marksCommand, (link) async {
         if (_marksUnsupported) return;
         _trackMarks(marks);
         _noteMarksStatus(await sendWarpPointMarks(link, marks), marks);
@@ -1316,7 +1355,7 @@ class WarpEditSession extends _$WarpEditSession
     required int x,
     required int y,
     required List<int> marks,
-  }) => _overlay('the cursor and the point marks', (link) async {
+  }) => _overlay(_selectionCommand, (link) async {
     _cursorOn = true;
     if (_marksUnsupported) {
       await sendWarpCursor(link, on: true, x: x, y: y);
@@ -1369,14 +1408,14 @@ class WarpEditSession extends _$WarpEditSession
 
   /// One overlay command at a time and in call order, each under the claim.
   /// Dropped while a read or a write runs. A projector that stays busy for a
-  /// second is an error, as for the preview. [what] names what the command
-  /// shows, for the sentence of a failure.
+  /// second is an error, as for the preview. [command] says what it shows and
+  /// what a failure of it tells the operator.
   Future<void> _overlay(
-    String what,
+    _OverlayCommand command,
     Future<void> Function(WarpLink link) send,
   ) {
     if (!_liveAllowed) return Future<void>.value();
-    return _enqueueOverlay(() => _overlayOnce(what, send));
+    return _enqueueOverlay(() => _overlayOnce(command, send));
   }
 
   /// Puts [job] after the overlay commands before it. A job never throws
@@ -1389,7 +1428,7 @@ class WarpEditSession extends _$WarpEditSession
   }
 
   Future<void> _overlayOnce(
-    String what,
+    _OverlayCommand command,
     Future<void> Function(WarpLink link) send,
   ) async {
     if (!ref.mounted || !_liveAllowed) return;
@@ -1418,11 +1457,8 @@ class WarpEditSession extends _$WarpEditSession
     }
     // The footer gets a sentence, the protocol reason is its tooltip and the
     // event log row.
-    _setPreviewError(
-      'The projector did not take $what. Try again.',
-      detail: error,
-    );
-    _logProblem('Free grid could not show $what: $error');
+    _setPreviewError(command.message, detail: _detailText(error));
+    _logProblem('Free grid could not show ${command.what}: $error');
   }
 
   /// Takes the grid overlay and the cursor off the projector, whatever the
@@ -1498,7 +1534,7 @@ class WarpEditSession extends _$WarpEditSession
             : cursor
             ? 'The cursor could not be turned off. Try again.'
             : 'The point marks could not be taken off. Try again.',
-        detail: reason,
+        detail: reason == null ? null : _detailText(reason),
       );
       _logProblem(
         '${overlay

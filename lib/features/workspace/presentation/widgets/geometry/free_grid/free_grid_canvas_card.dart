@@ -733,11 +733,11 @@ class _NoteLine extends StatelessWidget {
       FreeGridNoteKind.notRead => TextSpan(
         text: 'There is nothing to edit until $label has been read.',
       ),
-      FreeGridNoteKind.loadingBackup => const TextSpan(
-        text: 'Backed up on this computer before the first Store.',
+      FreeGridNoteKind.loadingBackup => TextSpan(
+        text: '$label is backed up on this computer before the first Store.',
       ),
       FreeGridNoteKind.storingBackup => TextSpan(
-        text: 'Saving the $label backup on this computer. Polling is paused.',
+        text: '$label has a backup on this computer. Polling is paused.',
       ),
       FreeGridNoteKind.hint when bezierEdges > 0 => TextSpan(
         text: freeGridBezierNote(bezierEdges),

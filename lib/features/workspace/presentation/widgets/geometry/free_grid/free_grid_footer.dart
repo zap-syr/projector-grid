@@ -5,6 +5,7 @@ import '../../../../../../core/theme/app_theme.dart';
 import '../../../../domain/free_grid_edit_state.dart';
 import '../../../../domain/free_grid_editing.dart';
 import '../../../../domain/free_grid_view.dart';
+import '../../../../domain/warp_codec.dart';
 import '../../../../domain/warp_session_state.dart';
 import '../../../providers/free_grid_edit_provider.dart';
 import '../../common/dialog_parts.dart';
@@ -70,6 +71,7 @@ class FreeGridFooter extends ConsumerWidget {
             _StoreButton(
               label: label,
               storing: _storing,
+              writeKind: session.writeKind,
               onPressed: canStore ? onStore : null,
             ),
           ],
@@ -181,7 +183,9 @@ class FreeGridFooter extends ConsumerWidget {
     }
     if (_storing) {
       return _Line(
-        leading: const _Spinner(14),
+        // The bar on the footer's edge and the button's spinner show that it
+        // runs; the line keeps its 16 px slot, empty, so the text stays put.
+        leading: const SizedBox.shrink(),
         text: writeLine(
           session.writeKind,
           label,
@@ -206,14 +210,14 @@ class FreeGridFooter extends ConsumerWidget {
       );
     }
     // A compact canvas has no note line: what it would warn about goes here,
-    // with the whole text in a tooltip.
+    // in the note line's own short wording, with the whole text in a tooltip.
     final note = freeGridNoteWithEdits(
       session,
       edit.curveCurrent,
       unstored: edit.unstored,
     );
     if (compact && note.isWarning) {
-      final text = freeGridWarningText(note, session);
+      final text = freeGridWarningShortText(note, session);
       final grid = edit.current;
       final corner = note.kind == FreeGridNoteKind.folded && grid != null
           ? freeGridFoldedCorner(grid)
@@ -223,7 +227,7 @@ class FreeGridFooter extends ConsumerWidget {
         key: const ValueKey('free-grid-footer-warning'),
         leading: Icon(FreeGridIcons.warning, size: 16, color: warning),
         text: text,
-        tooltip: text,
+        tooltip: freeGridWarningText(note, session),
         style: style,
         // The text gives way to the link: it is always whole.
         trailing: corner != null && !session.busy
@@ -329,11 +333,15 @@ class _StoreButton extends StatelessWidget {
   const _StoreButton({
     required this.label,
     required this.storing,
+    required this.writeKind,
     required this.onPressed,
   });
 
   final String label;
   final bool storing;
+
+  /// The write that runs, named on the button while it does.
+  final WarpWriteKind writeKind;
 
   /// Null while there is nothing to store or it cannot be stored now.
   final VoidCallback? onPressed;
@@ -341,7 +349,13 @@ class _StoreButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final text = storing ? 'Storing' : 'Store to $label';
+    final text = storing
+        ? switch (writeKind) {
+            WarpWriteKind.store => 'Storing',
+            WarpWriteKind.restore => 'Restoring',
+            WarpWriteKind.reset => 'Resetting',
+          }
+        : 'Store to $label';
     return FilledButton(
       key: const ValueKey('free-grid-store'),
       // Nothing can be stored until something is edited. While a write runs
@@ -362,18 +376,25 @@ class _StoreButton extends StatelessWidget {
           else
             const Icon(FreeGridIcons.store, size: 18),
           const SizedBox(width: 8),
-          // The longest label sits invisibly under the real one, so the
-          // button keeps its width.
+          // The widest of the labels sits invisibly under the real one, so
+          // the button keeps its width, whichever memory is shown (the
+          // figures of the font are not all as wide). The real label starts
+          // next to the icon or the spinner.
           Stack(
-            alignment: Alignment.center,
+            alignment: AlignmentDirectional.centerStart,
             children: [
-              Visibility(
-                visible: false,
-                maintainSize: true,
-                maintainAnimation: true,
-                maintainState: true,
-                child: Text('Store to $label'),
-              ),
+              for (final slot in const [
+                WarpSlot.pc1,
+                WarpSlot.pc2,
+                WarpSlot.pc3,
+              ])
+                Visibility(
+                  visible: false,
+                  maintainSize: true,
+                  maintainAnimation: true,
+                  maintainState: true,
+                  child: Text('Store to ${freeGridSlotLabel(slot)}'),
+                ),
               Text(text),
             ],
           ),

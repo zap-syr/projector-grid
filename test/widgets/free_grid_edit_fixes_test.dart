@@ -345,7 +345,10 @@ void main() {
           tip.message,
           failure == _Failure.busy
               ? 'Projector busy, try again'
-              : fake.failWith,
+              : switch (failure) {
+                  _Failure.refused => 'Connection refused',
+                  _ => 'Timed out',
+                },
         );
         // And the log names the projector and the memory.
         final row = errors().firstWhere(

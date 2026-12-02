@@ -592,14 +592,39 @@ void main() {
         find.descendant(of: storeButton, matching: find.text('Store to PC-1')),
         findsWidgets,
       );
+      final idleRect = tester.getRect(storeButton);
       fake.holdFrameAfter(2);
       await resetTo(tester);
       await tester.pump(const Duration(milliseconds: 50));
+      // The button names the write (a Reset is not a Store), next to its
+      // spinner, with no gap of the width the longer label would leave.
+      final label = find.descendant(
+        of: storeButton,
+        matching: find.text('Resetting'),
+      );
+      expect(label, findsOneWidget);
+      final spinner = find.descendant(
+        of: storeButton,
+        matching: find.byType(CircularProgressIndicator),
+      );
+      expect(spinner, findsOneWidget);
       expect(
-        find.descendant(of: storeButton, matching: find.text('Storing')),
-        findsOneWidget,
+        tester.getTopLeft(label).dx - tester.getRect(spinner).right,
+        lessThan(12),
+        reason: 'the label starts next to the spinner',
       );
       expect(tester.getSize(storeButton), idle);
+      expect(tester.getRect(storeButton), idleRect);
+      // The footer line has no spinner of its own while it writes: the bar
+      // and the button say it, and the 16 px slot stays.
+      expect(
+        find.descendant(
+          of: find.byType(DialogFooter),
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
+        reason: 'only the button\'s',
+      );
       fake.release();
       await settle(tester);
       expect(tester.getSize(storeButton), idle);
@@ -620,6 +645,25 @@ void main() {
             .height,
         idle.height,
       );
+    });
+
+    dialogTest('the Store button has the same width on PC-1, PC-2 and PC-3 '
+        '(UI-R-35)', (tester) async {
+      for (final slot in [WarpSlot.pc1, WarpSlot.pc2, WarpSlot.pc3]) {
+        _seed(fake, slot, _gridTable());
+      }
+      await openDialog(tester, mode: 3, size: const Size(1920, 1080));
+      final pc1 = tester.getRect(storeButton);
+      await tester.tap(find.text('PC-2'));
+      await settle(tester);
+      expect(
+        find.descendant(of: storeButton, matching: find.text('Store to PC-2')),
+        findsWidgets,
+      );
+      expect(tester.getRect(storeButton), pc1);
+      await tester.tap(find.text('PC-3'));
+      await settle(tester);
+      expect(tester.getRect(storeButton), pc1);
     });
 
     dialogTest('the footer has the same height in every mode', (tester) async {
@@ -745,7 +789,7 @@ void main() {
       ]) {
         expect(find.text(text), findsOneWidget, reason: text);
       }
-      expect(find.textContaining('Move the selection 1 px'), findsOneWidget);
+      expect(find.textContaining('Move 1 px'), findsOneWidget);
       expect(find.text('Ctrl'), findsWidgets);
       expect(find.text('Cmd'), findsNothing);
     });
@@ -957,7 +1001,7 @@ void main() {
       }
       expect(find.byType(Skeleton), findsNWidgets(8));
       expect(
-        find.text('Backed up on this computer before the first Store.'),
+        find.text('PC-1 is backed up on this computer before the first Store.'),
         findsOneWidget,
       );
       fake.holdBinary[_ip]!.complete();
@@ -1012,9 +1056,7 @@ void main() {
       expect(find.text('3 x 3 points'), findsNothing);
       expect(find.text('Storing'), findsWidgets);
       expect(
-        find.text(
-          'Saving the PC-1 backup on this computer. Polling is paused.',
-        ),
+        find.text('PC-1 has a backup on this computer. Polling is paused.'),
         findsOneWidget,
       );
       // Every other control is out of reach.
@@ -2216,7 +2258,8 @@ void main() {
             find.descendant(of: warning, matching: find.byType(Text)).first,
           )
           .data!;
-      expect(text, contains('folded'));
+      // The note line's wording, the long one is the tooltip (UI-R-32).
+      expect(text, '2 cells are folded, shown mirrored.');
       expect(
         find.text('Edits show on the projector live, Store keeps them in PC-1'),
         findsNothing,
@@ -2224,7 +2267,10 @@ void main() {
       final tooltip = tester.widget<CustomTooltip>(
         find.descendant(of: warning, matching: find.byType(CustomTooltip)),
       );
-      expect(tooltip.message, text);
+      expect(
+        tooltip.message,
+        '2 cells are folded, the image shows them mirrored.',
+      );
       final warningColor = AppStatusColors.of(tester.element(warning)).warning;
       final icon = tester.widget<Icon>(
         find.descendant(
@@ -2234,6 +2280,38 @@ void main() {
       );
       expect(icon.color, warningColor);
       expect(tester.takeException(), isNull);
+    });
+
+    dialogTest('the long warnings fit the footer in their short wording, with '
+        'the long one as the tooltip (UI-R-32)', (tester) async {
+      final table = _gridTable();
+      table.planes.first.points[64 * 2 + 5] += 20;
+      _seed(fake, WarpSlot.pc1, table);
+      fake.warpFor(_ip).gridCounts[1] = '3:3';
+      await openDialog(tester, mode: 3, size: minimum);
+      final warning = find.byKey(const ValueKey('free-grid-footer-warning'));
+      final text = find.descendant(of: warning, matching: find.byType(Text));
+      expect(
+        tester.widget<Text>(text.first).data,
+        'A 3 x 3 grid cannot hold this detail, editing replaces it.',
+      );
+      expect(
+        tester.renderObject<RenderParagraph>(text.first).didExceedMaxLines,
+        isFalse,
+        reason: 'not cut with an ellipsis',
+      );
+      expect(
+        tester
+            .widget<CustomTooltip>(
+              find.descendant(
+                of: warning,
+                matching: find.byType(CustomTooltip),
+              ),
+            )
+            .message,
+        'This table has detail a 3 x 3 grid cannot describe. Editing will '
+        'replace it with the grid shape. Try a larger grid first.',
+      );
     });
 
     dialogTest('no warning: the usual footer message', (tester) async {
@@ -2482,10 +2560,21 @@ void main() {
         for (final d in descriptions) d: tester.getSize(find.text(d)).height,
       };
       expect(heights.values.toSet(), hasLength(1), reason: '$heights');
-      final rich = tester.getSize(
-        find.textContaining('Move the selection 1 px'),
-      );
+      final rich = tester.getSize(find.textContaining('Move 1 px'));
       expect(rich.height, heights.values.first);
+      // None is clipped: each description has the width its text needs (a
+      // row of one line that is cut passes the height check).
+      for (final finder in [
+        for (final d in descriptions) find.text(d),
+        find.textContaining('Move 1 px'),
+      ]) {
+        final paragraph = tester.renderObject<RenderParagraph>(finder);
+        expect(
+          paragraph.size.width,
+          greaterThanOrEqualTo(paragraph.getMaxIntrinsicWidth(double.infinity)),
+          reason: paragraph.text.toPlainText(),
+        );
+      }
       // The key column: 'Middle drag, [Space] drag' is a single line.
       final keys = tester.getSize(find.text('Middle drag,'));
       expect(keys.height, heights.values.first);

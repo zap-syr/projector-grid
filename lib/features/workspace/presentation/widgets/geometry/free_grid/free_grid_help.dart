@@ -61,7 +61,7 @@ class FreeGridHelpTable extends StatelessWidget {
             TextSpan(
               style: t.description,
               children: [
-                const TextSpan(text: 'Move the selection 1 px, with '),
+                const TextSpan(text: 'Move 1 px, with '),
                 WidgetSpan(
                   alignment: PlaceholderAlignment.middle,
                   child: const KeyCap('Shift', small: true),
