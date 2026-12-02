@@ -133,7 +133,10 @@ class _MonitoringDataTableState extends ConsumerState<MonitoringDataTable> {
     final base = _resizeScaling && _resizeOtherBase > 0 && desired < limit
         ? desired * _resizeOtherBase / (_resizeViewport - desired)
         : desired;
-    return base.clamp(kMonitoringTableMinColumnWidth, 600.0);
+    return base.clamp(
+      kMonitoringTableMinColumnWidth,
+      kMonitoringTableMaxColumnWidth,
+    );
   }
 
   void _endResize() {
@@ -184,7 +187,10 @@ class _MonitoringDataTableState extends ConsumerState<MonitoringDataTable> {
         .read(monitoringViewProvider.notifier)
         .setColumnWidth(
           id,
-          (widest + 2 * hpad + 6).clamp(kMonitoringTableMinColumnWidth, 600.0),
+          (widest + 2 * hpad + 6).clamp(
+            kMonitoringTableMinColumnWidth,
+            kMonitoringTableMaxColumnWidth,
+          ),
         );
   }
 

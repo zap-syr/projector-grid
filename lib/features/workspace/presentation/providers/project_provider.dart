@@ -6,6 +6,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../../core/services/app_config_dir.dart';
 import '../../../../core/services/app_log_file.dart';
 import '../../../../core/services/atomic_file.dart';
+import '../../../../core/services/lenient_json.dart';
 import '../../../../core/services/native_file_dialog.dart';
 import '../../domain/free_grid_curves.dart';
 import '../../domain/log_event.dart';
@@ -432,10 +433,13 @@ if ($r -eq 'OK') { Write-Output $dialog.FileName }
       readJsonConfigOrQuarantine(
         _recentProjectsPath,
         'Recent projects',
-        (json) => (json as List<dynamic>)
-            .cast<String>()
-            .where((p) => File(p).existsSync())
-            .toList(),
+        // A root that is not a list throws and moves the file aside; an
+        // entry that is not text is dropped on its own.
+        (json) => LenientJson.stringsOf(
+          json as List<dynamic>,
+          'Recent projects',
+          'the list',
+        ).where((p) => File(p).existsSync()).toList(),
       ) ??
       [];
 

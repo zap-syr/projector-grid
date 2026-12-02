@@ -65,6 +65,10 @@ const Map<String, List<String>> kMonitoringTablePresets = {
 /// Floor for auto-fit and manual column resize.
 const double kMonitoringTableMinColumnWidth = 60;
 
+/// Ceiling for auto-fit and manual column resize, and for a width read from
+/// the saved layout.
+const double kMonitoringTableMaxColumnWidth = 600;
+
 /// The right-hand cell with the row actions (Remote Preview, ⋮): not a
 /// column of the chooser, never resized.
 const double kMonitoringActionsWidth = 76;

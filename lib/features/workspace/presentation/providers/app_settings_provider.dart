@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../../core/services/app_config_dir.dart';
+import '../../../../core/services/app_log_file.dart';
 import '../../../../core/services/atomic_file.dart';
+import '../../../../core/services/lenient_json.dart';
 import '../../domain/alert_rule.dart';
 import '../../domain/alignment.dart';
 
@@ -247,72 +249,111 @@ class AppSettings {
     'freeGridOverlayRgb': freeGridOverlayRgb,
   };
 
-  factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
-    pollingIntervalSeconds:
-        ((json['pollingIntervalSeconds'] as int?) ??
-                defaultPollingIntervalSeconds)
-            .clamp(minPollingIntervalSeconds, maxPollingIntervalSeconds),
-    themeMode: ThemeMode.values.firstWhere(
-      (m) => m.name == json['themeMode'],
-      orElse: () => ThemeMode.dark,
-    ),
-    oscActive: (json['oscActive'] as bool?) ?? false,
-    oscNetworkDevice: (json['oscNetworkDevice'] as String?) ?? '',
-    oscReceivePort: (json['oscReceivePort'] as int?) ?? 8000,
-    oscSendIp: (json['oscSendIp'] as String?) ?? '127.0.0.1',
-    oscSendPort: (json['oscSendPort'] as int?) ?? 9000,
-    showLogs: (json['showLogs'] as bool?) ?? false,
-    isMonitoringView: (json['isMonitoringView'] as bool?) ?? false,
-    eventLogHeight:
-        (json['eventLogHeight'] as num?)?.toDouble() ?? defaultEventLogHeight,
-    webEnabled: (json['webEnabled'] as bool?) ?? false,
-    webPort: (json['webPort'] as int?) ?? defaultWebPort,
-    webUrlIp: (json['webUrlIp'] as String?) ?? '',
-    webViewerPinHash: json['webViewerPinHash'] as String?,
-    webAllowControl: (json['webAllowControl'] as bool?) ?? false,
-    webOperatorPinHash: json['webOperatorPinHash'] as String?,
-    monitoringFitToWidth: (json['monitoringFitToWidth'] as bool?) ?? true,
-    monitoringDensity: MonitoringDensity.values.firstWhere(
-      (d) => d.name == json['monitoringDensity'],
-      orElse: () => MonitoringDensity.standard,
-    ),
-    alignmentPreset: AlignmentPreset.values.firstWhere(
-      (p) => p.name == json['alignmentPreset'],
-      orElse: () => AlignmentPreset.geometry,
-    ),
-    alignmentFocusedPattern:
-        (json['alignmentFocusedPattern'] as String?) ?? 'OTS:07',
-    alignmentOthersPattern: json.containsKey('alignmentOthersPattern')
-        ? json['alignmentOthersPattern'] as String?
-        : 'OTS:70',
-    alignmentShowNeighbours:
-        (json['alignmentShowNeighbours'] as bool?) ?? false,
-    alignmentDiagonals: (json['alignmentDiagonals'] as bool?) ?? false,
-    alignmentStepOrder: AlignmentStepOrder.values.firstWhere(
-      (o) => o.name == json['alignmentStepOrder'],
-      orElse: () => AlignmentStepOrder.layout,
-    ),
-    pendingFadeRestores:
-        (json['pendingFadeRestores'] as Map?)?.map(
-          (k, v) => MapEntry(k as String, (
-            fadeIn: (v as Map)['in'] as String,
-            fadeOut: v['out'] as String,
-          )),
-        ) ??
-        const {},
-    alerts: json['alerts'] is Map
-        ? AlertSettings.fromJson(
-            (json['alerts'] as Map).cast<String, dynamic>(),
-          )
-        : const AlertSettings(),
-    lastProjectorLogin: (json['lastProjectorLogin'] as String?) ?? '',
-    lastProjectorPassword: (json['lastProjectorPassword'] as String?) ?? '',
-    freeGridCursorOn: (json['freeGridCursorOn'] as bool?) ?? true,
-    freeGridLivePreview: (json['freeGridLivePreview'] as bool?) ?? true,
-    freeGridOverlayRgb:
-        ((json['freeGridOverlayRgb'] as int?) ?? defaultFreeGridOverlayRgb)
-            .clamp(0, 0xFFFFFF),
-  );
+  /// Each key is read on its own ([LenientJson]): a value of the wrong type
+  /// resets that key to its default, logs it, and the rest of the file loads.
+  factory AppSettings.fromJson(Map<String, dynamic> json) {
+    final j = LenientJson(json, 'App settings');
+    final alerts = j.readObject('alerts');
+    // Web Access is never on without the PINs it asks for (Preferences does
+    // not allow it, and the server reads the viewer hash as set). A hash that
+    // was reset because its key was damaged must not leave it on.
+    final viewerHash = j.readStringOrNull('webViewerPinHash');
+    final operatorHash = j.readStringOrNull('webOperatorPinHash');
+    var webEnabled = j.readBool('webEnabled', false);
+    if (webEnabled && viewerHash == null) {
+      webEnabled = false;
+      AppLog.warn(
+        'App settings: Web Access turned off, its viewer PIN is not usable',
+      );
+    }
+    var webAllowControl = j.readBool('webAllowControl', false);
+    if (webAllowControl && operatorHash == null) {
+      webAllowControl = false;
+      AppLog.warn(
+        'App settings: Allow control turned off, its operator PIN is not '
+        'usable',
+      );
+    }
+    return AppSettings(
+      pollingIntervalSeconds: j
+          .readInt('pollingIntervalSeconds', defaultPollingIntervalSeconds)
+          .clamp(minPollingIntervalSeconds, maxPollingIntervalSeconds),
+      themeMode: j.readEnum(ThemeMode.values, 'themeMode', ThemeMode.dark),
+      oscActive: j.readBool('oscActive', false),
+      oscNetworkDevice: j.readString('oscNetworkDevice', ''),
+      oscReceivePort: j.readInt('oscReceivePort', 8000),
+      oscSendIp: j.readString('oscSendIp', '127.0.0.1'),
+      oscSendPort: j.readInt('oscSendPort', 9000),
+      showLogs: j.readBool('showLogs', false),
+      isMonitoringView: j.readBool('isMonitoringView', false),
+      eventLogHeight: j.readDouble('eventLogHeight', defaultEventLogHeight),
+      webEnabled: webEnabled,
+      webPort: j.readInt('webPort', defaultWebPort),
+      webUrlIp: j.readString('webUrlIp', ''),
+      webViewerPinHash: viewerHash,
+      webAllowControl: webAllowControl,
+      webOperatorPinHash: operatorHash,
+      monitoringFitToWidth: j.readBool('monitoringFitToWidth', true),
+      monitoringDensity: j.readEnum(
+        MonitoringDensity.values,
+        'monitoringDensity',
+        MonitoringDensity.standard,
+      ),
+      alignmentPreset: j.readEnum(
+        AlignmentPreset.values,
+        'alignmentPreset',
+        AlignmentPreset.geometry,
+      ),
+      alignmentFocusedPattern: j.readString(
+        'alignmentFocusedPattern',
+        'OTS:07',
+      ),
+      // A key that is there and null means "same as focused".
+      alignmentOthersPattern: j.readStringOrNull(
+        'alignmentOthersPattern',
+        missing: 'OTS:70',
+      ),
+      alignmentShowNeighbours: j.readBool('alignmentShowNeighbours', false),
+      alignmentDiagonals: j.readBool('alignmentDiagonals', false),
+      alignmentStepOrder: j.readEnum(
+        AlignmentStepOrder.values,
+        'alignmentStepOrder',
+        AlignmentStepOrder.layout,
+      ),
+      pendingFadeRestores: _fadeRestores(j),
+      alerts: alerts == null
+          ? const AlertSettings()
+          : AlertSettings.read(alerts),
+      lastProjectorLogin: j.readString('lastProjectorLogin', ''),
+      lastProjectorPassword: j.readString('lastProjectorPassword', ''),
+      freeGridCursorOn: j.readBool('freeGridCursorOn', true),
+      freeGridLivePreview: j.readBool('freeGridLivePreview', true),
+      freeGridOverlayRgb: j
+          .readInt('freeGridOverlayRgb', defaultFreeGridOverlayRgb)
+          .clamp(0, 0xFFFFFF),
+    );
+  }
+
+  /// The shutter fades Alignment still has to put back, by projector IP. An
+  /// entry that is not `{in, out}` of text is left out and logged.
+  static Map<String, ShutterFade> _fadeRestores(LenientJson j) {
+    final raw = j.readMap('pendingFadeRestores');
+    if (raw == null) return const {};
+    final restores = <String, ShutterFade>{};
+    var skipped = 0;
+    for (final MapEntry(:key, :value) in raw.entries) {
+      if (value is Map && value['in'] is String && value['out'] is String) {
+        restores[key] = (
+          fadeIn: value['in'] as String,
+          fadeOut: value['out'] as String,
+        );
+      } else {
+        skipped++;
+      }
+    }
+    j.skipped('pendingFadeRestores', skipped);
+    return restores;
+  }
 }
 
 @Riverpod(keepAlive: true)

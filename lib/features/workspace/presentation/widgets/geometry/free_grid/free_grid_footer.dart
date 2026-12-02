@@ -349,13 +349,7 @@ class _StoreButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final text = storing
-        ? switch (writeKind) {
-            WarpWriteKind.store => 'Storing',
-            WarpWriteKind.restore => 'Restoring',
-            WarpWriteKind.reset => 'Resetting',
-          }
-        : 'Store to $label';
+    final text = storing ? freeGridWriteName(writeKind) : 'Store to $label';
     return FilledButton(
       key: const ValueKey('free-grid-store'),
       // Nothing can be stored until something is edited. While a write runs

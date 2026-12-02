@@ -241,7 +241,7 @@ class _Header extends StatelessWidget {
     final String? pill = switch (session.phase) {
       _ when compact => null,
       _ when stateful != null => stateful,
-      WarpSessionPhase.storing => 'Storing',
+      WarpSessionPhase.storing => freeGridWriteName(session.writeKind),
       // A read-only memory has no control grid to count.
       _ when session.table != null && !session.busy && !session.readOnly =>
         '${counts.columns} x ${counts.rows} points',

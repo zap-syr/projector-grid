@@ -1,3 +1,4 @@
+import '../../../core/services/lenient_json.dart';
 import '../../../core/theme/status_thresholds.dart';
 
 enum AlertSeverity { warning, critical }
@@ -114,46 +115,65 @@ class AlertSettings {
     'byProjectGroups': byProjectGroups,
   };
 
-  factory AlertSettings.fromJson(Map<String, dynamic> json) => AlertSettings(
-    enabled: (json['enabled'] as List?) == null
-        ? defaultEnabled
-        : {
-            for (final slug in (json['enabled'] as List).cast<String>())
-              ?AlertRule.fromSlug(slug),
-          },
-    intake: _thresholdFromJson(json['intake'], kDefaultIntakeTempThreshold),
-    exhaust: _thresholdFromJson(json['exhaust'], kDefaultExhaustTempThreshold),
-    desktopNotification: (json['desktopNotification'] as bool?) ?? true,
-    desktopNotifyFor: _scope(json['desktopNotifyFor']),
-    sound: (json['sound'] as bool?) ?? false,
-    soundFor: _scope(json['soundFor']),
-    osc: (json['osc'] as bool?) ?? true,
-    grouping: AlertGrouping.values.firstWhere(
-      (g) => g.name == json['grouping'],
-      orElse: () => AlertGrouping.projector,
-    ),
-    byProjectGroups: (json['byProjectGroups'] as bool?) ?? true,
-  );
+  factory AlertSettings.fromJson(Map<String, dynamic> json) =>
+      AlertSettings.read(LenientJson(json, 'App settings', prefix: 'alerts.'));
 
-  static AlertNotifyScope _scope(Object? name) =>
-      AlertNotifyScope.values.firstWhere(
-        (s) => s.name == name,
-        orElse: () => AlertNotifyScope.critical,
-      );
+  /// Reads each key on its own: a value of the wrong type is that key's
+  /// default and nothing else (see [LenientJson]).
+  factory AlertSettings.read(LenientJson j) {
+    return AlertSettings(
+      enabled: _rules(j),
+      intake: _threshold(j, 'intake', kDefaultIntakeTempThreshold),
+      exhaust: _threshold(j, 'exhaust', kDefaultExhaustTempThreshold),
+      desktopNotification: j.readBool('desktopNotification', true),
+      desktopNotifyFor: j.readEnum(
+        AlertNotifyScope.values,
+        'desktopNotifyFor',
+        AlertNotifyScope.critical,
+      ),
+      sound: j.readBool('sound', false),
+      soundFor: j.readEnum(
+        AlertNotifyScope.values,
+        'soundFor',
+        AlertNotifyScope.critical,
+      ),
+      osc: j.readBool('osc', true),
+      grouping: j.readEnum(
+        AlertGrouping.values,
+        'grouping',
+        AlertGrouping.projector,
+      ),
+      byProjectGroups: j.readBool('byProjectGroups', true),
+    );
+  }
+
+  /// The saved slugs. A rule this version does not know is left out as
+  /// before; an entry that is not text is left out and logged.
+  static Set<AlertRule> _rules(LenientJson j) {
+    final slugs = j.readList('enabled');
+    if (slugs == null) return defaultEnabled;
+    j.skipped('enabled', slugs.where((s) => s is! String).length);
+    return {
+      for (final slug in slugs)
+        if (slug is String) ?AlertRule.fromSlug(slug),
+    };
+  }
 
   static Map<String, double> _thresholdToJson(TempThreshold t) => {
     'warm': t.warm,
     'hot': t.hot,
   };
 
-  static TempThreshold _thresholdFromJson(
-    Object? json,
+  static TempThreshold _threshold(
+    LenientJson j,
+    String key,
     TempThreshold fallback,
   ) {
-    if (json is! Map) return fallback;
+    final t = j.readObject(key);
+    if (t == null) return fallback;
     return (
-      warm: (json['warm'] as num?)?.toDouble() ?? fallback.warm,
-      hot: (json['hot'] as num?)?.toDouble() ?? fallback.hot,
+      warm: t.readDouble('warm', fallback.warm),
+      hot: t.readDouble('hot', fallback.hot),
     );
   }
 }

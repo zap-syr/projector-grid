@@ -147,6 +147,19 @@ abstract final class AppLog {
     _app?.write(now, logEntry(now, 'INFO', text));
   }
 
+  /// Sees every [warn] call, even when the log is not started, so tests can
+  /// assert on what would be logged without writing files.
+  @visibleForTesting
+  static void Function(String text)? debugOnWarn;
+
+  /// Something that was not as expected and was worked around (a setting
+  /// reset to its default): app log only.
+  static void warn(String text) {
+    debugOnWarn?.call(text);
+    final now = DateTime.now();
+    _app?.write(now, logEntry(now, 'WARN', text));
+  }
+
   /// An internal error with its stack: app log only, the same error at most
   /// once a minute. [stack] is a [StackTrace] or, from the protocol worker
   /// isolate, its text.
