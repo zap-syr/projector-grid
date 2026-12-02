@@ -388,7 +388,7 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
     );
   }
 
-  /// The grid becomes [columns] x [rows] points (held to 3..33 and 3..21):
+  /// The grid becomes [columns] x [rows] points (held to 2..33 and 2..21):
   /// the shape is resampled and every edge is straight. One history step; the
   /// selection goes, its points no longer exist. Nothing happens when the
   /// size does not change.

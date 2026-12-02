@@ -128,6 +128,10 @@ class WarpEditSession extends _$WarpEditSession
   // The projector answered a marks frame with a non-zero status: no more
   // marks frames this session (see [_noteMarksStatus]).
   bool _marksUnsupported = false;
+
+  // A non-zero marks frame was accepted and has not been cleared since: some
+  // marks are on the picture.
+  bool _marksTaken = false;
   ({int columns, int rows, int rgb}) _overlayArgs = (
     columns: 3,
     rows: 3,
@@ -1335,18 +1339,32 @@ class WarpEditSession extends _$WarpEditSession
   /// The marks are cosmetic, so a non-zero status of the ack is not an error
   /// the operator sees: a PT-RQ25KE answers the frame VSS sends with 0x1.
   /// The first one is noted in the app log and no more marks frames are sent.
-  /// A rejected frame showed nothing, so nothing is left to take off.
+  /// A frame rejected from the start showed nothing, so nothing is left to
+  /// take off. One rejected after an earlier one was accepted leaves those
+  /// marks on the picture: they stay tracked, and the all-zero frame is still
+  /// sent once when the mode or the dialog is left. Its own rejection ends the
+  /// tracking, as its acceptance does.
   void _noteMarksStatus(int status, List<int> marks) {
+    final clearing = !marks.any((m) => m != 0);
     if (status != 0) {
+      if (!_marksUnsupported) {
+        AppLog.info(
+          'Free grid point marks rejected by ${_nodeOrNull?.ipAddress}, '
+          'status 0x${status.toRadixString(16)}: no more marks are sent this '
+          'session',
+        );
+      }
       _marksUnsupported = true;
-      _marksOn = false;
-      AppLog.info(
-        'Free grid point marks rejected by ${_nodeOrNull?.ipAddress}, status '
-        '0x${status.toRadixString(16)}: no more marks are sent this session',
-      );
+      _marksOn = !clearing && _marksTaken;
+      if (clearing) _marksTaken = false;
       return;
     }
-    if (!marks.any((m) => m != 0)) _marksOn = false;
+    if (clearing) {
+      _marksOn = false;
+      _marksTaken = false;
+    } else {
+      _marksTaken = true;
+    }
   }
 
   /// One overlay command at a time and in call order, each under the claim.
@@ -1446,7 +1464,9 @@ class WarpEditSession extends _$WarpEditSession
             );
             _overlayOn = false;
           }
-          if (marks && _marksCount > 0 && !_marksUnsupported) {
+          // After a rejection nothing is sent, unless accepted marks are
+          // still on the picture.
+          if (marks && _marksCount > 0 && (!_marksUnsupported || _marksOn)) {
             _noteMarksStatus(
               await sendWarpPointMarks(link, List<int>.filled(_marksCount, 0)),
               List<int>.filled(_marksCount, 0),

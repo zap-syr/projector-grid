@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/warp_backup_store.dart';
 import 'package:projector_grid/core/services/warp_transfer.dart';
+import 'package:projector_grid/features/workspace/domain/geometry_overlay.dart';
 import 'package:projector_grid/features/workspace/domain/log_event.dart';
 import 'package:projector_grid/features/workspace/domain/warp_codec.dart';
 import 'package:projector_grid/features/workspace/domain/warp_control_grid.dart';
@@ -1360,6 +1361,93 @@ void main() {
         expect(s.overlayMayBeOn(), isFalse);
         expect(stateOf(c).previewError, isNull);
         expect(logRows(c), isEmpty);
+      });
+
+      group('after marks were accepted (QA-032)', () {
+        Future<(WarpEditSession, ProviderContainer)> shownThenRejected() async {
+          final c = await opened();
+          final s = session(c);
+          await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+          expect(projector().marks!.any((m) => m != 0), isTrue);
+          projector().rejectFrame(projector().frames.length, 1);
+          await s.markPoints([0, 1, 0, 0, 0, 0, 0, 0, 0]);
+          // The old marks are still on the picture, and still tracked.
+          expect(projector().marks![0], isNot(0));
+          expect(s.overlayMayBeOn(), isTrue);
+          expect(s.needsCloseSettle(), isTrue);
+          expect(stateOf(c).previewError, isNull);
+          expect(logRows(c), isEmpty);
+          return (s, c);
+        }
+
+        final zero = warpBytesToHex(
+          buildGridPointMarksFrame(List<int>.filled(9, 0)),
+        );
+        List<Uint8List> zeroFrames() => frames()
+            .where(isMarks)
+            .where((f) => warpBytesToHex(f) == zero)
+            .toList();
+
+        test('leaving the mode still sends the all-zero frame once', () async {
+          final (s, c) = await shownThenRejected();
+          expect(await s.switchOffTracked(), isTrue);
+          expect(projector().marks!.every((m) => m == 0), isTrue);
+          expect(zeroFrames(), hasLength(1));
+          expect(s.overlayMayBeOn(), isFalse);
+          expect(stateOf(c).previewError, isNull);
+          // Nothing more after that.
+          expect(await s.switchOffTracked(), isTrue);
+          expect(zeroFrames(), hasLength(1));
+        });
+
+        test('marks during the session stay suppressed', () async {
+          final (s, _) = await shownThenRejected();
+          final before = frames().where(isMarks).length;
+          await s.markPoints([0, 0, 1, 0, 0, 0, 0, 0, 0]);
+          await s.sendSelection(x: 1, y: 1, marks: [0, 0, 0, 1, 0, 0, 0, 0, 0]);
+          expect(frames().where(isMarks).length, before);
+          expect(
+            s.overlayMayBeOn(),
+            isTrue,
+            reason: 'old marks, still tracked',
+          );
+        });
+
+        test('a rejected clear ends the tracking and is no error', () async {
+          final (s, c) = await shownThenRejected();
+          projector().rejectFrame(projector().frames.length, 1);
+          expect(await s.switchOffTracked(), isTrue);
+          expect(zeroFrames(), hasLength(1));
+          expect(s.overlayMayBeOn(), isFalse);
+          expect(s.needsCloseSettle(), isFalse);
+          expect(stateOf(c).previewError, isNull);
+          expect(logRows(c), isEmpty);
+          expect(await s.switchOffTracked(), isTrue);
+          expect(zeroFrames(), hasLength(1));
+        });
+
+        test('the window close settles it', () async {
+          final (_, c) = await shownThenRejected();
+          await c.read(warpWindowCloseGuardProvider).settle();
+          expect(projector().marks!.every((m) => m == 0), isTrue);
+          expect(zeroFrames(), hasLength(1));
+        });
+
+        test('an explicit switch off of the marks sends it too', () async {
+          final (s, _) = await shownThenRejected();
+          expect(
+            await s.switchOffOverlay(
+              overlay: false,
+              cursor: false,
+              columns: 3,
+              rows: 3,
+              rgb: 0,
+              marks: true,
+            ),
+            isTrue,
+          );
+          expect(projector().marks!.every((m) => m == 0), isTrue);
+        });
       });
 
       test('does not relax a table write: status 1 still fails it', () async {

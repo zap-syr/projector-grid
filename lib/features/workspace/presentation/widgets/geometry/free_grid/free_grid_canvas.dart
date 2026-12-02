@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -250,9 +251,17 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
     }
   }
 
+  /// Gives the canvas the keyboard. Not at once: a text field that has focus
+  /// drops it when a pointer goes down outside it, later in the same event,
+  /// and that unfocus replaces a request made before it (the focus ends on
+  /// the dialog and the keys go nowhere). A microtask runs after the event.
+  void _takeFocus() => scheduleMicrotask(() {
+    if (mounted) widget.focusNode.requestFocus();
+  });
+
   void _onDown(PointerDownEvent e) {
     if (!widget.enabled) return;
-    if (e.buttons == kPrimaryButton) widget.focusNode.requestFocus();
+    if (e.buttons == kPrimaryButton) _takeFocus();
     final middle = e.buttons == kMiddleMouseButton;
     if (middle || (e.buttons == kPrimaryButton && _spaceDown)) {
       setState(() => _panPointer = e.pointer);
@@ -495,7 +504,7 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
     ) {
       if (request == null) return;
       _revealIndex(request.point);
-      widget.focusNode.requestFocus();
+      _takeFocus();
     });
     return LayoutBuilder(
       builder: (context, constraints) {

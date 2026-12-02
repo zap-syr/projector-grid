@@ -502,6 +502,54 @@ void main() {
     );
   });
 
+  dialogTest('after a Position field had focus, a click on a point gives the '
+      'keys back to the canvas', (tester) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    final input = find.descendant(
+      of: field('position-x'),
+      matching: find.byType(TextField),
+    );
+    await tester.tap(input);
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: field('position-x'),
+        matching: find.byType(EditableText),
+      ),
+      findsOneWidget,
+    );
+
+    // Another point: the click arrives, and the canvas has the keys.
+    await clickPoint(tester, 0);
+    expect(editState().selection.points, {0});
+    expect(
+      FocusManager.instance.primaryFocus?.debugLabel,
+      'free grid canvas',
+      reason: 'the field blurs on the click and leaves no focus behind',
+    );
+    final x = grid(tester).xAt(0);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    expect(grid(tester).xAt(0), closeTo(x + 10, 1e-6), reason: 'Shift+Right');
+    await key(tester, LogicalKeyboardKey.keyA, control: true);
+    expect(editState().selection.length, 9, reason: 'Ctrl+A');
+    expect(container.read(selectionProvider), isEmpty);
+
+    // The same from the Offset field, and with a typed value.
+    await tester.tap(
+      find.descendant(of: field('offset-x'), matching: find.byType(TextField)),
+    );
+    await tester.pump();
+    await tester.enterText(
+      find.descendant(of: field('offset-x'), matching: find.byType(TextField)),
+      '5',
+    );
+    await clickPoint(tester, 4);
+    expect(editState().selection.points, {4});
+    await key(tester, LogicalKeyboardKey.keyA, control: true);
+    expect(editState().selection.length, 9);
+  });
+
   dialogTest('undo keys stay inside the dialog', (tester) async {
     await open(tester);
     await clickPoint(tester, 4);
