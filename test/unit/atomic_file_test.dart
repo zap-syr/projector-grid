@@ -213,12 +213,78 @@ void main() {
       final line = logged.single;
       expect(line, startsWith('App settings load: '));
       expect(line, contains(path('app_settings.json')));
-      expect(line, contains('FormatException'));
+      expect(line, contains('not valid JSON'));
+      expect(line, contains('at character 5'));
       expect(line, contains(badCopies('app_settings.json').single.path));
       expect(
         stacks.single,
         isNull,
         reason: 'a build stack is hundreds of lines',
+      );
+    });
+
+    test('the log line holds no part of the file text (QA-035)', () {
+      const hash = 'v1:0123456789abcdef-SECRET-HASH';
+      const password = 'hunter2-PASSWORD-xyz';
+      // A missing comma next to two secrets: what Dart's own message for
+      // this error quotes is the text around it.
+      File(path('app_settings.json')).writeAsStringSync(
+        '{"webViewerPinHash":"$hash","lastProjectorPassword":"$password" '
+        '"themeMode":"dark"}',
+      );
+      try {
+        jsonDecode(File(path('app_settings.json')).readAsStringSync());
+        fail('the probe text must be broken JSON');
+      } on FormatException catch (e) {
+        expect(e.toString(), contains(password), reason: 'the premise');
+      }
+      readJsonConfigOrQuarantine(
+        path('app_settings.json'),
+        'App settings',
+        asMap,
+      );
+      expect(logged, hasLength(1));
+      final line = logged.single;
+      for (final secret in [hash, password, 'SECRET', 'PASSWORD', 'hunter2']) {
+        expect(line, isNot(contains(secret)));
+      }
+      expect(line, contains('not valid JSON'));
+      expect(line, matches(RegExp(r'at character \d+')));
+      expect(line, isNot(contains('themeMode')));
+      expect(line, isNot(contains('\n')), reason: 'one line, no excerpt');
+    });
+
+    test('a parser that fails with text of the file logs its type only', () {
+      const secret = 'hunter2-PASSWORD-xyz';
+      File(path('app_settings.json')).writeAsStringSync('{"a":"$secret"}');
+      readJsonConfigOrQuarantine<void>(
+        path('app_settings.json'),
+        'App settings',
+        (json) => throw StateError('bad value $secret'),
+      );
+      expect(logged, hasLength(1));
+      expect(logged.single, isNot(contains(secret)));
+      expect(logged.single, contains('StateError'));
+    });
+
+    test('describeConfigError names the reason without the file text', () {
+      expect(
+        describeConfigError(const FormatException('Unexpected end of input')),
+        'not valid JSON: Unexpected end of input',
+      );
+      expect(
+        describeConfigError(
+          const FormatException('Unexpected character', 'SECRET', 7),
+        ),
+        'not valid JSON: Unexpected character, at character 7',
+      );
+      final fs = describeConfigError(
+        const FileSystemException('Cannot open file', r'C:\x\a.json'),
+      );
+      expect(fs, contains(r'C:\x\a.json'));
+      expect(
+        describeConfigError(ArgumentError.value('SECRET')),
+        isNot(contains('SECRET')),
       );
     });
 

@@ -72,6 +72,23 @@ T? readJsonConfigOrQuarantine<T>(
   }
 }
 
+/// Why a file could not be used, for the log, without any of its text: the
+/// app log may be attached to a bug report and the file may hold PIN hashes
+/// and passwords. A [FormatException] from the JSON decoder carries the text
+/// around the error in its `toString`, so only its message and offset are
+/// named. A file system error names the path and the system's reason, which
+/// is not file content. Anything else (a cast that failed in the parser, an
+/// error of the caller's) is named by its type alone, as its text may quote
+/// a value.
+String describeConfigError(Object cause) => switch (cause) {
+  FormatException(:final message, :final offset) =>
+    offset == null
+        ? 'not valid JSON: $message'
+        : 'not valid JSON: $message, at character $offset',
+  FileSystemException() => cause.toString(),
+  _ => 'a ${cause.runtimeType} while reading it',
+};
+
 // Logged without a stack: the message names the file, the reason and the new
 // path, and the stack of a provider build runs to hundreds of lines. The
 // file name is in the message because the log collapses a repeated error by
@@ -85,15 +102,16 @@ void _quarantine(File file, String what, Object cause) {
   } catch (renameError) {
     AppLog.error(
       '$what load',
-      '${file.path} is unusable ($cause), and it could not be moved aside '
-          '($renameError)',
+      '${file.path} is unusable (${describeConfigError(cause)}), and it could '
+          'not be moved aside (${describeConfigError(renameError)})',
       null,
     );
     return;
   }
   AppLog.error(
     '$what load',
-    '${file.path} is unusable ($cause), $outcome, defaults are used',
+    '${file.path} is unusable (${describeConfigError(cause)}), $outcome, '
+        'defaults are used',
     null,
   );
 }
