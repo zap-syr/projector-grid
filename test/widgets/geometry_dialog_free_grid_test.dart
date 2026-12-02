@@ -1537,6 +1537,59 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    dialogTest('the header pill, the button and the footer name the write '
+        '(UI-R-39)', (tester) async {
+      _seed(fake, WarpSlot.pc1, _gridTable(dx: 80));
+      fake.warpFor(_ip).storedTimes[1] = '20261120143200';
+      await openDialog(tester, mode: 3);
+      final card = find.byKey(freeGridCanvasCardKey);
+      Finder named(Finder where, String word) =>
+          find.descendant(of: where, matching: find.text(word));
+
+      void expectNamed(String word, String line) {
+        expect(named(card, word), findsOneWidget, reason: 'the pill: $word');
+        expect(named(storeButton, word), findsOneWidget, reason: 'button');
+        expect(find.textContaining(line), findsOneWidget, reason: 'footer');
+        for (final other in ['Storing', 'Resetting', 'Restoring']) {
+          if (other != word) expect(named(card, other), findsNothing);
+        }
+      }
+
+      // Store.
+      final edit = container.read(freeGridEditProvider('1').notifier);
+      edit.selectPoint(0);
+      edit.nudge(1, 0);
+      await tester.pump();
+      fake.holdFrameAfter(3);
+      await tester.tap(storeButton);
+      await tester.pump(const Duration(milliseconds: 50));
+      expectNamed('Storing', 'Storing to PC-1');
+      fake.release();
+      await settle(tester);
+      expect(named(card, 'Storing'), findsNothing);
+
+      // Reset.
+      fake.holdFrameAfter(3);
+      await resetTo(tester);
+      await tester.pump(const Duration(milliseconds: 50));
+      expectNamed('Resetting', 'Resetting PC-1');
+      fake.release();
+      await settle(tester);
+      expect(named(card, 'Resetting'), findsNothing);
+
+      // Restore, from the backup the first write took.
+      await openMemoryMenu(tester);
+      await tester.tap(find.byKey(const ValueKey('free-grid-menu-restore')));
+      await tester.pumpAndSettle();
+      fake.holdFrameAfter(3);
+      await tester.tap(find.text('Restore PC-1'));
+      await tester.pump(const Duration(milliseconds: 50));
+      expectNamed('Restoring', 'Restoring PC-1 from the backup');
+      fake.release();
+      await settle(tester);
+      expect(named(card, 'Restoring'), findsNothing);
+    });
+
     dialogTest('Restore backup: confirm, then the original table is back', (
       tester,
     ) async {

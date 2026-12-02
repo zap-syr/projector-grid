@@ -330,6 +330,14 @@ String freeGridWarningText(FreeGridNote note, WarpSessionState s) {
   };
 }
 
+/// What the running write is called on the button and in the canvas header:
+/// the same word in both.
+String freeGridWriteName(WarpWriteKind kind) => switch (kind) {
+  WarpWriteKind.store => 'Storing',
+  WarpWriteKind.restore => 'Restoring',
+  WarpWriteKind.reset => 'Resetting',
+};
+
 /// [freeGridWarningText] cut down to fit one line of the canvas card's note
 /// (about 60 characters, or 40 when it has a link after it). The note shows
 /// the whole text as a tooltip. A warning that is short already is the same.
