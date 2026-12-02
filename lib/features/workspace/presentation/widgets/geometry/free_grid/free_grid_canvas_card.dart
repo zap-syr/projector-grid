@@ -189,7 +189,7 @@ class _FreeGridCanvasCardState extends ConsumerState<FreeGridCanvasCard> {
                 : null,
           ),
         ),
-        if (storing) Positioned.fill(child: _StoringOverlay(session: _s)),
+        if (storing) const Positioned.fill(child: _StoringOverlay()),
       ],
     );
   }
@@ -417,78 +417,19 @@ class _ReadFailed extends StatelessWidget {
   }
 }
 
-/// Dims the canvas while a write runs and says how far it is.
+/// Dims the canvas while a write runs. How far it is has its say in the
+/// footer, not here.
 class _StoringOverlay extends StatelessWidget {
-  const _StoringOverlay({required this.session});
-
-  final WarpSessionState session;
+  const _StoringOverlay();
 
   @override
   Widget build(BuildContext context) {
-    final t = AppText.of(context);
-    final cs = Theme.of(context).colorScheme;
-    final sc = AppStatusColors.of(context);
-    final label = freeGridSlotLabel(session.slot);
-    final total = session.progressTotal;
-    final text = total > 0
-        ? 'Writing the table to $label, step ${session.progressDone} of $total'
-        : 'Writing the table to $label';
-    final fraction = total > 0
-        ? (session.progressDone / total).clamp(0.0, 1.0)
-        : 0.0;
-    return Stack(
-      children: [
-        // Takes the pointer too: nothing under it may be used meanwhile.
-        Positioned.fill(
-          child: AbsorbPointer(
-            child: ColoredBox(
-              color: DialogSurfaces.of(context).card.withValues(alpha: 0.55),
-            ),
-          ),
-        ),
-        Center(
-          child: Container(
-            key: const ValueKey('free-grid-storing-chip'),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: sc.tooltipBackground,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: sc.tooltipBorder),
-              boxShadow: [
-                BoxShadow(
-                  color: cs.shadow.withValues(alpha: 0.3),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            child: Text(text, style: t.description.copyWith(color: t.primary)),
-          ),
-        ),
-        Positioned(
-          left: 24,
-          right: 24,
-          bottom: 52,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child: SizedBox(
-              height: 4,
-              child: Stack(
-                children: [
-                  Positioned.fill(child: ColoredBox(color: cs.outlineVariant)),
-                  Positioned.fill(
-                    child: FractionallySizedBox(
-                      alignment: Alignment.centerLeft,
-                      widthFactor: fraction,
-                      child: ColoredBox(color: cs.primary),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
+    // Takes the pointer too: nothing under it may be used meanwhile.
+    return AbsorbPointer(
+      child: ColoredBox(
+        color: DialogSurfaces.of(context).card.withValues(alpha: 0.55),
+        child: const SizedBox.expand(),
+      ),
     );
   }
 }
@@ -676,7 +617,10 @@ class _NoteLine extends StatelessWidget {
                     ? _span(context, note, style)
                     : _gestureSpan(gesture),
                 key: const ValueKey('free-grid-note'),
-                maxLines: 2,
+                // A hint is one line, the ellipsis only a safety net; a
+                // warning or a note about a backup has the two lines the
+                // panel reserves.
+                maxLines: note.kind == FreeGridNoteKind.hint ? 1 : 2,
                 overflow: TextOverflow.ellipsis,
                 style: style,
               ),

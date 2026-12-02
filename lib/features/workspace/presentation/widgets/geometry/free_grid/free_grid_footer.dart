@@ -38,8 +38,6 @@ class FreeGridFooter extends ConsumerWidget {
   /// The dialog is leaving the mode: nothing can be stored.
   final bool locked;
 
-  static const double storeMinWidth = 150;
-
   bool get _storing => session.phase == WarpSessionPhase.storing;
 
   bool get _reading =>
@@ -59,16 +57,62 @@ class FreeGridFooter extends ConsumerWidget {
         !session.readOnly &&
         session.table != null &&
         !locked;
-    return DialogFooter(
-      message: _message(context, ref, label, edit),
-      actions: [
-        _StoreButton(
-          label: label,
-          storing: _storing,
-          onPressed: canStore ? onStore : null,
+    final cs = Theme.of(context).colorScheme;
+    final total = session.progressTotal;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        DialogFooter(
+          // The height the footer has with its standard button, in every mode.
+          minHeight: DialogFooter.heightWithButton,
+          message: _message(context, ref, label, edit),
+          actions: [
+            _StoreButton(
+              label: label,
+              storing: _storing,
+              onPressed: canStore ? onStore : null,
+            ),
+          ],
         ),
+        // Along the footer's top border, over it: it takes no room, so the
+        // footer never changes height when a write starts.
+        if (_storing)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: _progressHeight,
+            child: LinearProgressIndicator(
+              key: const ValueKey('free-grid-footer-progress'),
+              value: total > 0
+                  ? (session.progressDone / total).clamp(0.0, 1.0)
+                  : 0.0,
+              minHeight: _progressHeight,
+              color: cs.primary,
+              backgroundColor: cs.outlineVariant,
+            ),
+          ),
       ],
     );
+  }
+
+  static const double _progressHeight = 2;
+
+  /// What the footer says while a write runs: "Storing to PC-1, step 20 of
+  /// 23". The step is left out until the first one is done.
+  @visibleForTesting
+  static String writeLine(
+    WarpWriteKind kind,
+    String label,
+    int done,
+    int total,
+  ) {
+    final what = switch (kind) {
+      WarpWriteKind.store => 'Storing to $label',
+      WarpWriteKind.restore => 'Restoring $label from the backup',
+      WarpWriteKind.reset => 'Resetting $label',
+    };
+    return total > 0 ? '$what, step $done of $total' : what;
   }
 
   Widget _message(
@@ -138,7 +182,12 @@ class FreeGridFooter extends ConsumerWidget {
     if (_storing) {
       return _Line(
         leading: const _Spinner(14),
-        text: 'Storing to $label, about 1 second',
+        text: writeLine(
+          session.writeKind,
+          label,
+          session.progressDone,
+          session.progressTotal,
+        ),
       );
     }
     final warning = AppStatusColors.of(context).warning;
@@ -298,11 +347,9 @@ class _StoreButton extends StatelessWidget {
       // Nothing can be stored until something is edited. While a write runs
       // the button stays filled, and a click on it does nothing.
       onPressed: storing ? () {} : onPressed,
-      // The height every footer button has, so the footer keeps its 56 px.
-      style: FilledButton.styleFrom(
-        minimumSize: const Size(FreeGridFooter.storeMinWidth, 32),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      ),
+      // The theme's size, as every dialog's filled button: a height of its
+      // own made this one lower than the rest (the theme's compact density
+      // takes 8 px off a minimum height).
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

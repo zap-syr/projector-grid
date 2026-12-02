@@ -257,6 +257,7 @@ void main() {
 
   final tilesKey = find.byKey(const ValueKey('geometry-mode-tiles'));
   final storeButton = find.byKey(const ValueKey('free-grid-store'));
+  final footerProgress = const ValueKey('free-grid-footer-progress');
   final reloadButton = find.byKey(const ValueKey('free-grid-reload'));
   final moreButton = find.byKey(const ValueKey('free-grid-memory-more'));
 
@@ -571,10 +572,7 @@ void main() {
       fake.holdFrameAfter(3);
       await resetTo(tester);
       await tester.pump(const Duration(milliseconds: 50));
-      expect(
-        find.byKey(const ValueKey('free-grid-storing-chip')),
-        findsOneWidget,
-      );
+      expect(find.byKey(footerProgress), findsOneWidget);
       same();
       fake.release();
       await settle(tester);
@@ -591,7 +589,6 @@ void main() {
         find.descendant(of: storeButton, matching: find.text('Store to PC-1')),
         findsWidgets,
       );
-      expect(idle.width, greaterThanOrEqualTo(150));
       fake.holdFrameAfter(2);
       await resetTo(tester);
       await tester.pump(const Duration(milliseconds: 50));
@@ -603,6 +600,32 @@ void main() {
       fake.release();
       await settle(tester);
       expect(tester.getSize(storeButton), idle);
+
+      // As high as the filled button of any other dialog in the same theme
+      // (a height of its own once made this one lower).
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: DialogFooter(actionLabel: 'Save', onAction: () {}),
+          ),
+        ),
+      );
+      expect(
+        tester
+            .getSize(find.byKey(const ValueKey('dialog-footer-action')))
+            .height,
+        idle.height,
+      );
+    });
+
+    dialogTest('the footer has the same height in every mode', (tester) async {
+      _seed(fake, WarpSlot.pc1, _gridTable());
+      await openDialog(tester, mode: 0);
+      final other = tester.getSize(find.byType(DialogFooter));
+      await tester.tap(tileOf('Free grid'));
+      await settle(tester);
+      expect(tester.getSize(find.byType(DialogFooter)), other);
     });
 
     dialogTest('Store is disabled: nothing has changed', (tester) async {
@@ -622,7 +645,7 @@ void main() {
       fake.holdFrameAfter(3);
       await resetTo(tester);
       await tester.pump(const Duration(milliseconds: 50));
-      expect(find.text('Storing to PC-1, about 1 second'), findsOneWidget);
+      expect(find.textContaining('Resetting PC-1'), findsOneWidget);
       fake.release();
       await settle(tester);
     });
@@ -881,23 +904,51 @@ void main() {
       await settle(tester);
     });
 
-    dialogTest('storing: a chip with the step and a progress bar', (
-      tester,
-    ) async {
+    dialogTest('storing: the step and the progress bar are in the footer, '
+        'the canvas only dims', (tester) async {
       _seed(fake, WarpSlot.pc1, _gridTable());
       await openDialog(tester, mode: 3);
+      final footer = find.byType(DialogFooter);
+      final idleFooter = tester.getRect(footer);
+      expect(find.byKey(footerProgress), findsNothing);
       fake.holdFrameAfter(3);
       await resetTo(tester);
       await tester.pump(const Duration(milliseconds: 50));
-      expect(
-        find.byWidgetPredicate(
-          (w) =>
-              w is Text &&
-              RegExp(r'^Writing the table to PC-1, step \d+ of \d+$')
-                  .hasMatch(w.data ?? ''),
-        ),
-        findsOneWidget,
+      final line = find.byWidgetPredicate(
+        (w) =>
+            w is Text &&
+            RegExp(r'^Resetting PC-1, step \d+ of \d+$').hasMatch(w.data ?? ''),
       );
+      expect(line, findsOneWidget);
+      expect(find.descendant(of: footer, matching: line), findsOneWidget);
+      // The bar runs along the footer's top edge, 2 px, full width, and the
+      // footer is as high as it was.
+      final bar = find.byKey(footerProgress);
+      expect(
+        tester.widget<LinearProgressIndicator>(bar).value,
+        isNotNull,
+        reason: 'determinate',
+      );
+      expect(tester.getSize(bar), Size(idleFooter.width, 2));
+      expect(tester.getTopLeft(bar), idleFooter.topLeft);
+      expect(tester.getRect(footer), idleFooter);
+      // Nothing of it on the canvas card.
+      final card = find.byKey(freeGridCanvasCardKey);
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.byType(LinearProgressIndicator),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.textContaining('Writing the table'),
+        ),
+        findsNothing,
+      );
+      expect(find.textContaining('step'), findsOneWidget);
       expect(find.text('3 x 3 points'), findsNothing);
       expect(find.text('Storing'), findsWidgets);
       expect(
@@ -1284,10 +1335,7 @@ void main() {
       expect(stored.planes.first.points, neutral.planes.first.points);
       // The memory on screen is the neutral one, and Store is still off.
       expect(painter(tester).grid, isNotNull);
-      expect(
-        find.byKey(const ValueKey('free-grid-storing-chip')),
-        findsNothing,
-      );
+      expect(find.byKey(footerProgress), findsNothing);
       expect(find.textContaining('Stored '), findsOneWidget);
     });
 
@@ -1750,10 +1798,7 @@ void main() {
       fake.holdFrameAfter(3);
       await resetTo(tester);
       await tester.pump(const Duration(milliseconds: 50));
-      expect(
-        find.byKey(const ValueKey('free-grid-storing-chip')),
-        findsOneWidget,
-      );
+      expect(find.byKey(footerProgress), findsOneWidget);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump(const Duration(milliseconds: 300));
@@ -2311,20 +2356,32 @@ void main() {
       expect(bubble.width, lessThanOrEqualTo(420));
     });
 
-    dialogTest('canvas focus ring shows only for keyboard focus', (
+    dialogTest('the canvas shows no focus ring, for the keyboard either', (
       tester,
     ) async {
       _seed(fake, WarpSlot.pc1, _gridTable());
       await openDialog(tester, mode: 3);
+      // A ring would be one more DecoratedBox with a border over the canvas
+      // than there is while it has no focus.
+      int borders() => find
+          .descendant(
+            of: find.byType(FreeGridCanvas),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is DecoratedBox &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration as BoxDecoration).border != null,
+            ),
+          )
+          .evaluate()
+          .length;
+      final unfocused = borders();
       bool ringShown() =>
-          (tester
-                      .widget<DecoratedBox>(
-                        find.byKey(const ValueKey('free-grid-focus-ring')),
-                      )
-                      .decoration
-                  as BoxDecoration)
-              .border !=
-          null;
+          borders() > unfocused ||
+          find
+              .byKey(const ValueKey('free-grid-focus-ring'))
+              .evaluate()
+              .isNotEmpty;
       final canvasFocus = tester
           .widget<FreeGridCanvas>(find.byType(FreeGridCanvas))
           .focusNode;
@@ -2343,22 +2400,20 @@ void main() {
       }
 
       expect(ringShown(), isFalse);
-      // Tab brings the focus in: the ring shows.
+      // Tab brings the focus in: still no ring.
       for (var i = 0; i < 60 && !canvasFocus.hasPrimaryFocus; i++) {
         await tab(tester);
       }
       expect(canvasFocus.hasPrimaryFocus, isTrue);
-      expect(ringShown(), isTrue);
-      // A click with Shift held hides it, though a key event just happened.
+      expect(ringShown(), isFalse);
       await click(shift: true);
       expect(canvasFocus.hasPrimaryFocus, isTrue);
       expect(ringShown(), isFalse);
-      // An arrow handled on the canvas brings it back.
+      // The keyboard still works on the canvas.
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pump();
-      expect(ringShown(), isTrue);
+      expect(ringShown(), isFalse);
       await tester.pump(const Duration(seconds: 1));
-      // A plain click hides it again.
       await click();
       expect(ringShown(), isFalse);
     });

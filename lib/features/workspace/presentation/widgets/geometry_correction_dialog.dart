@@ -511,6 +511,10 @@ class _GeometryCorrectionDialogState
                       )
                     else
                       DialogFooter(
+                        // The Free grid footer has the Store button: the
+                        // other modes keep its height, or the body would
+                        // change size with the mode.
+                        minHeight: DialogFooter.heightWithButton,
                         message: SentRightAwayNote(
                           loading: _loading || _modeLoading,
                         ),

@@ -874,6 +874,7 @@ class WarpEditSession extends _$WarpEditSession
     _pendingPreview = null;
     state = state.copyWith(
       phase: WarpSessionPhase.storing,
+      writeKind: WarpWriteKind.values.byName(kind.name),
       failureMessage: null,
       // A newer action: what a preview or a put-back said before is old.
       previewError: null,

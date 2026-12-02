@@ -31,6 +31,10 @@ enum WarpSessionPhase {
   failed,
 }
 
+/// Which write a [WarpSessionPhase.storing] session runs, for the line that
+/// says what the projector is being given.
+enum WarpWriteKind { store, restore, reset }
+
 /// Why a session is [WarpSessionPhase.unsupported].
 enum WarpUnsupportedReason {
   /// No reply to the model query, or the model is not in the table.
@@ -92,6 +96,7 @@ class WarpSessionState {
     this.failureDetail,
     this.progressDone = 0,
     this.progressTotal = 0,
+    this.writeKind = WarpWriteKind.store,
   });
 
   final WarpSessionPhase phase;
@@ -182,6 +187,9 @@ class WarpSessionState {
   final int progressDone;
   final int progressTotal;
 
+  /// The write that runs while [phase] is [WarpSessionPhase.storing].
+  final WarpWriteKind writeKind;
+
   bool get readOnly => readOnlyReason != null;
 
   /// True while a read or a write runs, so the editor disables its actions.
@@ -216,6 +224,7 @@ class WarpSessionState {
     Object? failureDetail = _keep,
     int? progressDone,
     int? progressTotal,
+    WarpWriteKind? writeKind,
   }) => WarpSessionState(
     phase: phase ?? this.phase,
     unsupportedReason: identical(unsupportedReason, _keep)
@@ -264,6 +273,7 @@ class WarpSessionState {
         : failureDetail as String?,
     progressDone: progressDone ?? this.progressDone,
     progressTotal: progressTotal ?? this.progressTotal,
+    writeKind: writeKind ?? this.writeKind,
   );
 }
 
