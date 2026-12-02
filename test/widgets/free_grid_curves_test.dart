@@ -464,6 +464,64 @@ void main() {
     expect(texts.toSet().length, greaterThan(6));
   });
 
+  dialogTest('the hints with the biggest counts (33 x 21 points) are one line '
+      'too', (tester) async {
+    final grid = WarpControlGrid.identity(
+      columns: 33,
+      rows: 21,
+      panelWidth: _caps.panelWidth,
+      panelHeight: _caps.panelHeight,
+    );
+    await open(
+      tester,
+      stored: tableFromControlGrid(grid, _caps.geometry),
+      counts: '33:21',
+      size: const Size(920, 800),
+    );
+    expect(tester.getSize(find.byKey(freeGridCanvasCardKey)).width, 480);
+    final noteFinder = find.byKey(const ValueKey('free-grid-note'));
+    String oneLine() {
+      final text = tester
+          .widget<Text>(noteFinder)
+          .textSpan!
+          .toPlainText(includePlaceholders: false);
+      expect(
+        tester.renderObject<RenderParagraph>(noteFinder).didExceedMaxLines,
+        isFalse,
+        reason: text,
+      );
+      return text;
+    }
+
+    // A band over every point: 693 of them.
+    final band = await tester.startGesture(
+      pointAt(tester, 0) + const Offset(-12, -12),
+      kind: PointerDeviceKind.mouse,
+    );
+    await band.moveTo(pointAt(tester, 33 * 21 - 1) + const Offset(12, 12));
+    await tester.pump();
+    expect(oneLine(), contains('Release to select 693 points.'));
+    await band.up();
+    await tester.pump();
+    expect(editState().selection.length, 693);
+
+    // Moving all of them.
+    final move = await tester.startGesture(
+      pointAt(tester, 16 * 33 + 10),
+      kind: PointerDeviceKind.mouse,
+    );
+    await move.moveBy(const Offset(10, 0));
+    await tester.pump();
+    expect(oneLine(), contains('Moving 693 points'));
+    await move.up();
+    await tester.pump();
+
+    // Bezier on all of them: 1332 curved edges.
+    await key(tester, LogicalKeyboardKey.keyB);
+    expect(editState().curves!.curvedCount, 1332);
+    expect(oneLine(), contains('1332 Bezier edges'));
+  });
+
   dialogTest('turning bezier on does not change the previewed table', (
     tester,
   ) async {

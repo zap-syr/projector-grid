@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -716,7 +717,7 @@ void main() {
       }
     });
 
-    dialogTest('the help tooltip lists the ten rows', (tester) async {
+    dialogTest('the help tooltip lists the eleven rows', (tester) async {
       _seed(fake, WarpSlot.pc1, _gridTable());
       await openDialog(tester, mode: 3);
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -732,6 +733,7 @@ void main() {
         'Add to the selection',
         'Drag on empty space',
         'Select an area',
+        'Select all points',
         'Zoom at the cursor',
         'Scroll up and down, sideways',
         'Pan',
@@ -777,7 +779,7 @@ void main() {
       expect(find.text('Movable range'), findsOneWidget);
     });
 
-    dialogTest('the hint line, with the reserved height of two lines', (
+    dialogTest('the hint line is one line high, for a warning too', (
       tester,
     ) async {
       _seed(fake, WarpSlot.pc1, _gridTable());
@@ -791,7 +793,9 @@ void main() {
       final hintHeight = tester
           .getRect(find.byKey(freeGridCanvasCardKey))
           .height;
-      // A folded cell warns on the same two-line space.
+      final noteHeight = tester.getSize(note).height;
+      expect(tester.widget<Text>(note).maxLines, 1);
+      // A folded cell warns on the same one line.
       final folded = _gridTable(dx: -3000);
       _seed(fake, WarpSlot.pc2, folded);
       await tester.tap(find.text('PC-2'));
@@ -804,6 +808,67 @@ void main() {
         tester.getRect(find.byKey(freeGridCanvasCardKey)).height,
         hintHeight,
       );
+      expect(tester.getSize(note).height, noteHeight);
+      expect(tester.widget<Text>(note).maxLines, 1);
+    });
+
+    dialogTest('every warning and note fits the narrowest note line, with '
+        'its whole text as a tooltip', (tester) async {
+      // A 920 px window: the card is 480 px wide, the least that has a note
+      // line.
+      Future<void> check(String shown, String whole) async {
+        final note = find.byKey(const ValueKey('free-grid-note'));
+        expect(tester.getSize(find.byKey(freeGridCanvasCardKey)).width, 480);
+        final text = tester
+            .widget<Text>(note)
+            .textSpan!
+            .toPlainText(includePlaceholders: false);
+        expect(text.trim(), shown);
+        expect(
+          tester.renderObject<RenderParagraph>(note).didExceedMaxLines,
+          isFalse,
+          reason: shown,
+        );
+        expect(
+          find.ancestor(
+            of: note,
+            matching: find.byWidgetPredicate(
+              (w) => w is CustomTooltip && w.message == whole,
+            ),
+          ),
+          findsOneWidget,
+          reason: 'the tooltip of $shown',
+        );
+      }
+
+      // Read-only: one table per color.
+      _seed(fake, WarpSlot.pc1, identityWarpTable(_caps.geometry, planes: 3));
+      await openDialog(tester, mode: 3, size: const Size(920, 800));
+      await check(
+        'One table per color: the editor cannot change it.',
+        'This memory holds one table per color, the editor cannot change '
+            'it.',
+      );
+      // Cannot be described by a 3 x 3 grid.
+      final table = _gridTable();
+      table.planes.first.points[64 * 2 + 5] += 20;
+      _seed(fake, WarpSlot.pc2, table);
+      fake.warpFor(_ip).gridCounts[2] = '3:3';
+      await tester.tap(find.text('PC-2'));
+      await settle(tester);
+      await check(
+        'A 3 x 3 grid cannot hold this detail, editing replaces it.',
+        'This table has detail a 3 x 3 grid cannot describe. Editing will '
+            'replace it with the grid shape. Try a larger grid first.',
+      );
+      // A folded cell, with the link that follows it.
+      _seed(fake, WarpSlot.pc3, _gridTable(dx: -3000));
+      await tester.tap(find.text('PC-3'));
+      await settle(tester);
+      await check(
+        '2 cells are folded, shown mirrored.',
+        '2 cells are folded, the image shows them mirrored.',
+      );
     });
 
     dialogTest('a read-only memory: no control grid, a warning, Reset '
@@ -814,9 +879,7 @@ void main() {
       expect(painter(tester).grid, isNull);
       expect(painter(tester).plane, isNotNull, reason: 'the table still shows');
       expect(
-        find.text(
-          'This memory holds one table per color, the editor cannot change it.',
-        ),
+        find.text('One table per color: the editor cannot change it.'),
         findsOneWidget,
       );
       expect(tester.widget<FilledButton>(storeButton).onPressed, isNull);
@@ -834,10 +897,7 @@ void main() {
       fake.warpFor(_ip).gridCounts[1] = '3:3';
       await openDialog(tester, mode: 3);
       expect(
-        find.text(
-          'This table has detail a 3 x 3 grid cannot describe. Editing will '
-          'replace it with the grid shape. Try a larger grid first.',
-        ),
+        find.text('A 3 x 3 grid cannot hold this detail, editing replaces it.'),
         findsOneWidget,
       );
     });
@@ -895,9 +955,7 @@ void main() {
       }
       expect(find.byType(Skeleton), findsNWidgets(8));
       expect(
-        find.text(
-          'Before the first Store, the table is saved as a backup on this computer.',
-        ),
+        find.text('Backed up on this computer before the first Store.'),
         findsOneWidget,
       );
       fake.holdBinary[_ip]!.complete();
@@ -953,8 +1011,7 @@ void main() {
       expect(find.text('Storing'), findsWidgets);
       expect(
         find.text(
-          'The previous PC-1 table is saved as a backup on this computer. '
-          'Polling is paused.',
+          'Saving the PC-1 backup on this computer. Polling is paused.',
         ),
         findsOneWidget,
       );
@@ -2334,6 +2391,7 @@ void main() {
         'Next or previous point, row by row',
         'Add to the selection',
         'Select an area',
+        'Select all points',
         'Zoom at the cursor',
         'Scroll up and down, sideways',
         'Pan',

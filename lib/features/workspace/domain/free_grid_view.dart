@@ -330,6 +330,30 @@ String freeGridWarningText(FreeGridNote note, WarpSessionState s) {
   };
 }
 
+/// [freeGridWarningText] cut down to fit one line of the canvas card's note
+/// (about 60 characters, or 40 when it has a link after it). The note shows
+/// the whole text as a tooltip. A warning that is short already is the same.
+String freeGridWarningShortText(FreeGridNote note, WarpSessionState s) {
+  final counts = s.gridCounts;
+  return switch (note.kind) {
+    FreeGridNoteKind.readOnlyFit =>
+      'This memory is not a grid. Reset it to neutral to edit it.',
+    FreeGridNoteKind.readOnlyPlanes =>
+      'One table per color: the editor cannot change it.',
+    FreeGridNoteKind.undescribed =>
+      'A ${counts.columns} x ${counts.rows} grid cannot hold this detail, '
+          'editing replaces it.',
+    FreeGridNoteKind.belowLegacyLimit =>
+      'Points below ${warpLegacyReaderLimit(s.caps!.bits)} px: other '
+          'Panasonic tools may misread it.',
+    FreeGridNoteKind.folded =>
+      note.foldedCells == 1
+          ? '1 cell is folded, shown mirrored.'
+          : '${note.foldedCells} cells are folded, shown mirrored.',
+    _ => '',
+  };
+}
+
 /// [freeGridNote] for the grid on screen: while there are edits, the control
 /// grid and the table they build take the place of the memory's, so a fold
 /// or a point below the limit shows as it appears and goes when it is undone.
