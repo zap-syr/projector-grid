@@ -135,7 +135,7 @@ class WarpDiagnostics extends _$WarpDiagnostics {
   }
 
   void _fail(ProjectorNode node, String reason) {
-    _log(node, LogSeverity.error, 'Free grid diagnostics failed: $reason');
+    _log(node, LogSeverity.error, 'Free Grid diagnostics failed: $reason');
     if (ref.mounted) state = WarpDiagnosticsFailed(reason);
   }
 
@@ -221,7 +221,7 @@ class WarpDiagnostics extends _$WarpDiagnostics {
       _log(
         node,
         LogSeverity.success,
-        'Free grid diagnostics saved to ${saved.fileName}',
+        'Free Grid diagnostics saved to ${saved.fileName}',
       );
       if (ref.mounted) state = saved;
     } catch (e) {

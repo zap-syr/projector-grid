@@ -138,7 +138,7 @@ void main() {
     });
 
     test('says which projector, when and with which app', () {
-      expect(lines[0], 'Projector Grid free grid diagnostics');
+      expect(lines[0], 'Projector Grid Free Grid diagnostics');
       final local = DateTime.utc(2026, 11, 28, 13, 32, 5).toLocal();
       String two(int v) => v.toString().padLeft(2, '0');
       expect(
@@ -164,12 +164,12 @@ void main() {
       expect(row, contains('movable range 800 x 800'));
       expect(row, contains('full table type base 0x70'));
       final status = lines.firstWhere(
-        (l) => l.startsWith('Free grid status: '),
+        (l) => l.startsWith('Free Grid status: '),
       );
       expect(
         status,
         startsWith(
-          "Free grid status: not supported, the neutral table does not fit "
+          "Free Grid status: not supported, the neutral table does not fit "
           "the row's bits (",
         ),
       );
@@ -277,7 +277,7 @@ void main() {
       expect(
         lines,
         contains(
-          "Free grid status: unknown, the model is not in the app's table",
+          "Free Grid status: unknown, the model is not in the app's table",
         ),
       );
       final skipped = lines.where((l) => l.startsWith('READ: skipped, '));

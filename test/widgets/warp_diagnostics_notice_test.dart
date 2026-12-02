@@ -14,7 +14,7 @@ import '../helpers/fake_protocol_service.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
-const _notice = 'Free grid is not available for this model yet';
+const _notice = 'Free Grid is not available for this model yet';
 
 final _states = <String, WarpDiagnosticsState>{
   'idle': const WarpDiagnosticsIdle(),

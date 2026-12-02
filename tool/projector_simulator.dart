@@ -26,7 +26,7 @@
 // projector 2 in Curved Correction (arcs 30 / -20, throw ratio 0.8), the
 // others with correction off.
 //
-// Free grid (the PC-1 / PC-2 / PC-3 warp memories, Geometry dialog): the model
+// Free Grid (the PC-1 / PC-2 / PC-3 warp memories, Geometry dialog): the model
 // id (QVX:MIDS1), the binary table frames (the `01`-prefixed commands) and
 // the QVX:GDTS1 / QVX:GGNS1 stored time and control point counts, all answered
 // by the tests' FakeWarpProjector (test/helpers), one per projector. The mode
@@ -42,7 +42,7 @@
 //                neutral table does not fit its bits): the dialog shows the
 //                unsupported-format notice. All memories are empty.
 //   projector 4+ QVX:MIDS1 answers ER401 and a binary frame ERR1, like a
-//                projector without the feature: no Free grid tile.
+//                projector without the feature: no Free Grid tile.
 //   warp <n|all>   prints each memory: stored time, control points, table.
 //
 // Self-diagnosis codes (QVX:ERRS2, see the panasonic-ntcontrol skill's
@@ -117,10 +117,10 @@ class SimProjector {
       mids = _midsById[index],
       warp = _midsById.containsKey(index) ? FakeWarpProjector() : null;
 
-  /// The `QVX:MIDS1` value by projector number; the others have no Free grid.
+  /// The `QVX:MIDS1` value by projector number; the others have no Free Grid.
   static const _midsById = {1: '0028:00:26', 2: '0022:00:26', 3: '0024:00:30'};
 
-  /// The Free grid memories, null on a projector without the feature.
+  /// The Free Grid memories, null on a projector without the feature.
   final FakeWarpProjector? warp;
   final String? mids;
 
@@ -409,7 +409,7 @@ class GeometrySim {
     }
   }
 
-  /// True on a projector with the Free grid: the mode also takes 3, 4, 5
+  /// True on a projector with the Free Grid: the mode also takes 3, 4, 5
   /// (PC-1 to PC-3).
   final bool warpModes;
 
@@ -614,11 +614,11 @@ Future<void> _seedWarp(SimProjector p) async {
   fake.asciiCommands.clear();
 }
 
-/// What `warp <n>` prints: every memory of a Free grid projector.
+/// What `warp <n>` prints: every memory of a Free Grid projector.
 void _listWarp(SimProjector p) {
   final fake = p.warp;
   if (fake == null) {
-    stdout.writeln('${p.ip}  no Free grid (MIDS1 answers ER401).');
+    stdout.writeln('${p.ip}  no Free Grid (MIDS1 answers ER401).');
     return;
   }
   stdout.writeln('${p.ip}  MIDS1=${p.mids}  mode ${p.geometry.ints['GMMI0']}');
@@ -668,7 +668,7 @@ const _help = '''
   list                     who reports what
   sig <n|all> off|on|blip  input signal gone, back, or gone for ~3.5 s
   net <n|all> off|on       network link down (no replies) or back
-  warp <n|all>             Free grid memories: stored time, grid, table''';
+  warp <n|all>             Free Grid memories: stored time, grid, table''';
 
 Future<void> _command(String line, List<SimProjector> projectors) async {
   final parts = line.split(RegExp(r'\s+'));
@@ -764,7 +764,7 @@ void _serve(Socket socket, SimProjector p) {
     final end = content.indexOf('\r');
     if (end < 0) return;
     // A binary command: `01` and the frame as hex. A projector without the
-    // Free grid does not know it.
+    // Free Grid does not know it.
     final binary = RegExp(r'^01((?:[0-9A-Fa-f]{2})+)$')
         .firstMatch(content.substring(0, end));
     if (binary != null) {

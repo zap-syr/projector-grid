@@ -1,4 +1,4 @@
-// The Free grid's curves: Bezier on selection, the square handles, Mirror, the
+// The Free Grid's curves: Bezier on selection, the square handles, Mirror, the
 // grid size and what a Store keeps in the project.
 
 import 'dart:io';

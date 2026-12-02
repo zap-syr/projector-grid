@@ -1,4 +1,4 @@
-// Regression tests for the second QA round of the Free grid dialog
+// Regression tests for the second QA round of the Free Grid dialog
 // (QA-012 to QA-015 in projector-grid-notes/QA_FINDINGS.md; the id is in the
 // test name). The first five probes are the tester's, with extra checks.
 
@@ -269,7 +269,7 @@ void main() {
 
     // A poll holds the projector longer than the session's 3 s claim wait.
     expect(workspace().claimNodeForExternalPoll(_node.id), isTrue);
-    await tester.tap(tileOf('Free grid'));
+    await tester.tap(tileOf('Free Grid'));
     await pumpFor(tester, 3500);
     workspace().releaseNodeFromExternalPoll(_node.id);
     await settle(tester);
@@ -295,7 +295,7 @@ void main() {
     _seed(fake, WarpSlot.pc1, _gridTable(dx: 40));
     await openDialog(tester, mode: 0);
     fake.workerFailsMids = 1;
-    await tester.tap(tileOf('Free grid'));
+    await tester.tap(tileOf('Free Grid'));
     await settle(tester);
     expect(session().phase, WarpSessionPhase.failed);
     expect(session().caps, isNull, reason: 'the model is not known yet');
@@ -305,14 +305,14 @@ void main() {
     await settle(tester);
     expect(session().phase, WarpSessionPhase.ready);
     expect(fake.warpFor(_ip).mode, 3);
-    expect(selectedTile(tester), 'Free grid');
+    expect(selectedTile(tester), 'Free Grid');
   });
 
   dialogTest('QA-012 the Reload icon repeats the switch too', (tester) async {
     _seed(fake, WarpSlot.pc2, _gridTable(dx: 40));
     await openDialog(tester, mode: 0);
     expect(workspace().claimNodeForExternalPoll(_node.id), isTrue);
-    await tester.tap(tileOf('Free grid'));
+    await tester.tap(tileOf('Free Grid'));
     await pumpFor(tester, 3500);
     workspace().releaseNodeFromExternalPoll(_node.id);
     await settle(tester);
@@ -338,7 +338,7 @@ void main() {
     expect(workspace().claimNodeForExternalPoll(_node.id), isTrue);
     await tester.tap(tileOf('Keystone'));
     await tester.pump(const Duration(milliseconds: 100));
-    // Free grid still shows, and its segments are live meanwhile.
+    // Free Grid still shows, and its segments are live meanwhile.
     await tester.tap(find.text('PC-2'));
     await tester.pump(const Duration(milliseconds: 100));
     workspace().releaseNodeFromExternalPoll(_node.id);
@@ -349,7 +349,7 @@ void main() {
     final mode = fake.warpFor(_ip).mode;
     expect(
       (shown, mode),
-      anyOf(('Keystone', 1), ('Free grid', 4)),
+      anyOf(('Keystone', 1), ('Free Grid', 4)),
       reason: 'the tiles show $shown, the projector is in mode $mode',
     );
   });

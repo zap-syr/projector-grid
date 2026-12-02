@@ -224,7 +224,7 @@ Future<bool> confirmFreeGridReset(
 enum FreeGridDiscardAction { switchMemory, reload, leaveMode, closeDialog }
 
 /// Asks before edits that are not stored go away: a memory switch, leaving the
-/// Free grid, closing the dialog. True when the operator confirmed; the edits
+/// Free Grid, closing the dialog. True when the operator confirmed; the edits
 /// are then the caller's to discard. [targetLabel] is the memory a switch goes
 /// to (`PC-2`).
 Future<bool> confirmFreeGridDiscard(
@@ -268,7 +268,7 @@ Future<bool> confirmFreeGridDiscard(
       ],
     ),
     FreeGridDiscardAction.leaveMode => (
-      'Leave Free grid without storing?',
+      'Leave Free Grid without storing?',
       'Discard and leave',
       [
         discarded,

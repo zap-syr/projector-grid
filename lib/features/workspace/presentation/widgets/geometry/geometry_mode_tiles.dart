@@ -8,7 +8,7 @@ import '../common/skeleton.dart';
 /// (*Curved*, *Corner*) with the full name in a tooltip when the row is
 /// narrow; skeleton tiles of the same size until the mode is read.
 ///
-/// The fifth tile, *Free grid*, stands for the memories PC-1 to PC-3 and is
+/// The fifth tile, *Free Grid*, stands for the memories PC-1 to PC-3 and is
 /// there only for a projector model that has them.
 class GeometryModeTiles extends StatelessWidget {
   const GeometryModeTiles({
@@ -20,10 +20,10 @@ class GeometryModeTiles extends StatelessWidget {
   });
 
   /// Null while the current mode is being read. A memory PC-1 to PC-3 selects
-  /// the Free grid tile.
+  /// the Free Grid tile.
   final GeometryMode? mode;
 
-  /// Called with [freeGridTile] for the Free grid tile.
+  /// Called with [freeGridTile] for the Free Grid tile.
   final ValueChanged<GeometryMode> onSelected;
   final bool showFreeGrid;
 
@@ -35,12 +35,12 @@ class GeometryModeTiles extends StatelessWidget {
   /// Below this row width `Corner Correction` doesn't fit a fifth.
   static const double shortLabelsBelow = 860;
 
-  /// The mode the Free grid tile stands for; the editor picks the memory.
+  /// The mode the Free Grid tile stands for; the editor picks the memory.
   static const GeometryMode freeGridTile = GeometryMode.pc1;
 
-  static const String freeGridLabel = 'Free grid';
+  static const String freeGridLabel = 'Free Grid';
 
-  /// The tiles a skeleton shows: every model with a Free grid has five.
+  /// The tiles a skeleton shows: every model with a Free Grid has five.
   static const int skeletonTiles = 5;
 
   static IconData iconOf(GeometryMode m) => switch (m) {
