@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'app_config_dir.dart';
+import 'app_log_file.dart';
 import 'atomic_file.dart';
 import 'lenient_json.dart';
 
@@ -33,6 +34,10 @@ class WindowPrefs {
     'isMaximized': isMaximized,
   };
 
+  /// The most a size or a position may be, in either direction for a
+  /// position: no display is bigger than this.
+  static const double _maxExtent = 20000;
+
   /// Returns null on missing/malformed fields, or on values sane-checked to
   /// be corrupt (e.g. an absurdly large position). This only guards against
   /// clearly-broken data — real multi-monitor validation (is this position
@@ -60,10 +65,16 @@ class WindowPrefs {
     }
     if (width < 400 ||
         height < 300 ||
-        x < -20000 ||
-        y < -20000 ||
-        x > 20000 ||
-        y > 20000) {
+        width > _maxExtent ||
+        height > _maxExtent ||
+        x < -_maxExtent ||
+        y < -_maxExtent ||
+        x > _maxExtent ||
+        y > _maxExtent) {
+      AppLog.warn(
+        'Window prefs: the saved size or position is outside what a display '
+        'can have, so it is not used',
+      );
       return null;
     }
     return WindowPrefs(

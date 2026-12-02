@@ -136,14 +136,18 @@ class LenientJson {
   }
 
   /// An object of numbers by name, empty when there is none. An entry that is
-  /// not a number is left out on its own and logged once for the key.
-  Map<String, double> readNumbers(String key) {
+  /// not a number, or is outside [min] to [max] when those are given, is left
+  /// out on its own and logged once for the key.
+  Map<String, double> readNumbers(String key, {double? min, double? max}) {
     final map = readMap(key);
     if (map == null) return const {};
     final numbers = <String, double>{};
     var left = 0;
     for (final MapEntry(:key, :value) in map.entries) {
-      if (value is num && value.isFinite) {
+      if (value is num &&
+          value.isFinite &&
+          (min == null || value >= min) &&
+          (max == null || value <= max)) {
         numbers[key] = value.toDouble();
       } else {
         left++;

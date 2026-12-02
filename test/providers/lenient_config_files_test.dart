@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/app_log_file.dart';
 import 'package:projector_grid/core/services/window_prefs_service.dart';
+import 'package:projector_grid/features/workspace/domain/monitoring_table_columns.dart';
 import 'package:projector_grid/features/workspace/domain/monitoring_view_settings.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/monitoring_view_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/project_provider.dart';
@@ -106,6 +107,54 @@ void main() {
         }
       });
     }
+
+    test('a size or position outside what a display can have is no '
+        'geometry, with one warning (QA-038)', () {
+      for (final (key, value) in <(String, Object)>[
+        ('width', 20001),
+        ('width', 1e308),
+        ('height', 20001.5),
+        ('height', 1e308),
+        ('width', 399),
+        ('height', 299),
+        ('x', 20001),
+        ('y', -20001),
+      ]) {
+        warnings.clear();
+        expect(load({...good, key: value}), isNull, reason: '$key = $value');
+        expect(
+          warnings.where((w) => w.contains('Window prefs')),
+          hasLength(1),
+          reason: '$key = $value: $warnings',
+        );
+        expect(quarantined(), isEmpty);
+        expect(file('window_prefs.json').existsSync(), isTrue);
+      }
+    });
+
+    test('a number that decodes to infinity is no geometry either', () {
+      file('window_prefs.json').writeAsStringSync(
+        '{"width":1e400,"height":900,"x":10,"y":10,"isMaximized":false}',
+      );
+      expect(WindowPrefsService.load(), isNull);
+      expect(warnings.where((w) => w.contains('"width"')), hasLength(1));
+      expect(quarantined(), isEmpty);
+    });
+
+    test('the edges of the range are kept', () {
+      final p = load({
+        ...good,
+        'width': 20000,
+        'height': 20000,
+        'x': -20000,
+        'y': 20000,
+      })!;
+      expect(
+        (p.width, p.height, p.x, p.y),
+        (20000.0, 20000.0, -20000.0, 20000.0),
+      );
+      expect(warnings, isEmpty);
+    });
 
     test('a missing or null key is no geometry, with no log line', () {
       expect(load({'width': 1200.0, 'height': 800.0}), isNull);
@@ -216,6 +265,37 @@ void main() {
       );
       expect(warnings.where((w) => w.contains('"columnWidths"')), hasLength(1));
       expect(warnings.where((w) => w.contains('"collapsed"')), hasLength(1));
+      expect(quarantined(), isEmpty);
+    });
+
+    test('a width is kept only within what the table allows (QA-037)', () {
+      final s = load({
+        ...good,
+        'columnWidths': {
+          'min': kMonitoringTableMinColumnWidth,
+          'max': kMonitoringTableMaxColumnWidth,
+          'middle': 200,
+          'below': kMonitoringTableMinColumnWidth - 0.5,
+          'above': kMonitoringTableMaxColumnWidth + 0.5,
+          'zero': 0,
+          'negative': -80,
+          'huge': 1e9,
+          'text': _secret,
+        },
+      });
+      expect(s.columnWidths, {
+        'min': kMonitoringTableMinColumnWidth,
+        'max': kMonitoringTableMaxColumnWidth,
+        'middle': 200.0,
+      });
+      final lines = warnings
+          .where((w) => w.contains('"columnWidths"'))
+          .toList();
+      expect(lines, hasLength(1), reason: 'one line for the key: $warnings');
+      expect(lines.single, contains('6 entries'));
+      for (final value in ['-80', '1000000000', _secret, 'huge']) {
+        expect(warnings.join('\n'), isNot(contains(value)));
+      }
       expect(quarantined(), isEmpty);
     });
 

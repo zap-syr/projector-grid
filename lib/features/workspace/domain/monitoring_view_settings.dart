@@ -93,7 +93,13 @@ class MonitoringViewSettings {
       ),
       groupByGroup: j.readBool('groupByGroup', true),
       columns: j.readStrings('columns'),
-      columnWidths: j.readNumbers('columnWidths'),
+      // Only widths the table itself allows: a negative one would lay out a
+      // box that cannot exist.
+      columnWidths: j.readNumbers(
+        'columnWidths',
+        min: kMonitoringTableMinColumnWidth,
+        max: kMonitoringTableMaxColumnWidth,
+      ),
       // A column that has since left the catalogue (Serial number) would
       // leave the table sorted by nothing and no header with an arrow.
       sortColumnId: switch (j.readString('sortColumnId', 'projector')) {
