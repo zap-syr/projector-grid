@@ -345,7 +345,7 @@ String freeGridWarningShortText(FreeGridNote note, WarpSessionState s) {
           'editing replaces it.',
     FreeGridNoteKind.belowLegacyLimit =>
       'Points below ${warpLegacyReaderLimit(s.caps!.bits)} px: other '
-          'Panasonic tools may misread it.',
+          'Panasonic tools may misread the table.',
     FreeGridNoteKind.folded =>
       note.foldedCells == 1
           ? '1 cell is folded, shown mirrored.'

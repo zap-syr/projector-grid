@@ -578,7 +578,9 @@ void main() {
       find.text(
         // Spelled "color" now (UI-R-13), and shown in the footer's message
         // slot (UI-R-2): the compact card has no note line.
-        'This memory holds one table per color, the editor cannot change it.',
+        // The note line's own short wording (UI-R-32), the whole text is the
+        // tooltip.
+        'One table per color: the editor cannot change it.',
       ),
       findsOneWidget,
       reason:

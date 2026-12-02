@@ -9,6 +9,7 @@ import '../../../../domain/free_grid_view.dart';
 import '../../../../domain/warp_codec.dart';
 import '../../../../domain/warp_control_grid.dart';
 import '../../../../domain/warp_session_state.dart';
+import '../../../providers/app_settings_provider.dart';
 import '../../../providers/free_grid_edit_provider.dart';
 import '../../common/dialog_parts.dart';
 import '../../common/segmented_tabs.dart';
@@ -24,12 +25,14 @@ const freeGridControlsCardKey = ValueKey('free-grid-controls-card');
 
 /// What the "On the projector" group holds. The grid overlay is sent to the
 /// projector; the cursor and the live preview only keep their state until
-/// there are points to follow and drags to preview.
+/// there are points to follow and drags to preview. The cursor, the live
+/// preview and the overlay colour are remembered in the app settings; the
+/// overlay switch is not.
 class FreeGridProjectorSettings {
   const FreeGridProjectorSettings({
     this.cursorOn = true,
     this.gridOverlayOn = false,
-    this.overlayRgb = freeGridDefaultOverlayRgb,
+    this.overlayRgb = AppSettings.defaultFreeGridOverlayRgb,
     this.livePreview = true,
   });
 

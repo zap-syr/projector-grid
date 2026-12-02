@@ -91,6 +91,16 @@ class AppSettings {
   final String lastProjectorLogin;
   final String lastProjectorPassword;
 
+  /// The Free grid's operator preferences, remembered between sessions: the
+  /// cursor on the selected point, the live preview while dragging and the
+  /// colour of the grid overlay (0xRRGGBB). Whether the grid overlay itself
+  /// is on is deliberately not kept: it is a picture on the projector, so it
+  /// starts off each time the dialog opens.
+  static const int defaultFreeGridOverlayRgb = 0x00FF00;
+  final bool freeGridCursorOn;
+  final bool freeGridLivePreview;
+  final int freeGridOverlayRgb;
+
   const AppSettings({
     this.pollingIntervalSeconds = defaultPollingIntervalSeconds,
     this.themeMode = ThemeMode.dark,
@@ -120,6 +130,9 @@ class AppSettings {
     this.alerts = const AlertSettings(),
     this.lastProjectorLogin = '',
     this.lastProjectorPassword = '',
+    this.freeGridCursorOn = true,
+    this.freeGridLivePreview = true,
+    this.freeGridOverlayRgb = defaultFreeGridOverlayRgb,
   });
 
   AppSettings copyWith({
@@ -152,6 +165,9 @@ class AppSettings {
     AlertSettings? alerts,
     String? lastProjectorLogin,
     String? lastProjectorPassword,
+    bool? freeGridCursorOn,
+    bool? freeGridLivePreview,
+    int? freeGridOverlayRgb,
   }) {
     return AppSettings(
       pollingIntervalSeconds:
@@ -188,6 +204,9 @@ class AppSettings {
       lastProjectorLogin: lastProjectorLogin ?? this.lastProjectorLogin,
       lastProjectorPassword:
           lastProjectorPassword ?? this.lastProjectorPassword,
+      freeGridCursorOn: freeGridCursorOn ?? this.freeGridCursorOn,
+      freeGridLivePreview: freeGridLivePreview ?? this.freeGridLivePreview,
+      freeGridOverlayRgb: freeGridOverlayRgb ?? this.freeGridOverlayRgb,
     );
   }
 
@@ -223,6 +242,9 @@ class AppSettings {
     'alerts': alerts.toJson(),
     'lastProjectorLogin': lastProjectorLogin,
     'lastProjectorPassword': lastProjectorPassword,
+    'freeGridCursorOn': freeGridCursorOn,
+    'freeGridLivePreview': freeGridLivePreview,
+    'freeGridOverlayRgb': freeGridOverlayRgb,
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -285,6 +307,11 @@ class AppSettings {
         : const AlertSettings(),
     lastProjectorLogin: (json['lastProjectorLogin'] as String?) ?? '',
     lastProjectorPassword: (json['lastProjectorPassword'] as String?) ?? '',
+    freeGridCursorOn: (json['freeGridCursorOn'] as bool?) ?? true,
+    freeGridLivePreview: (json['freeGridLivePreview'] as bool?) ?? true,
+    freeGridOverlayRgb:
+        ((json['freeGridOverlayRgb'] as int?) ?? defaultFreeGridOverlayRgb)
+            .clamp(0, 0xFFFFFF),
   );
 }
 
@@ -442,6 +469,24 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
       lastProjectorLogin: login,
       lastProjectorPassword: password,
     );
+    _save(state);
+  }
+
+  void setFreeGridCursorOn(bool on) {
+    if (state.freeGridCursorOn == on) return;
+    state = state.copyWith(freeGridCursorOn: on);
+    _save(state);
+  }
+
+  void setFreeGridLivePreview(bool on) {
+    if (state.freeGridLivePreview == on) return;
+    state = state.copyWith(freeGridLivePreview: on);
+    _save(state);
+  }
+
+  void setFreeGridOverlayRgb(int rgb) {
+    if (state.freeGridOverlayRgb == rgb) return;
+    state = state.copyWith(freeGridOverlayRgb: rgb);
     _save(state);
   }
 
