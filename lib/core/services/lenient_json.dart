@@ -118,6 +118,58 @@ class LenientJson {
     return null;
   }
 
+  /// A number that may be missing (null). A value of another type is logged
+  /// and is missing too.
+  double? readDoubleOrNull(String key) {
+    final v = json[key];
+    if (v == null) return null;
+    if (v is num && v.isFinite) return v.toDouble();
+    _reset(key, v, 'a number');
+    return null;
+  }
+
+  /// A list of text, empty when there is none. An entry that is not text is
+  /// left out on its own and logged once for the key.
+  List<String> readStrings(String key) {
+    final list = readList(key);
+    return list == null ? const [] : stringsOf(list, what, '$prefix$key');
+  }
+
+  /// An object of numbers by name, empty when there is none. An entry that is
+  /// not a number is left out on its own and logged once for the key.
+  Map<String, double> readNumbers(String key) {
+    final map = readMap(key);
+    if (map == null) return const {};
+    final numbers = <String, double>{};
+    var left = 0;
+    for (final MapEntry(:key, :value) in map.entries) {
+      if (value is num && value.isFinite) {
+        numbers[key] = value.toDouble();
+      } else {
+        left++;
+      }
+    }
+    skipped(key, left);
+    return numbers;
+  }
+
+  /// The text entries of [list] (a whole file's list, such as the recent
+  /// projects, or a key's). Entries that are not text are left out and
+  /// logged once, by [name], without what they were.
+  static List<String> stringsOf(List<dynamic> list, String what, String name) {
+    final strings = [
+      for (final e in list)
+        if (e is String) e,
+    ];
+    final left = list.length - strings.length;
+    if (left > 0) {
+      AppLog.warn(
+        '$what: $left entries of "$name" were not usable and are left out',
+      );
+    }
+    return strings;
+  }
+
   /// Notes that some entries of [key] were left out because they were not
   /// what the key holds: one log line for the key.
   void skipped(String key, int count) {

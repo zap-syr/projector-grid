@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'app_config_dir.dart';
 import 'atomic_file.dart';
+import 'lenient_json.dart';
 
 /// Persisted window geometry (size, position, maximized state).
 ///
@@ -42,11 +43,18 @@ class WindowPrefs {
   /// normal setup — produces legitimately large negative coordinates; a
   /// tight lower bound here would reject those before the real per-display
   /// check downstream ever got a chance to evaluate them correctly.
+  ///
+  /// Each key is read on its own ([LenientJson]): a wrong type for the
+  /// maximized flag only leaves it off, and one for a size or a position is a
+  /// missing one, so there is no geometry. The file is not moved aside for
+  /// that: the next save writes it whole.
   static WindowPrefs? fromJson(Map<String, dynamic> json) {
-    final width = (json['width'] as num?)?.toDouble();
-    final height = (json['height'] as num?)?.toDouble();
-    final x = (json['x'] as num?)?.toDouble();
-    final y = (json['y'] as num?)?.toDouble();
+    final j = LenientJson(json, 'Window prefs');
+    final width = j.readDoubleOrNull('width');
+    final height = j.readDoubleOrNull('height');
+    final x = j.readDoubleOrNull('x');
+    final y = j.readDoubleOrNull('y');
+    final maximized = j.readBool('isMaximized', false);
     if (width == null || height == null || x == null || y == null) {
       return null;
     }
@@ -63,7 +71,7 @@ class WindowPrefs {
       height: height,
       x: x,
       y: y,
-      isMaximized: (json['isMaximized'] as bool?) ?? false,
+      isMaximized: maximized,
     );
   }
 }

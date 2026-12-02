@@ -5,6 +5,7 @@
 /// browser's first visit to the Web UI.
 library;
 
+import '../../../core/services/lenient_json.dart';
 import 'monitoring_table_columns.dart';
 
 enum MonitoringViewMode { table, cards }
@@ -74,30 +75,33 @@ class MonitoringViewSettings {
     'collapsed': collapsed.toList(),
   };
 
-  factory MonitoringViewSettings.fromJson(Map<String, dynamic> json) =>
-      MonitoringViewSettings(
-        mode: MonitoringViewMode.values.firstWhere(
-          (m) => m.name == json['mode'],
-          orElse: () => MonitoringViewMode.table,
-        ),
-        cardDensity: MonitoringCardDensity.values.firstWhere(
-          (d) => d.name == json['cardDensity'],
-          orElse: () => MonitoringCardDensity.extended,
-        ),
-        groupByGroup: (json['groupByGroup'] as bool?) ?? true,
-        columns: (json['columns'] as List?)?.cast<String>() ?? const [],
-        columnWidths:
-            (json['columnWidths'] as Map?)?.map(
-              (k, v) => MapEntry(k as String, (v as num).toDouble()),
-            ) ??
-            const {},
-        // A column that has since left the catalogue (Serial number) would
-        // leave the table sorted by nothing and no header with an arrow.
-        sortColumnId: switch (json['sortColumnId']) {
-          final String id when monitoringTableColumn(id) != null => id,
-          _ => 'projector',
-        },
-        sortAscending: (json['sortAscending'] as bool?) ?? true,
-        collapsed: {...?(json['collapsed'] as List?)?.cast<String>()},
-      );
+  /// Each key is read on its own ([LenientJson]): a value of the wrong type
+  /// resets that key, an entry of a list or a map that is not what it holds
+  /// is left out, and the rest of the file loads.
+  factory MonitoringViewSettings.fromJson(Map<String, dynamic> json) {
+    final j = LenientJson(json, 'Monitoring view');
+    return MonitoringViewSettings(
+      mode: j.readEnum(
+        MonitoringViewMode.values,
+        'mode',
+        MonitoringViewMode.table,
+      ),
+      cardDensity: j.readEnum(
+        MonitoringCardDensity.values,
+        'cardDensity',
+        MonitoringCardDensity.extended,
+      ),
+      groupByGroup: j.readBool('groupByGroup', true),
+      columns: j.readStrings('columns'),
+      columnWidths: j.readNumbers('columnWidths'),
+      // A column that has since left the catalogue (Serial number) would
+      // leave the table sorted by nothing and no header with an arrow.
+      sortColumnId: switch (j.readString('sortColumnId', 'projector')) {
+        final id when monitoringTableColumn(id) != null => id,
+        _ => 'projector',
+      },
+      sortAscending: j.readBool('sortAscending', true),
+      collapsed: {...j.readStrings('collapsed')},
+    );
+  }
 }
