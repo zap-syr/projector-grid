@@ -289,7 +289,17 @@ class DialogFooter extends StatelessWidget {
     this.actionIcon,
     this.message,
     this.actions,
+    this.minHeight = 56,
   });
+
+  /// The height of a footer that has a standard 40 px button: its padding and
+  /// the top border added. A dialog whose footer gets a button in one mode
+  /// and none in another passes this to the one without, so the body above
+  /// keeps its height.
+  static const double heightWithButton = 61;
+
+  /// The least height of the footer.
+  final double minHeight;
 
   final String? actionLabel;
 
@@ -354,7 +364,7 @@ class DialogFooter extends StatelessWidget {
           ],
         ];
     return Container(
-      constraints: const BoxConstraints(minHeight: 56),
+      constraints: BoxConstraints(minHeight: minHeight),
       decoration: BoxDecoration(
         color: DialogSurfaces.of(context).card,
         border: Border(top: BorderSide(color: cs.outlineVariant)),

@@ -92,6 +92,11 @@ FreeGridSelection freeGridSelectArea(
   );
 }
 
+/// Every one of the [count] points, as after a rubber band over the whole
+/// grid: none is the last clicked, so the cursor goes to the first.
+FreeGridSelection freeGridSelectAll(int count) =>
+    FreeGridSelection(points: {for (var i = 0; i < count; i++) i});
+
 /// [selection] after a Mirror: the points it had, plus the partner of each
 /// across the grid's middle (the points the mirror wrote), so the next nudge
 /// moves both sides. A point on the axis is its own partner and adds nothing.
@@ -311,22 +316,22 @@ String freeGridDragChip(double dx, double dy) {
 /// The canvas card's hint line while [count] points are being dragged
 /// (followed by the Esc key cap and "cancels").
 String freeGridMovingNote(int count) => count == 1
-    ? 'Moving the point, it stops at the movable range.'
-    : 'Moving $count points together, they stop at the movable range.';
+    ? 'Moving the point, it stops at the range edge.'
+    : 'Moving $count points, they stop at the range edge.';
 
 /// The hint line while a rubber band holds [count] points, up to the key
 /// caps; [freeGridRubberNoteTail] follows them.
 String freeGridRubberNote(int count) => switch (count) {
-  0 => 'No points in the area. Release to clear the selection. Hold',
+  0 => 'Empty area: release to clear,',
   1 => 'Release to select 1 point. Hold',
   _ => 'Release to select $count points. Hold',
 };
 
-/// What the rubber band hint says after "Hold Shift or Ctrl".
+/// What the rubber band hint says after the key caps.
 String freeGridRubberNoteTail(int count) => switch (count) {
-  0 => ' to keep it.',
-  1 => ' to add it to the selection.',
-  _ => ' to add them to the selection.',
+  0 => ' keeps the selection.',
+  1 => ' to add it.',
+  _ => ' to add them.',
 };
 
 /// The point to show for the folded-cells warning: the corner of the first
@@ -609,10 +614,8 @@ String freeGridHandleChip(double dx, double dy) =>
 /// The canvas card's hint line while the selection has [edges] Bezier edges
 /// and nothing else is going on.
 String freeGridBezierNote(int edges) => edges == 1
-    ? 'Only the 1 edge of the selection is Bezier. Drag a square handle to '
-          'bend it.'
-    : 'Only the $edges edges of the selection are Bezier. Drag a square '
-          'handle to bend one.';
+    ? 'Drag a square handle to bend the Bezier edge.'
+    : 'Drag a square handle to bend one of the $edges Bezier edges.';
 
 /// The Bezier toggle's tooltip for what the selection holds: [total] edges
 /// with at least one selected end, [curved] of them Bezier.

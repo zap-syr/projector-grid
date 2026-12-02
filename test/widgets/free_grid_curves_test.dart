@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,9 +26,11 @@ import 'package:projector_grid/features/workspace/presentation/providers/protoco
 import 'package:projector_grid/features/workspace/presentation/providers/warp_backup_store_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/warp_edit_session_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_canvas_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_painter.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/sleek_stepper_input.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/fake_protocol_service.dart';
@@ -359,8 +362,164 @@ void main() {
       'Bezier on selection (B): on for the 1 edge of the selection',
     );
     expect(freeGridBezierTooltip(5, 0), 'Bezier on selection (B)');
-    expect(freeGridBezierNote(7), contains('Only the 7 edges of the'));
-    expect(freeGridBezierNote(1), contains('Only the 1 edge of the'));
+    expect(freeGridBezierNote(7), contains('one of the 7 Bezier edges'));
+    expect(freeGridBezierNote(1), contains('bend the Bezier edge'));
+  });
+
+  dialogTest('every hint is one line at the narrowest window that has the '
+      'note line, and the panel keeps its height', (tester) async {
+    // A 920 px window: the canvas card is 480 px wide, the least before it
+    // turns compact and drops the note line.
+    await open(tester, size: const Size(920, 800));
+    final card = find.byKey(freeGridCanvasCardKey);
+    expect(tester.getSize(card).width, 480);
+    final noteFinder = find.byKey(const ValueKey('free-grid-note'));
+    final cardHeight = tester.getSize(card).height;
+    final noteHeights = <double>{};
+    final texts = <String>[];
+
+    void oneLine() {
+      final text = tester
+          .widget<Text>(noteFinder)
+          .textSpan!
+          .toPlainText(includePlaceholders: false);
+      texts.add(text);
+      final paragraph = tester.renderObject<RenderParagraph>(noteFinder);
+      expect(paragraph.didExceedMaxLines, isFalse, reason: text);
+      noteHeights.add(paragraph.size.height);
+      expect(tester.getSize(card).height, cardHeight, reason: text);
+    }
+
+    // The idle hint.
+    oneLine();
+
+    // The rubber band: nothing, one point, several.
+    final centre = pointAt(tester, 4);
+    final band = await tester.startGesture(
+      centre + const Offset(-40, -40),
+      kind: PointerDeviceKind.mouse,
+    );
+    await band.moveBy(const Offset(80, 80));
+    await tester.pump();
+    oneLine();
+    await band.moveTo(centre + const Offset(-30, -30));
+    await tester.pump();
+    oneLine();
+    await band.moveTo(pointAt(tester, 8) + const Offset(30, 30));
+    await tester.pump();
+    oneLine();
+    await band.up();
+    await tester.pump();
+
+    // Four points selected: moving them.
+    final move = await tester.startGesture(
+      pointAt(tester, 4),
+      kind: PointerDeviceKind.mouse,
+    );
+    await move.moveBy(const Offset(20, 0));
+    await tester.pump();
+    oneLine();
+    await move.up();
+    await tester.pump();
+
+    // One point selected: moving it.
+    await clickPoint(tester, 0);
+    final one = await tester.startGesture(
+      pointAt(tester, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await one.moveBy(const Offset(20, 0));
+    await tester.pump();
+    oneLine();
+    await one.up();
+    await tester.pump();
+
+    // Bezier on a selection: the hint says how to bend, for one edge and
+    // for several.
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.keyB);
+    final handle = const FreeGridHandle(
+      vertical: false,
+      row: 1,
+      column: 0,
+      second: true,
+    );
+    oneLine();
+    expect(texts.last, contains('Bezier'));
+    await clickPoint(tester, 0, add: true);
+    oneLine();
+
+    // Bending an edge.
+    final bend = await tester.startGesture(
+      handleAt(tester, handle),
+      kind: PointerDeviceKind.mouse,
+    );
+    await bend.moveBy(const Offset(0, -20));
+    await tester.pump();
+    oneLine();
+    await bend.up();
+    await tester.pump();
+
+    expect(noteHeights, hasLength(1), reason: 'one line height: $noteHeights');
+    expect(texts.toSet().length, greaterThan(6));
+  });
+
+  dialogTest('the hints with the biggest counts (33 x 21 points) are one line '
+      'too', (tester) async {
+    final grid = WarpControlGrid.identity(
+      columns: 33,
+      rows: 21,
+      panelWidth: _caps.panelWidth,
+      panelHeight: _caps.panelHeight,
+    );
+    await open(
+      tester,
+      stored: tableFromControlGrid(grid, _caps.geometry),
+      counts: '33:21',
+      size: const Size(920, 800),
+    );
+    expect(tester.getSize(find.byKey(freeGridCanvasCardKey)).width, 480);
+    final noteFinder = find.byKey(const ValueKey('free-grid-note'));
+    String oneLine() {
+      final text = tester
+          .widget<Text>(noteFinder)
+          .textSpan!
+          .toPlainText(includePlaceholders: false);
+      expect(
+        tester.renderObject<RenderParagraph>(noteFinder).didExceedMaxLines,
+        isFalse,
+        reason: text,
+      );
+      return text;
+    }
+
+    // A band over every point: 693 of them.
+    final band = await tester.startGesture(
+      pointAt(tester, 0) + const Offset(-12, -12),
+      kind: PointerDeviceKind.mouse,
+    );
+    await band.moveTo(pointAt(tester, 33 * 21 - 1) + const Offset(12, 12));
+    await tester.pump();
+    expect(oneLine(), contains('Release to select 693 points.'));
+    await band.up();
+    await tester.pump();
+    expect(editState().selection.length, 693);
+
+    // Moving all of them.
+    final move = await tester.startGesture(
+      pointAt(tester, 16 * 33 + 10),
+      kind: PointerDeviceKind.mouse,
+    );
+    await move.moveBy(const Offset(10, 0));
+    await tester.pump();
+    expect(oneLine(), contains('Moving 693 points'));
+    await move.up();
+    await tester.pump();
+
+    // Bezier on all of them: 1332 curved edges.
+    await key(tester, LogicalKeyboardKey.keyB);
+    expect(editState().curves!.curvedCount, 1332);
+    expect(oneLine(), contains('1332 Bezier edges'));
   });
 
   dialogTest('turning bezier on does not change the previewed table', (
@@ -638,13 +797,89 @@ void main() {
     notifier().undo();
     expect(editState().current!.columns, 33);
 
-    // At 3 x 3, 1/2 has nowhere to go.
+    // At 2 x 2, 1/2 has nowhere to go.
     for (var i = 0; i < 6; i++) {
       notifier().halveSize();
     }
     await tester.pump();
-    expect(editState().current!.columns, 3);
+    expect(editState().current!.columns, 2);
+    expect(editState().current!.rows, 2);
     expect(sizeButton(tester, 'free-grid-half').onPressed, isNull);
+    expect(sizeButton(tester, 'free-grid-double').onPressed, isNotNull);
+    expect(find.text('2 x 2 points'), findsOneWidget);
+  });
+
+  dialogTest('a memory stored as 2 x 2 loads and edits as four points', (
+    tester,
+  ) async {
+    final corners = WarpControlGrid(
+      columns: 2,
+      rows: 2,
+      panelWidth: _caps.panelWidth,
+      panelHeight: _caps.panelHeight,
+      points: Float64List.fromList([
+        30,
+        20,
+        _caps.panelWidth - 40.0,
+        0,
+        0,
+        _caps.panelHeight + 10.0,
+        _caps.panelWidth.toDouble(),
+        _caps.panelHeight - 30.0,
+      ]),
+    );
+    await open(
+      tester,
+      stored: tableFromControlGrid(corners, _caps.geometry),
+      counts: '2:2',
+    );
+    final grid = painter(tester).grid!;
+    expect((grid.columns, grid.rows), (2, 2));
+    expect(find.text('2 x 2 points'), findsOneWidget);
+    expect(sizeButton(tester, 'free-grid-half').onPressed, isNull);
+    expect(sizeButton(tester, 'free-grid-double').onPressed, isNotNull);
+    for (final k in ['free-grid-columns', 'free-grid-rows']) {
+      expect(tester.widget<SleekStepperInput>(find.byKey(ValueKey(k))).min, 2);
+    }
+    // The four points are where the table puts them.
+    for (var i = 0; i < 4; i++) {
+      expect(grid.xAt(i), closeTo(corners.xAt(i), 0.1), reason: 'x$i');
+      expect(grid.yAt(i), closeTo(corners.yAt(i), 0.1), reason: 'y$i');
+    }
+
+    // A click selects a corner, Tab walks the four and wraps.
+    await clickPoint(tester, 3);
+    expect(editState().selection.points, {3});
+    await key(tester, LogicalKeyboardKey.tab);
+    expect(editState().selection.points, {0}, reason: 'wraps to the first');
+    await key(tester, LogicalKeyboardKey.tab);
+    expect(editState().selection.points, {1});
+
+    // Bezier on the corner's two edges, then a mirror and a 2x.
+    await key(tester, LogicalKeyboardKey.keyB);
+    expect(editState().curves!.curvedCount, 2);
+    expect(painter(tester).handles, isNotEmpty);
+    await tapKey(tester, 'free-grid-double');
+    final big = editState().current!;
+    expect((big.columns, big.rows), (3, 3));
+    await tapKey(tester, 'free-grid-half');
+    expect((editState().current!.columns, editState().current!.rows), (2, 2));
+  });
+
+  dialogTest('1/2 from 3 x 3 gives 2 x 2 and Store writes GGNS1 2:2', (
+    tester,
+  ) async {
+    await open(tester);
+    await tapKey(tester, 'free-grid-half');
+    expect((editState().current!.columns, editState().current!.rows), (2, 2));
+    expect(sizeButton(tester, 'free-grid-half').onPressed, isNull);
+    await tester.tap(find.byKey(const ValueKey('free-grid-store')));
+    await settle(tester);
+    expect(fake.warpFor(_ip).gridCounts[1], '2:2');
+    expect(container.read(warpEditSessionProvider(_id)).gridCounts, (
+      columns: 2,
+      rows: 2,
+    ));
   });
 
   dialogTest('resize makes every edge straight', (tester) async {

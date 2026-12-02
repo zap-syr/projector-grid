@@ -313,6 +313,14 @@ void main() {
       expect(r.gridCountsDefaulted, isTrue);
     });
 
+    test('a GGNS1 of 2 x 2 (as VSS stores it) loads as 2 x 2', () async {
+      final link = MemoryWarpLink();
+      link.projector.gridCounts[1] = '2:2';
+      final r = await reloadWarpMemory(link, WarpSlot.pc1, _caps4k);
+      expect(r.gridCounts, (columns: 2, rows: 2));
+      expect(r.gridCountsDefaulted, isFalse);
+    });
+
     test('ER401 on GDTS1 means no stored time', () async {
       final link = MemoryWarpLink();
       final r = await reloadWarpMemory(link, WarpSlot.pc1, _caps4k);
@@ -392,6 +400,22 @@ void main() {
         expect(result.metadataError, isNull);
       });
     }
+
+    test('a 2 x 2 grid stores GGNS1=n:2:2', () async {
+      final link = MemoryWarpLink();
+      final result = await storeWarpMemory(
+        link,
+        slot: WarpSlot.pc2,
+        caps: _caps4k,
+        full: _identity(_caps4k),
+        gridColumns: 2,
+        gridRows: 2,
+        now: DateTime.utc(2026, 11, 28, 9, 30, 5),
+      );
+      expect(_describe(link).last, 'VXX:GGNS1=2:2:2');
+      expect(result.gridCountsSaved, isTrue);
+      expect(link.projector.gridCounts[2], '2:2');
+    });
 
     test('type codes follow the memory', () async {
       for (final (slot, fpga, full) in [
@@ -947,7 +971,7 @@ void main() {
       expect(link.projector.frames, hasLength(1));
     });
 
-    test('rejected grid and marks frames throw', () async {
+    test('a rejected grid frame throws', () async {
       final grid = MemoryWarpLink()
         ..projector.script(
           0,
@@ -957,10 +981,50 @@ void main() {
         sendWarpGridOverlay(grid, on: false, columns: 3, rows: 3, rgb: 0),
         throwsA(isA<WarpProtocolException>()),
       );
+    });
+
+    test('a marks frame answered with a status returns it', () async {
+      final ok = MemoryWarpLink();
+      expect(await sendWarpPointMarks(ok, gridPointMarks(9, [4])), 0);
       final marks = MemoryWarpLink()..projector.rejectFrame(0, 1);
-      await expectLater(
-        sendWarpPointMarks(marks, gridPointMarks(9, [])),
-        throwsA(isA<WarpProtocolException>()),
+      expect(await sendWarpPointMarks(marks, gridPointMarks(9, [])), 1);
+    });
+
+    test(
+      'a marks frame with a malformed or error reply still throws',
+      () async {
+        final malformed = MemoryWarpLink()
+          ..projector.script(
+            0,
+            FakeWarpProjector.frameLine([0x02, 0x00, 0xAB, 0x07, 0x00, 0x03]),
+          );
+        await expectLater(
+          sendWarpPointMarks(malformed, gridPointMarks(9, [])),
+          throwsA(isA<WarpProtocolException>()),
+        );
+        final error = MemoryWarpLink()..projector.failFrame(0, 0x8C);
+        await expectLater(
+          sendWarpPointMarks(error, gridPointMarks(9, [])),
+          throwsA(isA<WarpProtocolException>()),
+        );
+        final dropped = MemoryWarpLink()..projector.dropFrame(0);
+        await expectLater(
+          sendWarpPointMarks(dropped, gridPointMarks(9, [])),
+          throwsA(isA<WarpTransportException>()),
+        );
+      },
+    );
+
+    test('a selection returns the status of the marks', () async {
+      final link = MemoryWarpLink()..projector.rejectFrame(1, 1);
+      expect(
+        await sendWarpSelection(
+          link,
+          x: 10,
+          y: 20,
+          marks: gridPointMarks(9, [0]),
+        ),
+        1,
       );
     });
   });

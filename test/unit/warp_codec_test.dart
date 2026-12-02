@@ -255,6 +255,25 @@ void main() {
       expect(() => parseWarpBinaryReply('010'), throwsFormatException);
     });
 
+    test('the write ack status is read without judging it', () {
+      expect(writeAckStatus(warpHexToBytes('0200A9C00003')), 0);
+      expect(writeAckStatus(warpHexToBytes('0200A9C00103')), 1);
+      expect(writeAckStatus(warpHexToBytes('0200A9C08B03')), 0x8B);
+      expect(
+        () => writeAckStatus(warpHexToBytes('0200AAE10003')),
+        throwsA(isA<WarpProtocolException>()),
+      );
+      expect(
+        () => writeAckStatus(warpHexToBytes('0200A9C0')),
+        throwsA(isA<WarpProtocolException>()),
+      );
+      // The strict check keeps rejecting what the helper only reports.
+      expect(
+        () => checkWriteAck(warpHexToBytes('0200A9C00103')),
+        throwsA(isA<WarpProtocolException>().having((e) => e.code, 'code', 1)),
+      );
+    });
+
     test('write acknowledgements', () {
       checkWriteAck(warpHexToBytes('0200A9C00003'));
       expect(

@@ -33,7 +33,7 @@ class FreeGridHelpButton extends StatelessWidget {
   );
 }
 
-/// The ten rows of the help: keys on the left, what they do on the right.
+/// The eleven rows of the help: keys on the left, what they do on the right.
 class FreeGridHelpTable extends StatelessWidget {
   const FreeGridHelpTable({super.key});
 
@@ -81,6 +81,7 @@ class FreeGridHelpTable extends StatelessWidget {
       ),
       ([const _Key('Shift'), _Key(mod), 'click'], does('Add to the selection')),
       (['Drag on empty space'], does('Select an area')),
+      ([_Key(mod), const _Key('A')], does('Select all points')),
       ([_Key(mod), 'wheel'], does('Zoom at the cursor')),
       (
         ['Wheel,', const _Key('Shift'), 'wheel'],

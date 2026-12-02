@@ -361,10 +361,11 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
 
   // ----------------------------------------------------------------- keys
 
-  /// Undo and Redo anywhere in the editor: Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z
-  /// (Cmd+Z and Cmd+Shift+Z on a Mac). They are used up here: they must not
-  /// go on to undo something in the workspace behind the dialog. A text field
-  /// keeps its own undo.
+  /// Undo, Redo and Select all anywhere in the editor: Ctrl+Z, Ctrl+Y,
+  /// Ctrl+Shift+Z and Ctrl+A (Cmd+Z, Cmd+Shift+Z and Cmd+A on a Mac). They are
+  /// used up here: they must not go on to undo something or select every
+  /// card in the workspace behind the dialog. A text field keeps its own undo
+  /// and its own select all.
   KeyEventResult _onUndoKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final keys = HardwareKeyboard.instance;
@@ -376,13 +377,18 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
     final redo =
         (key == LogicalKeyboardKey.keyZ && shift) ||
         (key == LogicalKeyboardKey.keyY && !shift && !freeGridIsMac);
-    if (!undo && !redo) return KeyEventResult.ignored;
+    final selectAll = key == LogicalKeyboardKey.keyA && !shift;
+    if (!undo && !redo && !selectAll) return KeyEventResult.ignored;
     final focus = FocusManager.instance.primaryFocus?.context;
     if (focus?.findAncestorWidgetOfExactType<EditableText>() != null) {
       return KeyEventResult.ignored;
     }
     if (!_locked) {
-      undo ? _edit.undo() : _edit.redo();
+      if (selectAll) {
+        _edit.selectAll();
+      } else {
+        undo ? _edit.undo() : _edit.redo();
+      }
     }
     return KeyEventResult.handled;
   }

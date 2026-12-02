@@ -138,6 +138,27 @@ void main() {
       );
     });
 
+    test('a 2 x 2 memory round trips, a 1 x 1 one is refused', () {
+      final two = _memory(
+        columns: 2,
+        rows: 2,
+        curves: WarpCurves.straight(2, 2).withEdge(
+          vertical: false,
+          row: 0,
+          column: 0,
+          curve: const WarpEdgeCurve(h1x: 10, h1y: 5, h2x: -10, h2y: 5),
+        ),
+      );
+      final field = FreeGridCurves.withMemory(null, WarpSlot.pc1, two)!;
+      final back = FreeGridCurves.fromJson(jsonDecode(jsonEncode(field)));
+      expect((back[WarpSlot.pc1]!.columns, back[WarpSlot.pc1]!.rows), (2, 2));
+      expect(back[WarpSlot.pc1]!.curves.curvedCount, 1);
+      final json =
+          jsonDecode(jsonEncode(field.toJson())) as Map<String, Object?>;
+      (json['pc1']! as Map<String, Object?>)['columns'] = 1;
+      expect(() => FreeGridCurves.fromJson(json), throwsFormatException);
+    });
+
     test('bad fields throw a FormatException', () {
       final good = FreeGridCurves.withMemory(
         null,

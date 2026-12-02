@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -257,6 +258,7 @@ void main() {
 
   final tilesKey = find.byKey(const ValueKey('geometry-mode-tiles'));
   final storeButton = find.byKey(const ValueKey('free-grid-store'));
+  final footerProgress = const ValueKey('free-grid-footer-progress');
   final reloadButton = find.byKey(const ValueKey('free-grid-reload'));
   final moreButton = find.byKey(const ValueKey('free-grid-memory-more'));
 
@@ -571,10 +573,7 @@ void main() {
       fake.holdFrameAfter(3);
       await resetTo(tester);
       await tester.pump(const Duration(milliseconds: 50));
-      expect(
-        find.byKey(const ValueKey('free-grid-storing-chip')),
-        findsOneWidget,
-      );
+      expect(find.byKey(footerProgress), findsOneWidget);
       same();
       fake.release();
       await settle(tester);
@@ -591,7 +590,6 @@ void main() {
         find.descendant(of: storeButton, matching: find.text('Store to PC-1')),
         findsWidgets,
       );
-      expect(idle.width, greaterThanOrEqualTo(150));
       fake.holdFrameAfter(2);
       await resetTo(tester);
       await tester.pump(const Duration(milliseconds: 50));
@@ -603,6 +601,32 @@ void main() {
       fake.release();
       await settle(tester);
       expect(tester.getSize(storeButton), idle);
+
+      // As high as the filled button of any other dialog in the same theme
+      // (a height of its own once made this one lower).
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: DialogFooter(actionLabel: 'Save', onAction: () {}),
+          ),
+        ),
+      );
+      expect(
+        tester
+            .getSize(find.byKey(const ValueKey('dialog-footer-action')))
+            .height,
+        idle.height,
+      );
+    });
+
+    dialogTest('the footer has the same height in every mode', (tester) async {
+      _seed(fake, WarpSlot.pc1, _gridTable());
+      await openDialog(tester, mode: 0);
+      final other = tester.getSize(find.byType(DialogFooter));
+      await tester.tap(tileOf('Free grid'));
+      await settle(tester);
+      expect(tester.getSize(find.byType(DialogFooter)), other);
     });
 
     dialogTest('Store is disabled: nothing has changed', (tester) async {
@@ -622,7 +646,7 @@ void main() {
       fake.holdFrameAfter(3);
       await resetTo(tester);
       await tester.pump(const Duration(milliseconds: 50));
-      expect(find.text('Storing to PC-1, about 1 second'), findsOneWidget);
+      expect(find.textContaining('Resetting PC-1'), findsOneWidget);
       fake.release();
       await settle(tester);
     });
@@ -693,7 +717,7 @@ void main() {
       }
     });
 
-    dialogTest('the help tooltip lists the ten rows', (tester) async {
+    dialogTest('the help tooltip lists the eleven rows', (tester) async {
       _seed(fake, WarpSlot.pc1, _gridTable());
       await openDialog(tester, mode: 3);
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -709,6 +733,7 @@ void main() {
         'Add to the selection',
         'Drag on empty space',
         'Select an area',
+        'Select all points',
         'Zoom at the cursor',
         'Scroll up and down, sideways',
         'Pan',
@@ -754,7 +779,7 @@ void main() {
       expect(find.text('Movable range'), findsOneWidget);
     });
 
-    dialogTest('the hint line, with the reserved height of two lines', (
+    dialogTest('the hint line is one line high, for a warning too', (
       tester,
     ) async {
       _seed(fake, WarpSlot.pc1, _gridTable());
@@ -768,7 +793,9 @@ void main() {
       final hintHeight = tester
           .getRect(find.byKey(freeGridCanvasCardKey))
           .height;
-      // A folded cell warns on the same two-line space.
+      final noteHeight = tester.getSize(note).height;
+      expect(tester.widget<Text>(note).maxLines, 1);
+      // A folded cell warns on the same one line.
       final folded = _gridTable(dx: -3000);
       _seed(fake, WarpSlot.pc2, folded);
       await tester.tap(find.text('PC-2'));
@@ -781,6 +808,67 @@ void main() {
         tester.getRect(find.byKey(freeGridCanvasCardKey)).height,
         hintHeight,
       );
+      expect(tester.getSize(note).height, noteHeight);
+      expect(tester.widget<Text>(note).maxLines, 1);
+    });
+
+    dialogTest('every warning and note fits the narrowest note line, with '
+        'its whole text as a tooltip', (tester) async {
+      // A 920 px window: the card is 480 px wide, the least that has a note
+      // line.
+      Future<void> check(String shown, String whole) async {
+        final note = find.byKey(const ValueKey('free-grid-note'));
+        expect(tester.getSize(find.byKey(freeGridCanvasCardKey)).width, 480);
+        final text = tester
+            .widget<Text>(note)
+            .textSpan!
+            .toPlainText(includePlaceholders: false);
+        expect(text.trim(), shown);
+        expect(
+          tester.renderObject<RenderParagraph>(note).didExceedMaxLines,
+          isFalse,
+          reason: shown,
+        );
+        expect(
+          find.ancestor(
+            of: note,
+            matching: find.byWidgetPredicate(
+              (w) => w is CustomTooltip && w.message == whole,
+            ),
+          ),
+          findsOneWidget,
+          reason: 'the tooltip of $shown',
+        );
+      }
+
+      // Read-only: one table per color.
+      _seed(fake, WarpSlot.pc1, identityWarpTable(_caps.geometry, planes: 3));
+      await openDialog(tester, mode: 3, size: const Size(920, 800));
+      await check(
+        'One table per color: the editor cannot change it.',
+        'This memory holds one table per color, the editor cannot change '
+            'it.',
+      );
+      // Cannot be described by a 3 x 3 grid.
+      final table = _gridTable();
+      table.planes.first.points[64 * 2 + 5] += 20;
+      _seed(fake, WarpSlot.pc2, table);
+      fake.warpFor(_ip).gridCounts[2] = '3:3';
+      await tester.tap(find.text('PC-2'));
+      await settle(tester);
+      await check(
+        'A 3 x 3 grid cannot hold this detail, editing replaces it.',
+        'This table has detail a 3 x 3 grid cannot describe. Editing will '
+            'replace it with the grid shape. Try a larger grid first.',
+      );
+      // A folded cell, with the link that follows it.
+      _seed(fake, WarpSlot.pc3, _gridTable(dx: -3000));
+      await tester.tap(find.text('PC-3'));
+      await settle(tester);
+      await check(
+        '2 cells are folded, shown mirrored.',
+        '2 cells are folded, the image shows them mirrored.',
+      );
     });
 
     dialogTest('a read-only memory: no control grid, a warning, Reset '
@@ -791,9 +879,7 @@ void main() {
       expect(painter(tester).grid, isNull);
       expect(painter(tester).plane, isNotNull, reason: 'the table still shows');
       expect(
-        find.text(
-          'This memory holds one table per color, the editor cannot change it.',
-        ),
+        find.text('One table per color: the editor cannot change it.'),
         findsOneWidget,
       );
       expect(tester.widget<FilledButton>(storeButton).onPressed, isNull);
@@ -811,10 +897,7 @@ void main() {
       fake.warpFor(_ip).gridCounts[1] = '3:3';
       await openDialog(tester, mode: 3);
       expect(
-        find.text(
-          'This table has detail a 3 x 3 grid cannot describe. Editing will '
-          'replace it with the grid shape. Try a larger grid first.',
-        ),
+        find.text('A 3 x 3 grid cannot hold this detail, editing replaces it.'),
         findsOneWidget,
       );
     });
@@ -872,38 +955,63 @@ void main() {
       }
       expect(find.byType(Skeleton), findsNWidgets(8));
       expect(
-        find.text(
-          'Before the first Store, the table is saved as a backup on this computer.',
-        ),
+        find.text('Backed up on this computer before the first Store.'),
         findsOneWidget,
       );
       fake.holdBinary[_ip]!.complete();
       await settle(tester);
     });
 
-    dialogTest('storing: a chip with the step and a progress bar', (
-      tester,
-    ) async {
+    dialogTest('storing: the step and the progress bar are in the footer, '
+        'the canvas only dims', (tester) async {
       _seed(fake, WarpSlot.pc1, _gridTable());
       await openDialog(tester, mode: 3);
+      final footer = find.byType(DialogFooter);
+      final idleFooter = tester.getRect(footer);
+      expect(find.byKey(footerProgress), findsNothing);
       fake.holdFrameAfter(3);
       await resetTo(tester);
       await tester.pump(const Duration(milliseconds: 50));
-      expect(
-        find.byWidgetPredicate(
-          (w) =>
-              w is Text &&
-              RegExp(r'^Writing the table to PC-1, step \d+ of \d+$')
-                  .hasMatch(w.data ?? ''),
-        ),
-        findsOneWidget,
+      final line = find.byWidgetPredicate(
+        (w) =>
+            w is Text &&
+            RegExp(r'^Resetting PC-1, step \d+ of \d+$').hasMatch(w.data ?? ''),
       );
+      expect(line, findsOneWidget);
+      expect(find.descendant(of: footer, matching: line), findsOneWidget);
+      // The bar runs along the footer's top edge, 2 px, full width, and the
+      // footer is as high as it was.
+      final bar = find.byKey(footerProgress);
+      expect(
+        tester.widget<LinearProgressIndicator>(bar).value,
+        isNotNull,
+        reason: 'determinate',
+      );
+      expect(tester.getSize(bar), Size(idleFooter.width, 2));
+      expect(tester.getTopLeft(bar), idleFooter.topLeft);
+      expect(tester.getRect(footer), idleFooter);
+      // Nothing of it on the canvas card.
+      final card = find.byKey(freeGridCanvasCardKey);
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.byType(LinearProgressIndicator),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.textContaining('Writing the table'),
+        ),
+        findsNothing,
+      );
+      expect(find.textContaining('step'), findsOneWidget);
       expect(find.text('3 x 3 points'), findsNothing);
       expect(find.text('Storing'), findsWidgets);
       expect(
         find.text(
-          'The previous PC-1 table is saved as a backup on this computer. '
-          'Polling is paused.',
+          'Saving the PC-1 backup on this computer. Polling is paused.',
         ),
         findsOneWidget,
       );
@@ -1284,10 +1392,7 @@ void main() {
       expect(stored.planes.first.points, neutral.planes.first.points);
       // The memory on screen is the neutral one, and Store is still off.
       expect(painter(tester).grid, isNotNull);
-      expect(
-        find.byKey(const ValueKey('free-grid-storing-chip')),
-        findsNothing,
-      );
+      expect(find.byKey(footerProgress), findsNothing);
       expect(find.textContaining('Stored '), findsOneWidget);
     });
 
@@ -1750,10 +1855,7 @@ void main() {
       fake.holdFrameAfter(3);
       await resetTo(tester);
       await tester.pump(const Duration(milliseconds: 50));
-      expect(
-        find.byKey(const ValueKey('free-grid-storing-chip')),
-        findsOneWidget,
-      );
+      expect(find.byKey(footerProgress), findsOneWidget);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump(const Duration(milliseconds: 300));
@@ -2289,6 +2391,7 @@ void main() {
         'Next or previous point, row by row',
         'Add to the selection',
         'Select an area',
+        'Select all points',
         'Zoom at the cursor',
         'Scroll up and down, sideways',
         'Pan',
@@ -2311,20 +2414,32 @@ void main() {
       expect(bubble.width, lessThanOrEqualTo(420));
     });
 
-    dialogTest('canvas focus ring shows only for keyboard focus', (
+    dialogTest('the canvas shows no focus ring, for the keyboard either', (
       tester,
     ) async {
       _seed(fake, WarpSlot.pc1, _gridTable());
       await openDialog(tester, mode: 3);
+      // A ring would be one more DecoratedBox with a border over the canvas
+      // than there is while it has no focus.
+      int borders() => find
+          .descendant(
+            of: find.byType(FreeGridCanvas),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is DecoratedBox &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration as BoxDecoration).border != null,
+            ),
+          )
+          .evaluate()
+          .length;
+      final unfocused = borders();
       bool ringShown() =>
-          (tester
-                      .widget<DecoratedBox>(
-                        find.byKey(const ValueKey('free-grid-focus-ring')),
-                      )
-                      .decoration
-                  as BoxDecoration)
-              .border !=
-          null;
+          borders() > unfocused ||
+          find
+              .byKey(const ValueKey('free-grid-focus-ring'))
+              .evaluate()
+              .isNotEmpty;
       final canvasFocus = tester
           .widget<FreeGridCanvas>(find.byType(FreeGridCanvas))
           .focusNode;
@@ -2343,22 +2458,20 @@ void main() {
       }
 
       expect(ringShown(), isFalse);
-      // Tab brings the focus in: the ring shows.
+      // Tab brings the focus in: still no ring.
       for (var i = 0; i < 60 && !canvasFocus.hasPrimaryFocus; i++) {
         await tab(tester);
       }
       expect(canvasFocus.hasPrimaryFocus, isTrue);
-      expect(ringShown(), isTrue);
-      // A click with Shift held hides it, though a key event just happened.
+      expect(ringShown(), isFalse);
       await click(shift: true);
       expect(canvasFocus.hasPrimaryFocus, isTrue);
       expect(ringShown(), isFalse);
-      // An arrow handled on the canvas brings it back.
+      // The keyboard still works on the canvas.
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pump();
-      expect(ringShown(), isTrue);
+      expect(ringShown(), isFalse);
       await tester.pump(const Duration(seconds: 1));
-      // A plain click hides it again.
       await click();
       expect(ringShown(), isFalse);
     });

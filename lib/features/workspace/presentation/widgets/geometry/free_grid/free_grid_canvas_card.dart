@@ -189,7 +189,7 @@ class _FreeGridCanvasCardState extends ConsumerState<FreeGridCanvasCard> {
                 : null,
           ),
         ),
-        if (storing) Positioned.fill(child: _StoringOverlay(session: _s)),
+        if (storing) const Positioned.fill(child: _StoringOverlay()),
       ],
     );
   }
@@ -417,78 +417,19 @@ class _ReadFailed extends StatelessWidget {
   }
 }
 
-/// Dims the canvas while a write runs and says how far it is.
+/// Dims the canvas while a write runs. How far it is has its say in the
+/// footer, not here.
 class _StoringOverlay extends StatelessWidget {
-  const _StoringOverlay({required this.session});
-
-  final WarpSessionState session;
+  const _StoringOverlay();
 
   @override
   Widget build(BuildContext context) {
-    final t = AppText.of(context);
-    final cs = Theme.of(context).colorScheme;
-    final sc = AppStatusColors.of(context);
-    final label = freeGridSlotLabel(session.slot);
-    final total = session.progressTotal;
-    final text = total > 0
-        ? 'Writing the table to $label, step ${session.progressDone} of $total'
-        : 'Writing the table to $label';
-    final fraction = total > 0
-        ? (session.progressDone / total).clamp(0.0, 1.0)
-        : 0.0;
-    return Stack(
-      children: [
-        // Takes the pointer too: nothing under it may be used meanwhile.
-        Positioned.fill(
-          child: AbsorbPointer(
-            child: ColoredBox(
-              color: DialogSurfaces.of(context).card.withValues(alpha: 0.55),
-            ),
-          ),
-        ),
-        Center(
-          child: Container(
-            key: const ValueKey('free-grid-storing-chip'),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: sc.tooltipBackground,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: sc.tooltipBorder),
-              boxShadow: [
-                BoxShadow(
-                  color: cs.shadow.withValues(alpha: 0.3),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            child: Text(text, style: t.description.copyWith(color: t.primary)),
-          ),
-        ),
-        Positioned(
-          left: 24,
-          right: 24,
-          bottom: 52,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child: SizedBox(
-              height: 4,
-              child: Stack(
-                children: [
-                  Positioned.fill(child: ColoredBox(color: cs.outlineVariant)),
-                  Positioned.fill(
-                    child: FractionallySizedBox(
-                      alignment: Alignment.centerLeft,
-                      widthFactor: fraction,
-                      child: ColoredBox(color: cs.primary),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
+    // Takes the pointer too: nothing under it may be used meanwhile.
+    return AbsorbPointer(
+      child: ColoredBox(
+        color: DialogSurfaces.of(context).card.withValues(alpha: 0.55),
+        child: const SizedBox.expand(),
+      ),
     );
   }
 }
@@ -601,8 +542,9 @@ class _Legend extends StatelessWidget {
 
 enum _Gesture { moving, bending, rubber }
 
-/// The one note line under the legend. Its height holds two lines in every
-/// state, so a longer warning never moves the drawing above it.
+/// The one note line under the legend: one line in every state, so a warning
+/// never moves the drawing above it. A warning or a note that a narrow card
+/// could cut has its whole text as a tooltip.
 class _NoteLine extends StatelessWidget {
   const _NoteLine({
     required this.session,
@@ -650,13 +592,13 @@ class _NoteLine extends StatelessWidget {
     };
     return Stack(
       children: [
-        // Two lines of the note's own text style, never shown.
+        // One line of the note's own text style, never shown.
         Visibility(
           visible: false,
           maintainSize: true,
           maintainAnimation: true,
           maintainState: true,
-          child: Text('A\nA', style: style),
+          child: Text('A', style: style),
         ),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -671,14 +613,20 @@ class _NoteLine extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Expanded(
-              child: Text.rich(
-                gesture == null
-                    ? _span(context, note, style)
-                    : _gestureSpan(gesture),
-                key: const ValueKey('free-grid-note'),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: style,
+              child: _withFullText(
+                _fullText(note),
+                Text.rich(
+                  gesture == null
+                      ? _span(context, note, style)
+                      : _gestureSpan(gesture),
+                  key: const ValueKey('free-grid-note'),
+                  // One line for everything, the ellipsis only a safety net:
+                  // the texts are written to fit the narrowest card, and what
+                  // could still be cut has its whole text as a tooltip.
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: style,
+                ),
               ),
             ),
           ],
@@ -686,6 +634,33 @@ class _NoteLine extends StatelessWidget {
       ],
     );
   }
+
+  /// The whole text of a warning or a note, for its tooltip; null for a hint,
+  /// which is one line in every state.
+  String? _fullText(FreeGridNote note) {
+    final label = freeGridSlotLabel(session.slot);
+    return switch (note.kind) {
+      FreeGridNoteKind.hint => null,
+      FreeGridNoteKind.notRead =>
+        'There is nothing to edit until $label has been read.',
+      FreeGridNoteKind.loadingBackup =>
+        'Before the first Store, the table is saved as a backup on this '
+            'computer.',
+      FreeGridNoteKind.storingBackup =>
+        'The previous $label table is saved as a backup on this computer. '
+            'Polling is paused.',
+      _ => freeGridWarningText(note, session),
+    };
+  }
+
+  Widget _withFullText(String? text, Widget child) => text == null
+      ? child
+      : CustomTooltip(
+          message: text,
+          placement: TooltipPlacement.top,
+          maxWidth: 380,
+          child: child,
+        );
 
   static InlineSpan _cap(String key) => WidgetSpan(
     alignment: PlaceholderAlignment.middle,
@@ -735,7 +710,7 @@ class _NoteLine extends StatelessWidget {
     return switch (note.kind) {
       FreeGridNoteKind.folded => TextSpan(
         children: [
-          TextSpan(text: '${freeGridWarningText(note, s)} '),
+          TextSpan(text: '${freeGridWarningShortText(note, s)} '),
           if (onShowPoint != null)
             WidgetSpan(
               alignment: PlaceholderAlignment.baseline,
@@ -753,20 +728,16 @@ class _NoteLine extends StatelessWidget {
       FreeGridNoteKind.readOnlyPlanes ||
       FreeGridNoteKind.undescribed ||
       FreeGridNoteKind.belowLegacyLimit => TextSpan(
-        text: freeGridWarningText(note, s),
+        text: freeGridWarningShortText(note, s),
       ),
       FreeGridNoteKind.notRead => TextSpan(
         text: 'There is nothing to edit until $label has been read.',
       ),
       FreeGridNoteKind.loadingBackup => const TextSpan(
-        text:
-            'Before the first Store, the table is saved as a backup on this '
-            'computer.',
+        text: 'Backed up on this computer before the first Store.',
       ),
       FreeGridNoteKind.storingBackup => TextSpan(
-        text:
-            'The previous $label table is saved as a backup on this '
-            'computer. Polling is paused.',
+        text: 'Saving the $label backup on this computer. Polling is paused.',
       ),
       FreeGridNoteKind.hint when bezierEdges > 0 => TextSpan(
         text: freeGridBezierNote(bezierEdges),

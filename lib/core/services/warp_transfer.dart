@@ -627,18 +627,21 @@ Future<void> sendWarpGridOverlay(
   ),
 );
 
-/// Highlights the control points whose mark is 1 (see [gridPointMarks]).
-Future<void> sendWarpPointMarks(WarpLink link, List<int> marks) async =>
-    checkWriteAck(await link.binary(buildGridPointMarksFrame(marks)));
+/// Highlights the control points whose mark is 1 (see [gridPointMarks]) and
+/// returns the status of the ack. The marks are cosmetic: a projector that
+/// answers with a non-zero status (a PT-RQ25KE does) is not an error, the
+/// caller decides. A malformed reply and a transport error still throw.
+Future<int> sendWarpPointMarks(WarpLink link, List<int> marks) async =>
+    writeAckStatus(await link.binary(buildGridPointMarksFrame(marks)));
 
 /// What the projector shows for a selection: the cursor on the point at
-/// ([x], [y]) first, then the marks.
-Future<void> sendWarpSelection(
+/// ([x], [y]) first, then the marks. Returns the status of the marks ack.
+Future<int> sendWarpSelection(
   WarpLink link, {
   required int x,
   required int y,
   required List<int> marks,
 }) async {
   await sendWarpCursor(link, on: true, x: x, y: y);
-  await sendWarpPointMarks(link, marks);
+  return sendWarpPointMarks(link, marks);
 }

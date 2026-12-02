@@ -318,24 +318,31 @@ WarpReadReply parseReadReply(Uint8List reply) {
   );
 }
 
-/// A WRITE is acknowledged with `02 00 A9 C0 00 03`; a status other than 0 or
-/// any other reply is an error.
-void checkWriteAck(Uint8List reply) {
+/// The status byte of a WRITE ack `02 00 A9 C0 <status> 03` (0 is accepted).
+/// Any other reply is an error. For a write that is best effort, such as the
+/// point marks; a table write goes through [checkWriteAck].
+int writeAckStatus(Uint8List reply) {
   if (reply.length >= 6 &&
       reply[0] == 0x02 &&
       reply[2] == 0xA9 &&
       reply[3] == 0xC0) {
-    if (reply[4] != 0) {
-      throw WarpProtocolException(
-        'write rejected, status 0x${reply[4].toRadixString(16)}',
-        code: reply[4],
-      );
-    }
-    return;
+    return reply[4];
   }
   throw WarpProtocolException(
     'unexpected WRITE reply: ${warpBytesToHex(reply)}',
   );
+}
+
+/// A WRITE is acknowledged with `02 00 A9 C0 00 03`; a status other than 0 or
+/// any other reply is an error.
+void checkWriteAck(Uint8List reply) {
+  final status = writeAckStatus(reply);
+  if (status != 0) {
+    throw WarpProtocolException(
+      'write rejected, status 0x${status.toRadixString(16)}',
+      code: status,
+    );
+  }
 }
 
 /// The ack of SAVE DATA is `02 00 AA E<n> 00 03`: the sub byte echoes the

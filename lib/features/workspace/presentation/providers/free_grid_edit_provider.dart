@@ -160,6 +160,14 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
     state = state.copyWith(selection: next, rubberCount: null);
   }
 
+  /// Ctrl+A (Cmd+A): every point is selected, in one selection change.
+  void selectAll() {
+    final grid = state.current;
+    if (grid == null || !_canEdit || state.dragging) return;
+    final next = freeGridSelectAll(grid.columns * grid.rows);
+    if (next != state.selection) state = state.copyWith(selection: next);
+  }
+
   /// The rubber band that runs holds [count] points; null when it ended.
   void setRubberCount(int? count) {
     if (state.rubberCount == count) return;
@@ -380,7 +388,7 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
     );
   }
 
-  /// The grid becomes [columns] x [rows] points (held to 3..33 and 3..21):
+  /// The grid becomes [columns] x [rows] points (held to 2..33 and 2..21):
   /// the shape is resampled and every edge is straight. One history step; the
   /// selection goes, its points no longer exist. Nothing happens when the
   /// size does not change.
@@ -407,7 +415,7 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
     resize(columns: size.columns, rows: size.rows);
   }
 
-  /// 1/2: half the cells, rounded up, never below two.
+  /// 1/2: half the cells, rounded up, never below one cell.
   void halveSize() {
     final grid = state.current;
     if (grid == null) return;

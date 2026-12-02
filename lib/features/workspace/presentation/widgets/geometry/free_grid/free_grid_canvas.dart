@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -82,17 +83,6 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
   bool _touched = false;
 
   bool? _rangeReported;
-  bool _focused = false;
-
-  /// The ring shows when the keyboard has the canvas: Tab brought focus in,
-  /// or an arrow or Tab was handled here. A press with the mouse (Shift and
-  /// Ctrl included) hides it. Flutter's own highlight mode flips on any key,
-  /// a held Shift for a click among them, so it is not used.
-  bool _keyRing = false;
-
-  /// A pointer or the app asked for focus and the change has not arrived yet:
-  /// that focus is not the keyboard's.
-  bool _pointerFocusPending = false;
   bool _spaceDown = false;
   int? _panPointer;
   double _lastScale = 1;
@@ -261,9 +251,17 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
     }
   }
 
+  /// Gives the canvas the keyboard. Not at once: a text field that has focus
+  /// drops it when a pointer goes down outside it, later in the same event,
+  /// and that unfocus replaces a request made before it (the focus ends on
+  /// the dialog and the keys go nowhere). A microtask runs after the event.
+  void _takeFocus() => scheduleMicrotask(() {
+    if (mounted) widget.focusNode.requestFocus();
+  });
+
   void _onDown(PointerDownEvent e) {
     if (!widget.enabled) return;
-    if (e.buttons == kPrimaryButton) _focusWithoutRing();
+    if (e.buttons == kPrimaryButton) _takeFocus();
     final middle = e.buttons == kMiddleMouseButton;
     if (middle || (e.buttons == kPrimaryButton && _spaceDown)) {
       setState(() => _panPointer = e.pointer);
@@ -414,31 +412,7 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
     );
   }
 
-  /// Takes focus for a pointer or a button: the ring goes off.
-  void _focusWithoutRing() {
-    if (_keyRing) setState(() => _keyRing = false);
-    _pointerFocusPending = true;
-    widget.focusNode.requestFocus();
-    // No focus change comes when the canvas already has focus.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _pointerFocusPending = false;
-    });
-  }
-
-  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    final result = _handleKey(event);
-    if (result == KeyEventResult.handled &&
-        event is! KeyUpEvent &&
-        (event.logicalKey == LogicalKeyboardKey.tab ||
-            event.logicalKey == LogicalKeyboardKey.arrowLeft ||
-            event.logicalKey == LogicalKeyboardKey.arrowRight ||
-            event.logicalKey == LogicalKeyboardKey.arrowUp ||
-            event.logicalKey == LogicalKeyboardKey.arrowDown) &&
-        !_keyRing) {
-      setState(() => _keyRing = true);
-    }
-    return result;
-  }
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) => _handleKey(event);
 
   KeyEventResult _handleKey(KeyEvent event) {
     final key = event.logicalKey;
@@ -530,7 +504,7 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
     ) {
       if (request == null) return;
       _revealIndex(request.point);
-      _focusWithoutRing();
+      _takeFocus();
     });
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -600,16 +574,12 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
           child: Focus(
             focusNode: widget.focusNode,
             onKeyEvent: _onKey,
-            onFocusChange: (focused) => setState(() {
-              _focused = focused;
-              if (focused) {
-                _keyRing = !_pointerFocusPending;
-                _pointerFocusPending = false;
-              } else {
-                _keyRing = false;
-                _spaceDown = false;
-              }
-            }),
+            // No focus ring, for the keyboard either: the canvas is the one
+            // thing in the editor the keys act on, and the ring read as a
+            // frame round the picture (owner, replaces UI-R-26).
+            onFocusChange: (focused) {
+              if (!focused) setState(() => _spaceDown = false);
+            },
             child: MouseRegion(
               cursor: cursor,
               child: Semantics(
@@ -621,21 +591,6 @@ class _FreeGridCanvasState extends ConsumerState<FreeGridCanvas> {
                         child: CustomPaint(
                           key: const ValueKey('free-grid-paint'),
                           painter: painter,
-                        ),
-                      ),
-                      // The canvas takes keys (Space, arrows, Tab, Esc, R): a
-                      // 2 px ring inside its edge says it has them, for
-                      // keyboard focus only.
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: DecoratedBox(
-                            key: const ValueKey('free-grid-focus-ring'),
-                            decoration: BoxDecoration(
-                              border: _focused && _keyRing
-                                  ? Border.all(color: cs.primary, width: 2)
-                                  : null,
-                            ),
-                          ),
                         ),
                       ),
                       if (drag != null && grid != null && curveGrid != null)
