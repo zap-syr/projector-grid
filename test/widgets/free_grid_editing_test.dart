@@ -327,7 +327,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.textContaining('Moving 2 points together, they stop at the movable'),
+      find.textContaining('Moving 2 points, they stop at the range edge.'),
       findsOneWidget,
     );
     expect(find.text('2 selected'), findsOneWidget);
@@ -1070,18 +1070,19 @@ void main() {
     await tester.pump();
     expect(find.text('1 in the area'), findsOneWidget);
     expect(note(), startsWith('Release to select 1 point. Hold'));
-    expect(note(), endsWith('to add it to the selection.'));
+    expect(note(), endsWith('to add it.'));
     // A band that holds nothing says so.
     await g.moveTo(centre + const Offset(-30, -30));
     await tester.pump();
     expect(find.text('0 in the area'), findsOneWidget);
-    expect(note(), startsWith('No points in the area. Release to clear'));
+    expect(note(), startsWith('Empty area: release to clear,'));
+    expect(note(), endsWith('keeps the selection.'));
     // A band down to the far corner holds the four points there.
     await g.moveTo(pointAt(tester, 8) + const Offset(30, 30));
     await tester.pump();
     expect(find.text('4 in the area'), findsOneWidget);
     expect(note(), startsWith('Release to select 4 points. Hold'));
-    expect(note(), endsWith('to add them to the selection.'));
+    expect(note(), endsWith('to add them.'));
     await g.up();
     await tester.pump();
     expect(find.textContaining('in the area'), findsNothing);

@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,6 +26,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/protoco
 import 'package:projector_grid/features/workspace/presentation/providers/warp_backup_store_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/warp_edit_session_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_canvas_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_painter.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
@@ -359,8 +361,106 @@ void main() {
       'Bezier on selection (B): on for the 1 edge of the selection',
     );
     expect(freeGridBezierTooltip(5, 0), 'Bezier on selection (B)');
-    expect(freeGridBezierNote(7), contains('Only the 7 edges of the'));
-    expect(freeGridBezierNote(1), contains('Only the 1 edge of the'));
+    expect(freeGridBezierNote(7), contains('one of the 7 Bezier edges'));
+    expect(freeGridBezierNote(1), contains('bend the Bezier edge'));
+  });
+
+  dialogTest('every hint is one line at the narrowest window that has the '
+      'note line, and the panel keeps its height', (tester) async {
+    // A 920 px window: the canvas card is 480 px wide, the least before it
+    // turns compact and drops the note line.
+    await open(tester, size: const Size(920, 800));
+    final card = find.byKey(freeGridCanvasCardKey);
+    expect(tester.getSize(card).width, 480);
+    final noteFinder = find.byKey(const ValueKey('free-grid-note'));
+    final cardHeight = tester.getSize(card).height;
+    final noteHeights = <double>{};
+    final texts = <String>[];
+
+    void oneLine() {
+      final text = tester
+          .widget<Text>(noteFinder)
+          .textSpan!
+          .toPlainText(includePlaceholders: false);
+      texts.add(text);
+      final paragraph = tester.renderObject<RenderParagraph>(noteFinder);
+      expect(paragraph.didExceedMaxLines, isFalse, reason: text);
+      noteHeights.add(paragraph.size.height);
+      expect(tester.getSize(card).height, cardHeight, reason: text);
+    }
+
+    // The idle hint.
+    oneLine();
+
+    // The rubber band: nothing, one point, several.
+    final centre = pointAt(tester, 4);
+    final band = await tester.startGesture(
+      centre + const Offset(-40, -40),
+      kind: PointerDeviceKind.mouse,
+    );
+    await band.moveBy(const Offset(80, 80));
+    await tester.pump();
+    oneLine();
+    await band.moveTo(centre + const Offset(-30, -30));
+    await tester.pump();
+    oneLine();
+    await band.moveTo(pointAt(tester, 8) + const Offset(30, 30));
+    await tester.pump();
+    oneLine();
+    await band.up();
+    await tester.pump();
+
+    // Four points selected: moving them.
+    final move = await tester.startGesture(
+      pointAt(tester, 4),
+      kind: PointerDeviceKind.mouse,
+    );
+    await move.moveBy(const Offset(20, 0));
+    await tester.pump();
+    oneLine();
+    await move.up();
+    await tester.pump();
+
+    // One point selected: moving it.
+    await clickPoint(tester, 0);
+    final one = await tester.startGesture(
+      pointAt(tester, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await one.moveBy(const Offset(20, 0));
+    await tester.pump();
+    oneLine();
+    await one.up();
+    await tester.pump();
+
+    // Bezier on a selection: the hint says how to bend, for one edge and
+    // for several.
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.keyB);
+    final handle = const FreeGridHandle(
+      vertical: false,
+      row: 1,
+      column: 0,
+      second: true,
+    );
+    oneLine();
+    expect(texts.last, contains('Bezier'));
+    await clickPoint(tester, 0, add: true);
+    oneLine();
+
+    // Bending an edge.
+    final bend = await tester.startGesture(
+      handleAt(tester, handle),
+      kind: PointerDeviceKind.mouse,
+    );
+    await bend.moveBy(const Offset(0, -20));
+    await tester.pump();
+    oneLine();
+    await bend.up();
+    await tester.pump();
+
+    expect(noteHeights, hasLength(1), reason: 'one line height: $noteHeights');
+    expect(texts.toSet().length, greaterThan(6));
   });
 
   dialogTest('turning bezier on does not change the previewed table', (
