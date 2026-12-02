@@ -15,7 +15,9 @@ import 'package:projector_grid/features/workspace/domain/warp_codec.dart';
 import 'package:projector_grid/features/workspace/domain/warp_control_grid.dart';
 import 'package:projector_grid/features/workspace/domain/warp_model_caps.dart';
 import 'package:projector_grid/features/workspace/domain/warp_table.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/free_grid_edit_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/warp_backup_store_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
@@ -1256,6 +1258,83 @@ void main() {
         isFalse,
       );
       expect(fake.sentBinary.length, before);
+    });
+
+    dialogTest('the cursor, live preview and colour are remembered, the grid '
+        'overlay is not', (tester) async {
+      _seed(fake, WarpSlot.pc1, _gridTable());
+      await openDialog(tester, mode: 3);
+      Switch sw(String key) =>
+          tester.widget<Switch>(find.byKey(ValueKey('free-grid-switch-$key')));
+      await tester.tap(find.byKey(const ValueKey('free-grid-switch-cursor')));
+      await tester.tap(find.byKey(const ValueKey('free-grid-switch-live')));
+      await tester.tap(find.byKey(const ValueKey('free-grid-switch-overlay')));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('free-grid-swatch-Red')));
+      await settle(tester);
+      expect(sw('overlay').value, isTrue);
+
+      // Closed and opened again in the same app.
+      await tester.tap(find.byIcon(Icons.close));
+      await settle(tester);
+      expect(find.byType(GeometryCorrectionDialog), findsNothing);
+      await tester.tap(find.text('open'));
+      await settle(tester);
+      expect(sw('cursor').value, isFalse);
+      expect(sw('live').value, isFalse);
+      expect(sw('overlay').value, isFalse, reason: 'it starts off, for safety');
+      final before = overlayFrames().length;
+      await tester.tap(find.byKey(const ValueKey('free-grid-switch-overlay')));
+      await settle(tester);
+      expect(overlayFrames(), hasLength(before + 1));
+      expect(overlayFrames().last.sublist(7, 10), [0xFF, 0x00, 0x00]);
+
+      // And after a restart: a new app reads the settings file.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      container.dispose();
+      await openDialog(tester, mode: 3);
+      expect(sw('cursor').value, isFalse);
+      expect(sw('live').value, isFalse);
+      expect(sw('overlay').value, isFalse);
+      await tester.tap(find.byKey(const ValueKey('free-grid-switch-overlay')));
+      await settle(tester);
+      expect(overlayFrames().last.sublist(7, 10), [0xFF, 0x00, 0x00]);
+    });
+
+    dialogTest('a remembered cursor off sends no cursor, only the marks', (
+      tester,
+    ) async {
+      final prefs = ProviderContainer();
+      prefs.read(appSettingsProvider.notifier).setFreeGridCursorOn(false);
+      prefs.dispose();
+      _seed(fake, WarpSlot.pc1, _gridTable());
+      await openDialog(tester, mode: 3);
+      expect(
+        tester
+            .widget<Switch>(
+              find.byKey(const ValueKey('free-grid-switch-cursor')),
+            )
+            .value,
+        isFalse,
+      );
+      List<Uint8List> cursorFrames() => [
+        for (final (_, f) in fake.sentBinary)
+          if (f.length > 4 && f[2] == 0xAC) f,
+      ];
+      List<Uint8List> markFrames() => [
+        for (final (_, f) in fake.sentBinary)
+          if (f.length > 9 && f[2] == 0xA9 && f[6] == 0x90) f,
+      ];
+      expect(cursorFrames(), isEmpty, reason: 'opening sends no cursor');
+      container.read(freeGridEditProvider('1').notifier).selectPoint(4);
+      await settle(tester);
+      expect(cursorFrames(), isEmpty, reason: 'the cursor is off');
+      expect(markFrames(), isNotEmpty, reason: 'the marks are not the cursor');
+      // Turned on, it goes to the point at once.
+      await tester.tap(find.byKey(const ValueKey('free-grid-switch-cursor')));
+      await settle(tester);
+      expect(cursorFrames(), isNotEmpty);
     });
 
     dialogTest('leaving the mode takes the overlay off before the next mode '

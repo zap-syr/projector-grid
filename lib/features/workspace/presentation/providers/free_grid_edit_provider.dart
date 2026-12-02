@@ -11,6 +11,7 @@ import '../../domain/warp_control_grid.dart';
 import '../../domain/warp_curve_grid.dart';
 import '../../domain/warp_session_state.dart';
 import '../widgets/dialog_title_bar.dart' show projectorLabel;
+import 'app_settings_provider.dart';
 import 'event_log_provider.dart';
 import 'warp_edit_session_provider.dart';
 import 'warp_window_close_guard_provider.dart';
@@ -46,7 +47,12 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
     _seenSessionGrid = _editableGrid(session);
     _seenSessionCurves = session.curves;
     final grid = _curveGridOf(session);
-    return FreeGridEditState(curveBase: grid, curveCurrent: grid);
+    // The live preview switch is the operator's, remembered from last time.
+    return FreeGridEditState(
+      curveBase: grid,
+      curveCurrent: grid,
+      livePreview: ref.read(appSettingsProvider).freeGridLivePreview,
+    );
   }
 
   WarpEditSession get _session =>
@@ -104,9 +110,10 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
     state = state.copyWith(puttingBack: on);
   }
 
-  /// "Live preview while dragging" on or off.
+  /// "Live preview while dragging" on or off; remembered for the next time.
   void setLivePreview(bool on) {
     if (state.livePreview != on) state = state.copyWith(livePreview: on);
+    ref.read(appSettingsProvider.notifier).setFreeGridLivePreview(on);
   }
 
   /// Whether the grid can be edited now: a memory is shown and no read or

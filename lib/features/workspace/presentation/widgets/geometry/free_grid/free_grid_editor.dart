@@ -9,6 +9,7 @@ import '../../../../domain/projector_node.dart';
 import '../../../../domain/warp_codec.dart';
 import '../../../../domain/warp_curve_grid.dart';
 import '../../../../domain/warp_session_state.dart';
+import '../../../providers/app_settings_provider.dart';
 import '../../../providers/free_grid_edit_provider.dart';
 import '../../../providers/warp_edit_session_provider.dart';
 import '../../dialog_title_bar.dart';
@@ -49,7 +50,9 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   late final WarpEditSession _session;
   late final FreeGridProjectorSync _sync;
 
-  FreeGridProjectorSettings _settings = const FreeGridProjectorSettings();
+  // The cursor and the overlay colour start as the operator left them; the
+  // grid overlay itself starts off (see [AppSettings.freeGridOverlayRgb]).
+  late FreeGridProjectorSettings _settings;
 
   String get _id => widget.node.id;
 
@@ -67,6 +70,16 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   void initState() {
     super.initState();
     _container = ProviderScope.containerOf(context, listen: false);
+    final prefs = ref.read(appSettingsProvider);
+    _settings = FreeGridProjectorSettings(
+      cursorOn: prefs.freeGridCursorOn,
+      // A colour the picker does not offer (a hand-edited file) is Green.
+      overlayRgb:
+          freeGridOverlayColors.any((c) => c.rgb == prefs.freeGridOverlayRgb)
+          ? prefs.freeGridOverlayRgb
+          : AppSettings.defaultFreeGridOverlayRgb,
+      livePreview: prefs.freeGridLivePreview,
+    );
     _subscription = _container.listen(warpEditSessionProvider(_id), (_, _) {});
     _session = _container.read(warpEditSessionProvider(_id).notifier);
     _sync = FreeGridProjectorSync(
@@ -162,12 +175,14 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   Future<void> _setOverlayColor(int rgb) async {
     if (_locked) return;
     setState(() => _settings = _settings.copyWith(overlayRgb: rgb));
+    ref.read(appSettingsProvider.notifier).setFreeGridOverlayRgb(rgb);
     if (_settings.gridOverlayOn) await _sendOverlay(on: true, rgb: rgb);
   }
 
   void _setCursor(bool on) {
     if (_locked) return;
     setState(() => _settings = _settings.copyWith(cursorOn: on));
+    ref.read(appSettingsProvider.notifier).setFreeGridCursorOn(on);
     _sync.setCursorOn(on);
   }
 

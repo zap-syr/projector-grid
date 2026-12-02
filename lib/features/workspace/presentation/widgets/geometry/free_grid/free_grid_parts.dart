@@ -320,6 +320,3 @@ const freeGridOverlayColors = [
   FreeGridOverlayColor('Cyan', 0x00FFFF),
   FreeGridOverlayColor('Magenta', 0xFF00FF),
 ];
-
-/// The colour a session starts with: Green.
-const int freeGridDefaultOverlayRgb = 0x00FF00;
