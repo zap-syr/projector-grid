@@ -1054,7 +1054,9 @@ void main() {
       );
       expect(find.textContaining('step'), findsOneWidget);
       expect(find.text('3 x 3 points'), findsNothing);
-      expect(find.text('Storing'), findsWidgets);
+      // A Reset: the pill and the button say so, not "Storing" (UI-R-39).
+      expect(find.text('Resetting'), findsWidgets);
+      expect(find.text('Storing'), findsNothing);
       expect(
         find.text('PC-1 has a backup on this computer. Polling is paused.'),
         findsOneWidget,
