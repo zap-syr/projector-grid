@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../../core/services/app_log_file.dart';
 import '../../../../core/services/panasonic_protocol_service.dart';
 import '../../../../core/services/warp_backup_store.dart';
 import '../../../../core/services/warp_transfer.dart';
@@ -123,6 +124,10 @@ class WarpEditSession extends _$WarpEditSession
   // frame that went out), and how many points the frame has.
   bool _marksOn = false;
   int _marksCount = 0;
+
+  // The projector answered a marks frame with a non-zero status: no more
+  // marks frames this session (see [_noteMarksStatus]).
+  bool _marksUnsupported = false;
   ({int columns, int rows, int rgb}) _overlayArgs = (
     columns: 3,
     rows: 3,
@@ -1262,7 +1267,7 @@ class WarpEditSession extends _$WarpEditSession
     required int x,
     required int y,
     int kind = 0,
-  }) => _overlay((link) async {
+  }) => _overlay('the cursor', (link) async {
     // Marked before the send: a command that failed half way may have shown
     // it. It is cleared when an off went out.
     if (on) _cursorOn = true;
@@ -1276,7 +1281,7 @@ class WarpEditSession extends _$WarpEditSession
     required int columns,
     required int rows,
     required int rgb,
-  }) => _overlay((link) async {
+  }) => _overlay('the grid overlay', (link) async {
     if (on) {
       _overlayOn = true;
       _overlayArgs = (columns: columns, rows: rows, rgb: rgb);
@@ -1291,23 +1296,32 @@ class WarpEditSession extends _$WarpEditSession
     if (!on) _overlayOn = false;
   });
 
-  /// Highlights the control points whose mark is 1.
-  Future<void> markPoints(List<int> marks) => _overlay((link) async {
-    _trackMarks(marks);
-    await sendWarpPointMarks(link, marks);
-    if (!marks.any((m) => m != 0)) _marksOn = false;
-  });
+  /// Highlights the control points whose mark is 1. Best effort: a projector
+  /// that rejects the frame loses the marks for the rest of the session (see
+  /// [_marksUnsupported]), the cursor goes on.
+  Future<void> markPoints(List<int> marks) =>
+      _overlay('the point marks', (link) async {
+        if (_marksUnsupported) return;
+        _trackMarks(marks);
+        _noteMarksStatus(await sendWarpPointMarks(link, marks), marks);
+      });
 
   /// The cursor on the point at ([x], [y]) and the marks of the selection.
   Future<void> sendSelection({
     required int x,
     required int y,
     required List<int> marks,
-  }) => _overlay((link) async {
+  }) => _overlay('the cursor and the point marks', (link) async {
     _cursorOn = true;
+    if (_marksUnsupported) {
+      await sendWarpCursor(link, on: true, x: x, y: y);
+      return;
+    }
     _trackMarks(marks);
-    await sendWarpSelection(link, x: x, y: y, marks: marks);
-    if (!marks.any((m) => m != 0)) _marksOn = false;
+    _noteMarksStatus(
+      await sendWarpSelection(link, x: x, y: y, marks: marks),
+      marks,
+    );
   });
 
   /// Marked before the send, like the cursor: a frame that failed half way
@@ -1317,12 +1331,33 @@ class WarpEditSession extends _$WarpEditSession
     if (marks.any((m) => m != 0)) _marksOn = true;
   }
 
+  /// The marks are cosmetic, so a non-zero status of the ack is not an error
+  /// the operator sees: a PT-RQ25KE answers the frame VSS sends with 0x1.
+  /// The first one is noted in the app log and no more marks frames are sent.
+  /// A rejected frame showed nothing, so nothing is left to take off.
+  void _noteMarksStatus(int status, List<int> marks) {
+    if (status != 0) {
+      _marksUnsupported = true;
+      _marksOn = false;
+      AppLog.info(
+        'Free grid point marks rejected by ${_nodeOrNull?.ipAddress}, status '
+        '0x${status.toRadixString(16)}: no more marks are sent this session',
+      );
+      return;
+    }
+    if (!marks.any((m) => m != 0)) _marksOn = false;
+  }
+
   /// One overlay command at a time and in call order, each under the claim.
   /// Dropped while a read or a write runs. A projector that stays busy for a
-  /// second is an error, as for the preview.
-  Future<void> _overlay(Future<void> Function(WarpLink link) send) {
+  /// second is an error, as for the preview. [what] names what the command
+  /// shows, for the sentence of a failure.
+  Future<void> _overlay(
+    String what,
+    Future<void> Function(WarpLink link) send,
+  ) {
     if (!_liveAllowed) return Future<void>.value();
-    return _enqueueOverlay(() => _overlayOnce(send));
+    return _enqueueOverlay(() => _overlayOnce(what, send));
   }
 
   /// Puts [job] after the overlay commands before it. A job never throws
@@ -1334,7 +1369,10 @@ class WarpEditSession extends _$WarpEditSession
     return run;
   }
 
-  Future<void> _overlayOnce(Future<void> Function(WarpLink link) send) async {
+  Future<void> _overlayOnce(
+    String what,
+    Future<void> Function(WarpLink link) send,
+  ) async {
     if (!ref.mounted || !_liveAllowed) return;
     final link = _linkFor(_node);
     if (!await _claim(_overlayClaimTimeout)) {
@@ -1355,7 +1393,17 @@ class WarpEditSession extends _$WarpEditSession
     } finally {
       _release();
     }
-    _setPreviewError(error);
+    if (error == null) {
+      _setPreviewError(null);
+      return;
+    }
+    // The footer gets a sentence, the protocol reason is its tooltip and the
+    // event log row.
+    _setPreviewError(
+      'The projector did not take $what. Try again.',
+      detail: error,
+    );
+    _logProblem('Free grid could not show $what: $error');
   }
 
   /// Takes the grid overlay and the cursor off the projector, whatever the
@@ -1397,8 +1445,11 @@ class WarpEditSession extends _$WarpEditSession
             );
             _overlayOn = false;
           }
-          if (marks && _marksCount > 0) {
-            await sendWarpPointMarks(link, List<int>.filled(_marksCount, 0));
+          if (marks && _marksCount > 0 && !_marksUnsupported) {
+            _noteMarksStatus(
+              await sendWarpPointMarks(link, List<int>.filled(_marksCount, 0)),
+              List<int>.filled(_marksCount, 0),
+            );
           }
           if (marks) _marksOn = false;
           ok = true;
@@ -1426,6 +1477,7 @@ class WarpEditSession extends _$WarpEditSession
             : cursor
             ? 'The cursor could not be turned off. Try again.'
             : 'The point marks could not be taken off. Try again.',
+        detail: reason,
       );
       _logProblem(
         '${overlay

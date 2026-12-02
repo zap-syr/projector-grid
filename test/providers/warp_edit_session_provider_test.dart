@@ -1288,6 +1288,98 @@ void main() {
       await c.read(warpWindowCloseGuardProvider).settle();
       expect(projector().marks!.every((m) => m == 0), isTrue);
     });
+
+    group('a projector that answers them with a non-zero status', () {
+      bool isMarks(Uint8List f) => _isWrite(f) && f[6] == 0x90;
+      bool isCursor(Uint8List f) => f.length >= 4 && f[2] == 0xAC;
+
+      test('is no error and no log row, and gets no more marks', () async {
+        final c = await opened();
+        final s = session(c);
+        projector().rejectFrame(projector().frames.length, 1);
+        await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        expect(stateOf(c).previewError, isNull);
+        expect(stateOf(c).previewErrorDetail, isNull);
+        expect(logRows(c), isEmpty);
+        expect(s.overlayMayBeOn(), isFalse, reason: 'it showed nothing');
+        expect(s.needsCloseSettle(), isFalse);
+        expect(frames().where(isMarks), hasLength(1));
+
+        await s.markPoints([0, 1, 0, 0, 0, 0, 0, 0, 0]);
+        await s.markPoints(List<int>.filled(9, 0));
+        expect(frames().where(isMarks), hasLength(1), reason: 'not resent');
+        expect(stateOf(c).previewError, isNull);
+      });
+
+      test('still get the cursor, from the first selection on', () async {
+        final c = await opened();
+        final s = session(c);
+        // The cursor frame goes first, the marks frame is the next one.
+        projector().rejectFrame(projector().frames.length + 1, 1);
+        await s.sendSelection(x: 1, y: 2, marks: [1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        expect(stateOf(c).previewError, isNull);
+        expect(logRows(c), isEmpty);
+        expect(frames().where(isCursor), hasLength(1));
+        expect(frames().where(isMarks), hasLength(1));
+        // The cursor is what stays on.
+        expect(s.overlayMayBeOn(), isTrue);
+
+        await s.sendSelection(x: 2, y: 2, marks: [0, 1, 0, 0, 0, 0, 0, 0, 0]);
+        expect(frames().where(isCursor), hasLength(2));
+        expect(frames().where(isMarks), hasLength(1));
+        expect(stateOf(c).previewError, isNull);
+      });
+
+      test('are not sent by the switch off either', () async {
+        final c = await opened();
+        final s = session(c);
+        projector().rejectFrame(projector().frames.length, 1);
+        await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        expect(
+          await s.switchOffOverlay(
+            overlay: false,
+            cursor: false,
+            columns: 3,
+            rows: 3,
+            rgb: 0,
+            marks: true,
+          ),
+          isTrue,
+        );
+        expect(frames().where(isMarks), hasLength(1));
+        expect(stateOf(c).previewError, isNull);
+        expect(logRows(c), isEmpty);
+      });
+
+      test('a rejected all-zero frame is no error either', () async {
+        final c = await opened();
+        final s = session(c);
+        await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        projector().rejectFrame(projector().frames.length, 1);
+        expect(await s.switchOffTracked(), isTrue);
+        expect(s.overlayMayBeOn(), isFalse);
+        expect(stateOf(c).previewError, isNull);
+        expect(logRows(c), isEmpty);
+      });
+
+      test('does not relax a table write: status 1 still fails it', () async {
+        final c = await opened();
+        projector().rejectFrame(projector().frames.length, 1);
+        expect(await session(c).resendStored(), isFalse);
+        expect(stateOf(c).previewErrorDetail, contains('status 0x1'));
+      });
+
+      test('a failure of the transport is still an error', () async {
+        final c = await opened();
+        fake.workerFailsBinaryCalls = 1;
+        await session(c).markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        expect(
+          stateOf(c).previewError,
+          'The projector did not take the point marks. Try again.',
+        );
+        expect(stateOf(c).previewErrorDetail, contains('worker'));
+      });
+    });
   });
 
   group('resendStored failures (QA-020)', () {
@@ -1444,13 +1536,39 @@ void main() {
       expect(stateOf(c).previewError, isNull);
     });
 
+    test('a failure is a sentence, the raw reason is the detail and a '
+        'log row', () async {
+      final c = await opened();
+      projector().failFrame(projector().frames.length, 0x8C);
+      await session(c).showCursor(on: true, x: 1, y: 2);
+      expect(
+        stateOf(c).previewError,
+        'The projector did not take the cursor. Try again.',
+      );
+      expect(stateOf(c).previewErrorDetail, contains('8c'));
+      expect(logRows(c).single.severity, LogSeverity.error);
+      expect(logRows(c).single.message, contains('the cursor'));
+      expect(logRows(c).single.message, contains('8c'));
+
+      projector().failFrame(projector().frames.length, 0x8C);
+      await session(c).showGridOverlay(on: true, columns: 3, rows: 3, rgb: 7);
+      expect(
+        stateOf(c).previewError,
+        'The projector did not take the grid overlay. Try again.',
+      );
+      // A command that went out clears the sentence and its detail.
+      await session(c).showCursor(on: true, x: 1, y: 2);
+      expect(stateOf(c).previewError, isNull);
+      expect(stateOf(c).previewErrorDetail, isNull);
+    });
+
     test(
       'a command that dies in the worker does not stop the next one',
       () async {
         final c = await opened();
         fake.workerFailsBinaryCalls = 1;
         await session(c).showGridOverlay(on: true, columns: 3, rows: 3, rgb: 7);
-        expect(stateOf(c).previewError, contains('worker'));
+        expect(stateOf(c).previewErrorDetail, contains('worker'));
         final mark = fake.sentBinary.length;
         await session(c).showGridOverlay(on: true, columns: 3, rows: 3, rgb: 8);
         expect(fake.sentBinary.length - mark, 1);
