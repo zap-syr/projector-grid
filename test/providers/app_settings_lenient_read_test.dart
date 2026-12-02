@@ -72,6 +72,12 @@ const _secret = {
   'lastProjectorPassword',
 };
 
+/// The switch that goes off with the PIN hash it needs.
+const _switchOfPin = {
+  'webViewerPinHash': 'webEnabled',
+  'webOperatorPinHash': 'webAllowControl',
+};
+
 /// Wrong values per top-level key.
 const Map<String, List<Object?>> _bad = {
   'pollingIntervalSeconds': _int,
@@ -171,10 +177,12 @@ void main() {
           equals(defaults[key]),
           reason: '$key = ${jsonEncode(wrong)}',
         );
+        // A damaged PIN hash takes its switch off (see the Web Access group).
+        final switchOff = _switchOfPin[key];
         for (final other in baseline.keys.where((k) => k != key)) {
           expect(
             loaded[other],
-            equals(baseline[other]),
+            other == switchOff ? isFalse : equals(baseline[other]),
             reason: '$other changed with $key = ${jsonEncode(wrong)}',
           );
         }
@@ -303,10 +311,10 @@ void main() {
     for (final key in _secret) {
       warnings.clear();
       load({..._good, key: 12345678});
-      expect(warnings, hasLength(1), reason: key);
-      expect(warnings.single, contains('"$key"'));
-      expect(warnings.single, contains('a whole number'));
-      expect(warnings.single, isNot(contains('12345678')));
+      final lines = warnings.where((w) => w.contains('"$key"')).toList();
+      expect(lines, hasLength(1), reason: key);
+      expect(lines.single, contains('a whole number'));
+      expect(warnings.join('\n'), isNot(contains('12345678')));
     }
     // Nor the good secrets next to it.
     warnings.clear();
@@ -315,6 +323,90 @@ void main() {
     expect(all, isNot(contains('bogus-theme')));
     expect(all, isNot(contains('secret-hash')));
     expect(all, isNot(contains('panasonic')));
+  });
+
+  group('Web Access with a damaged PIN key (QA-036)', () {
+    test('a viewer PIN hash of the wrong type turns Web Access off', () {
+      for (final wrong in <Object?>[12345, true, [], {}]) {
+        warnings.clear();
+        final loaded = load({
+          'webEnabled': true,
+          'webPort': 9090,
+          'webViewerPinHash': wrong,
+        });
+        expect(loaded['webViewerPinHash'], isNull);
+        expect(loaded['webEnabled'], isFalse, reason: jsonEncode(wrong));
+        expect(loaded['webPort'], 9090, reason: 'the rest of it stays');
+        expect(
+          warnings.where((w) => w.contains('Web Access turned off')),
+          hasLength(1),
+        );
+        expect(quarantined(), isEmpty);
+      }
+    });
+
+    test('and a file that was saved that way stays off', () {
+      settingsFile().writeAsStringSync(
+        jsonEncode({'webEnabled': true, 'webViewerPinHash': 12345}),
+      );
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      expect(c.read(appSettingsProvider).webEnabled, isFalse);
+      c.read(appSettingsProvider.notifier).setWebPort(9100);
+      final saved = jsonDecode(settingsFile().readAsStringSync()) as Map;
+      expect(saved['webEnabled'], false);
+      expect(saved['webViewerPinHash'], isNull);
+    });
+
+    test('a viewer PIN that is not there turns it off the same way', () {
+      final loaded = load({'webEnabled': true});
+      expect(loaded['webEnabled'], isFalse);
+      expect(
+        warnings.where((w) => w.contains('Web Access turned off')),
+        hasLength(1),
+      );
+    });
+
+    test('a viewer PIN that is there keeps it on, and off needs no line', () {
+      expect(
+        load({'webEnabled': true, 'webViewerPinHash': 'v1:abc'})['webEnabled'],
+        isTrue,
+      );
+      expect(warnings, isEmpty);
+      expect(
+        load({'webEnabled': false, 'webViewerPinHash': 5})['webEnabled'],
+        isFalse,
+      );
+      expect(warnings.where((w) => w.contains('turned off')), isEmpty);
+    });
+
+    test('an operator PIN hash of the wrong type turns Allow control off, '
+        'Web Access stays', () {
+      final loaded = load({
+        'webEnabled': true,
+        'webViewerPinHash': 'v1:abc',
+        'webAllowControl': true,
+        'webOperatorPinHash': 99,
+      });
+      expect(loaded['webEnabled'], isTrue);
+      expect(loaded['webAllowControl'], isFalse);
+      expect(loaded['webOperatorPinHash'], isNull);
+      expect(
+        warnings.where((w) => w.contains('Allow control turned off')),
+        hasLength(1),
+      );
+    });
+
+    test('the lines never hold a hash', () {
+      load({
+        'webEnabled': true,
+        'webViewerPinHash': 7,
+        'webAllowControl': true,
+        'webOperatorPinHash': 'ok-operator-hash',
+      });
+      final all = warnings.join('\n');
+      expect(all, isNot(contains('ok-operator-hash')));
+    });
   });
 
   test('a file that is not valid JSON is still moved aside', () {

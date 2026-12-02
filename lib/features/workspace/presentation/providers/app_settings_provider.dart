@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../../core/services/app_config_dir.dart';
+import '../../../../core/services/app_log_file.dart';
 import '../../../../core/services/atomic_file.dart';
 import '../../../../core/services/lenient_json.dart';
 import '../../domain/alert_rule.dart';
@@ -253,6 +254,26 @@ class AppSettings {
   factory AppSettings.fromJson(Map<String, dynamic> json) {
     final j = LenientJson(json, 'App settings');
     final alerts = j.readObject('alerts');
+    // Web Access is never on without the PINs it asks for (Preferences does
+    // not allow it, and the server reads the viewer hash as set). A hash that
+    // was reset because its key was damaged must not leave it on.
+    final viewerHash = j.readStringOrNull('webViewerPinHash');
+    final operatorHash = j.readStringOrNull('webOperatorPinHash');
+    var webEnabled = j.readBool('webEnabled', false);
+    if (webEnabled && viewerHash == null) {
+      webEnabled = false;
+      AppLog.warn(
+        'App settings: Web Access turned off, its viewer PIN is not usable',
+      );
+    }
+    var webAllowControl = j.readBool('webAllowControl', false);
+    if (webAllowControl && operatorHash == null) {
+      webAllowControl = false;
+      AppLog.warn(
+        'App settings: Allow control turned off, its operator PIN is not '
+        'usable',
+      );
+    }
     return AppSettings(
       pollingIntervalSeconds: j
           .readInt('pollingIntervalSeconds', defaultPollingIntervalSeconds)
@@ -266,12 +287,12 @@ class AppSettings {
       showLogs: j.readBool('showLogs', false),
       isMonitoringView: j.readBool('isMonitoringView', false),
       eventLogHeight: j.readDouble('eventLogHeight', defaultEventLogHeight),
-      webEnabled: j.readBool('webEnabled', false),
+      webEnabled: webEnabled,
       webPort: j.readInt('webPort', defaultWebPort),
       webUrlIp: j.readString('webUrlIp', ''),
-      webViewerPinHash: j.readStringOrNull('webViewerPinHash'),
-      webAllowControl: j.readBool('webAllowControl', false),
-      webOperatorPinHash: j.readStringOrNull('webOperatorPinHash'),
+      webViewerPinHash: viewerHash,
+      webAllowControl: webAllowControl,
+      webOperatorPinHash: operatorHash,
       monitoringFitToWidth: j.readBool('monitoringFitToWidth', true),
       monitoringDensity: j.readEnum(
         MonitoringDensity.values,
