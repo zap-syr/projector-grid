@@ -30,6 +30,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/geometry/
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_painter.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/sleek_stepper_input.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/fake_protocol_service.dart';
@@ -738,13 +739,89 @@ void main() {
     notifier().undo();
     expect(editState().current!.columns, 33);
 
-    // At 3 x 3, 1/2 has nowhere to go.
+    // At 2 x 2, 1/2 has nowhere to go.
     for (var i = 0; i < 6; i++) {
       notifier().halveSize();
     }
     await tester.pump();
-    expect(editState().current!.columns, 3);
+    expect(editState().current!.columns, 2);
+    expect(editState().current!.rows, 2);
     expect(sizeButton(tester, 'free-grid-half').onPressed, isNull);
+    expect(sizeButton(tester, 'free-grid-double').onPressed, isNotNull);
+    expect(find.text('2 x 2 points'), findsOneWidget);
+  });
+
+  dialogTest('a memory stored as 2 x 2 loads and edits as four points', (
+    tester,
+  ) async {
+    final corners = WarpControlGrid(
+      columns: 2,
+      rows: 2,
+      panelWidth: _caps.panelWidth,
+      panelHeight: _caps.panelHeight,
+      points: Float64List.fromList([
+        30,
+        20,
+        _caps.panelWidth - 40.0,
+        0,
+        0,
+        _caps.panelHeight + 10.0,
+        _caps.panelWidth.toDouble(),
+        _caps.panelHeight - 30.0,
+      ]),
+    );
+    await open(
+      tester,
+      stored: tableFromControlGrid(corners, _caps.geometry),
+      counts: '2:2',
+    );
+    final grid = painter(tester).grid!;
+    expect((grid.columns, grid.rows), (2, 2));
+    expect(find.text('2 x 2 points'), findsOneWidget);
+    expect(sizeButton(tester, 'free-grid-half').onPressed, isNull);
+    expect(sizeButton(tester, 'free-grid-double').onPressed, isNotNull);
+    for (final k in ['free-grid-columns', 'free-grid-rows']) {
+      expect(tester.widget<SleekStepperInput>(find.byKey(ValueKey(k))).min, 2);
+    }
+    // The four points are where the table puts them.
+    for (var i = 0; i < 4; i++) {
+      expect(grid.xAt(i), closeTo(corners.xAt(i), 0.1), reason: 'x$i');
+      expect(grid.yAt(i), closeTo(corners.yAt(i), 0.1), reason: 'y$i');
+    }
+
+    // A click selects a corner, Tab walks the four and wraps.
+    await clickPoint(tester, 3);
+    expect(editState().selection.points, {3});
+    await key(tester, LogicalKeyboardKey.tab);
+    expect(editState().selection.points, {0}, reason: 'wraps to the first');
+    await key(tester, LogicalKeyboardKey.tab);
+    expect(editState().selection.points, {1});
+
+    // Bezier on the corner's two edges, then a mirror and a 2x.
+    await key(tester, LogicalKeyboardKey.keyB);
+    expect(editState().curves!.curvedCount, 2);
+    expect(painter(tester).handles, isNotEmpty);
+    await tapKey(tester, 'free-grid-double');
+    final big = editState().current!;
+    expect((big.columns, big.rows), (3, 3));
+    await tapKey(tester, 'free-grid-half');
+    expect((editState().current!.columns, editState().current!.rows), (2, 2));
+  });
+
+  dialogTest('1/2 from 3 x 3 gives 2 x 2 and Store writes GGNS1 2:2', (
+    tester,
+  ) async {
+    await open(tester);
+    await tapKey(tester, 'free-grid-half');
+    expect((editState().current!.columns, editState().current!.rows), (2, 2));
+    expect(sizeButton(tester, 'free-grid-half').onPressed, isNull);
+    await tester.tap(find.byKey(const ValueKey('free-grid-store')));
+    await settle(tester);
+    expect(fake.warpFor(_ip).gridCounts[1], '2:2');
+    expect(container.read(warpEditSessionProvider(_id)).gridCounts, (
+      columns: 2,
+      rows: 2,
+    ));
   });
 
   dialogTest('resize makes every edge straight', (tester) async {

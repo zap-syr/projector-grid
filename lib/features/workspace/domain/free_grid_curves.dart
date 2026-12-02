@@ -1,3 +1,4 @@
+import 'free_grid_size.dart';
 import 'warp_codec.dart';
 import 'warp_control_grid.dart';
 import 'warp_curve_grid.dart';
@@ -130,9 +131,9 @@ class FreeGridCurves {
     if (stored is! String ||
         columns is! int ||
         rows is! int ||
-        columns < 3 ||
+        columns < freeGridMinPoints ||
         columns > warpGridMaxColumns ||
-        rows < 3 ||
+        rows < freeGridMinPoints ||
         rows > warpGridMaxRows) {
       throw FormatException('$key has a bad time or grid size');
     }

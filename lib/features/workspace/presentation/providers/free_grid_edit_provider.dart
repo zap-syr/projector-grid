@@ -407,7 +407,7 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
     resize(columns: size.columns, rows: size.rows);
   }
 
-  /// 1/2: half the cells, rounded up, never below two.
+  /// 1/2: half the cells, rounded up, never below one cell.
   void halveSize() {
     final grid = state.current;
     if (grid == null) return;

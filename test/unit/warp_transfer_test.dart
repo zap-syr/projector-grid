@@ -313,6 +313,14 @@ void main() {
       expect(r.gridCountsDefaulted, isTrue);
     });
 
+    test('a GGNS1 of 2 x 2 (as VSS stores it) loads as 2 x 2', () async {
+      final link = MemoryWarpLink();
+      link.projector.gridCounts[1] = '2:2';
+      final r = await reloadWarpMemory(link, WarpSlot.pc1, _caps4k);
+      expect(r.gridCounts, (columns: 2, rows: 2));
+      expect(r.gridCountsDefaulted, isFalse);
+    });
+
     test('ER401 on GDTS1 means no stored time', () async {
       final link = MemoryWarpLink();
       final r = await reloadWarpMemory(link, WarpSlot.pc1, _caps4k);
@@ -392,6 +400,22 @@ void main() {
         expect(result.metadataError, isNull);
       });
     }
+
+    test('a 2 x 2 grid stores GGNS1=n:2:2', () async {
+      final link = MemoryWarpLink();
+      final result = await storeWarpMemory(
+        link,
+        slot: WarpSlot.pc2,
+        caps: _caps4k,
+        full: _identity(_caps4k),
+        gridColumns: 2,
+        gridRows: 2,
+        now: DateTime.utc(2026, 11, 28, 9, 30, 5),
+      );
+      expect(_describe(link).last, 'VXX:GGNS1=2:2:2');
+      expect(result.gridCountsSaved, isTrue);
+      expect(link.projector.gridCounts[2], '2:2');
+    });
 
     test('type codes follow the memory', () async {
       for (final (slot, fpga, full) in [

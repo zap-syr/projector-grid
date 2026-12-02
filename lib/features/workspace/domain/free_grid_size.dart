@@ -2,28 +2,28 @@ import 'warp_control_grid.dart';
 import 'warp_curve_grid.dart';
 import 'warp_table.dart';
 
-/// The fewest points per axis the editor offers: two cells.
-const int freeGridMinPoints = 3;
+/// The fewest points per axis the editor offers: the corners, one cell.
+const int freeGridMinPoints = 2;
 
-/// The H stepper's range: 3 to 33 points.
+/// The H stepper's range: 2 to 33 points.
 int clampFreeGridColumns(int columns) =>
     columns.clamp(freeGridMinPoints, warpGridMaxColumns);
 
-/// The V stepper's range: 3 to 21 points.
+/// The V stepper's range: 2 to 21 points.
 int clampFreeGridRows(int rows) =>
     rows.clamp(freeGridMinPoints, warpGridMaxRows);
 
-/// 2x on one axis: twice the cells, so 2n - 1 points (3, 5, 9, 17, 33), held
-/// at [max].
+/// 2x on one axis: twice the cells, so 2n - 1 points (2, 3, 5, 9, 17, 33),
+/// held at [max].
 int doubleFreeGridPoints(int points, {required int max}) =>
     (2 * points - 1).clamp(freeGridMinPoints, max);
 
-/// 1/2 on one axis: half the cells, rounded up, never fewer than two cells
-/// (33 to 17, 21 to 11, 11 to 6, 6 to 4, 4 to 3).
+/// 1/2 on one axis: half the cells, rounded up, never fewer than one cell
+/// (33 to 17, 21 to 11, 11 to 6, 6 to 4, 4 to 3, 3 to 2, 2 stays).
 int halveFreeGridPoints(int points) {
   // ceil((points - 1) / 2) cells.
   final cells = points ~/ 2;
-  return (cells < 2 ? 2 : cells) + 1;
+  return (cells < 1 ? 1 : cells) + 1;
 }
 
 /// The size after 2x: both axes double, each stops at its own limit.
