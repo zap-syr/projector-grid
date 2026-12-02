@@ -160,6 +160,14 @@ class FreeGridEdit extends _$FreeGridEdit implements WarpCloseParticipant {
     state = state.copyWith(selection: next, rubberCount: null);
   }
 
+  /// Ctrl+A (Cmd+A): every point is selected, in one selection change.
+  void selectAll() {
+    final grid = state.current;
+    if (grid == null || !_canEdit || state.dragging) return;
+    final next = freeGridSelectAll(grid.columns * grid.rows);
+    if (next != state.selection) state = state.copyWith(selection: next);
+  }
+
   /// The rubber band that runs holds [count] points; null when it ended.
   void setRubberCount(int? count) {
     if (state.rubberCount == count) return;

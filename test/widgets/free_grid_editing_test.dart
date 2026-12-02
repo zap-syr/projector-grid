@@ -20,6 +20,7 @@ import 'package:projector_grid/features/workspace/domain/warp_table.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/free_grid_edit_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/warp_backup_store_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/warp_edit_session_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/warp_window_close_guard_provider.dart';
@@ -73,6 +74,11 @@ class _MemoryBackups extends WarpBackupStore {
 /// What the workspace behind the dialog does with Ctrl+Z.
 class _WorkspaceUndo extends Intent {
   const _WorkspaceUndo();
+}
+
+/// And its Ctrl+A (Cmd+A on a Mac), which selects every card.
+class _WorkspaceSelectAll extends Intent {
+  const _WorkspaceSelectAll();
 }
 
 /// A 3 x 3 grid table: the centre point [dx] px right of its place.
@@ -166,12 +172,22 @@ void main() {
             shortcuts: const {
               SingleActivator(LogicalKeyboardKey.keyZ, control: true):
                   _WorkspaceUndo(),
+              SingleActivator(LogicalKeyboardKey.keyA, control: true):
+                  _WorkspaceSelectAll(),
+              SingleActivator(LogicalKeyboardKey.keyA, meta: true):
+                  _WorkspaceSelectAll(),
             },
             child: Actions(
               actions: {
                 _WorkspaceUndo: CallbackAction<_WorkspaceUndo>(
                   onInvoke: (_) {
                     workspaceUndos++;
+                    return null;
+                  },
+                ),
+                _WorkspaceSelectAll: CallbackAction<_WorkspaceSelectAll>(
+                  onInvoke: (_) {
+                    container.read(workspaceProvider.notifier).selectAll();
                     return null;
                   },
                 ),
@@ -413,6 +429,77 @@ void main() {
     await clickPoint(tester, 4);
     await click(tester, pointAt(tester, 4) + const Offset(40, 40), shift: true);
     expect(editState().selection.points, {4});
+  });
+
+  dialogTest('Ctrl+A on the canvas selects every point and no card', (
+    tester,
+  ) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    expect(editState().selection.points, {4});
+    final marks = markFrames().length;
+
+    await key(tester, LogicalKeyboardKey.keyA, control: true);
+    expect(editState().selection.points, {for (var i = 0; i < 9; i++) i});
+    expect(find.text('9 selected'), findsOneWidget);
+    // The workspace behind the dialog did not select its cards.
+    expect(container.read(selectionProvider), isEmpty);
+    // The cursor and the marks follow like for any selection.
+    await flush(tester);
+    expect(markFrames().length, greaterThan(marks));
+
+    // One undo step is not taken: a selection is no edit.
+    expect(editState().unstored, isFalse);
+    // Pressed again, nothing changes.
+    await key(tester, LogicalKeyboardKey.keyA, control: true);
+    expect(editState().selection.length, 9);
+    expect(container.read(selectionProvider), isEmpty);
+
+    // Closed, the workspace's own shortcut selects its card again.
+    await key(tester, LogicalKeyboardKey.escape);
+    await key(tester, LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
+    await key(tester, LogicalKeyboardKey.keyA, control: true);
+    expect(container.read(selectionProvider), {_id});
+  });
+
+  dialogTest('Cmd+A on a Mac does the same', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    await open(tester);
+    await clickPoint(tester, 4);
+    // Ctrl+A is not the shortcut there.
+    await key(tester, LogicalKeyboardKey.keyA, control: true);
+    expect(editState().selection.points, {4});
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await tester.pump();
+    expect(editState().selection.length, 9);
+    expect(container.read(selectionProvider), isEmpty);
+  });
+
+  dialogTest('Ctrl+A in a Position field selects its text, not the points', (
+    tester,
+  ) async {
+    await open(tester);
+    await clickPoint(tester, 4);
+    final input = find.descendant(
+      of: field('position-x'),
+      matching: find.byType(TextField),
+    );
+    await tester.tap(input);
+    await tester.pump();
+    final controller = textFieldOf(tester, 'position-x').controller!;
+    expect(controller.text, isNotEmpty);
+
+    await key(tester, LogicalKeyboardKey.keyA, control: true);
+    expect(editState().selection.points, {4});
+    expect(container.read(selectionProvider), isEmpty);
+    expect(
+      controller.selection,
+      TextSelection(baseOffset: 0, extentOffset: controller.text.length),
+    );
   });
 
   dialogTest('undo keys stay inside the dialog', (tester) async {

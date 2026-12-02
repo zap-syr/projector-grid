@@ -92,6 +92,11 @@ FreeGridSelection freeGridSelectArea(
   );
 }
 
+/// Every one of the [count] points, as after a rubber band over the whole
+/// grid: none is the last clicked, so the cursor goes to the first.
+FreeGridSelection freeGridSelectAll(int count) =>
+    FreeGridSelection(points: {for (var i = 0; i < count; i++) i});
+
 /// [selection] after a Mirror: the points it had, plus the partner of each
 /// across the grid's middle (the points the mirror wrote), so the next nudge
 /// moves both sides. A point on the axis is its own partner and adds nothing.
