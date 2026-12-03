@@ -1293,22 +1293,51 @@ void main() {
     group('a projector that answers them with a non-zero status', () {
       bool isMarks(Uint8List f) => _isWrite(f) && f[6] == 0x90;
       bool isCursor(Uint8List f) => f.length >= 4 && f[2] == 0xAC;
+      bool isGrid(Uint8List f) => f.length >= 4 && f[2] == 0xAB;
+
+      // Rejects the marks frame number [index] and its retry, which follows
+      // the grid frame [WarpEditSession] sends in between.
+      void rejectMarks(int index) {
+        projector().rejectFrame(index, 1);
+        projector().rejectFrame(index + 2, 1);
+      }
+
+      test('a first rejection sends the grid frame as it stands and the '
+          'marks again (PT-RQ25KE after power on)', () async {
+        final c = await opened();
+        final s = session(c);
+        projector().rejectFrame(projector().frames.length, 1);
+        await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        final grid = frames().where(isGrid).single;
+        expect(grid[4], 0, reason: 'the overlay stays off');
+        expect(frames().where(isMarks), hasLength(2));
+        expect(projector().marks![0], isNot(0));
+        expect(s.overlayMayBeOn(), isTrue);
+        expect(logRows(c), isEmpty);
+
+        // Only once a session.
+        projector().rejectFrame(projector().frames.length, 1);
+        await s.markPoints([0, 1, 0, 0, 0, 0, 0, 0, 0]);
+        expect(frames().where(isGrid), hasLength(1));
+        await s.markPoints([0, 0, 1, 0, 0, 0, 0, 0, 0]);
+        expect(frames().where(isMarks), hasLength(3), reason: 'given up');
+      });
 
       test('is no error and no log row, and gets no more marks', () async {
         final c = await opened();
         final s = session(c);
-        projector().rejectFrame(projector().frames.length, 1);
+        rejectMarks(projector().frames.length);
         await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
         expect(stateOf(c).previewError, isNull);
         expect(stateOf(c).previewErrorDetail, isNull);
         expect(logRows(c), isEmpty);
         expect(s.overlayMayBeOn(), isFalse, reason: 'it showed nothing');
         expect(s.needsCloseSettle(), isFalse);
-        expect(frames().where(isMarks), hasLength(1));
+        expect(frames().where(isMarks), hasLength(2));
 
         await s.markPoints([0, 1, 0, 0, 0, 0, 0, 0, 0]);
         await s.markPoints(List<int>.filled(9, 0));
-        expect(frames().where(isMarks), hasLength(1), reason: 'not resent');
+        expect(frames().where(isMarks), hasLength(2), reason: 'not resent');
         expect(stateOf(c).previewError, isNull);
       });
 
@@ -1316,25 +1345,25 @@ void main() {
         final c = await opened();
         final s = session(c);
         // The cursor frame goes first, the marks frame is the next one.
-        projector().rejectFrame(projector().frames.length + 1, 1);
+        rejectMarks(projector().frames.length + 1);
         await s.sendSelection(x: 1, y: 2, marks: [1, 0, 0, 0, 0, 0, 0, 0, 0]);
         expect(stateOf(c).previewError, isNull);
         expect(logRows(c), isEmpty);
         expect(frames().where(isCursor), hasLength(1));
-        expect(frames().where(isMarks), hasLength(1));
+        expect(frames().where(isMarks), hasLength(2));
         // The cursor is what stays on.
         expect(s.overlayMayBeOn(), isTrue);
 
         await s.sendSelection(x: 2, y: 2, marks: [0, 1, 0, 0, 0, 0, 0, 0, 0]);
         expect(frames().where(isCursor), hasLength(2));
-        expect(frames().where(isMarks), hasLength(1));
+        expect(frames().where(isMarks), hasLength(2));
         expect(stateOf(c).previewError, isNull);
       });
 
       test('are not sent by the switch off either', () async {
         final c = await opened();
         final s = session(c);
-        projector().rejectFrame(projector().frames.length, 1);
+        rejectMarks(projector().frames.length);
         await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
         expect(
           await s.switchOffOverlay(
@@ -1347,7 +1376,7 @@ void main() {
           ),
           isTrue,
         );
-        expect(frames().where(isMarks), hasLength(1));
+        expect(frames().where(isMarks), hasLength(2));
         expect(stateOf(c).previewError, isNull);
         expect(logRows(c), isEmpty);
       });
@@ -1369,7 +1398,7 @@ void main() {
           final s = session(c);
           await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
           expect(projector().marks!.any((m) => m != 0), isTrue);
-          projector().rejectFrame(projector().frames.length, 1);
+          rejectMarks(projector().frames.length);
           await s.markPoints([0, 1, 0, 0, 0, 0, 0, 0, 0]);
           // The old marks are still on the picture, and still tracked.
           expect(projector().marks![0], isNot(0));
