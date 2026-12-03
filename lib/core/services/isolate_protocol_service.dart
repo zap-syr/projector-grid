@@ -88,6 +88,8 @@ class IsolateProtocolService extends PanasonicProtocolService {
       // log gets the worker's stack, which the caller's doesn't show.
       case (String error, String stack):
         AppLog.error('Protocol worker', error, stack);
+      case final String text:
+        AppLog.info(text);
       case (int id, bool ok, Object? value):
         final completer = _pending.remove(id);
         if (completer == null) return;
@@ -255,7 +257,13 @@ class IsolateProtocolService extends PanasonicProtocolService {
               ? e
               : e.toString(),
         ));
-        replies.send((e.toString(), stack.toString()));
+        // An `FF xx` frame is the projector's answer, not a fault in the
+        // app: the caller handles it, the app log gets one line, no stack.
+        if (e is WarpProtocolException && e.code != null) {
+          replies.send('Protocol worker: $e');
+        } else {
+          replies.send((e.toString(), stack.toString()));
+        }
       }
     });
   }

@@ -238,6 +238,7 @@ void main() {
         ),
       );
       expect(warpErrorMeaning(0x8B), contains('no data'));
+      expect(warpErrorMeaning(0x84), 'value out of range');
     });
 
     test('an ASCII error reply is an error without a code', () {
