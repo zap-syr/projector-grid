@@ -164,13 +164,10 @@ class WarpEditSession extends _$WarpEditSession
   bool _marksOn = false;
   int _marksCount = 0;
 
-  // The projector answered a marks frame with a non-zero status: no more
-  // marks frames this session (see [_noteMarksStatus]).
+  // The projector still answered a marks frame with a non-zero status after
+  // [_primedMarks] sent the grid frame and the marks again: no more marks
+  // frames this session (see [_noteMarksStatus]).
   bool _marksUnsupported = false;
-
-  // A DISPLAY GRID frame was sent after a rejected marks frame (see
-  // [_primedMarks]); it is tried once a session.
-  bool _marksPrimed = false;
 
   // A non-zero marks frame was accepted and has not been cleared since: some
   // marks are on the picture.
@@ -1382,12 +1379,13 @@ class WarpEditSession extends _$WarpEditSession
 
   /// A PT-RQ25KE rejects marks (status 0x1) until it has had a DISPLAY GRID
   /// frame since it was powered on; an "off" one is enough (measured
-  /// 2026-12-03). On the first rejection the grid frame goes out as it
-  /// stands, so nothing changes on the picture, and the marks are sent once
-  /// more. Returns the status that counts.
+  /// 2026-12-03). On every rejection the grid frame goes out as it stands, so
+  /// nothing changes on the picture, and the marks are sent once more. No
+  /// "primed" flag: a projector power-cycled mid-session forgets the grid
+  /// frame again and needs this again. A rejection of the resend is final
+  /// (see [_noteMarksStatus]). Returns the status that counts.
   Future<int> _primedMarks(WarpLink link, List<int> marks, int status) async {
-    if (status == 0 || _marksPrimed) return status;
-    _marksPrimed = true;
+    if (status == 0) return status;
     final grid = _overlayArgs;
     await sendWarpGridOverlay(
       link,
@@ -1408,8 +1406,8 @@ class WarpEditSession extends _$WarpEditSession
 
   /// The marks are cosmetic, so a non-zero status of the ack is not an error
   /// the operator sees (a projector that still rejects them after
-  /// [_primedMarks] does not show them). The first one is noted in the app log and no more marks frames are sent.
-  /// A frame rejected from the start showed nothing, so nothing is left to
+  /// [_primedMarks] does not show them). The first one is noted in the app
+  /// log and no more marks frames are sent. A frame rejected from the start showed nothing, so nothing is left to
   /// take off. One rejected after an earlier one was accepted leaves those
   /// marks on the picture: they stay tracked, and the all-zero frame is still
   /// sent once when the mode or the dialog is left. Its own rejection ends the
@@ -1534,9 +1532,14 @@ class WarpEditSession extends _$WarpEditSession
           // After a rejection nothing is sent, unless accepted marks are
           // still on the picture.
           if (marks && _marksCount > 0 && (!_marksUnsupported || _marksOn)) {
+            final zeros = List<int>.filled(_marksCount, 0);
             _noteMarksStatus(
-              await sendWarpPointMarks(link, List<int>.filled(_marksCount, 0)),
-              List<int>.filled(_marksCount, 0),
+              await _primedMarks(
+                link,
+                zeros,
+                await sendWarpPointMarks(link, zeros),
+              ),
+              zeros,
             );
           }
           if (marks) _marksOn = false;
