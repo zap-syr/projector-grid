@@ -1407,11 +1407,12 @@ class WarpEditSession extends _$WarpEditSession
   /// The marks are cosmetic, so a non-zero status of the ack is not an error
   /// the operator sees (a projector that still rejects them after
   /// [_primedMarks] does not show them). The first one is noted in the app
-  /// log and no more marks frames are sent. A frame rejected from the start showed nothing, so nothing is left to
-  /// take off. One rejected after an earlier one was accepted leaves those
-  /// marks on the picture: they stay tracked, and the all-zero frame is still
-  /// sent once when the mode or the dialog is left. Its own rejection ends the
-  /// tracking, as its acceptance does.
+  /// log and no more marks frames are sent. A frame rejected from the start
+  /// showed nothing, so nothing is left to take off. One rejected after an
+  /// earlier one was accepted leaves those marks on the picture: they stay
+  /// tracked, and the all-zero frame is still sent once when the mode or the
+  /// dialog is left. Its own rejection ends the tracking, as its acceptance
+  /// does.
   void _noteMarksStatus(int status, List<int> marks) {
     final clearing = !marks.any((m) => m != 0);
     if (status != 0) {
