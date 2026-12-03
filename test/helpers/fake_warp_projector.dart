@@ -37,6 +37,12 @@ class FakeWarpProjector {
   /// Reads reply with a wrong checksum.
   bool corruptReadChecksum = false;
 
+  /// Models the PT-RQ25KE (measured 2026-12-03): after a power cycle it
+  /// answers every marks frame (type 0x90) with WRITE ack status 0x1, any grid
+  /// size, until it has received a DISPLAY GRID frame (0xAB07), even an "off"
+  /// one. After that marks are accepted whether the overlay is on or off.
+  bool marksNeedGrid = false;
+
   /// Replies to answer instead of handling the frame with this index (the
   /// frame is recorded but changes nothing). A null value drops the
   /// connection without a reply.
@@ -48,6 +54,12 @@ class FakeWarpProjector {
   // A write in progress, and where the next read of a type continues.
   ({int type, int method, List<Uint8List> parts})? _pending;
   final Map<int, int> _readOffsets = {};
+
+  // A DISPLAY GRID frame came in since the (simulated) power on.
+  bool _gridFrameSeen = false;
+
+  /// The projector was powered on again: it forgets the DISPLAY GRID frame.
+  void powerCycled() => _gridFrameSeen = false;
 
   static String frameLine(List<int> frame) => '01${warpBytesToHex(frame)}';
 
@@ -99,6 +111,7 @@ class FakeWarpProjector {
         saves.add(frame[3]);
         return frameLine([0x02, 0x00, 0xAA, frame[3], 0x00, 0x03]);
       case 0xAC07 || 0xAB07:
+        if (((frame[2] << 8) | frame[3]) == 0xAB07) _gridFrameSeen = true;
         return frameLine([0x02, 0x00, frame[2], 0x07, 0x00, 0x03]);
       default:
         return '00ERR1';
@@ -127,6 +140,10 @@ class FakeWarpProjector {
         for (final p in _pending!.parts) ...p,
       ]);
       if (type == 0x90) {
+        if (marksNeedGrid && !_gridFrameSeen) {
+          _pending = null;
+          return writeAckLine(status: 1);
+        }
         marks = joined;
       } else {
         blocks[_memoryKey(type)] = joined;

@@ -1293,22 +1293,59 @@ void main() {
     group('a projector that answers them with a non-zero status', () {
       bool isMarks(Uint8List f) => _isWrite(f) && f[6] == 0x90;
       bool isCursor(Uint8List f) => f.length >= 4 && f[2] == 0xAC;
+      bool isGrid(Uint8List f) => f.length >= 4 && f[2] == 0xAB;
+
+      // Rejects the marks frame number [index] and its retry, which follows
+      // the grid frame [WarpEditSession] sends in between.
+      void rejectMarks(int index) {
+        projector().rejectFrame(index, 1);
+        projector().rejectFrame(index + 2, 1);
+      }
+
+      test('a first rejection sends the grid frame as it stands and the '
+          'marks again (PT-RQ25KE after power on)', () async {
+        final c = await opened();
+        final s = session(c);
+        projector().rejectFrame(projector().frames.length, 1);
+        await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        final grid = frames().where(isGrid).single;
+        expect(grid[4], 0, reason: 'the overlay stays off');
+        expect(frames().where(isMarks), hasLength(2));
+        expect(projector().marks![0], isNot(0));
+        expect(s.overlayMayBeOn(), isTrue);
+        expect(logRows(c), isEmpty);
+
+        // A later rejection primes again (a power cycle mid-session).
+        projector().rejectFrame(projector().frames.length, 1);
+        await s.markPoints([0, 0, 0, 1, 0, 0, 0, 0, 0]);
+        expect(frames().where(isGrid), hasLength(2));
+        expect(frames().where(isMarks), hasLength(4));
+        expect(projector().marks![1], isNot(0));
+
+        // A rejected resend is final.
+        rejectMarks(projector().frames.length);
+        await s.markPoints([0, 0, 1, 0, 0, 0, 0, 0, 0]);
+        expect(frames().where(isGrid), hasLength(3));
+        expect(frames().where(isMarks), hasLength(6));
+        await s.markPoints([0, 0, 0, 1, 0, 0, 0, 0, 0]);
+        expect(frames().where(isMarks), hasLength(6), reason: 'given up');
+      });
 
       test('is no error and no log row, and gets no more marks', () async {
         final c = await opened();
         final s = session(c);
-        projector().rejectFrame(projector().frames.length, 1);
+        rejectMarks(projector().frames.length);
         await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
         expect(stateOf(c).previewError, isNull);
         expect(stateOf(c).previewErrorDetail, isNull);
         expect(logRows(c), isEmpty);
         expect(s.overlayMayBeOn(), isFalse, reason: 'it showed nothing');
         expect(s.needsCloseSettle(), isFalse);
-        expect(frames().where(isMarks), hasLength(1));
+        expect(frames().where(isMarks), hasLength(2));
 
         await s.markPoints([0, 1, 0, 0, 0, 0, 0, 0, 0]);
         await s.markPoints(List<int>.filled(9, 0));
-        expect(frames().where(isMarks), hasLength(1), reason: 'not resent');
+        expect(frames().where(isMarks), hasLength(2), reason: 'not resent');
         expect(stateOf(c).previewError, isNull);
       });
 
@@ -1316,25 +1353,25 @@ void main() {
         final c = await opened();
         final s = session(c);
         // The cursor frame goes first, the marks frame is the next one.
-        projector().rejectFrame(projector().frames.length + 1, 1);
+        rejectMarks(projector().frames.length + 1);
         await s.sendSelection(x: 1, y: 2, marks: [1, 0, 0, 0, 0, 0, 0, 0, 0]);
         expect(stateOf(c).previewError, isNull);
         expect(logRows(c), isEmpty);
         expect(frames().where(isCursor), hasLength(1));
-        expect(frames().where(isMarks), hasLength(1));
+        expect(frames().where(isMarks), hasLength(2));
         // The cursor is what stays on.
         expect(s.overlayMayBeOn(), isTrue);
 
         await s.sendSelection(x: 2, y: 2, marks: [0, 1, 0, 0, 0, 0, 0, 0, 0]);
         expect(frames().where(isCursor), hasLength(2));
-        expect(frames().where(isMarks), hasLength(1));
+        expect(frames().where(isMarks), hasLength(2));
         expect(stateOf(c).previewError, isNull);
       });
 
       test('are not sent by the switch off either', () async {
         final c = await opened();
         final s = session(c);
-        projector().rejectFrame(projector().frames.length, 1);
+        rejectMarks(projector().frames.length);
         await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
         expect(
           await s.switchOffOverlay(
@@ -1347,7 +1384,7 @@ void main() {
           ),
           isTrue,
         );
-        expect(frames().where(isMarks), hasLength(1));
+        expect(frames().where(isMarks), hasLength(2));
         expect(stateOf(c).previewError, isNull);
         expect(logRows(c), isEmpty);
       });
@@ -1356,7 +1393,7 @@ void main() {
         final c = await opened();
         final s = session(c);
         await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
-        projector().rejectFrame(projector().frames.length, 1);
+        rejectMarks(projector().frames.length);
         expect(await s.switchOffTracked(), isTrue);
         expect(s.overlayMayBeOn(), isFalse);
         expect(stateOf(c).previewError, isNull);
@@ -1369,7 +1406,7 @@ void main() {
           final s = session(c);
           await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
           expect(projector().marks!.any((m) => m != 0), isTrue);
-          projector().rejectFrame(projector().frames.length, 1);
+          rejectMarks(projector().frames.length);
           await s.markPoints([0, 1, 0, 0, 0, 0, 0, 0, 0]);
           // The old marks are still on the picture, and still tracked.
           expect(projector().marks![0], isNot(0));
@@ -1415,15 +1452,15 @@ void main() {
 
         test('a rejected clear ends the tracking and is no error', () async {
           final (s, c) = await shownThenRejected();
-          projector().rejectFrame(projector().frames.length, 1);
+          rejectMarks(projector().frames.length);
           expect(await s.switchOffTracked(), isTrue);
-          expect(zeroFrames(), hasLength(1));
+          expect(zeroFrames(), hasLength(2), reason: 'the frame and its retry');
           expect(s.overlayMayBeOn(), isFalse);
           expect(s.needsCloseSettle(), isFalse);
           expect(stateOf(c).previewError, isNull);
           expect(logRows(c), isEmpty);
           expect(await s.switchOffTracked(), isTrue);
-          expect(zeroFrames(), hasLength(1));
+          expect(zeroFrames(), hasLength(2));
         });
 
         test('the window close settles it', () async {
@@ -1467,6 +1504,143 @@ void main() {
           'retry.',
         );
         expect(stateOf(c).previewErrorDetail, contains('worker'));
+      });
+    });
+
+    group('a projector that needs a grid frame before marks', () {
+      bool isMarks(Uint8List f) => _isWrite(f) && f[6] == 0x90;
+      bool isCursor(Uint8List f) => f.length >= 4 && f[2] == 0xAC;
+      bool isGrid(Uint8List f) => f.length >= 4 && f[2] == 0xAB;
+
+      setUp(() => projector().marksNeedGrid = true);
+
+      test('marks before any grid frame send the grid frame as it stands, '
+          'then the marks are shown', () async {
+        final c = await opened();
+        final s = session(c);
+        await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        final grid = frames().where(isGrid).single;
+        expect(grid[4], 0, reason: 'the overlay stays off');
+        expect(frames().where(isMarks), hasLength(2));
+        expect(projector().marks![0], isNot(0));
+        expect(s.overlayMayBeOn(), isTrue);
+        expect(logRows(c), isEmpty);
+        expect(stateOf(c).previewError, isNull);
+      });
+
+      test('a selection before any grid frame keeps its cursor and shows the '
+          'marks', () async {
+        final c = await opened();
+        await session(c)
+            .sendSelection(x: 1, y: 2, marks: [1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        expect(frames().where(isCursor), hasLength(1));
+        final grid = frames().where(isGrid).single;
+        expect(grid[4], 0);
+        expect(projector().marks![0], isNot(0));
+        expect(stateOf(c).previewError, isNull);
+        expect(logRows(c), isEmpty);
+      });
+
+      test('with the grid overlay on, the grid frame that primes the marks '
+          'keeps it on', () async {
+        final c = await opened();
+        final s = session(c);
+        await s.showGridOverlay(on: true, columns: 4, rows: 3, rgb: 0x112233);
+        projector().powerCycled();
+        await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        final grids = frames().where(isGrid).toList();
+        expect(grids, hasLength(2));
+        expect(grids.last.sublist(4, 10), [1, 4, 3, 0x11, 0x22, 0x33]);
+        expect(projector().marks![0], isNot(0));
+        expect(logRows(c), isEmpty);
+      });
+
+      test('a power cycle mid-session primes again', () async {
+        final c = await opened();
+        final s = session(c);
+        await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        expect(frames().where(isGrid), hasLength(1));
+        projector().powerCycled();
+        await s.markPoints([0, 0, 0, 1, 0, 0, 0, 0, 0]);
+        expect(frames().where(isGrid), hasLength(2));
+        expect(projector().marks![1], isNot(0));
+        expect(logRows(c), isEmpty);
+        expect(stateOf(c).previewError, isNull);
+      });
+
+      test(
+        'a grid frame the projector rejects ends the marks quietly',
+        () async {
+          final c = await opened();
+          final s = session(c);
+          // The marks frame is rejected by the model, the grid frame follows.
+          projector().failFrame(projector().frames.length + 1, 0x84);
+          await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+          expect(stateOf(c).previewError, isNull);
+          expect(stateOf(c).previewErrorDetail, isNull);
+          expect(logRows(c), isEmpty);
+          expect(frames().where(isGrid), hasLength(1));
+          expect(frames().where(isMarks), hasLength(1), reason: 'no resend');
+
+          await s.markPoints([0, 1, 0, 0, 0, 0, 0, 0, 0]);
+          expect(frames().where(isMarks), hasLength(1), reason: 'given up');
+          expect(frames().where(isGrid), hasLength(1));
+          expect(stateOf(c).previewError, isNull);
+          expect(logRows(c), isEmpty);
+        },
+      );
+
+      test('the switch off still succeeds when the priming grid frame is '
+          'rejected', () async {
+        final c = await opened();
+        final s = session(c);
+        await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        projector().powerCycled();
+        // The zero marks frame is rejected by the model, the grid frame is
+        // the next one.
+        projector().failFrame(projector().frames.length + 1, 0x84);
+        expect(
+          await s.switchOffOverlay(
+            overlay: false,
+            cursor: false,
+            columns: 3,
+            rows: 3,
+            rgb: 0,
+            marks: true,
+          ),
+          isTrue,
+        );
+        expect(stateOf(c).previewError, isNull);
+        expect(logRows(c), isEmpty);
+      });
+
+      test('the switch off primes the all-zero marks frame after a power '
+          'cycle', () async {
+        final c = await opened();
+        final s = session(c);
+        await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        projector().powerCycled();
+        final before = projector().frames.length;
+        expect(
+          await s.switchOffOverlay(
+            overlay: false,
+            cursor: false,
+            columns: 3,
+            rows: 3,
+            rgb: 0,
+            marks: true,
+          ),
+          isTrue,
+        );
+        final tail = frames().sublist(before);
+        expect(tail, hasLength(3));
+        expect(isMarks(tail[0]), isTrue, reason: 'rejected');
+        expect(isGrid(tail[1]), isTrue);
+        expect(isMarks(tail[2]), isTrue);
+        expect(projector().marks!.every((m) => m == 0), isTrue);
+        expect(s.overlayMayBeOn(), isFalse);
+        expect(stateOf(c).previewError, isNull);
+        expect(logRows(c), isEmpty);
       });
     });
   });
