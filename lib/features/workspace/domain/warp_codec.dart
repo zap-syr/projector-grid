@@ -79,6 +79,7 @@ class WarpTransportException implements Exception {
 
 /// What the projector means by an error code of an `FF xx` frame.
 String warpErrorMeaning(int code) => switch (code) {
+  0x84 => 'value out of range',
   0x8B => 'no data in this slot / type not available',
   _ => 'unknown error',
 };

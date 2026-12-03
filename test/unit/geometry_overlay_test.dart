@@ -90,9 +90,26 @@ void main() {
       );
     });
 
-    test('a negative coordinate is sent as two\'s complement', () {
-      final f = buildCursorFrame(on: true, x: -1, y: -600);
-      expect(f.sublist(5, 9), [0xFF, 0xFF, 0xFD, 0xA8]);
+    test('a point off the panel puts the cursor on the nearest edge', () {
+      // The projector answers FF 84 below 0 or above 4095.
+      expect(buildCursorFrame(on: true, x: -1, y: -600).sublist(5, 9), [
+        0,
+        0,
+        0,
+        0,
+      ]);
+      expect(buildCursorFrame(on: true, x: 5039, y: 4096).sublist(5, 9), [
+        0x0F,
+        0xFF,
+        0x0F,
+        0xFF,
+      ]);
+      expect(buildCursorFrame(on: true, x: 4095, y: 0).sublist(5, 9), [
+        0x0F,
+        0xFF,
+        0,
+        0,
+      ]);
     });
   });
 }

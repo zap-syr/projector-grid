@@ -8,26 +8,36 @@ import 'warp_codec.dart';
 
 /// DISPLAY CURSOR: shows the cursor at the panel position ([x], [y]) in
 /// integer pixels, or hides it. The app sends the current position of the
-/// selected control point and kind 0. Coordinates are 16 bit
-/// big-endian, a negative one is sent as two's complement.
+/// selected control point and kind 0. Coordinates are 16 bit big-endian,
+/// clamped to [cursorCoordinateMax]: a point dragged off the panel keeps the
+/// cursor on the nearest edge instead of failing.
 Uint8List buildCursorFrame({
   required bool on,
   required int x,
   required int y,
   int kind = 0,
-}) => Uint8List.fromList([
-  0x02,
-  0x00,
-  0xAC,
-  0x07,
-  on ? 1 : 0,
-  (x >> 8) & 0xFF,
-  x & 0xFF,
-  (y >> 8) & 0xFF,
-  y & 0xFF,
-  kind & 0xFF,
-  0x03,
-]);
+}) {
+  final cx = x.clamp(0, cursorCoordinateMax);
+  final cy = y.clamp(0, cursorCoordinateMax);
+  return Uint8List.fromList([
+    0x02,
+    0x00,
+    0xAC,
+    0x07,
+    on ? 1 : 0,
+    cx >> 8,
+    cx & 0xFF,
+    cy >> 8,
+    cy & 0xFF,
+    kind & 0xFF,
+    0x03,
+  ]);
+}
+
+/// The largest cursor coordinate a projector takes: a PT-RQ25KE answers
+/// `FF 84` to anything below 0 or above 4095 on either axis, whatever its
+/// panel size (measured 2026-12-03).
+const int cursorCoordinateMax = 4095;
 
 /// DISPLAY GRID: shows a grid through the control points ([columns] by
 /// [rows] points) in the colour [rgb] (0xRRGGBB), or hides it.
