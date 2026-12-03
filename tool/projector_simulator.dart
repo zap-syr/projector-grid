@@ -32,7 +32,8 @@
 // by the tests' FakeWarpProjector (test/helpers), one per projector. The mode
 // GMMI0 also takes 3, 4, 5 (PC-1 to PC-3) on these projectors; it stays the
 // one value shared with Keystone / Curved / Corner. Each binary frame prints
-// as one line (type, size, reply).
+// as one line (type, size, reply). Like a PT-RQ25KE, they reject the point
+// marks (ack status 0x1) after every power on until a DISPLAY GRID frame came.
 //   projector 1  MIDS1=0028:00:26  4K class, 3 bits, as a PT-RQ25K: supported.
 //                PC-1 holds a gentle barrel table (control grid 9 x 7) with a
 //                stored time; PC-2 and PC-3 are empty.
@@ -115,7 +116,9 @@ class SimProjector {
     : fadeIn = index == 2 ? '2.0' : '0.0',
       serial = 'SIM${index.toString().padLeft(5, '0')}',
       mids = _midsById[index],
-      warp = _midsById.containsKey(index) ? FakeWarpProjector() : null;
+      warp = _midsById.containsKey(index)
+          ? (FakeWarpProjector()..marksNeedGrid = true)
+          : null;
 
   /// The `QVX:MIDS1` value by projector number; the others have no Free Grid.
   static const _midsById = {1: '0028:00:26', 2: '0022:00:26', 3: '0024:00:30'};
@@ -190,7 +193,10 @@ class SimProjector {
     final warpReply = warp?.handleAscii(cmd);
     if (warpReply != null) return warpReply;
     if (cmd == 'PON') {
-      if (power == 1 || power == 4) _powerTo(2, 3, warmUp);
+      if (power == 1 || power == 4) {
+        warp?.powerCycled();
+        _powerTo(2, 3, warmUp);
+      }
       return 'PON';
     }
     if (cmd == 'POF') {
