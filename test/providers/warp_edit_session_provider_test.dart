@@ -1568,6 +1568,52 @@ void main() {
         expect(stateOf(c).previewError, isNull);
       });
 
+      test(
+        'a grid frame the projector rejects ends the marks quietly',
+        () async {
+          final c = await opened();
+          final s = session(c);
+          // The marks frame is rejected by the model, the grid frame follows.
+          projector().failFrame(projector().frames.length + 1, 0x84);
+          await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+          expect(stateOf(c).previewError, isNull);
+          expect(stateOf(c).previewErrorDetail, isNull);
+          expect(logRows(c), isEmpty);
+          expect(frames().where(isGrid), hasLength(1));
+          expect(frames().where(isMarks), hasLength(1), reason: 'no resend');
+
+          await s.markPoints([0, 1, 0, 0, 0, 0, 0, 0, 0]);
+          expect(frames().where(isMarks), hasLength(1), reason: 'given up');
+          expect(frames().where(isGrid), hasLength(1));
+          expect(stateOf(c).previewError, isNull);
+          expect(logRows(c), isEmpty);
+        },
+      );
+
+      test('the switch off still succeeds when the priming grid frame is '
+          'rejected', () async {
+        final c = await opened();
+        final s = session(c);
+        await s.markPoints([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        projector().powerCycled();
+        // The zero marks frame is rejected by the model, the grid frame is
+        // the next one.
+        projector().failFrame(projector().frames.length + 1, 0x84);
+        expect(
+          await s.switchOffOverlay(
+            overlay: false,
+            cursor: false,
+            columns: 3,
+            rows: 3,
+            rgb: 0,
+            marks: true,
+          ),
+          isTrue,
+        );
+        expect(stateOf(c).previewError, isNull);
+        expect(logRows(c), isEmpty);
+      });
+
       test('the switch off primes the all-zero marks frame after a power '
           'cycle', () async {
         final c = await opened();

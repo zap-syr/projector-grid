@@ -1387,13 +1387,20 @@ class WarpEditSession extends _$WarpEditSession
   Future<int> _primedMarks(WarpLink link, List<int> marks, int status) async {
     if (status == 0) return status;
     final grid = _overlayArgs;
-    await sendWarpGridOverlay(
-      link,
-      on: _overlayOn,
-      columns: grid.columns,
-      rows: grid.rows,
-      rgb: grid.rgb,
-    );
+    try {
+      await sendWarpGridOverlay(
+        link,
+        on: _overlayOn,
+        columns: grid.columns,
+        rows: grid.rows,
+        rgb: grid.rgb,
+      );
+    } on WarpProtocolException {
+      // The marks are cosmetic: a projector that refuses the priming frame
+      // is treated like one that rejects the marks, not as an error the
+      // operator sees (nor one that fails the switch off).
+      return status;
+    }
     return sendWarpPointMarks(link, marks);
   }
 
