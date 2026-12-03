@@ -164,6 +164,11 @@ void main() {
         );
       }
     });
+
+    test('SET for an FMP reply is unsupported', () {
+      final reply = EasyntReply.parse(_reply(header: 'Z13IPACK'))!;
+      expect(() => buildSetPacket(reply: reply), throwsUnsupportedError);
+    });
   });
 
   group('EasyntSetResult.parse', () {
