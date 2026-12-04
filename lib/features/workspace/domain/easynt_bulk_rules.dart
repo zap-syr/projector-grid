@@ -14,29 +14,40 @@ import 'easynt_packets.dart';
 /// The start number runs from 0 to this.
 const int kEasyntStartMax = 9999;
 
-/// The pattern a help line shows its example with when none is typed.
-const String _exampleBase = 'PJ';
-
 final RegExp _startDigits = RegExp(r'^[0-9]{1,4}$');
 
 /// `Configure 4 projectors`, or `Configure 1 projector`.
 String easyntBulkTitle(int count) =>
     count == 1 ? 'Configure 1 projector' : 'Configure $count projectors';
 
-/// The line under the title: how the selection splits by account.
-String easyntBulkSubtitle(Iterable<EasyntDevice> devices) {
+/// The line under the title of the form: how the selection splits by
+/// account.
+String easyntBulkSubtitle(Iterable<EasyntDevice> devices) =>
+    'Selected, ${_selectionSplit(devices)}';
+
+/// The line under the title of the review step.
+const String kEasyntBulkReviewSubtitle =
+    'Review: nothing is sent until you press Configure';
+
+/// The dim text after the count in the review's bar: how the selection splits
+/// by account, and `, showing K` while a filter hides some rows.
+String easyntBulkReviewDescription(
+  Iterable<EasyntDevice> devices, {
+  int? showing,
+}) {
+  final split = _selectionSplit(devices);
+  return showing == null ? split : '$split, showing $showing';
+}
+
+String _selectionSplit(Iterable<EasyntDevice> devices) {
   final setUp = devices
       .where((d) => d.accountStatus == EasyntAccountStatus.setUp)
       .length;
   final total = devices.length;
   // "All" of one unit would read as if more were meant.
-  if (setUp == 0) {
-    return total == 1 ? 'Selected, not set up' : 'Selected, all not set up';
-  }
-  if (setUp == total) {
-    return total == 1 ? 'Selected, set up' : 'Selected, all set up';
-  }
-  return 'Selected, ${total - setUp} not set up, $setUp set up';
+  if (setUp == 0) return total == 1 ? 'not set up' : 'all not set up';
+  if (setUp == total) return total == 1 ? 'set up' : 'all set up';
+  return '${total - setUp} not set up, $setUp set up';
 }
 
 /// The Current login card's line: it names the units it is for, since the
@@ -70,26 +81,24 @@ int? parseEasyntStartNumber(String text) {
 String expandEasyntNamePattern(String pattern, int number) =>
     pattern.replaceAll('{n}', '$number');
 
-/// The help line under the pattern row: what [pattern] makes of the first
-/// three of [count] units, or the same example with `PJ{n}` while the pattern
-/// is empty. At most three names, so the line never grows. One unit with a
-/// pattern that does not count up gets its plain name: nothing counts.
+/// The help line under the pattern row: the first and the last name [pattern]
+/// makes for [count] units (`Names: SCREEN1 to SCREEN24`), so the whole range
+/// is one short line. One unit gets its single name, an empty pattern keeps
+/// the names, and a pattern that does not count up for several units is asked
+/// for its `{n}`.
 String easyntBulkPatternHelp({
   required String pattern,
   required String start,
   required int count,
 }) {
-  if (count == 1 && pattern.isNotEmpty && !easyntPatternUsesStart(pattern)) {
-    return 'Leave empty to keep current names. Renames to $pattern';
-  }
-  final base = pattern.isEmpty ? '$_exampleBase{n}' : pattern;
+  if (pattern.isEmpty) return 'Names stay as they are';
   final first = parseEasyntStartNumber(start) ?? 1;
-  final shown = count < 3 ? count : 3;
-  final names = [
-    for (var i = 0; i < shown; i++) expandEasyntNamePattern(base, first + i),
-  ];
-  return 'Leave empty to keep current names. {n} counts up: '
-      '${names.join(', ')}';
+  if (count == 1) {
+    return 'Renames to ${expandEasyntNamePattern(pattern, first)}';
+  }
+  if (!easyntPatternUsesStart(pattern)) return 'Add {n} to number the names';
+  return 'Names: ${expandEasyntNamePattern(pattern, first)} to '
+      '${expandEasyntNamePattern(pattern, first + count - 1)}';
 }
 
 /// One selected unit and what the pattern makes of its name.
@@ -209,14 +218,21 @@ class EasyntBulkCheck {
     return '$first ($count ${count == 1 ? 'projector' : 'projectors'})';
   }
 
-  bool get valid =>
+  /// Every field is usable. The names the pattern makes may still be refused
+  /// by some unit: the review step shows which.
+  bool get fieldsValid =>
       patternError == null &&
       startError == null &&
-      invalidUnits.isEmpty &&
       loginError == null &&
       passwordError == null &&
       currentLoginError == null &&
       currentPasswordError == null;
+
+  bool get valid => fieldsValid && invalidUnits.isEmpty;
+
+  /// Whether the form can go on to the review: invalid generated names do not
+  /// hold it back, the review is where they are listed.
+  bool get canReview => fieldsValid && hasChange;
 
   bool get canConfigure => valid && hasChange;
 

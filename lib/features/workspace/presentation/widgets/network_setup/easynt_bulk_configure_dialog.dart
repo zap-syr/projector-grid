@@ -6,24 +6,26 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/easynt_bulk_rules.dart';
 import '../../../domain/easynt_device.dart';
-import '../../../domain/easynt_table.dart';
 import '../common/dialog_parts.dart';
 import '../custom_tooltip.dart';
 import '../dialog_title_bar.dart';
 import 'configure_text_field.dart';
 import 'current_login_card.dart';
 import 'easynt_bulk_result_dialog.dart';
+import 'easynt_bulk_review.dart';
 import 'field_visits.dart';
 import 'network_settings_row.dart';
-import 'network_setup_columns.dart';
 import 'new_account_fields.dart';
 import 'press_lock.dart';
-import 'stable_size.dart';
+
+/// The two steps of the dialog: the settings, then the review of what they
+/// make of every unit.
+enum _Step { form, review }
 
 /// Tools, Projector Network Setup, `Configure (N)`: one name pattern and one
-/// login for every ticked unit, with the name each unit would get listed
-/// under the fields. Pressing Configure N writes nothing itself: it hands the
-/// SETs to the result dialog, which sends them one unit at a time.
+/// login for every ticked unit. Review shows the name each unit would get
+/// before anything is sent. Pressing Configure N writes nothing itself: it
+/// hands the SETs to the result dialog, which sends them one unit at a time.
 class EasyntBulkConfigureDialog extends StatefulWidget {
   const EasyntBulkConfigureDialog({super.key, required this.devices});
 
@@ -68,8 +70,19 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
 
   late final FieldVisits _visits;
 
-  /// Locked for the double-click interval after Configure N was pressed.
+  /// Locked for the double-click interval after Review or Configure N was
+  /// pressed: the second click of a double click on Review lands where
+  /// Configure N is by then, and must not send.
   final _pressLock = PressLock();
+
+  _Step _step = _Step.form;
+
+  /// The buttons that take the focus on a change of step: Review when the
+  /// operator comes Back (the button they pressed), Configure N or, with it
+  /// off, Back when the review opens.
+  final _reviewFocus = FocusNode();
+  final _configureFocus = FocusNode();
+  final _backFocus = FocusNode();
 
   /// Locked for the double-click interval after the dialog opened: the second
   /// click of a double click on Configure (N) lands on this dialog's barrier,
@@ -108,6 +121,9 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
   @override
   void dispose() {
     _visits.dispose();
+    _reviewFocus.dispose();
+    _configureFocus.dispose();
+    _backFocus.dispose();
     _openLock.dispose();
     _pressLock.dispose();
     _pattern.dispose();
@@ -121,24 +137,49 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
 
   void _edited(String field) => setState(() => _visits.edited(field));
 
-  /// Escape or a click on the barrier.
+  /// Escape or a click on the barrier. On the review Escape steps back to the
+  /// form, which keeps what was typed; closing is the cross or the barrier
+  /// on the form.
   void _onPopRequest() {
+    if (_step == _Step.review) {
+      _back();
+      return;
+    }
     if (_openLock.locked) return;
     _close();
   }
 
   void _close() => Navigator.of(context).pop();
 
-  void _configure() {
+  /// Review, or Enter in a field.
+  void _review() {
     if (_pressLock.locked) return;
-    final check = _check;
-    if (!check.canConfigure) {
+    if (!_check.canReview) {
       setState(() => _visits.attempted = true);
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _scrollToFirstMessage(),
       );
       return;
     }
+    _pressLock.lock();
+    setState(() => _step = _Step.review);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      (_check.canConfigure ? _configureFocus : _backFocus).requestFocus();
+    });
+  }
+
+  void _back() {
+    setState(() => _step = _Step.form);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _reviewFocus.requestFocus();
+    });
+  }
+
+  void _configure() {
+    if (_pressLock.locked) return;
+    final check = _check;
+    if (!check.canConfigure) return;
     _pressLock.lock();
     Navigator.of(context).pop(check.jobs);
   }
@@ -153,7 +194,7 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
         ('currentLogin', check.currentLoginError, _currentLogin),
         ('currentPassword', check.currentPasswordError, _currentPassword),
       ],
-      ('pattern', check.patternError ?? check.nameProblem, _pattern),
+      ('pattern', check.patternError, _pattern),
       ('start', check.startError, _start),
       ('login', check.loginError, _login),
       ('password', check.passwordError, _password),
@@ -168,47 +209,72 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
   @override
   Widget build(BuildContext context) {
     final check = _check;
+    final reviewing = _step == _Step.review;
     return Dialog(
       clipBehavior: Clip.antiAlias,
       backgroundColor: DialogSurfaces.of(context).body,
       child: LayoutBuilder(
-        builder: (context, constraints) => SizedBox(
-          key: const ValueKey('easynt-bulk-dialog'),
-          width: math.min(680, constraints.maxWidth),
-          height: math.min(780, constraints.maxHeight),
-          // Escape and a click on the barrier end here, whatever has focus
-          // (with a mouse, focus is on the route's scope, above this
-          // widget): every such pop is held back and decided in
-          // [_onPopRequest]. The title bar cross and Cancel call [_close]
-          // directly.
-          child: PopScope(
-            canPop: false,
-            onPopInvokedWithResult: (didPop, _) {
-              if (!didPop) _onPopRequest();
-            },
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DialogTitleBar(
-                  icon: Icons.tune,
-                  title: easyntBulkTitle(_devices.length),
-                  subtitle: easyntBulkSubtitle(_devices),
-                  plainSubtitle: true,
-                  onClose: _close,
-                ),
-                Expanded(
-                  child: DialogScrollBody(
-                    padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-                    fillGap: 16,
-                    fill: _PreviewCard(check: check),
-                    child: _form(context, check),
+        builder: (context, constraints) {
+          // The review is a table: it gets the room the form does not need.
+          final width = math.min(
+            reviewing ? 960.0 : 680.0,
+            constraints.maxWidth,
+          );
+          return SizedBox(
+            key: const ValueKey('easynt-bulk-dialog'),
+            width: width,
+            height: math.min(780, constraints.maxHeight),
+            // Escape and a click on the barrier end here, whatever has focus
+            // (with a mouse, focus is on the route's scope, above this
+            // widget): every such pop is held back and decided in
+            // [_onPopRequest]. The title bar cross and Cancel call [_close]
+            // directly.
+            child: PopScope(
+              canPop: false,
+              onPopInvokedWithResult: (didPop, _) {
+                if (!didPop) _onPopRequest();
+              },
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DialogTitleBar(
+                    icon: Icons.tune,
+                    title: easyntBulkTitle(_devices.length),
+                    subtitle: reviewing
+                        ? kEasyntBulkReviewSubtitle
+                        : easyntBulkSubtitle(_devices),
+                    plainSubtitle: true,
+                    onClose: _close,
                   ),
-                ),
-                _footer(context, check),
-              ],
+                  Expanded(
+                    // The form stays built, hidden, while the review is on:
+                    // what was typed, the scroll and the focus order are
+                    // still there on Back.
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Visibility(
+                          visible: !reviewing,
+                          maintainState: true,
+                          child: DialogScrollBody(
+                            padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                            child: _form(context, check),
+                          ),
+                        ),
+                        if (reviewing)
+                          EasyntBulkReview(
+                            check: check,
+                            compact: width < kBulkReviewCompactBelow,
+                          ),
+                      ],
+                    ),
+                  ),
+                  reviewing ? _reviewFooter(context, check) : _footer(check),
+                ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -250,7 +316,7 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
             ),
             enabled: true,
             onEdited: _edited,
-            onSubmitted: _configure,
+            onSubmitted: _review,
           ),
           const SizedBox(height: 16),
         ],
@@ -267,7 +333,7 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
                 nameRules: easyntBulkNameRules(_devices),
                 // Not [_edited]: typing is no visit, only leaving the field is.
                 onChanged: () => setState(() {}),
-                onSubmitted: _configure,
+                onSubmitted: _review,
               ),
             ),
             const SizedBox(width: 16),
@@ -289,15 +355,15 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
                     LengthLimitingTextInputFormatter(4),
                   ],
                   onChanged: () => _edited('start'),
-                  onSubmitted: _configure,
+                  onSubmitted: _review,
                 ),
               ),
             ),
           ],
         ),
         const SizedBox(height: 6),
-        // The message replaces the example, and one line is all it gets: long
-        // names would wrap it and move every field below.
+        // The message replaces the name range, and one line is all it gets:
+        // long names would wrap it and move every field below.
         problem != null
             ? FieldHelp(problem, tone: FieldHelpTone.error, maxLines: 1)
             : FieldHelp(
@@ -328,7 +394,7 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
           // Name pattern, above, is the first field when no unit is set up.
           autofocusLogin: false,
           onEdited: _edited,
-          onSubmitted: _configure,
+          onSubmitted: _review,
         ),
         const SizedBox(height: 16),
         const NetworkSettingsRow(
@@ -340,7 +406,8 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
     );
   }
 
-  Widget _footer(BuildContext context, EasyntBulkCheck check) {
+  /// The same footer frame on both steps: only the buttons differ.
+  Widget _footerFrame(BuildContext context, List<Widget> actions) {
     final t = AppText.of(context);
     return DialogFooter(
       minHeight: DialogFooter.heightWithButton,
@@ -357,31 +424,46 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
           ),
         ],
       ),
-      actions: [
-        TextButton(
-          key: const ValueKey('bulk-cancel'),
-          onPressed: _close,
-          child: const Text('Cancel'),
-        ),
-        // The number counts the units that get a change, so it moves while
-        // typing: the button keeps the width of the largest one.
-        StableSize(
-          widest: FilledButton(
-            onPressed: null,
-            child: Text('Configure ${_devices.length}'),
-          ),
-          child: FilledButton(
-            key: const ValueKey('bulk-submit'),
-            // No colour fade when the button turns on or off while typing: a
-            // colour that animates is a flash.
-            style: const ButtonStyle(animationDuration: Duration.zero),
-            onPressed: check.canConfigure ? _configure : null,
-            child: Text('Configure ${check.changeCount}'),
-          ),
-        ),
-      ],
+      actions: actions,
     );
   }
+
+  Widget _footer(EasyntBulkCheck check) => _footerFrame(context, [
+    TextButton(
+      key: const ValueKey('bulk-cancel'),
+      onPressed: _close,
+      child: const Text('Cancel'),
+    ),
+    FilledButton.icon(
+      key: const ValueKey('bulk-review'),
+      focusNode: _reviewFocus,
+      // No colour fade when the button turns on or off while typing: a
+      // colour that animates is a flash.
+      style: const ButtonStyle(animationDuration: Duration.zero),
+      iconAlignment: IconAlignment.end,
+      onPressed: check.canReview ? _review : null,
+      icon: const Icon(Icons.chevron_right, size: 18),
+      label: const Text('Review'),
+    ),
+  ]);
+
+  Widget _reviewFooter(BuildContext context, EasyntBulkCheck check) =>
+      _footerFrame(context, [
+        TextButton(
+          key: const ValueKey('bulk-back'),
+          focusNode: _backFocus,
+          onPressed: _back,
+          child: const Text('Back'),
+        ),
+        // Off while a generated name is refused: the review says which.
+        FilledButton(
+          key: const ValueKey('bulk-submit'),
+          focusNode: _configureFocus,
+          style: const ButtonStyle(animationDuration: Duration.zero),
+          onPressed: check.canConfigure ? _configure : null,
+          child: Text('Configure ${check.changeCount}'),
+        ),
+      ]);
 }
 
 /// A label above a field, on the one line height the pattern's label (with
@@ -490,127 +572,5 @@ class _PatternField extends StatelessWidget {
         ),
       ],
     );
-  }
-}
-
-/// The units and the name each would get, under the fields. Fills the rest of
-/// the body; a long list scrolls the body.
-class _PreviewCard extends StatelessWidget {
-  const _PreviewCard({required this.check});
-
-  final EasyntBulkCheck check;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final t = AppText.of(context);
-    final count = check.units.length;
-    return DialogCard(
-      key: const ValueKey('bulk-preview'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            height: 44,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: cs.outlineVariant.withValues(alpha: 0.6),
-                ),
-              ),
-            ),
-            child: Row(
-              children: [
-                Text(
-                  count == 1 ? '1 projector' : '$count projectors',
-                  style: t.cardTitle,
-                ),
-                const SizedBox(width: 10),
-                Text('resulting name', style: t.description),
-              ],
-            ),
-          ),
-          for (var i = 0; i < count; i++)
-            _PreviewRow(unit: check.units[i], last: i == count - 1),
-        ],
-      ),
-    );
-  }
-}
-
-class _PreviewRow extends StatelessWidget {
-  const _PreviewRow({required this.unit, required this.last});
-
-  final EasyntBulkUnit unit;
-  final bool last;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final t = AppText.of(context);
-    final error = unit.nameError;
-    final device = unit.device;
-    final row = Container(
-      key: ValueKey('bulk-row-${device.mac}'),
-      height: kNetworkRowHeight,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        border: last
-            ? null
-            : Border(
-                bottom: BorderSide(
-                  color: cs.outlineVariant.withValues(alpha: 0.6),
-                ),
-              ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  unit.resultingName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.body.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: error == null ? t.primary : cs.error,
-                  ),
-                ),
-                Text(
-                  device.model,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.caption,
-                ),
-              ],
-            ),
-          ),
-          SizedBox(
-            width: 124,
-            child: Text(
-              device.serial,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: t.monoSmall,
-            ),
-          ),
-          SizedBox(
-            width: 152,
-            child: Text(formatMac(device.mac), maxLines: 1, style: t.monoSmall),
-          ),
-        ],
-      ),
-    );
-    return error == null
-        ? row
-        : CustomTooltip(
-            message: error,
-            placement: TooltipPlacement.bottom,
-            child: row,
-          );
   }
 }
