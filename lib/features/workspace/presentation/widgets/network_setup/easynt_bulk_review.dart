@@ -106,6 +106,12 @@ class _EasyntBulkReviewState extends State<EasyntBulkReview> {
       for (final u in check.units)
         if (u.newName != null) u.newName!,
     ], _newNameStyle(AppText.of(context)));
+    // The same for the current names (of the renamed units: the others have
+    // no arrow to line up), so the pair sits right after the longest one.
+    final currentNameWidth = _widestNewName(context, [
+      for (final u in check.units)
+        if (u.newName != null) u.device.name,
+    ], AppText.of(context).body.copyWith(color: AppText.of(context).secondary));
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
       child: Column(
@@ -138,6 +144,7 @@ class _EasyntBulkReviewState extends State<EasyntBulkReview> {
                           unit: units[i],
                           columns: columns,
                           newNameWidth: newNameWidth,
+                          currentNameWidth: currentNameWidth,
                         ),
                       ),
                     ),
@@ -306,11 +313,13 @@ class _Row extends StatelessWidget {
     required this.unit,
     required this.columns,
     required this.newNameWidth,
+    required this.currentNameWidth,
   });
 
   final EasyntBulkUnit unit;
   final _Columns columns;
   final double newNameWidth;
+  final double currentNameWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -348,7 +357,11 @@ class _Row extends StatelessWidget {
         ),
         // The address stays as it is until IP assignment exists.
         ip: _CutText(device.ipAddress ?? '', style: t.mono),
-        name: _NameCell(unit: unit, newNameWidth: newNameWidth),
+        name: _NameCell(
+          unit: unit,
+          newNameWidth: newNameWidth,
+          currentNameWidth: currentNameWidth,
+        ),
         mac: _CutText(formatMac(device.mac), style: t.monoSmall),
       ),
     );
@@ -381,18 +394,24 @@ class _CutText extends StatelessWidget {
 /// `CURRENT -> NEW`, the arrow an icon; the current name alone when the unit
 /// keeps its name. A refused new name is in the warning colour.
 class _NameCell extends StatelessWidget {
-  const _NameCell({required this.unit, required this.newNameWidth});
+  const _NameCell({
+    required this.unit,
+    required this.newNameWidth,
+    required this.currentNameWidth,
+  });
 
   final EasyntBulkUnit unit;
 
   /// The width of the widest new name of the table, the same in every row.
   final double newNameWidth;
 
+  /// The width of the widest current name among the renamed units, the same
+  /// in every row (the arrow column starts after it).
+  final double currentNameWidth;
+
   static const double _arrow = 14;
   static const double _gap = 6;
-
-  /// The room the current name keeps at least, whatever the new names are.
-  static const double _minCurrent = 48;
+  static const double _tightGap = 3;
 
   @override
   Widget build(BuildContext context) {
@@ -412,14 +431,23 @@ class _NameCell extends StatelessWidget {
     // refused names read whole too.
     return LayoutBuilder(
       builder: (context, box) {
-        const fixed = _arrow + 2 * _gap;
-        final slot = math.min(
-          newNameWidth,
-          math.max(0.0, box.maxWidth - fixed - _minCurrent),
-        );
-        final room = math.max(0.0, box.maxWidth - fixed - slot);
+        // When even the whole cell barely holds the widest new name, the
+        // gaps around the arrow tighten (the same in every row) so it reads
+        // whole.
+        final tight = newNameWidth > box.maxWidth - _arrow - 2 * _gap;
+        final gap = tight ? _tightGap : _gap;
+        final fixed = _arrow + 2 * gap;
+        final avail = math.max(0.0, box.maxWidth - fixed);
+        // The new name is never cut for the current one: it takes the widest
+        // new name, and the current name gives way, down to an ellipsis.
+        final slot = math.min(newNameWidth, avail);
+        final room = avail - slot;
+        // The current part is as wide as the widest current name, up to the
+        // room left; what remains is free space at the end of the cell, so
+        // the pair reads together at the start of it.
+        final currentSlot = math.min(currentNameWidth, room);
         final cut =
-            _textWidth(context, current, oldStyle) > room ||
+            _textWidth(context, current, oldStyle) > currentSlot ||
             _textWidth(context, next, newStyle) > slot;
         return CustomTooltip(
           message: '$current to $next',
@@ -427,7 +455,8 @@ class _NameCell extends StatelessWidget {
           enabled: cut,
           child: Row(
             children: [
-              Expanded(
+              SizedBox(
+                width: currentSlot,
                 child: Text(
                   current,
                   maxLines: 1,
@@ -435,9 +464,9 @@ class _NameCell extends StatelessWidget {
                   style: oldStyle,
                 ),
               ),
-              const SizedBox(width: _gap),
+              SizedBox(width: gap),
               Icon(Icons.arrow_forward, size: _arrow, color: t.tertiary),
-              const SizedBox(width: _gap),
+              SizedBox(width: gap),
               SizedBox(
                 width: slot,
                 child: Text(
