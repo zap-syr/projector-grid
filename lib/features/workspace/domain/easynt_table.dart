@@ -1,0 +1,136 @@
+/// Pure helpers behind the Projector Network Setup table: how a unit is
+/// shown, ordered, flagged and counted. Widgets only call these.
+library;
+
+import 'easynt_device.dart';
+import 'ip_sort.dart';
+
+/// `B8208E0000F2` as `B8:20:8E:00:00:F2`. Anything that is not 12 characters
+/// is returned as it came.
+String formatMac(String mac) {
+  if (mac.length != 12) return mac;
+  final upper = mac.toUpperCase();
+  return [for (var i = 0; i < 12; i += 2) upper.substring(i, i + 2)].join(':');
+}
+
+/// The table's order: by IP numerically, then by MAC so units that share an
+/// IP stay together, units without an IP last. Returns a new list.
+List<EasyntDevice> sortEasyntDevices(Iterable<EasyntDevice> devices) {
+  final sorted = devices.toList();
+  sorted.sort((a, b) {
+    final ipA = a.ipAddress;
+    final ipB = b.ipAddress;
+    if (ipA == null || ipB == null) {
+      if (ipA != null) return -1;
+      if (ipB != null) return 1;
+    } else {
+      final byIp = ipSortKey(ipA).compareTo(ipSortKey(ipB));
+      if (byIp != 0) return byIp;
+    }
+    return a.mac.compareTo(b.mac);
+  });
+  return sorted;
+}
+
+/// The IPs that two or more units report.
+Set<String> sharedIps(Iterable<EasyntDevice> devices) {
+  final seen = <String>{};
+  final shared = <String>{};
+  for (final d in devices) {
+    final ip = d.ipAddress;
+    if (ip != null && !seen.add(ip)) shared.add(ip);
+  }
+  return shared;
+}
+
+int? _ipToInt(String? ip) {
+  if (ip == null) return null;
+  final parts = ip.split('.');
+  if (parts.length != 4) return null;
+  var value = 0;
+  for (final p in parts) {
+    final octet = int.tryParse(p);
+    if (octet == null || octet < 0 || octet > 255) return null;
+    value = (value << 8) | octet;
+  }
+  return value;
+}
+
+const int _slash24 = 0xFFFFFF00;
+
+/// Whether [device] sits outside the network of [interfaceAddress]. The
+/// unit's own subnet mask (or /24 when it reports none) is applied to both
+/// addresses. A unit with no IP cannot be placed, so it is not flagged.
+bool isOtherSubnet(EasyntDevice device, String interfaceAddress) {
+  final unit = _ipToInt(device.ipAddress);
+  final iface = _ipToInt(interfaceAddress);
+  if (unit == null || iface == null) return false;
+  final mask = _ipToInt(device.subnetMask) ?? _slash24;
+  return (unit & mask) != (iface & mask);
+}
+
+/// Whether a row's checkbox can be ticked: a unit the app can set, on the
+/// chosen network.
+bool isSelectable(EasyntDevice device, String interfaceAddress) =>
+    device.canSet && !isOtherSubnet(device, interfaceAddress);
+
+/// The MACs of every row whose checkbox is enabled.
+Set<String> selectableMacs(
+  Iterable<EasyntDevice> devices,
+  String interfaceAddress,
+) => {
+  for (final d in devices)
+    if (isSelectable(d, interfaceAddress)) d.mac,
+};
+
+/// The MACs of the enabled rows that are not set up yet.
+Set<String> notSetUpSelectableMacs(
+  Iterable<EasyntDevice> devices,
+  String interfaceAddress,
+) => {
+  for (final d in devices)
+    if (d.accountStatus == EasyntAccountStatus.notSetUp &&
+        isSelectable(d, interfaceAddress))
+      d.mac,
+};
+
+/// How many units have no login yet.
+int notSetUpCount(Iterable<EasyntDevice> devices) => devices
+    .where((d) => d.accountStatus == EasyntAccountStatus.notSetUp)
+    .length;
+
+/// The result line of a finished scan.
+String answeredSummary(int count) => switch (count) {
+  0 => 'No projectors answered',
+  1 => '1 projector answered',
+  _ => '$count projectors answered',
+};
+
+/// What the card and the footer say when every unit that answered is on
+/// another subnet.
+typedef OtherSubnetNotice = ({String strip, String footer});
+
+/// Null unless there is at least one unit and all of them are on another
+/// subnet than [interfaceAddress].
+OtherSubnetNotice? otherSubnetNotice(
+  List<EasyntDevice> devices,
+  String interfaceAddress,
+) {
+  if (devices.isEmpty) return null;
+  if (!devices.every((d) => isOtherSubnet(d, interfaceAddress))) return null;
+  return devices.length == 1
+      ? (
+          strip:
+              'It answered the broadcast but is on another subnet, so it is '
+              'not reachable until its IP is changed. Use Configure to put it '
+              'on this subnet.',
+          footer: 'Change its IP to this subnet before adding it',
+        )
+      : (
+          strip:
+              'They answered the broadcast but are on another subnet, so they '
+              'are not reachable until their IP is changed. Use Configure to '
+              'put them on this subnet.',
+          footer: 'Change their IP to this subnet before adding them',
+        );
+}
