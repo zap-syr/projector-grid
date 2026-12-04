@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'stable_label.dart';
+import 'stable_size.dart';
 
 /// What the scan button does right now.
 enum NetworkScanAction {
@@ -16,8 +16,8 @@ enum NetworkScanAction {
 }
 
 /// The tonal Scan / Stop / Scan again button beside the interface field. It
-/// keeps the width of the longest label so the field next to it never
-/// resizes, and the height of the field.
+/// has the size of its widest state, `Scan again`, whatever it reads, so the
+/// field next to it never resizes and the icon and word stay in the middle.
 class NetworkSetupScanButton extends StatelessWidget {
   const NetworkSetupScanButton({
     super.key,
@@ -30,22 +30,32 @@ class NetworkSetupScanButton extends StatelessWidget {
   /// Null disables the button.
   final VoidCallback? onPressed;
 
+  Widget _button(NetworkScanAction a, VoidCallback? onPressed, {Key? key}) =>
+      FilledButton.tonalIcon(
+        key: key,
+        style: const ButtonStyle(
+          // No fade when the button turns on or off (the list of interfaces
+          // arriving, a retry): a colour that animates is a flash.
+          animationDuration: Duration.zero,
+          // The theme's compact density would take 8 px off the 40.
+          visualDensity: VisualDensity.standard,
+          minimumSize: WidgetStatePropertyAll(Size(0, 40)),
+          padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 18)),
+        ),
+        onPressed: onPressed,
+        icon: Icon(a.icon, size: 18),
+        label: Text(a.label),
+      );
+
   @override
   Widget build(BuildContext context) {
-    return FilledButton.tonalIcon(
-      key: const ValueKey('network-setup-scan'),
-      style: const ButtonStyle(
-        // No fade when the button turns on or off (the list of interfaces
-        // arriving, a retry): a colour that animates is a flash.
-        animationDuration: Duration.zero,
-        // The theme's compact density would take 8 px off the 40.
-        visualDensity: VisualDensity.standard,
-        minimumSize: WidgetStatePropertyAll(Size(0, 40)),
-        padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 18)),
+    return StableSize(
+      widest: _button(NetworkScanAction.again, null),
+      child: _button(
+        action,
+        onPressed,
+        key: const ValueKey('network-setup-scan'),
       ),
-      onPressed: onPressed,
-      icon: Icon(action.icon, size: 18),
-      label: StableLabel(action.label, widest: NetworkScanAction.again.label),
     );
   }
 }

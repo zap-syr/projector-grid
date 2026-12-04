@@ -8,7 +8,7 @@ import '../../../domain/easynt_table.dart';
 import '../common/dialog_parts.dart';
 import '../custom_tooltip.dart';
 import 'network_setup_table.dart';
-import 'stable_label.dart';
+import 'stable_size.dart';
 
 /// Where a scan is.
 enum NetworkScanPhase {
@@ -277,20 +277,13 @@ class _HeaderLine extends StatelessWidget {
             // Wired up with the Configure dialog; shown now so nothing moves
             // when it is. Only when some row can be ticked.
             if (canConfigure)
-              FilledButton.tonalIcon(
-                key: const ValueKey('network-configure'),
-                style: const ButtonStyle(
-                  visualDensity: VisualDensity.standard,
-                  minimumSize: WidgetStatePropertyAll(Size(0, 32)),
-                  padding: WidgetStatePropertyAll(
-                    EdgeInsets.symmetric(horizontal: 14),
-                  ),
-                ),
-                onPressed: null,
-                icon: const Icon(Icons.tune, size: 16),
-                label: StableLabel(
+              // The size of `Configure (999)`, whatever the count, with the
+              // icon and word in the middle.
+              StableSize(
+                widest: _configureButton('Configure (999)'),
+                child: _configureButton(
                   'Configure ($selectedCount)',
-                  widest: 'Configure (999)',
+                  key: const ValueKey('network-configure'),
                 ),
               ),
           ],
@@ -299,6 +292,18 @@ class _HeaderLine extends StatelessWidget {
     );
   }
 }
+
+Widget _configureButton(String label, {Key? key}) => FilledButton.tonalIcon(
+  key: key,
+  style: const ButtonStyle(
+    visualDensity: VisualDensity.standard,
+    minimumSize: WidgetStatePropertyAll(Size(0, 32)),
+    padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14)),
+  ),
+  onPressed: null,
+  icon: const Icon(Icons.tune, size: 16),
+  label: Text(label),
+);
 
 /// `3 not set up`: an amber chip that ticks exactly the units without a
 /// login that can be picked.

@@ -1332,31 +1332,71 @@ void main() {
       expect(horizontal.thumbVisibility, isTrue);
     });
 
-    testWidgets('a label that starts at the start of its width keeps the '
-        'word beside the icon', (tester) async {
-      final loading = Completer<List<NetInterface>>();
-      final fake = FakeEasyntService(holdOpen: true);
-      await _open(tester, fake, loader: () => loading.future);
-      double labelOffset() {
-        final button = tester.getTopLeft(_key('network-setup-scan')).dx;
-        final label = find.descendant(
-          of: _key('network-setup-scan'),
-          matching: find.byType(Text),
-        );
-        final visible = label.evaluate().firstWhere((e) => !_isHidden(e));
-        return tester.getTopLeft(find.byWidget(visible.widget)).dx - button;
-      }
+    /// How far the icon + label group's centre is from the button's centre.
+    double centreOffset(WidgetTester tester, String key) {
+      final button = tester.getRect(_key(key));
+      final icon = tester.getRect(
+        find.descendant(of: _key(key), matching: find.byType(Icon)),
+      );
+      final label = tester.getRect(
+        find.descendant(of: _key(key), matching: find.byType(Text)),
+      );
+      return (icon.left + label.right) / 2 - button.center.dx;
+    }
 
-      final scan = labelOffset();
-      loading.complete([_ethernet]);
-      await tester.pump();
-      final stop = labelOffset();
-      await fake.finishDiscovery();
+    testWidgets('the scan button is one fixed rect and its icon and word sit '
+        'in the middle of it in every state', (tester) async {
+      await _open(tester, FakeEasyntService(holdOpen: true));
+      final stop = tester.getRect(_key('network-setup-scan'));
+      expect(_scanLabel(tester), 'Stop');
+      expect(centreOffset(tester, 'network-setup-scan').abs(), lessThan(1));
+
+      await _open(tester, FakeEasyntService(devices: _units()));
       await tester.pumpAndSettle();
-      final again = labelOffset();
+      final again = tester.getRect(_key('network-setup-scan'));
+      expect(_scanLabel(tester), 'Scan again');
+      expect(centreOffset(tester, 'network-setup-scan').abs(), lessThan(1));
 
-      expect(stop, scan);
-      expect(again, scan);
+      await _open(tester, FakeEasyntService(), loader: () async => []);
+      await tester.pumpAndSettle();
+      final scan = tester.getRect(_key('network-setup-scan'));
+      expect(_scanLabel(tester), 'Scan');
+      expect(centreOffset(tester, 'network-setup-scan').abs(), lessThan(1));
+
+      expect(again, stop);
+      expect(scan, stop);
+    });
+
+    testWidgets('Configure keeps its rect and its icon and word stay '
+        'centred, from 1 to 999', (tester) async {
+      final devices = [
+        for (var i = 0; i < 999; i++)
+          easyntFakeDevice(
+            mac: 'B8208E00${i.toRadixString(16).padLeft(4, '0').toUpperCase()}',
+            ip: '192.168.${i ~/ 200}.${i % 200 + 10}',
+          ),
+      ];
+      await _open(tester, FakeEasyntService(devices: devices));
+      await tester.pumpAndSettle();
+
+      await tester.tap(_checkbox('B8208E000000'));
+      await tester.pump();
+      expect(find.text('Configure (1)'), findsOneWidget);
+      final one = tester.getRect(_key('network-configure'));
+      expect(centreOffset(tester, 'network-configure').abs(), lessThan(1));
+
+      await tester.tap(_key('network-select-all'));
+      await tester.pump();
+      // (The widest state sits invisibly beside it, so look inside the key.)
+      expect(
+        find.descendant(
+          of: _key('network-configure'),
+          matching: find.text('Configure (999)'),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.getRect(_key('network-configure')), one);
+      expect(centreOffset(tester, 'network-configure').abs(), lessThan(1));
     });
 
     testWidgets('the network field shows the address in mono beside the '
