@@ -93,6 +93,27 @@ Finder _key(String k) => find.byKey(ValueKey(k));
 Finder get _submit => _key('bulk-submit');
 Finder get _dialog => _key('easynt-bulk-dialog');
 
+/// The label of the Configure button itself: its widest label is laid out
+/// invisibly beside it, which a plain `find.text` would count too.
+Finder _submitLabel(String text) =>
+    find.descendant(of: _submit, matching: find.text(text));
+
+/// A real mouse click, as the owner makes it.
+Future<void> _click(WidgetTester tester, Finder at) async {
+  final g = await tester.startGesture(
+    tester.getCenter(at),
+    kind: PointerDeviceKind.mouse,
+  );
+  await g.up();
+  await tester.pump();
+}
+
+bool _hasFocus(WidgetTester tester, String key) =>
+    tester.widget<TextField>(_key(key)).focusNode!.hasFocus;
+
+Color? _labelColor(WidgetTester tester, String label) =>
+    tester.widget<Text>(find.text(label)).style?.color;
+
 bool _canSubmit(WidgetTester tester) =>
     tester.widget<FilledButton>(_submit).onPressed != null;
 
@@ -147,7 +168,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Cancel'), findsOneWidget);
-      expect(find.text('Configure 3'), findsOneWidget);
+      expect(_submitLabel('Configure 3'), findsOneWidget);
       expect(
         find.text(
           'Leave empty to keep current names. {n} counts up: '
@@ -210,7 +231,10 @@ void main() {
 
       expect(find.text('Selected, all set up'), findsOneWidget);
       expect(find.text('Current login'), findsOneWidget);
-      expect(find.text('The login these projectors use now'), findsOneWidget);
+      expect(
+        find.text('The login the set-up projectors use now'),
+        findsOneWidget,
+      );
       expect(find.text('Optional'), findsNothing);
       // Above the name pattern.
       expect(
@@ -240,7 +264,8 @@ void main() {
       await _open(tester, [_new(1)]);
       expect(find.text('Configure 1 projector'), findsOneWidget);
       expect(find.text('1 projector'), findsOneWidget);
-      expect(find.text('Configure 1'), findsOneWidget);
+      expect(_submitLabel('Configure 1'), findsOneWidget);
+      expect(find.text('Selected, not set up'), findsOneWidget);
       expect(
         find.text('Leave empty to keep current names. {n} counts up: PJ1'),
         findsOneWidget,
@@ -316,6 +341,7 @@ void main() {
       final previewTop = tester.getTopLeft(_key('bulk-preview')).dy;
 
       await _type(tester, 'bulk-pattern', 'STAGE');
+      await _click(tester, _key('configure-login'));
       expect(find.text('Add {n} so each name is different'), findsOneWidget);
       expect(tester.getTopLeft(_key('configure-login')).dy, fieldTop);
       expect(tester.getTopLeft(_key('bulk-preview')).dy, previewTop);
@@ -409,14 +435,15 @@ void main() {
       );
     });
 
-    testWidgets('a pattern without {n} for several units says so at once', (
-      tester,
-    ) async {
+    testWidgets('a pattern without {n} for several units holds Configure back '
+        'at once and says so once the field was left', (tester) async {
       await _open(tester, [_new(1), _new(2)]);
       await _fillNewAccount(tester);
       expect(_canSubmit(tester), isTrue);
 
       await _type(tester, 'bulk-pattern', 'STAGE');
+      expect(_canSubmit(tester), isFalse);
+      await _click(tester, _key('configure-login'));
       expect(find.text('Add {n} so each name is different'), findsOneWidget);
       expect(_canSubmit(tester), isFalse);
 
@@ -824,4 +851,231 @@ void main() {
       expect(fake.setCalls.length, 2);
     });
   });
+
+  group('UI-R-68: the first field has the focus', () {
+    testWidgets('no unit set up: Name pattern, and a click in it shows no '
+        'message about New login', (tester) async {
+      await _open(tester, [_new(1), _new(2)]);
+      expect(_hasFocus(tester, 'bulk-pattern'), isTrue);
+      expect(_hasFocus(tester, 'configure-login'), isFalse);
+
+      await _click(tester, _key('bulk-pattern'));
+      expect(find.text('Enter a login'), findsNothing);
+      expect(find.text('Enter a password'), findsNothing);
+    });
+
+    testWidgets('a set-up unit: the Current login card stays first and keeps '
+        'the focus', (tester) async {
+      await _open(tester, [_new(1), _set(2)]);
+      expect(_hasFocus(tester, 'configure-current-login'), isTrue);
+      expect(_hasFocus(tester, 'bulk-pattern'), isFalse);
+    });
+  });
+
+  group('UI-R-69: the {n} message waits for the field to be left', () {
+    testWidgets('typing a pattern keeps the live example, leaving the field '
+        'shows the message and the red field', (tester) async {
+      await _open(tester, [_new(1), _new(2)]);
+
+      await _type(tester, 'bulk-pattern', 'PJ');
+      expect(find.text('Add {n} so each name is different'), findsNothing);
+      expect(find.textContaining('{n} counts up'), findsOneWidget);
+      final error = Theme.of(tester.element(_dialog)).colorScheme.error;
+      expect(_labelColor(tester, 'Name pattern'), isNot(error));
+      // Configure stays held back all along.
+      expect(_canSubmit(tester), isFalse);
+
+      await _click(tester, _key('configure-login'));
+      expect(find.text('Add {n} so each name is different'), findsOneWidget);
+      expect(find.textContaining('{n} counts up'), findsNothing);
+      expect(_labelColor(tester, 'Name pattern'), error);
+    });
+
+    testWidgets('an attempt shows it too, without leaving the field', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService();
+      await _open(tester, [_new(1), _new(2)], fake: fake);
+      await _type(tester, 'bulk-pattern', 'PJ');
+      expect(find.text('Add {n} so each name is different'), findsNothing);
+
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(find.text('Add {n} so each name is different'), findsOneWidget);
+      expect(fake.setCalls, isEmpty);
+    });
+
+    testWidgets('a format message stays immediate', (tester) async {
+      await _open(tester, [_new(1), _new(2)]);
+      await _type(tester, 'bulk-pattern', 'pj{n}');
+      expect(
+        find.text('Use A-Z, 0-9, - and . only (2 projectors)'),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('UI-R-72: the Current login card names its units', () {
+    testWidgets('several set-up projectors, one, and a mixed selection', (
+      tester,
+    ) async {
+      await _open(tester, [_set(1), _set(2)]);
+      expect(
+        find.text('The login the set-up projectors use now'),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+
+      await _open(tester, [_new(1), _set(2), _new(3)]);
+      expect(
+        find.text('The login the set-up projector uses now'),
+        findsOneWidget,
+      );
+      expect(find.text('The login these projectors use now'), findsNothing);
+    });
+  });
+
+  group('UI-R-73: Start number dims with its field', () {
+    testWidgets('the label follows the field', (tester) async {
+      await _open(tester, [_new(1), _new(2)]);
+      final dialogContext = tester.element(_dialog);
+      final disabled = AppText.of(dialogContext).disabled;
+      final secondary = AppText.of(dialogContext).label.color;
+
+      expect(tester.widget<TextField>(_key('bulk-start')).enabled, isFalse);
+      expect(_labelColor(tester, 'Start number'), disabled);
+
+      await _type(tester, 'bulk-pattern', 'PJ{n}');
+      expect(tester.widget<TextField>(_key('bulk-start')).enabled, isTrue);
+      expect(_labelColor(tester, 'Start number'), secondary);
+    });
+  });
+
+  group('UI-R-74: the info tooltip gives the name rules', () {
+    testWidgets('the strictest unit decides', (tester) async {
+      await _open(tester, [_new(1), _new(2)]);
+      expect(
+        _patternTooltip(tester).detail,
+        'Names: 1 to 8 characters, A-Z, 0-9, - and .',
+      );
+      await tester.pumpWidget(const SizedBox());
+
+      await _open(tester, [_new(1, name: 'abc'), _new(2, name: 'Stage')]);
+      expect(
+        _patternTooltip(tester).detail,
+        'Names: 1 to 8 characters, A-Z, a-z, 0-9, - and .',
+      );
+    });
+  });
+
+  group('UI-R-75: one unit, and a pattern without {n}', () {
+    testWidgets('the help line gives the plain name and Start number is '
+        'off', (tester) async {
+      await _open(tester, [_new(1)]);
+      await _type(tester, 'bulk-pattern', 'STAGE-L');
+      expect(
+        find.text('Leave empty to keep current names. Renames to STAGE-L'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('{n} counts up'), findsNothing);
+      expect(tester.widget<TextField>(_key('bulk-start')).enabled, isFalse);
+
+      await _type(tester, 'bulk-pattern', 'ST{n}');
+      expect(tester.widget<TextField>(_key('bulk-start')).enabled, isTrue);
+      expect(
+        find.text('Leave empty to keep current names. {n} counts up: ST1'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a start number nobody uses blocks nothing', (tester) async {
+      await _open(tester, [_new(1)]);
+      await _fillNewAccount(tester);
+      await _type(tester, 'bulk-pattern', 'ST{n}');
+      await _type(tester, 'bulk-start', '');
+      expect(find.text('Enter a number from 0 to 9999'), findsOneWidget);
+      expect(_canSubmit(tester), isFalse);
+
+      await _type(tester, 'bulk-pattern', 'STAGE-L');
+      expect(find.text('Enter a number from 0 to 9999'), findsNothing);
+      expect(_canSubmit(tester), isTrue);
+    });
+  });
+
+  group('QA-060: Configure N counts the units that get a change', () {
+    testWidgets('a unit that already has its name does not count, and with '
+        'nothing to change the button is off', (tester) async {
+      await _open(tester, [_set(1, name: 'PJ1'), _set(2), _set(3)]);
+      await _fillCurrentAccount(tester);
+
+      await _type(tester, 'bulk-pattern', 'PJ{n}');
+      expect(_submitLabel('Configure 2'), findsOneWidget);
+      expect(_canSubmit(tester), isTrue);
+
+      // Start at 1 for units that are already PJ1, PJ2, PJ3: nothing changes.
+      await tester.pumpWidget(const SizedBox());
+      await _open(tester, [_set(1, name: 'PJ1'), _set(2, name: 'PJ2')]);
+      await _fillCurrentAccount(tester);
+      await _type(tester, 'bulk-pattern', 'PJ{n}');
+      expect(_submitLabel('Configure 0'), findsOneWidget);
+      expect(_canSubmit(tester), isFalse);
+    });
+
+    testWidgets('the button keeps its rect as its number changes', (
+      tester,
+    ) async {
+      await _open(tester, [_set(1, name: 'PJ1'), _set(2), _set(3)]);
+      await _fillCurrentAccount(tester);
+      final submit = tester.getRect(_submit);
+      final cancel = tester.getRect(_key('bulk-cancel'));
+
+      await _type(tester, 'bulk-pattern', 'PJ{n}');
+      expect(_submitLabel('Configure 2'), findsOneWidget);
+      expect(tester.getRect(_submit), submit);
+      expect(tester.getRect(_key('bulk-cancel')), cancel);
+
+      await _type(tester, 'bulk-pattern', '');
+      expect(_submitLabel('Configure 0'), findsOneWidget);
+      expect(tester.getRect(_submit), submit);
+    });
+
+    testWidgets('the result lists every ticked unit, sends nothing to the '
+        'one with no change and counts only the others', (tester) async {
+      final unit2 = easyntFakeDevice(
+        mac: _mac(2),
+        name: 'PJ2',
+        serial: 'FAKESN002',
+        ip: '192.168.0.2',
+        status: EasyntAccountStatus.setUp,
+      );
+      final fake = FakeEasyntService(devices: [unit2]);
+      await _open(tester, [_set(1, name: 'PJ1'), _set(2)], fake: fake);
+      await _fillCurrentAccount(tester);
+      await _type(tester, 'bulk-pattern', 'PJ{n}');
+      expect(_submitLabel('Configure 1'), findsOneWidget);
+      await tester.tap(_submit);
+      await tester.pump();
+      await _finishRun(tester);
+
+      expect([for (final c in fake.setCalls) c.mac], [_mac(2)]);
+      expect(_key('bulk-result-row-${_mac(1)}'), findsOneWidget);
+      expect(_key('bulk-result-row-${_mac(2)}'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: _key('bulk-result-badge-${_mac(1)}'),
+          matching: find.text('No change'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('1 of 1 succeeded'), findsOneWidget);
+    });
+  });
 }
+
+CustomTooltip _patternTooltip(WidgetTester tester) =>
+    tester.widget<CustomTooltip>(
+      find.ancestor(
+        of: _key('bulk-pattern-info'),
+        matching: find.byType(CustomTooltip),
+      ),
+    );

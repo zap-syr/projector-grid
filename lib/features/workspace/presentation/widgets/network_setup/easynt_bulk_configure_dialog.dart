@@ -18,6 +18,7 @@ import 'network_settings_row.dart';
 import 'network_setup_columns.dart';
 import 'new_account_fields.dart';
 import 'press_lock.dart';
+import 'stable_size.dart';
 
 /// Tools, Projector Network Setup, `Configure (N)`: one name pattern and one
 /// login for every ticked unit, with the name each unit would get listed
@@ -213,11 +214,18 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
   }
 
   Widget _form(BuildContext context, EasyntBulkCheck check) {
-    final patternHasError =
-        check.patternError != null || check.nameProblem != null;
+    // "Add {n}" is a not-finished-yet message like "Enter a login": typing
+    // alone does not show it, leaving the field or an attempt does. The
+    // format messages (letters, length) stay immediate.
+    final patternError =
+        _visits.attempted || _visits.touched.contains('pattern')
+        ? check.patternError
+        : null;
+    final patternHasError = patternError != null || check.nameProblem != null;
     final startError = _visits.shown('start', check.startError, _start);
-    final problem = check.patternError ?? startError ?? check.nameProblem;
-    final keep = _pattern.text.isEmpty;
+    final problem = patternError ?? startError ?? check.nameProblem;
+    // Names are kept when empty, and a pattern without {n} has no counting.
+    final startEnabled = easyntPatternUsesStart(_pattern.text);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -225,7 +233,7 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
         // dialog's: the dialog opens at the top with its field in focus.
         if (check.anySetUp) ...[
           CurrentLoginCard(
-            subtitle: 'The login these projectors use now',
+            subtitle: easyntBulkLoginSubtitle(check.setUpCount),
             login: _currentLogin,
             password: _currentPassword,
             loginFocus: _visits.focus['currentLogin']!,
@@ -254,7 +262,11 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
                 controller: _pattern,
                 focusNode: _visits.focus['pattern']!,
                 hasError: patternHasError,
-                onChanged: () => _edited('pattern'),
+                // With no Current login card this is the first field.
+                autofocus: !check.anySetUp,
+                nameRules: easyntBulkNameRules(_devices),
+                // Not [_edited]: typing is no visit, only leaving the field is.
+                onChanged: () => setState(() {}),
                 onSubmitted: _configure,
               ),
             ),
@@ -264,12 +276,12 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
               child: _labeled(
                 'Start number',
                 error: startError != null,
+                enabled: startEnabled,
                 child: ConfigureTextField(
                   fieldKey: const ValueKey('bulk-start'),
                   controller: _start,
                   focusNode: _visits.focus['start']!,
-                  // A start number counts for nothing while names are kept.
-                  enabled: !keep,
+                  enabled: startEnabled,
                   hasError: startError != null,
                   mono: true,
                   inputFormatters: [
@@ -313,7 +325,8 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
                     'afterwards.'
               : 'Leave both empty to keep the current login.',
           enabled: true,
-          autofocusLogin: !check.anySetUp,
+          // Name pattern, above, is the first field when no unit is set up.
+          autofocusLogin: false,
           onEdited: _edited,
           onSubmitted: _configure,
         ),
@@ -350,13 +363,21 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
           onPressed: _close,
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          key: const ValueKey('bulk-submit'),
-          // No colour fade when the button turns on or off while typing: a
-          // colour that animates is a flash.
-          style: const ButtonStyle(animationDuration: Duration.zero),
-          onPressed: check.canConfigure ? _configure : null,
-          child: Text('Configure ${_devices.length}'),
+        // The number counts the units that get a change, so it moves while
+        // typing: the button keeps the width of the largest one.
+        StableSize(
+          widest: FilledButton(
+            onPressed: null,
+            child: Text('Configure ${_devices.length}'),
+          ),
+          child: FilledButton(
+            key: const ValueKey('bulk-submit'),
+            // No colour fade when the button turns on or off while typing: a
+            // colour that animates is a flash.
+            style: const ButtonStyle(animationDuration: Duration.zero),
+            onPressed: check.canConfigure ? _configure : null,
+            child: Text('Configure ${check.changeCount}'),
+          ),
         ),
       ],
     );
@@ -364,35 +385,38 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
 }
 
 /// A label above a field, on the one line height the pattern's label (with
-/// its info icon) has, so the two fields of the row line up.
-Widget _labeled(String label, {required Widget child, bool error = false}) =>
-    Builder(
-      builder: (context) {
-        final style = AppText.of(context).label;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              height: _labelRowHeight,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  label,
-                  style: error
-                      ? style.copyWith(
-                          color: Theme.of(context).colorScheme.error,
-                        )
-                      : style,
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
-            child,
-          ],
-        );
-      },
+/// its info icon) has, so the two fields of the row line up. The label dims
+/// with its field when [enabled] is false.
+Widget _labeled(
+  String label, {
+  required Widget child,
+  bool error = false,
+  bool enabled = true,
+}) => Builder(
+  builder: (context) {
+    final t = AppText.of(context);
+    final style = error
+        ? t.label.copyWith(color: Theme.of(context).colorScheme.error)
+        : enabled
+        ? t.label
+        : t.label.copyWith(color: t.disabled);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          height: _labelRowHeight,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(label, style: style),
+          ),
+        ),
+        const SizedBox(height: 6),
+        child,
+      ],
     );
+  },
+);
 
 const double _labelRowHeight = 18;
 
@@ -402,6 +426,8 @@ class _PatternField extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.hasError,
+    required this.autofocus,
+    required this.nameRules,
     required this.onChanged,
     required this.onSubmitted,
   });
@@ -409,6 +435,11 @@ class _PatternField extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool hasError;
+  final bool autofocus;
+
+  /// What the projector takes as a name, shown in the info tooltip so the
+  /// rules are known before an error says them.
+  final String nameRules;
   final VoidCallback onChanged;
   final VoidCallback onSubmitted;
 
@@ -434,6 +465,7 @@ class _PatternField extends StatelessWidget {
                     "Leave empty to keep each projector's current name. A "
                     'pattern like PJ{n} renames them; {n} counts up from the '
                     'start number.',
+                detail: nameRules,
                 maxWidth: 320,
                 child: Icon(
                   Icons.info_outline,
@@ -451,6 +483,7 @@ class _PatternField extends StatelessWidget {
           controller: controller,
           focusNode: focusNode,
           hasError: hasError,
+          autofocus: autofocus,
           hintText: 'Keep current names',
           onChanged: onChanged,
           onSubmitted: onSubmitted,
