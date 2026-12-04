@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -255,10 +256,7 @@ void main() {
 
       expect(find.text('Selected, all set up'), findsOneWidget);
       expect(find.text('Current login'), findsOneWidget);
-      expect(
-        find.text('The login the set-up projectors use now'),
-        findsOneWidget,
-      );
+      expect(find.text('The login these projectors use now'), findsOneWidget);
       expect(find.text('Optional'), findsNothing);
       // Above the name pattern.
       expect(
@@ -988,22 +986,30 @@ void main() {
   });
 
   group('UI-R-72: the Current login card names its units', () {
-    testWidgets('several set-up projectors, one, and a mixed selection', (
+    testWidgets('all set up, one set up of two, and 2 set up of 24', (
       tester,
     ) async {
       await _open(tester, [_set(1), _set(2)]);
-      expect(
-        find.text('The login the set-up projectors use now'),
-        findsOneWidget,
-      );
+      expect(find.text('The login these projectors use now'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
 
       await _open(tester, [_new(1), _set(2), _new(3)]);
       expect(
-        find.text('The login the set-up projector uses now'),
+        find.text('The login the set up projector uses now'),
         findsOneWidget,
       );
       expect(find.text('The login these projectors use now'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+
+      await _open(tester, [
+        for (var i = 1; i <= 22; i++) _new(i),
+        _set(23),
+        _set(24),
+      ]);
+      expect(
+        find.text('The login the 2 set up projectors use now'),
+        findsOneWidget,
+      );
     });
   });
 
@@ -1151,6 +1157,7 @@ void main() {
   });
 
   _reviewTests();
+  _fixRound2Tests();
 }
 
 /// Fills every field a mixed selection needs, with a pattern that is valid.
@@ -1441,7 +1448,9 @@ void _reviewTests() {
         expect(_fieldText(tester, 'configure-login'), _login);
         expect(_fieldText(tester, 'bulk-pattern'), 'PJ{n}');
 
-        // On the form it still closes.
+        // On the form it still closes, once the interval of the first press
+        // has run out.
+        await tester.pump(const Duration(seconds: 1));
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
         expect(_dialog, findsNothing);
@@ -1556,6 +1565,318 @@ void _reviewTests() {
       expect([for (final c in fake.setCalls) c.mac], [_mac(1), _mac(2)]);
       expect([for (final c in fake.setCalls) c.newName], ['PJ5', 'PJ6']);
       expect(fake.setCalls[1].currentAccount!.id, _currentLogin);
+    });
+  });
+}
+
+Future<void> _clickPoint(WidgetTester tester, Offset at) async {
+  final g = await tester.startGesture(at, kind: PointerDeviceKind.mouse);
+  await g.up();
+}
+
+/// Holds [key] down as Windows does: nothing for the 500 ms keyboard delay,
+/// then a repeat about every 33 ms, until [held] has passed; then lets go.
+Future<void> _holdFor(
+  WidgetTester tester,
+  LogicalKeyboardKey key,
+  Duration held,
+) async {
+  var t = const Duration(milliseconds: 500);
+  await tester.pump(const Duration(milliseconds: 500));
+  while (t < held) {
+    await tester.sendKeyRepeatEvent(key);
+    await tester.pump(const Duration(milliseconds: 33));
+    t += const Duration(milliseconds: 33);
+  }
+  await tester.sendKeyUpEvent(key);
+  await tester.pump();
+}
+
+/// Fix round 2: QA-065 to 067, 069 and UI-R-79, 80, 82, 83.
+void _fixRound2Tests() {
+  group('QA-065: a held key never presses Configure N', () {
+    testWidgets('Enter held in a field for 0.7 s sends nothing', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService();
+      await _open(tester, [_new(1), _new(2), _new(3)], fake: fake);
+      await _fillNewAccount(tester);
+      await _type(tester, 'bulk-pattern', 'PJ{n}');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(_onReview(), isTrue);
+
+      await _holdFor(
+        tester,
+        LogicalKeyboardKey.enter,
+        const Duration(milliseconds: 700),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(fake.setCalls, isEmpty);
+      expect(_key('easynt-bulk-result-dialog'), findsNothing);
+      expect(_onReview(), isTrue);
+    });
+
+    testWidgets('Space held on Review sends nothing', (tester) async {
+      final fake = FakeEasyntService();
+      await _open(tester, [_new(1), _new(2)], fake: fake);
+      await _fillNewAccount(tester);
+      await _type(tester, 'bulk-pattern', 'PJ{n}');
+      await _goReview(tester);
+      await _goBack(tester);
+      expect(
+        tester.widget<FilledButton>(_reviewButton).focusNode!.hasFocus,
+        isTrue,
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(_onReview(), isTrue);
+
+      await _holdFor(
+        tester,
+        LogicalKeyboardKey.space,
+        const Duration(milliseconds: 700),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(fake.setCalls, isEmpty);
+    });
+
+    testWidgets('a fresh Enter after the key was let go still configures', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService();
+      await _open(tester, [_new(1), _new(2)], fake: fake);
+      await _fillNewAccount(tester);
+      await _type(tester, 'bulk-pattern', 'PJ{n}');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await _holdFor(
+        tester,
+        LogicalKeyboardKey.enter,
+        const Duration(milliseconds: 700),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(fake.setCalls, isEmpty);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await _finishRun(tester);
+      expect(fake.setCalls, hasLength(2));
+    });
+
+    testWidgets('a fresh Space on the focused Configure N still configures', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService();
+      await _open(tester, [_new(1)], fake: fake);
+      await _fillNewAccount(tester);
+      await _goReview(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      await _finishRun(tester);
+      expect(fake.setCalls, hasLength(1));
+    });
+  });
+
+  group('QA-066: a double click on Review stays on the review', () {
+    for (final window in [const Size(1280, 720), const Size(1600, 1000)]) {
+      testWidgets('at ${window.width.toInt()} x ${window.height.toInt()}', (
+        tester,
+      ) async {
+        final fake = FakeEasyntService();
+        await _open(
+          tester,
+          [for (var i = 1; i <= 24; i++) _new(i)],
+          fake: fake,
+          window: window,
+        );
+        await _fillNewAccount(tester);
+        await _type(tester, 'bulk-pattern', 'SCREEN{n}');
+        final at = tester.getCenter(_reviewButton);
+        await _clickPoint(tester, at);
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(_onReview(), isTrue);
+        // The dialog is wider now: Back sits where Review was.
+        await _clickPoint(tester, at);
+        await tester.pump();
+        expect(_onReview(), isTrue);
+        expect(fake.setCalls, isEmpty);
+
+        // Once the interval has run out Back works again.
+        await tester.pump(const Duration(seconds: 1));
+        await _goBack(tester);
+        expect(_onReview(), isFalse);
+      });
+    }
+  });
+
+  group('QA-067: a double click on the barrier after Back keeps the form', () {
+    testWidgets('the second click does not close it', (tester) async {
+      final popped = await _open(tester, [_new(1), _new(2)]);
+      await _fillNewAccount(tester);
+      await _type(tester, 'bulk-pattern', 'PJ{n}');
+      await _goReview(tester);
+      await _clickPoint(tester, const Offset(5, 5));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(_onReview(), isFalse);
+      await _clickPoint(tester, const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(_dialog, findsOneWidget);
+      expect(popped.done, isFalse);
+      expect(_fieldText(tester, 'configure-login'), _login);
+
+      // A later click on the barrier closes it as before.
+      await tester.pump(const Duration(seconds: 1));
+      await _clickPoint(tester, const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(_dialog, findsNothing);
+    });
+
+    testWidgets('Back and then Escape within the interval keeps it too', (
+      tester,
+    ) async {
+      await _open(tester, [_new(1)]);
+      await _fillNewAccount(tester);
+      await _goReview(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_dialog, findsOneWidget);
+    });
+  });
+
+  group('UI-R-85: the result opens at the review size', () {
+    for (final window in [const Size(1280, 720), const Size(800, 600)]) {
+      testWidgets('at ${window.width.toInt()} x ${window.height.toInt()}', (
+        tester,
+      ) async {
+        final fake = FakeEasyntService()..setDelay = const Duration(seconds: 1);
+        await _open(tester, [_new(1), _new(2)], fake: fake, window: window);
+        await _fillNewAccount(tester);
+        await _goReview(tester);
+        final review = tester.getRect(_dialog);
+        final titleBar = tester.getRect(find.byType(DialogTitleBar));
+        await tester.tap(_submit);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        final result = tester.getRect(_key('easynt-bulk-result-dialog'));
+        expect(result, review);
+        expect(tester.getRect(find.byType(DialogTitleBar)), titleBar);
+        await _finishRun(tester);
+        expect(tester.getRect(_key('easynt-bulk-result-dialog')), review);
+      });
+    }
+  });
+
+  group('UI-R-79: the filter switch stays flush right', () {
+    testWidgets('one rect with the filter on and off and a long split', (
+      tester,
+    ) async {
+      for (final window in [const Size(1280, 720), const Size(800, 600)]) {
+        await _open(tester, [
+          for (var i = 1; i <= 20; i++) _new(i),
+          _set(21),
+          _set(22),
+        ], window: window);
+        await _fillCurrentAccount(tester);
+        await _fillNewAccount(tester);
+        await _type(tester, 'bulk-pattern', 'pj{n}');
+        await _goReview(tester);
+        final sw = _key('bulk-problems-switch');
+        final off = tester.getRect(sw);
+        // Flush right of the bar: the body's 24 px padding.
+        expect(
+          tester.getRect(_dialog).right - off.right,
+          moreOrLessEquals(24, epsilon: 0.5),
+        );
+        expect(find.text('20 not set up, 2 set up'), findsOneWidget);
+
+        await tester.tap(sw);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('showing'), findsOneWidget);
+        expect(tester.getRect(sw), off);
+        await tester.tap(sw);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(sw), off);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('the split is cut, not the switch, when the bar is short', (
+      tester,
+    ) async {
+      await _open(tester, [
+        for (var i = 1; i <= 20; i++) _new(i),
+        _set(21),
+        _set(22),
+      ], window: const Size(800, 600));
+      await _fillCurrentAccount(tester);
+      await _fillNewAccount(tester);
+      await _type(tester, 'bulk-pattern', 'pj{n}');
+      await _goReview(tester);
+      final sw = _key('bulk-problems-switch');
+      final off = tester.getRect(sw);
+      await tester.tap(sw);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(sw), off);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('UI-R-80: the new name is whole, the current one is cut', () {
+    testWidgets('at 800 x 600 SCREEN22 to SCREEN24 are not cut', (
+      tester,
+    ) async {
+      await _open(tester, [
+        _new(1, name: 'NAME0001'),
+        _new(2, name: 'NAME0002'),
+        _new(3, name: 'NAME0003'),
+      ], window: const Size(800, 600));
+      await _fillNewAccount(tester);
+      await _type(tester, 'bulk-pattern', 'SCREEN{n}');
+      await _type(tester, 'bulk-start', '22');
+      await _goReview(tester);
+      for (final (i, name) in [
+        (1, 'SCREEN22'),
+        (2, 'SCREEN23'),
+        (3, 'SCREEN24'),
+      ]) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          _rowText(i, name),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse, reason: name);
+        expect(
+          paragraph.size.width,
+          greaterThanOrEqualTo(paragraph.getMaxIntrinsicWidth(double.infinity)),
+          reason: name,
+        );
+      }
+      // The current name gives way, and the tooltip says both.
+      final tip = tester.widget<CustomTooltip>(
+        find.ancestor(
+          of: find.descendant(
+            of: _key('bulk-review-cell-name-${_mac(1)}'),
+            matching: find.byIcon(Icons.arrow_forward),
+          ),
+          matching: find.byType(CustomTooltip),
+        ),
+      );
+      expect(tip.message, 'NAME0001 to SCREEN22');
+      expect(tip.enabled, isTrue);
+    });
+  });
+
+  group('UI-R-83: the model is in the secondary colour', () {
+    testWidgets('as the board has it', (tester) async {
+      await _open(tester, [_new(1), _new(2)]);
+      await _fillNewAccount(tester);
+      await _goReview(tester);
+      final t = AppText.of(tester.element(_dialog));
+      final text = tester.widget<Text>(_rowText(1, 'PT-FAKE1'));
+      expect(text.style?.color, t.secondary);
     });
   });
 }

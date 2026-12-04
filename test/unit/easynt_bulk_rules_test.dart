@@ -990,12 +990,21 @@ void main() {
 
     test('UI-R-72: the current login card names the set-up units', () {
       expect(
-        easyntBulkLoginSubtitle(1),
-        'The login the set-up projector uses now',
+        easyntBulkLoginSubtitle(setUp: 1, total: 3),
+        'The login the set up projector uses now',
       );
       expect(
-        easyntBulkLoginSubtitle(3),
-        'The login the set-up projectors use now',
+        easyntBulkLoginSubtitle(setUp: 2, total: 24),
+        'The login the 2 set up projectors use now',
+      );
+      // Every unit is set up: the card is for all of them.
+      expect(
+        easyntBulkLoginSubtitle(setUp: 3, total: 3),
+        'The login these projectors use now',
+      );
+      expect(
+        easyntBulkLoginSubtitle(setUp: 1, total: 1),
+        'The login this projector uses now',
       );
     });
 
