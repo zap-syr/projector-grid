@@ -1,0 +1,841 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:projector_grid/core/services/easynt_service.dart';
+import 'package:projector_grid/core/theme/app_theme.dart';
+import 'package:projector_grid/features/workspace/domain/easynt_bulk_rules.dart';
+import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
+import 'package:projector_grid/features/workspace/domain/easynt_packets.dart';
+import 'package:projector_grid/features/workspace/domain/log_event.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/easynt_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/status_pill.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/easynt_bulk_result_dialog.dart';
+
+import '../helpers/app_fonts.dart';
+import '../helpers/easynt_fake_device.dart';
+import '../helpers/fake_easynt_service.dart';
+import '../helpers/test_config_dir.dart';
+
+const _iface = '192.168.0.5';
+
+/// Typed into the fields: odd enough that nothing else contains them.
+const _login = 'zq7login';
+const _password = 'zq7secret';
+const _currentLogin = 'zq7current';
+const _currentPassword = 'zq7oldpass';
+
+const _account = EasyntAccount(id: _login, password: _password);
+
+String _mac(int i) => 'B8208E0000${i.toString().padLeft(2, '0')}';
+
+EasyntDevice _unit(int i, {bool setUp = false, String name = 'FAKE01'}) =>
+    easyntFakeDevice(
+      mac: _mac(i),
+      name: name,
+      serial: 'FAKESN00$i',
+      ip: '192.168.0.$i',
+      status: setUp ? EasyntAccountStatus.setUp : EasyntAccountStatus.notSetUp,
+    );
+
+/// A job for unit [i]: an account for a not-set-up unit, or a rename.
+EasyntBulkJob _job(
+  int i, {
+  String? newName,
+  bool setUp = false,
+  bool account = true,
+}) => EasyntBulkJob(
+  device: _unit(i, setUp: setUp),
+  newName: newName,
+  newAccount: account ? _account : null,
+  currentAccount: setUp
+      ? const EasyntAccount(id: _currentLogin, password: _currentPassword)
+      : null,
+);
+
+/// What a unit shows once its job went through.
+EasyntDevice _fresh(EasyntBulkJob job) => easyntFakeDevice(
+  mac: job.device.mac,
+  name: job.newName ?? job.device.name,
+  serial: job.device.serial,
+  ip: job.device.ipAddress,
+  status: job.newAccount != null || job.wasSetUp
+      ? EasyntAccountStatus.setUp
+      : EasyntAccountStatus.notSetUp,
+);
+
+EasyntSetAttempt _attempt(EasyntSetStatus status, {String? code}) =>
+    EasyntSetAttempt(status: status, code: code);
+
+/// A fake whose every discovery round hears every unit as its job made it.
+FakeEasyntService _fakeHearing(List<EasyntBulkJob> jobs) =>
+    FakeEasyntService()
+      ..devicesForCall = (_) => [for (final j in jobs) _fresh(j)];
+
+/// What the dialog popped with, and whether it popped.
+class _Popped {
+  var done = false;
+  EasyntBulkResult? result;
+}
+
+Future<_Popped> _open(
+  WidgetTester tester,
+  FakeEasyntService fake,
+  List<EasyntBulkJob> jobs, {
+  ThemeData? theme,
+  Size window = const Size(1600, 1000),
+}) async {
+  tester.view.physicalSize = window;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  final popped = _Popped();
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [easyntServiceProvider.overrideWithValue(fake)],
+      child: MaterialApp(
+        theme: theme ?? AppTheme.darkTheme,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                popped.result = await EasyntBulkResultDialog.show(
+                  context,
+                  jobs: jobs,
+                  interfaceAddress: _iface,
+                );
+                popped.done = true;
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('open'));
+  // Not pumpAndSettle: a running dialog never settles (spinners).
+  await tester.pump();
+  await tester.pump();
+  return popped;
+}
+
+Finder _key(String k) => find.byKey(ValueKey(k));
+Finder get _done => _key('bulk-done');
+Finder get _dialog => _key('easynt-bulk-result-dialog');
+
+bool _doneEnabled(WidgetTester tester) =>
+    tester.widget<FilledButton>(_done).onPressed != null;
+
+/// Pumps until the dialog has finished (Done is enabled).
+Future<void> _finish(WidgetTester tester) async {
+  for (var i = 0; i < 200; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+    if (_doneEnabled(tester)) break;
+  }
+  await tester.pump();
+}
+
+String _badge(WidgetTester tester, int i) => tester
+    .widget<StatusPill>(
+      find.descendant(
+        of: _key('bulk-result-badge-${_mac(i)}'),
+        matching: find.byType(StatusPill),
+      ),
+    )
+    .label;
+
+String? _tip(WidgetTester tester, int i) {
+  final tip = find.descendant(
+    of: _key('bulk-result-badge-${_mac(i)}'),
+    matching: find.byType(CustomTooltip),
+  );
+  return tip.evaluate().isEmpty
+      ? null
+      : tester.widget<CustomTooltip>(tip).message;
+}
+
+String _header(WidgetTester tester) => tester
+    .widget<Text>(
+      find
+          .descendant(
+            of: _key('bulk-result-header'),
+            matching: find.byType(Text),
+          )
+          .first,
+    )
+    .data!;
+
+ProviderContainer _container(WidgetTester tester) =>
+    ProviderScope.containerOf(tester.element(find.byType(Scaffold)));
+
+void main() {
+  useTempConfigDir();
+
+  setUpAll(loadAppFonts);
+
+  group('running', () {
+    testWidgets('sends one unit at a time, in order, and shows where it is', (
+      tester,
+    ) async {
+      final jobs = [_job(1), _job(2), _job(3)];
+      final fake = _fakeHearing(jobs)..setDelay = const Duration(seconds: 2);
+      await _open(tester, fake, jobs);
+
+      expect(_header(tester), 'Configuring 1 of 3');
+      expect(fake.setEvents, ['start ${_mac(1)}']);
+      expect(_badge(tester, 1), 'Sending');
+      expect(_badge(tester, 2), 'Waiting');
+      expect(_badge(tester, 3), 'Waiting');
+      expect(_doneEnabled(tester), isFalse);
+      expect(find.text('Stop'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 1));
+      // Still the first one's turn: the second has not started.
+      expect(fake.setEvents, ['start ${_mac(1)}']);
+
+      await tester.pump(const Duration(seconds: 1));
+      expect(fake.setEvents, [
+        'start ${_mac(1)}',
+        'end ${_mac(1)}',
+        'start ${_mac(2)}',
+      ]);
+      expect(_header(tester), 'Configuring 2 of 3');
+      expect(_badge(tester, 1), 'Checking');
+      expect(_badge(tester, 2), 'Sending');
+
+      await _finish(tester);
+      expect(fake.setEvents, [
+        'start ${_mac(1)}',
+        'end ${_mac(1)}',
+        'start ${_mac(2)}',
+        'end ${_mac(2)}',
+        'start ${_mac(3)}',
+        'end ${_mac(3)}',
+      ]);
+      expect(fake.maxSetsInFlight, 1);
+    });
+
+    testWidgets('the SETs are the jobs, as they came', (tester) async {
+      final jobs = [_job(1, newName: 'PJ1'), _job(2, setUp: true)];
+      final fake = _fakeHearing(jobs);
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+
+      expect(fake.setCalls.length, 2);
+      expect(fake.setCalls[0].mac, _mac(1));
+      expect(fake.setCalls[0].interfaceAddress, _iface);
+      expect(fake.setCalls[0].newName, 'PJ1');
+      expect(fake.setCalls[0].newAccount, same(jobs[0].newAccount));
+      expect(fake.setCalls[0].currentAccount, isNull);
+      expect(fake.setCalls[1].newName, isNull);
+      expect(fake.setCalls[1].currentAccount!.id, _currentLogin);
+    });
+
+    testWidgets('the check starts once the last SET is done, and its rows say '
+        'Checking until a round sees them', (tester) async {
+      final jobs = [_job(1), _job(2)];
+      final fake = FakeEasyntService()
+        ..holdOpen = true
+        ..devicesForCall = (_) => [_fresh(jobs[0])];
+      await _open(tester, fake, jobs);
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Both SETs are out, the round is open and has heard one unit.
+      expect(fake.setCalls.length, 2);
+      expect(_header(tester), 'Checking the projectors');
+      expect(_badge(tester, 1), 'Configured');
+      expect(_badge(tester, 2), 'Checking');
+      expect(_doneEnabled(tester), isFalse);
+
+      // Every round runs its wait out without hearing the second unit.
+      for (var round = 0; round < 4; round++) {
+        await fake.finishDiscovery();
+        await tester.pump();
+      }
+      await _finish(tester);
+      expect(_badge(tester, 2), 'Not confirmed');
+      expect(fake.discoverAddresses.length, 4);
+    });
+  });
+
+  group('results', () {
+    testWidgets('all confirmed: the header, the check and Done only', (
+      tester,
+    ) async {
+      final jobs = [_job(1), _job(2), _job(3)];
+      await _open(tester, _fakeHearing(jobs), jobs);
+      await _finish(tester);
+
+      expect(_header(tester), '3 of 3 succeeded');
+      expect(find.byIcon(Icons.check), findsWidgets);
+      expect(find.textContaining('need a retry'), findsNothing);
+      expect(find.textContaining('needs a retry'), findsNothing);
+      for (final i in [1, 2, 3]) {
+        expect(_badge(tester, i), 'Configured');
+        expect(_tip(tester, i), isNull);
+      }
+      expect(_key('bulk-retry'), findsNothing);
+      expect(_key('bulk-stop'), findsNothing);
+      expect(_doneEnabled(tester), isTrue);
+      expect(
+        find.text(
+          'Each result is confirmed by a fresh broadcast discovery, matched '
+          'by MAC address.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('every kind of failure has its badge and its reason', (
+      tester,
+    ) async {
+      final jobs = [
+        _job(1, setUp: true), // refused
+        _job(2), // unknown code
+        _job(3), // no answer
+        _job(4), // not found
+        _job(5), // has an account now
+        _job(6), // the SET could not be sent
+        _job(7), // fine
+      ];
+      final fake = _fakeHearing(jobs);
+      fake.setResultsByMac[_mac(1)] = _attempt(
+        EasyntSetStatus.rejected,
+        code: '3',
+      );
+      fake.setResultsByMac[_mac(2)] = _attempt(
+        EasyntSetStatus.unknownCode,
+        code: '7',
+      );
+      fake.setResultsByMac[_mac(3)] = _attempt(EasyntSetStatus.noAck);
+      fake.setResultsByMac[_mac(4)] = _attempt(EasyntSetStatus.notFound);
+      fake.setResultsByMac[_mac(5)] = _attempt(EasyntSetStatus.accountNowSetUp);
+      fake.setErrorsByMac[_mac(6)] = ArgumentError('Bad value');
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+
+      expect(_badge(tester, 1), 'Failed');
+      expect(
+        _tip(tester, 1),
+        'Account change not supported by this projector.',
+      );
+      expect(_badge(tester, 2), 'Failed');
+      expect(_tip(tester, 2), 'The projector answered with error code 7.');
+      expect(_badge(tester, 3), 'Response timeout');
+      expect(_tip(tester, 3), contains('No answer from the projector'));
+      expect(_badge(tester, 4), 'Not found');
+      expect(
+        _tip(tester, 4),
+        'The projector did not answer, so nothing was sent.',
+      );
+      expect(_badge(tester, 5), 'Has an account now');
+      expect(
+        _tip(tester, 5),
+        'Close and scan again, then configure it with its current login.',
+      );
+      expect(_badge(tester, 6), 'Failed');
+      expect(_tip(tester, 6), 'Could not send: Bad value');
+      // Only code 0 plus the confirming discovery is a success, even though
+      // every unit would have answered the check.
+      expect(_badge(tester, 7), 'Configured');
+      expect(_header(tester), '1 of 7 succeeded');
+      expect(find.byIcon(Icons.warning_amber_rounded), findsWidgets);
+      // Everything but the unit that needs its current login can be retried.
+      expect(find.text('5 need a retry'), findsOneWidget);
+      expect(find.text('Retry failed (5)'), findsOneWidget);
+    });
+
+    testWidgets('a unit that answered OK but was not seen in any round is Not '
+        'confirmed', (tester) async {
+      final jobs = [_job(1), _job(2)];
+      final fake = FakeEasyntService()
+        ..devicesForCall = (_) => [_fresh(jobs[0])];
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+
+      expect(_badge(tester, 1), 'Configured');
+      expect(_badge(tester, 2), 'Not confirmed');
+      expect(
+        _tip(tester, 2),
+        'Applied, but the projector has not answered a scan yet. Scan again in '
+        'a few seconds.',
+      );
+      // Four rounds, then it gave up.
+      expect(fake.discoverAddresses.length, 4);
+      expect(fake.discoverAddresses.toSet(), {_iface});
+      expect(find.text('1 needs a retry'), findsOneWidget);
+    });
+
+    testWidgets('a unit seen in a later round is Configured', (tester) async {
+      final jobs = [_job(1)];
+      final fake = FakeEasyntService()
+        ..devicesForCall = (call) => call < 2 ? [] : [_fresh(jobs[0])];
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+
+      expect(_badge(tester, 1), 'Configured');
+      expect(fake.discoverAddresses.length, 3);
+    });
+
+    testWidgets('the check stops early once every unit was seen', (
+      tester,
+    ) async {
+      final jobs = [_job(1), _job(2)];
+      final fake = _fakeHearing(jobs)..holdOpen = true;
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+
+      // One round, closed by the dialog before the wait ran out.
+      expect(fake.discoverAddresses.length, 1);
+      expect(fake.discoverCancelCount, 1);
+      expect(_header(tester), '2 of 2 succeeded');
+    });
+
+    testWidgets('a unit seen with another name is Not confirmed and says '
+        'which', (tester) async {
+      final jobs = [_job(1, newName: 'PJ1')];
+      final fake = FakeEasyntService()
+        ..devicesForCall = (_) => [
+          easyntFakeDevice(
+            mac: _mac(1),
+            name: 'OLD',
+            status: EasyntAccountStatus.setUp,
+          ),
+        ];
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+
+      expect(_badge(tester, 1), 'Not confirmed');
+      expect(
+        _tip(tester, 1),
+        'The projector answered OK but still reports the name OLD.',
+      );
+    });
+
+    testWidgets('an account sent to a unit that still has none is Not '
+        'confirmed', (tester) async {
+      final jobs = [_job(1)];
+      final fake = FakeEasyntService()..devicesForCall = (_) => [_unit(1)];
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+
+      expect(_badge(tester, 1), 'Not confirmed');
+      expect(_tip(tester, 1), contains('no account'));
+    });
+
+    testWidgets('the New name column is there only when a rename was asked '
+        'for', (tester) async {
+      final plain = [_job(1), _job(2)];
+      await _open(tester, _fakeHearing(plain), plain);
+      await _finish(tester);
+      expect(find.text('New name'), findsNothing);
+      expect(find.text('Projector'), findsOneWidget);
+      expect(find.text('MAC'), findsOneWidget);
+      expect(find.text('Result'), findsOneWidget);
+      expect(find.text('New IP'), findsNothing);
+      expect(find.text('B8:20:8E:00:00:01'), findsOneWidget);
+
+      final renamed = [_job(1, newName: 'PJ1'), _job(2, newName: 'PJ2')];
+      await _open(tester, _fakeHearing(renamed), renamed);
+      await _finish(tester);
+      expect(find.text('New name'), findsOneWidget);
+      expect(find.text('PJ1'), findsOneWidget);
+      expect(find.text('PJ2'), findsOneWidget);
+    });
+
+    testWidgets('the new name is dim until the unit confirms it', (
+      tester,
+    ) async {
+      final jobs = [_job(1, newName: 'PJ1'), _job(2, newName: 'PJ2')];
+      final fake = FakeEasyntService()
+        ..devicesForCall = (_) => [_fresh(jobs[0])];
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+
+      Color? colorOf(String text) =>
+          tester.widget<Text>(find.text(text)).style?.color;
+      expect(colorOf('PJ1'), isNot(colorOf('PJ2')));
+    });
+  });
+
+  group('Stop', () {
+    testWidgets('stops after the SET in flight, leaves the rest Not sent and '
+        'still checks the one that went through', (tester) async {
+      final jobs = [_job(1), _job(2), _job(3)];
+      final fake = _fakeHearing(jobs)..setDelay = const Duration(seconds: 2);
+      await _open(tester, fake, jobs);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 400));
+
+      await tester.tap(_key('bulk-stop'));
+      await tester.pump();
+      expect(tester.widget<TextButton>(_key('bulk-stop')).onPressed, isNull);
+      expect(_doneEnabled(tester), isFalse);
+      await _finish(tester);
+
+      expect(fake.setCalls.length, 1);
+      expect(_badge(tester, 1), 'Configured');
+      expect(_badge(tester, 2), 'Not sent');
+      expect(_badge(tester, 3), 'Not sent');
+      expect(_header(tester), '1 of 3 succeeded');
+      expect(find.text('Retry failed (2)'), findsOneWidget);
+      expect(find.text('2 need a retry'), findsOneWidget);
+      expect(_container(tester).read(eventLogProvider).length, 1);
+    });
+
+    testWidgets('during the check it ends the check', (tester) async {
+      final jobs = [_job(1), _job(2)];
+      // Rounds that never end by themselves.
+      final fake = FakeEasyntService()
+        ..holdOpen = true
+        ..devicesForCall = (_) => [_fresh(jobs[0])];
+      await _open(tester, fake, jobs);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_header(tester), 'Checking the projectors');
+      expect(tester.widget<TextButton>(_key('bulk-stop')).onPressed, isNotNull);
+
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(_key('bulk-stop'));
+      await tester.pump();
+      await tester.pump();
+
+      expect(_doneEnabled(tester), isTrue);
+      expect(_badge(tester, 1), 'Configured');
+      expect(_badge(tester, 2), 'Not confirmed');
+      expect(_tip(tester, 2), contains('checking was stopped'));
+      expect(fake.setCalls.length, 2);
+    });
+  });
+
+  group('Retry failed', () {
+    testWidgets('sends only the failed units, one at a time, and says so when '
+        'it is done', (tester) async {
+      final jobs = [_job(1), _job(2), _job(3)];
+      final fake = _fakeHearing(jobs);
+      fake.setResultsByMac[_mac(2)] = _attempt(EasyntSetStatus.noAck);
+      fake.setResultsByMac[_mac(3)] = _attempt(
+        EasyntSetStatus.rejected,
+        code: '3',
+      );
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+      expect(fake.setCalls.length, 3);
+      expect(find.text('Retry failed (2)'), findsOneWidget);
+
+      fake.setResultsByMac.clear();
+      fake.setDelay = const Duration(seconds: 1);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(_key('bulk-retry'));
+      await tester.pump();
+      await tester.pump();
+
+      expect(_header(tester), 'Configuring 1 of 2');
+      expect(_badge(tester, 1), 'Configured');
+      expect(_badge(tester, 2), 'Sending');
+      expect(_badge(tester, 3), 'Waiting');
+      await _finish(tester);
+
+      expect(
+        [for (final c in fake.setCalls.skip(3)) c.mac],
+        [_mac(2), _mac(3)],
+      );
+      expect(fake.maxSetsInFlight, 1);
+      expect(_header(tester), '3 of 3 succeeded');
+      expect(_key('bulk-retry'), findsNothing);
+    });
+
+    testWidgets('a double click on Retry failed runs it once', (tester) async {
+      final jobs = [_job(1), _job(2)];
+      final fake = _fakeHearing(jobs);
+      fake.setResultsByMac[_mac(2)] = _attempt(EasyntSetStatus.noAck);
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+      fake.setResultsByMac.clear();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      Future<void> click(Offset at) async {
+        final g = await tester.startGesture(at, kind: PointerDeviceKind.mouse);
+        await g.up();
+      }
+
+      final at = tester.getCenter(_key('bulk-retry'));
+      await click(at);
+      await tester.pump(const Duration(milliseconds: 100));
+      await click(at);
+      await tester.pump();
+      await _finish(tester);
+
+      expect(
+        [for (final c in fake.setCalls) c.mac],
+        [_mac(1), _mac(2), _mac(2)],
+      );
+    });
+
+    testWidgets('a unit that has an account now is not retried', (
+      tester,
+    ) async {
+      final jobs = [_job(1), _job(2)];
+      final fake = _fakeHearing(jobs);
+      fake.setResultsByMac[_mac(2)] = _attempt(EasyntSetStatus.accountNowSetUp);
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+
+      expect(_badge(tester, 2), 'Has an account now');
+      expect(_key('bulk-retry'), findsNothing);
+      expect(find.textContaining('retry'), findsNothing);
+    });
+  });
+
+  group('closing', () {
+    testWidgets('Done returns the confirmed units and no rescan when all '
+        'went through', (tester) async {
+      final jobs = [_job(1, newName: 'PJ1'), _job(2, newName: 'PJ2')];
+      final popped = await _open(tester, _fakeHearing(jobs), jobs);
+      await _finish(tester);
+      await tester.tap(_done);
+      await tester.pumpAndSettle();
+
+      expect(_dialog, findsNothing);
+      expect(popped.done, isTrue);
+      expect(
+        [for (final d in popped.result!.devices) d.mac],
+        [_mac(1), _mac(2)],
+      );
+      expect([for (final d in popped.result!.devices) d.name], ['PJ1', 'PJ2']);
+      expect(popped.result!.rescan, isFalse);
+    });
+
+    testWidgets('a unit that may have changed asks for a rescan', (
+      tester,
+    ) async {
+      final jobs = [_job(1), _job(2)];
+      final fake = _fakeHearing(jobs);
+      fake.setResultsByMac[_mac(2)] = _attempt(EasyntSetStatus.noAck);
+      final popped = await _open(tester, fake, jobs);
+      await _finish(tester);
+      await tester.tap(_done);
+      await tester.pumpAndSettle();
+
+      expect(popped.result!.devices.length, 1);
+      expect(popped.result!.rescan, isTrue);
+    });
+
+    testWidgets('refused and not found units need no rescan', (tester) async {
+      final jobs = [_job(1), _job(2)];
+      final fake = _fakeHearing(jobs);
+      fake.setResultsByMac[_mac(1)] = _attempt(
+        EasyntSetStatus.rejected,
+        code: '3',
+      );
+      fake.setResultsByMac[_mac(2)] = _attempt(EasyntSetStatus.notFound);
+      final popped = await _open(tester, fake, jobs);
+      await _finish(tester);
+      await tester.tap(_done);
+      await tester.pumpAndSettle();
+
+      expect(popped.result!.devices, isEmpty);
+      expect(popped.result!.rescan, isFalse);
+    });
+
+    testWidgets('Escape and the cross do nothing while a SET is in flight', (
+      tester,
+    ) async {
+      final jobs = [_job(1), _job(2)];
+      final fake = _fakeHearing(jobs)..setDelay = const Duration(seconds: 2);
+      final popped = await _open(tester, fake, jobs);
+      await tester.pump(const Duration(milliseconds: 500));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pump();
+      expect(_dialog, findsOneWidget);
+      expect(popped.done, isFalse);
+
+      await _finish(tester);
+      expect(popped.done, isFalse);
+    });
+
+    testWidgets('nor while the check runs', (tester) async {
+      final jobs = [_job(1)];
+      final fake = FakeEasyntService()..holdOpen = true;
+      final popped = await _open(tester, fake, jobs);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(_header(tester), 'Checking the projectors');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pump();
+      expect(_dialog, findsOneWidget);
+      expect(popped.done, isFalse);
+
+      // The single unit is never heard: the rounds run out one by one.
+      for (var round = 0; round < 4; round++) {
+        await fake.finishDiscovery();
+        await tester.pump();
+      }
+      await _finish(tester);
+    });
+
+    testWidgets('once finished, Escape and the cross close it with the '
+        'result', (tester) async {
+      final jobs = [_job(1)];
+      final popped = await _open(tester, _fakeHearing(jobs), jobs);
+      await _finish(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_dialog, findsNothing);
+      expect(popped.result!.devices.length, 1);
+
+      final again = await _open(tester, _fakeHearing(jobs), jobs);
+      await _finish(tester);
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+      expect(_dialog, findsNothing);
+      expect(again.result!.devices.length, 1);
+    });
+  });
+
+  group('event log', () {
+    testWidgets('one entry per unit outcome, with no login or password', (
+      tester,
+    ) async {
+      final jobs = [
+        _job(1, newName: 'PJ1'),
+        _job(2, newName: 'PJ2', setUp: true),
+        _job(3, newName: 'PJ3'),
+        _job(4, newName: 'PJ4'),
+      ];
+      final fake = _fakeHearing(jobs);
+      fake.setResultsByMac[_mac(2)] = _attempt(
+        EasyntSetStatus.rejected,
+        code: '3',
+      );
+      fake.setResultsByMac[_mac(3)] = _attempt(EasyntSetStatus.noAck);
+      fake.setErrorsByMac[_mac(4)] = ArgumentError('needs a login');
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+
+      final events = _container(tester).read(eventLogProvider);
+      expect(events, hasLength(4));
+      for (final e in events) {
+        final text = [
+          e.message,
+          e.projectorIp,
+          e.projectorName,
+          e.command,
+          e.groupDetail,
+        ].join('\n');
+        for (final secret in [
+          _login,
+          _password,
+          _currentLogin,
+          _currentPassword,
+        ]) {
+          expect(text, isNot(contains(secret)));
+        }
+        expect(e.message, contains('PT-FAKE1'));
+        expect(e.message, contains('192.168.0.'));
+        expect(e.message, contains('B8:20:8E:00:00:0'));
+        expect(e.message, contains('rename FAKE01 -> PJ'));
+      }
+      // Newest first.
+      final byMac = {for (final e in events) e.projectorIp!: e};
+      expect(byMac['192.168.0.1']!.severity, LogSeverity.success);
+      expect(byMac['192.168.0.1']!.message, endsWith('Configured'));
+      expect(byMac['192.168.0.2']!.severity, LogSeverity.error);
+      expect(byMac['192.168.0.2']!.message, contains('account changed'));
+      expect(byMac['192.168.0.3']!.severity, LogSeverity.warning);
+      expect(byMac['192.168.0.3']!.message, contains('Response timeout'));
+      expect(byMac['192.168.0.4']!.severity, LogSeverity.error);
+    });
+  });
+
+  group('stable size', () {
+    testWidgets('the dialog, the table and Done keep their size and place '
+        'through every state', (tester) async {
+      final jobs = [_job(1), _job(2), _job(3)];
+      final fake = _fakeHearing(jobs)..setDelay = const Duration(seconds: 1);
+      fake.setResultsByMac[_mac(3)] = _attempt(EasyntSetStatus.noAck);
+      await _open(tester, fake, jobs);
+
+      final size = tester.getSize(_dialog);
+      final done = tester.getRect(_done);
+      final card = tester.getRect(_key('bulk-result-card'));
+      final header = tester.getTopLeft(_key('bulk-result-header'));
+      void same(String state) {
+        expect(tester.getSize(_dialog), size, reason: state);
+        expect(tester.getRect(_done), done, reason: state);
+        expect(tester.getRect(_key('bulk-result-card')), card, reason: state);
+        expect(tester.getTopLeft(_key('bulk-result-header')), header);
+      }
+
+      same('sending');
+      await tester.pump(const Duration(seconds: 3));
+      same('checking');
+      await _finish(tester);
+      // One failed row: Retry failed takes the Stop slot.
+      expect(_key('bulk-retry'), findsOneWidget);
+      same('finished with a retry');
+
+      // The row cells line up across the states too.
+      final badge = tester.getTopLeft(_key('bulk-result-badge-${_mac(1)}')).dx;
+      expect(tester.getTopLeft(_key('bulk-result-badge-${_mac(3)}')).dx, badge);
+    });
+
+    testWidgets('Retry failed and Stop share one slot, so Done never moves', (
+      tester,
+    ) async {
+      final jobs = [_job(1)];
+      final fake = _fakeHearing(jobs)
+        ..setDelay = const Duration(seconds: 1)
+        ..setResultsByMac[_mac(1)] = _attempt(EasyntSetStatus.noAck);
+      await _open(tester, fake, jobs);
+      final stop = tester.getRect(_key('bulk-stop'));
+      final done = tester.getRect(_done);
+      await _finish(tester);
+      final retry = tester.getRect(_key('bulk-retry'));
+
+      expect(tester.getRect(_done), done);
+      expect(retry.right, stop.right);
+      expect(retry.width, greaterThanOrEqualTo(stop.width));
+    });
+
+    testWidgets('both themes at 800 x 600', (tester) async {
+      for (final theme in [AppTheme.darkTheme, AppTheme.lightTheme]) {
+        final jobs = [_job(1, newName: 'PJ1'), _job(2, newName: 'PJ2')];
+        final fake = _fakeHearing(jobs);
+        fake.setResultsByMac[_mac(2)] = _attempt(EasyntSetStatus.noAck);
+        await _open(
+          tester,
+          fake,
+          jobs,
+          theme: theme,
+          window: const Size(800, 600),
+        );
+        await _finish(tester);
+        expect(tester.takeException(), isNull);
+        expect(tester.getSize(_dialog).height, lessThanOrEqualTo(600));
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('a long list scrolls inside the card', (tester) async {
+      final jobs = [for (var i = 1; i <= 30; i++) _job(i)];
+      final fake = _fakeHearing(jobs);
+      await _open(tester, fake, jobs, window: const Size(800, 600));
+      await _finish(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(_dialog).height, lessThanOrEqualTo(600));
+      expect(_header(tester), '30 of 30 succeeded');
+    });
+  });
+}
