@@ -56,6 +56,24 @@ Map<String, dynamic> _answer(int i, String status) => {
   'status': status,
 };
 
+/// The fake, with an answer delay: a LAN unit answers in tens of milliseconds.
+class _SlowProtocol extends FakeProtocolService {
+  _SlowProtocol(this.delay);
+
+  final Duration delay;
+
+  @override
+  Future<Map<String, dynamic>?> probeProjector(
+    String ip,
+    int port,
+    String login,
+    String password,
+  ) async {
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
+    return super.probeProjector(ip, port, login, password);
+  }
+}
+
 class _H {
   _H(this.container, this.easynt, this.protocol);
 
@@ -169,7 +187,12 @@ Future<void> _openAdd(WidgetTester tester, Iterable<int> units) async {
   }
   await tester.tap(_key('network-add-selected'));
   await tester.pumpAndSettle();
+  // The open lock (the second click of a double click) runs out.
+  await tester.pump(_lockOut);
 }
+
+/// Longer than the double-click interval a press lock holds.
+const _lockOut = Duration(milliseconds: 600);
 
 Finder get _slot => _key('add-primary-slot');
 
@@ -310,6 +333,118 @@ void main() {
       await _tick(tester, [2]);
       expect(footer(tester), '2 selected, 1 can be added');
       expect(addSelectedOn(tester), isTrue);
+    });
+  });
+
+  group('double click', () {
+    FakeProtocolService answering({Duration delay = Duration.zero}) {
+      final protocol = _SlowProtocol(delay);
+      for (var i = 1; i <= 3; i++) {
+        protocol.probeResults[_ip(i)] = _answer(i, 'online');
+      }
+      return protocol;
+    }
+
+    for (final window in [const Size(800, 600), const Size(1280, 720)]) {
+      final w = '${window.width.toInt()} x ${window.height.toInt()}';
+      testWidgets('QA-075 a double click on Add selected at $w opens the Add '
+          'dialog and leaves it open with nothing checked', (tester) async {
+        final protocol = answering();
+        final h = await _openNetwork(
+          tester,
+          devices: [_unit(1), _unit(2), _unit(3)],
+          window: window,
+          protocol: protocol,
+          lastUsedLogin: 'crew',
+        );
+        await _tick(tester, [1, 2, 3]);
+        final at = tester.getCenter(_key('network-add-selected'));
+        await tester.tapAt(at);
+        await tester.pump(const Duration(milliseconds: 80));
+        await tester.pump(const Duration(milliseconds: 80));
+        await tester.tapAt(at);
+        await tester.pumpAndSettle();
+        expect(protocol.probes, isEmpty, reason: 'checks started');
+        expect(h.nodes, isEmpty, reason: 'units added');
+        expect(_dlg, findsOneWidget, reason: 'the Add dialog closed');
+      });
+    }
+
+    testWidgets('QA-075 Escape and the barrier wait out the open lock too', (
+      tester,
+    ) async {
+      await _openNetwork(tester, devices: [_unit(1)]);
+      await _tick(tester, [1]);
+      await tester.tap(_key('network-add-selected'));
+      await tester.pump();
+      // The route's transition is over, the lock still holds.
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(const Offset(4, 4));
+      // Long enough for a pop that went through to finish its exit.
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(_dlg, findsOneWidget);
+
+      await tester.pump(_lockOut);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_dlg, findsNothing);
+    });
+
+    testWidgets('QA-075 Add to project works once the open lock is over', (
+      tester,
+    ) async {
+      final protocol = answering();
+      final h = await _openNetwork(
+        tester,
+        devices: [_unit(1)],
+        protocol: protocol,
+      );
+      await _tick(tester, [1]);
+      await tester.tap(_key('network-add-selected'));
+      // Not pumpAndSettle: it would run past the lock.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(_primary);
+      await tester.pump();
+      expect(protocol.probes, isEmpty, reason: 'pressed inside the lock');
+      await tester.pump(_lockOut);
+      await tester.tap(_primary);
+      await tester.pumpAndSettle();
+      expect(protocol.probes, hasLength(1));
+      expect(h.nodes, hasLength(1));
+    });
+
+    testWidgets('QA-074 the second click of a double click on Add to project '
+        'does not close the outcome', (tester) async {
+      // A LAN projector answers a login check in tens of milliseconds.
+      final protocol = answering(delay: const Duration(milliseconds: 40));
+      final h = await _openNetwork(
+        tester,
+        devices: [_unit(1), _unit(2), _unit(3)],
+        protocol: protocol,
+      );
+      await _openAdd(tester, [1, 2, 3]);
+      final at = tester.getCenter(_primary);
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(
+        find.descendant(of: _primary, matching: find.text('Done')),
+        findsOneWidget,
+        reason: 'the checks are over in 160 ms',
+      );
+      await tester.tapAt(at);
+      await tester.pumpAndSettle();
+      expect(h.nodes, hasLength(3));
+      expect(_dlg, findsOneWidget);
+
+      // Done works once the interval has passed.
+      await tester.pump(_lockOut);
+      await tester.tap(_primary);
+      await tester.pumpAndSettle();
+      expect(_dlg, findsNothing);
     });
   });
 

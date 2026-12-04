@@ -17,6 +17,7 @@ import '../common/dialog_parts.dart';
 import '../dialog_title_bar.dart';
 import 'activation_key_guard.dart';
 import 'easynt_add_parts.dart';
+import 'press_lock.dart';
 import 'stable_size.dart';
 
 enum _Phase { ready, checking, outcome }
@@ -90,6 +91,17 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
   /// its place.
   final _keyGuard = ActivationKeyGuard();
 
+  /// Locked for the double-click interval after the dialog opened: at 800 x 600
+  /// Add to project opens exactly under Add selected, and at a larger window
+  /// the barrier does, so the second click of a double click would add the
+  /// units unseen or close the dialog again.
+  final _openLock = PressLock(locked: true);
+
+  /// Locked for the same interval once the outcome shows: Done takes the rect
+  /// of Add to project, and a double click on it, with checks that end within
+  /// the interval, would close the outcome before anyone has seen it.
+  final _outcomeLock = PressLock();
+
   /// Logins typed for one unit, by upper case MAC.
   final _own = <String, ProjectorLogin>{};
 
@@ -120,6 +132,8 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
   @override
   void dispose() {
     _keyGuard.detach();
+    _openLock.dispose();
+    _outcomeLock.dispose();
     _login.dispose();
     _password.dispose();
     _loginFocus.dispose();
@@ -232,7 +246,7 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
   // The add.
 
   Future<void> _add() async {
-    if (_phase != _Phase.ready || _editing != null) return;
+    if (_openLock.locked || _phase != _Phase.ready || _editing != null) return;
     _projectIps = _currentIps();
     final addable = [
       for (final d in widget.devices)
@@ -347,6 +361,7 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
     // The Enter that pressed Add to project may still be down: it must not
     // press the Done that takes the focus now.
     _keyGuard.record();
+    _outcomeLock.lock();
     setState(() {
       _finalKinds = kinds;
       _added.addAll(added);
@@ -365,8 +380,15 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
     Navigator.of(context).pop(_phase == _Phase.outcome ? {..._added} : null);
   }
 
+  /// Done: the outcome stays up for the double-click interval.
+  void _done() {
+    if (_outcomeLock.locked) return;
+    _close();
+  }
+
   /// Escape or a click on the barrier: the popover first, then the dialog.
   void _onPopRequest() {
+    if (_openLock.locked || _outcomeLock.locked) return;
     if (_phase == _Phase.checking) return;
     if (_editing != null) {
       _closeEditor();
@@ -541,7 +563,7 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
                     key: const ValueKey('add-primary'),
                     focusNode: _primaryFocus,
                     style: noFade,
-                    onPressed: _close,
+                    onPressed: _done,
                     child: const Text('Done'),
                   )
                 : FilledButton.icon(
