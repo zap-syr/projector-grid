@@ -1680,6 +1680,61 @@ void _fixRound2Tests() {
     });
   });
 
+  group('QA-070: a key held from Configure N never closes the result', () {
+    for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
+      testWidgets('${key.keyLabel.trim().isEmpty ? 'Space' : key.keyLabel} '
+          'held through the end of the run', (tester) async {
+        // Every unit answers as set up, so the check ends in its first round.
+        final fake = FakeEasyntService()
+          ..devicesForCall = (_) => [_set(1), _set(2)];
+        final popped = await _open(tester, [_new(1), _new(2)], fake: fake);
+        await _fillNewAccount(tester);
+        await _goReview(tester);
+
+        // A fresh press on Configure N, kept down while the run ends and
+        // Done takes the focus.
+        await tester.sendKeyDownEvent(key);
+        await tester.pump();
+        expect(_key('easynt-bulk-result-dialog'), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 500));
+        var held = const Duration(milliseconds: 500);
+        while (held < const Duration(seconds: 5) &&
+            !(_key('bulk-done').evaluate().isNotEmpty &&
+                _key('bulk-stop').evaluate().isEmpty &&
+                tester.widget<FilledButton>(_key('bulk-done')).onPressed !=
+                    null)) {
+          await tester.sendKeyRepeatEvent(key);
+          await tester.pump(const Duration(milliseconds: 33));
+          held += const Duration(milliseconds: 33);
+        }
+        // The run has ended and Done has the focus; the key is still down.
+        expect(
+          tester.widget<FilledButton>(_key('bulk-done')).onPressed,
+          isNotNull,
+        );
+        expect(
+          tester.widget<FilledButton>(_key('bulk-done')).focusNode!.hasFocus,
+          isTrue,
+        );
+        for (var i = 0; i < 20; i++) {
+          await tester.sendKeyRepeatEvent(key);
+          await tester.pump(const Duration(milliseconds: 33));
+        }
+        await tester.sendKeyUpEvent(key);
+        await tester.pump();
+        expect(fake.setCalls, hasLength(2));
+        expect(_key('easynt-bulk-result-dialog'), findsOneWidget);
+        expect(popped.done, isFalse);
+
+        // A new press on Done closes it.
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(_key('easynt-bulk-result-dialog'), findsNothing);
+        expect(popped.done, isTrue);
+      });
+    }
+  });
+
   group('QA-066: a double click on Review stays on the review', () {
     for (final window in [const Size(1280, 720), const Size(1600, 1000)]) {
       testWidgets('at ${window.width.toInt()} x ${window.height.toInt()}', (
