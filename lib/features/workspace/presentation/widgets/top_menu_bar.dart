@@ -15,6 +15,7 @@ import 'about_dialog.dart';
 import 'common/confirm_dialog.dart';
 import 'common/menu_check_gutter.dart';
 import 'add_projector_dialog.dart';
+import 'projector_network_setup_dialog.dart';
 import 'alignment_banner.dart';
 import 'monitoring_table.dart';
 import '../../../../core/services/app_log_file.dart';
@@ -289,6 +290,14 @@ class TopMenuBar extends ConsumerWidget {
                         ),
                       );
                     },
+                  ),
+                  _menuItem(
+                    context,
+                    label: 'Projector Network Setup',
+                    onPressed: () => showDialog(
+                      context: context,
+                      builder: (_) => const ProjectorNetworkSetupDialog(),
+                    ),
                   ),
                   _menuItem(
                     context,

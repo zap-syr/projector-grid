@@ -125,13 +125,33 @@ class DiscoverResults extends StatelessWidget {
                 Text(headline, style: t.cardTitle),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
+                  child: Text.rich(
                     switch (subnet) {
-                      final s? when scanning => 'on $s.0/24, scanning',
-                      final s? => 'on $s.0/24, scan complete',
-                      null when targetSubnet != null =>
-                        'Press Scan to look on $targetSubnet.0/24',
-                      null => '',
+                      final s? when scanning => TextSpan(
+                        text: 'on ',
+                        children: [
+                          TextSpan(text: '$s.0/24', style: t.monoSmall),
+                          const TextSpan(text: ', scanning'),
+                        ],
+                      ),
+                      final s? => TextSpan(
+                        text: 'on ',
+                        children: [
+                          TextSpan(text: '$s.0/24', style: t.monoSmall),
+                          const TextSpan(text: ', scan complete'),
+                        ],
+                      ),
+                      null when targetSubnet != null => TextSpan(
+                        text: 'Press Scan to look on ',
+                        // The subnet is an address: mono, like every IP.
+                        children: [
+                          TextSpan(
+                            text: '$targetSubnet.0/24',
+                            style: t.monoSmall,
+                          ),
+                        ],
+                      ),
+                      null => const TextSpan(),
                     },
                     style: t.description,
                     maxLines: 1,

@@ -66,10 +66,13 @@ class AppDropdown<T> extends StatelessWidget {
     // Only a list that has pictures gets the leading slot, so every other
     // dropdown keeps its exact layout.
     final hasLeading = items.any((i) => i.leading != null);
-    final pickedLeading = hasLeading
-        ? items.where((i) => i.value == value).firstOrNull?.leading
-        : null;
-    return Theme(
+    final picked = items.where((i) => i.value == value).firstOrNull;
+    final pickedLeading = hasLeading ? picked?.leading : null;
+    // An item with a detail shows it in the closed field too: the field's
+    // own text goes transparent (one font per text field) and the name and
+    // the detail are drawn over it in their own roles.
+    final pickedDetail = picked?.detail;
+    final field = Theme(
       data: Theme.of(context).copyWith(
         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         iconButtonTheme: IconButtonThemeData(
@@ -91,7 +94,9 @@ class AppDropdown<T> extends StatelessWidget {
         expandedInsets: EdgeInsets.zero,
         menuHeight: menuHeight,
         initialSelection: value,
-        textStyle: plainFieldStyle,
+        textStyle: pickedDetail == null
+            ? plainFieldStyle
+            : plainFieldStyle.copyWith(color: Colors.transparent),
         leadingIcon: hasLeading
             ? UnconstrainedBox(
                 child: Padding(
@@ -156,6 +161,42 @@ class AppDropdown<T> extends StatelessWidget {
           if (v != null) onChanged?.call(v);
         },
       ),
+    );
+    if (pickedDetail == null) return field;
+    final t = AppText.of(context);
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        field,
+        // Over the field's text, clear of its arrow; the click goes through.
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Padding(
+              padding: const EdgeInsets.only(left: 12, right: 40),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        picked!.menuTitle ?? picked.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.body.copyWith(
+                          color: onChanged == null ? t.disabled : t.primary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(pickedDetail, style: t.monoSmall),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

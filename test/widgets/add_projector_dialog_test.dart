@@ -472,6 +472,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(fake.scans, isEmpty, reason: 'scans only on Scan');
     expect(find.text('Press Scan to look on 192.168.0.0/24'), findsOneWidget);
+    // The subnet is an address, so it is in the mono font.
+    final prompt = tester.widget<Text>(
+      find.textContaining('Press Scan to look on'),
+    );
+    final spans = <TextSpan>[];
+    prompt.textSpan!.visitChildren((s) {
+      if (s is TextSpan) spans.add(s);
+      return true;
+    });
+    final subnet = spans.firstWhere((s) => s.text == '192.168.0.0/24');
+    expect(subnet.style!.fontFamily, AppTheme.monoStyle.fontFamily);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Scan'));
     await tester.pumpAndSettle();
@@ -479,6 +490,16 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Scan again'), findsOneWidget);
     expect(find.text('4 projectors found'), findsOneWidget);
     expect(find.text('on 192.168.0.0/24, scan complete'), findsOneWidget);
+    final done = tester.widget<Text>(find.textContaining('scan complete'));
+    final doneSpans = <TextSpan>[];
+    done.textSpan!.visitChildren((s) {
+      if (s is TextSpan) doneSpans.add(s);
+      return true;
+    });
+    expect(
+      doneSpans.firstWhere((s) => s.text == '192.168.0.0/24').style!.fontFamily,
+      AppTheme.monoStyle.fontFamily,
+    );
     expect(find.text('In project'), findsOneWidget);
     expect(find.text('Online'), findsOneWidget);
     expect(find.text('No login'), findsOneWidget);
