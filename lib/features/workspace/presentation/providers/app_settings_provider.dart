@@ -103,6 +103,11 @@ class AppSettings {
   final bool freeGridLivePreview;
   final int freeGridOverlayRgb;
 
+  /// The IPv4 address of the interface the user last picked in Projector
+  /// Network Setup; null until they pick one. By address, as names repeat and
+  /// change. It is kept when that adapter is missing, as it may be back.
+  final String? networkSetupInterface;
+
   const AppSettings({
     this.pollingIntervalSeconds = defaultPollingIntervalSeconds,
     this.themeMode = ThemeMode.dark,
@@ -135,6 +140,7 @@ class AppSettings {
     this.freeGridCursorOn = true,
     this.freeGridLivePreview = true,
     this.freeGridOverlayRgb = defaultFreeGridOverlayRgb,
+    this.networkSetupInterface,
   });
 
   AppSettings copyWith({
@@ -170,6 +176,7 @@ class AppSettings {
     bool? freeGridCursorOn,
     bool? freeGridLivePreview,
     int? freeGridOverlayRgb,
+    String? networkSetupInterface,
   }) {
     return AppSettings(
       pollingIntervalSeconds:
@@ -209,6 +216,8 @@ class AppSettings {
       freeGridCursorOn: freeGridCursorOn ?? this.freeGridCursorOn,
       freeGridLivePreview: freeGridLivePreview ?? this.freeGridLivePreview,
       freeGridOverlayRgb: freeGridOverlayRgb ?? this.freeGridOverlayRgb,
+      networkSetupInterface:
+          networkSetupInterface ?? this.networkSetupInterface,
     );
   }
 
@@ -247,6 +256,7 @@ class AppSettings {
     'freeGridCursorOn': freeGridCursorOn,
     'freeGridLivePreview': freeGridLivePreview,
     'freeGridOverlayRgb': freeGridOverlayRgb,
+    'networkSetupInterface': networkSetupInterface,
   };
 
   /// Each key is read on its own ([LenientJson]): a value of the wrong type
@@ -331,6 +341,13 @@ class AppSettings {
       freeGridOverlayRgb: j
           .readInt('freeGridOverlayRgb', defaultFreeGridOverlayRgb)
           .clamp(0, 0xFFFFFF),
+      // Empty means none, like a key that is missing.
+      networkSetupInterface: switch (j.readStringOrNull(
+        'networkSetupInterface',
+      )) {
+        final String s when s.isNotEmpty => s,
+        _ => null,
+      },
     );
   }
 
@@ -528,6 +545,12 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
   void setFreeGridOverlayRgb(int rgb) {
     if (state.freeGridOverlayRgb == rgb) return;
     state = state.copyWith(freeGridOverlayRgb: rgb);
+    _save(state);
+  }
+
+  void setNetworkSetupInterface(String address) {
+    if (state.networkSetupInterface == address) return;
+    state = state.copyWith(networkSetupInterface: address);
     _save(state);
   }
 

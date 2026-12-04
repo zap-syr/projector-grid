@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/services/easynt_service.dart';
 import '../../domain/easynt_device.dart';
 import '../../domain/easynt_table.dart';
+import '../providers/app_settings_provider.dart';
 import '../providers/easynt_service_provider.dart';
 import 'add_projector/discover_tab.dart';
 import 'common/app_dropdown.dart';
@@ -22,8 +23,8 @@ import 'network_setup/network_setup_scan_button.dart';
 /// own broadcast reply, whatever IP they have, and lists them with their
 /// network and account state. This step only reads.
 ///
-/// A scan starts on its own when the dialog opens, on the first interface;
-/// the scan state lives here, like Discover's.
+/// A scan starts on its own when the dialog opens, on the interface picked
+/// last time or else the first; the scan state lives here, like Discover's.
 class ProjectorNetworkSetupDialog extends ConsumerStatefulWidget {
   const ProjectorNetworkSetupDialog({
     super.key,
@@ -109,7 +110,12 @@ class _ProjectorNetworkSetupDialogState
     setState(() {
       _interfaces = interfaces;
       _interfaceError = null;
-      _address = interfaces.firstOrNull?.address;
+      // The adapter picked last time, if it is still there; otherwise the
+      // first one, leaving the remembered address for a later launch.
+      final remembered = ref.read(appSettingsProvider).networkSetupInterface;
+      _address = interfaces.any((i) => i.address == remembered)
+          ? remembered
+          : interfaces.firstOrNull?.address;
     });
     if (_loadStopped) {
       // Stop was pressed while the list was loading: no scan after all.
@@ -218,6 +224,7 @@ class _ProjectorNetworkSetupDialogState
     // The dropdown reports a pick of the entry already chosen too.
     if (address == _address) return;
     setState(() => _address = address);
+    ref.read(appSettingsProvider.notifier).setNetworkSetupInterface(address);
     _startScan();
   }
 
