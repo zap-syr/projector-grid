@@ -62,6 +62,20 @@ class PanasonicProtocolService {
     }
   }
 
+  /// One quick login check of a single projector: `{ip, name, status}` with
+  /// the status words [scanNetwork] yields (`online`, `unprotected`,
+  /// `auth_error`), or null when nothing answered. The public face of the
+  /// sweep's probe, so a caller that already knows the address (Projector
+  /// Network Setup, Add selected) checks each unit with its own login.
+  /// [IsolateProtocolService] routes it to the worker; [scanNetwork] keeps
+  /// calling the private probe in-process.
+  Future<Map<String, dynamic>?> probeProjector(
+    String ip,
+    int port,
+    String login,
+    String password,
+  ) => _pingProjector(ip, port, login, password);
+
   /// Attempts to connect to a specific IP and port, verify it's a Panasonic projector,
   /// and retrieve its model name (QID). Returns status 'online', 'unprotected', or 'auth_error'.
   Future<Map<String, dynamic>?> _pingProjector(

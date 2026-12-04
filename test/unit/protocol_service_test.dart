@@ -322,6 +322,54 @@ void main() {
     });
   });
 
+  group('probeProjector', () {
+    Future<Map<String, dynamic>?> probe({int? port}) => service.probeProjector(
+      projector.host,
+      port ?? projector.port,
+      'operator',
+      'stage2',
+    );
+
+    test('a protected projector that takes the login is online', () async {
+      projector.greeting = 'NTCONTROL 1 1a2b3c4d';
+      projector.responses['QID'] = 'PT-FAKE1';
+      expect(await probe(), {
+        'ip': projector.host,
+        'name': 'PT-FAKE1',
+        'status': 'online',
+      });
+      expect(
+        projector.received.single,
+        '${FakeProjectorServer.md5Prefix('operator', 'stage2', '1a2b3c4d')}'
+        '00QID',
+      );
+    });
+
+    test('a rejected login is auth_error', () async {
+      projector.greeting = 'NTCONTROL 1 1a2b3c4d';
+      projector.responses['QID'] = 'ERRA';
+      expect(await probe(), {
+        'ip': projector.host,
+        'name': projector.host,
+        'status': 'auth_error',
+      });
+    });
+
+    test('a projector with no protection is unprotected', () async {
+      projector.responses['QID'] = 'PT-FAKE1';
+      expect((await probe())!['status'], 'unprotected');
+    });
+
+    test('no answer is null', () async {
+      expect(await probe(port: await closedPort()), isNull);
+    });
+
+    test('another ER code is null', () async {
+      projector.responses['QID'] = 'ERR1';
+      expect(await probe(), isNull);
+    });
+  });
+
   group('pollProjectorTelemetry', () {
     Future<(ProbeResult, Map<String, dynamic>?)> poll() =>
         service.pollProjectorTelemetry(

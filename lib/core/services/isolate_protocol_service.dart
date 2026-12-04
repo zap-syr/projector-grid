@@ -16,6 +16,7 @@ enum _Op {
   sendQuickQuery,
   sendBinaryCommand,
   pollProjectorTelemetry,
+  probeProjector,
 }
 
 class _Worker {
@@ -237,6 +238,23 @@ class IsolateProtocolService extends PanasonicProtocolService {
     withSerial,
   ]);
 
+  @override
+  Future<Map<String, dynamic>?> probeProjector(
+    String ip,
+    int port,
+    String login,
+    String password,
+  ) async {
+    final result = await _call<Map<Object?, Object?>?>(_Op.probeProjector, [
+      ip,
+      port,
+      login,
+      password,
+    ]);
+    // A map that crossed the isolate boundary comes back untyped.
+    return result?.cast<String, dynamic>();
+  }
+
   static void _workerMain(SendPort replies) {
     final requests = ReceivePort();
     replies.send(requests.sendPort);
@@ -290,6 +308,7 @@ class IsolateProtocolService extends PanasonicProtocolService {
         str(3),
         a[4] as Uint8List,
       ),
+      _Op.probeProjector => s.probeProjector(ip, port, str(2), str(3)),
       _Op.pollProjectorTelemetry => s.pollProjectorTelemetry(
         ip,
         port,
