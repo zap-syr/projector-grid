@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/easynt_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/add_projector/discover_tab.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
@@ -133,9 +135,87 @@ Future<void> _hover(WidgetTester tester, Finder target) async {
 }
 
 void main() {
-  useTempConfigDir();
+  final configDir = useTempConfigDir();
 
   setUpAll(loadAppFonts);
+
+  group('remembered interface', () {
+    File settingsFile() =>
+        File('${configDir().path}${Platform.pathSeparator}app_settings.json');
+
+    void remember(String address) => settingsFile().writeAsStringSync(
+      jsonEncode({'networkSetupInterface': address}),
+    );
+
+    String? stored() {
+      if (!settingsFile().existsSync()) return null;
+      final json = jsonDecode(settingsFile().readAsStringSync()) as Map;
+      return json['networkSetupInterface'] as String?;
+    }
+
+    ProviderContainer containerOf(WidgetTester tester) =>
+        ProviderScope.containerOf(
+          tester.element(find.byType(ProjectorNetworkSetupDialog)),
+        );
+
+    Future<void> pickWifi(WidgetTester tester) async {
+      await tester.tap(_key('network-setup-network'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Wi-Fi').last);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    testWidgets('opens and scans on the remembered interface', (tester) async {
+      remember(_wifi.address);
+      final fake = FakeEasyntService(devices: _units(), holdOpen: true);
+      await _open(tester, fake, loader: () async => [_ethernet, _wifi]);
+
+      expect(fake.discoverAddresses, ['10.0.4.9']);
+      expect(find.text('broadcast on 10.0.4.9'), findsOneWidget);
+      expect(stored(), '10.0.4.9');
+    });
+
+    testWidgets('a remembered interface that is gone falls back to the first '
+        'and stays remembered', (tester) async {
+      remember('172.16.0.3');
+      final fake = FakeEasyntService(devices: _units(), holdOpen: true);
+      await _open(tester, fake, loader: () async => [_ethernet, _wifi]);
+
+      expect(fake.discoverAddresses, ['192.168.0.5']);
+      expect(stored(), '172.16.0.3');
+      expect(
+        containerOf(tester).read(appSettingsProvider).networkSetupInterface,
+        '172.16.0.3',
+      );
+    });
+
+    testWidgets('picking another interface remembers it', (tester) async {
+      final fake = FakeEasyntService(devices: _units(), holdOpen: true);
+      await _open(tester, fake, loader: () async => [_ethernet, _wifi]);
+      await pickWifi(tester);
+
+      expect(fake.discoverAddresses, ['192.168.0.5', '10.0.4.9']);
+      expect(
+        containerOf(tester).read(appSettingsProvider).networkSetupInterface,
+        '10.0.4.9',
+      );
+      expect(stored(), '10.0.4.9');
+    });
+
+    testWidgets('nothing remembered: first interface, and opening stores '
+        'nothing', (tester) async {
+      final fake = FakeEasyntService(devices: _units(), holdOpen: true);
+      await _open(tester, fake, loader: () async => [_ethernet, _wifi]);
+
+      expect(fake.discoverAddresses, ['192.168.0.5']);
+      expect(
+        containerOf(tester).read(appSettingsProvider).networkSetupInterface,
+        isNull,
+      );
+      expect(stored(), isNull);
+    });
+  });
 
   group('scan', () {
     testWidgets('starts on open on the first interface and lists the rows', (

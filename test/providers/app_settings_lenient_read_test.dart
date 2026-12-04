@@ -44,6 +44,7 @@ const Map<String, Object?> _good = {
   'freeGridCursorOn': false,
   'freeGridLivePreview': false,
   'freeGridOverlayRgb': 0xFF0000,
+  'networkSetupInterface': '10.0.0.7',
   'alerts': {
     'enabled': ['offline'],
     'intake': {'warm': 31.0, 'hot': 41.0},
@@ -110,6 +111,7 @@ const Map<String, List<Object?>> _bad = {
   'freeGridCursorOn': _bool,
   'freeGridLivePreview': _bool,
   'freeGridOverlayRgb': _int,
+  'networkSetupInterface': _text,
   'alerts': _object,
 };
 
