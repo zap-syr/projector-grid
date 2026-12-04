@@ -472,6 +472,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(fake.scans, isEmpty, reason: 'scans only on Scan');
     expect(find.text('Press Scan to look on 192.168.0.0/24'), findsOneWidget);
+    // The subnet is an address, so it is in the mono font.
+    final prompt = tester.widget<Text>(
+      find.textContaining('Press Scan to look on'),
+    );
+    final spans = <TextSpan>[];
+    prompt.textSpan!.visitChildren((s) {
+      if (s is TextSpan) spans.add(s);
+      return true;
+    });
+    final subnet = spans.firstWhere((s) => s.text == '192.168.0.0/24');
+    expect(subnet.style!.fontFamily, AppTheme.monoStyle.fontFamily);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Scan'));
     await tester.pumpAndSettle();

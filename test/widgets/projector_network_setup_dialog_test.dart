@@ -12,6 +12,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/easynt_
 import 'package:projector_grid/features/workspace/presentation/widgets/add_projector/discover_tab.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/skeleton.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/network_setup_columns.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/projector_network_setup_dialog.dart';
 
 import '../helpers/app_fonts.dart';
@@ -448,7 +449,11 @@ void main() {
         await _open(tester, FakeEasyntService(holdOpen: true));
         return frame();
       })();
+      final pending = Completer<List<NetInterface>>();
+      await _open(tester, FakeEasyntService(), loader: () => pending.future);
+      final loadingFrame = await frame();
       final states = {
+        'loading the interface list': loadingFrame,
         'results': await state(FakeEasyntService(devices: _units())),
         'empty': await state(FakeEasyntService()),
         'stopped': await state(
@@ -484,8 +489,9 @@ void main() {
       final loading = Completer<List<NetInterface>>();
       final fake = FakeEasyntService(holdOpen: true);
       await _open(tester, fake, loader: () => loading.future);
-      expect(_scanLabel(tester), 'Scan');
-      final scan = tester.getSize(_key('network-setup-scan'));
+      // The list is still loading: the button already reads Stop.
+      expect(_scanLabel(tester), 'Stop');
+      final loadingSize = tester.getSize(_key('network-setup-scan'));
 
       loading.complete([_ethernet]);
       await tester.pump();
@@ -497,8 +503,14 @@ void main() {
       expect(_scanLabel(tester), 'Scan again');
       final again = tester.getSize(_key('network-setup-scan'));
 
-      expect(stop, scan);
-      expect(again, scan);
+      await _open(tester, FakeEasyntService(), loader: () async => []);
+      await tester.pumpAndSettle();
+      expect(_scanLabel(tester), 'Scan');
+      final scan = tester.getSize(_key('network-setup-scan'));
+
+      expect(stop, loadingSize);
+      expect(again, loadingSize);
+      expect(scan, loadingSize);
     });
   });
 
@@ -1385,6 +1397,112 @@ void main() {
       });
       final ip = spans.firstWhere((s) => s.text == '192.168.0.5');
       expect(ip.style!.fontFamily, AppTheme.monoStyle.fontFamily);
+    });
+  });
+
+  group('opening', () {
+    testWidgets('the Scan button does not fade between its enabled and '
+        'disabled colours', (tester) async {
+      await _open(tester, FakeEasyntService(devices: _units()));
+      final button = tester.widget<FilledButton>(_key('network-setup-scan'));
+      expect(button.style!.animationDuration, Duration.zero);
+    });
+
+    testWidgets('while the interface list loads the dialog looks like a scan '
+        'that has begun', (tester) async {
+      final loading = Completer<List<NetInterface>>();
+      await _open(
+        tester,
+        FakeEasyntService(holdOpen: true),
+        loader: () => loading.future,
+      );
+
+      expect(find.text('Not scanned yet'), findsNothing);
+      expect(find.text('Scanning'), findsOneWidget);
+      expect(find.byType(Skeleton), findsWidgets);
+      expect(_scanLabel(tester), 'Stop');
+      expect(_footerText('Listening for replies'), findsOneWidget);
+      final button = tester.widget<FilledButton>(_key('network-setup-scan'));
+      expect(button.onPressed, isNotNull);
+      // The field slot is a placeholder of the field's own height.
+      expect(
+        tester.getSize(_key('network-setup-network-loading')).height,
+        dialogFieldHeight,
+      );
+
+      loading.complete([_ethernet]);
+      await tester.pump();
+      expect(find.text('Scanning'), findsOneWidget);
+      expect(_key('network-setup-network-loading'), findsNothing);
+      expect(_key('network-setup-network'), findsOneWidget);
+    });
+
+    testWidgets('Stop while the list loads means no scan once it is there', (
+      tester,
+    ) async {
+      final loading = Completer<List<NetInterface>>();
+      final fake = FakeEasyntService(devices: _units());
+      await _open(tester, fake, loader: () => loading.future);
+      await tester.tap(_key('network-setup-scan'));
+      await tester.pump();
+
+      loading.complete([_ethernet]);
+      await tester.pumpAndSettle();
+
+      expect(fake.discoverAddresses, isEmpty);
+      expect(find.text('Scan stopped'), findsOneWidget);
+      expect(_scanLabel(tester), 'Scan again');
+    });
+  });
+
+  group('sideways scroll track', () {
+    List<EasyntDevice> many() => [
+      for (var i = 0; i < 20; i++)
+        easyntFakeDevice(
+          mac: 'B8208E00${i.toRadixString(16).padLeft(4, '0').toUpperCase()}',
+          ip: '192.168.0.${i + 10}',
+        ),
+    ];
+
+    testWidgets('the last row ends above the bar when the table scrolls '
+        'sideways', (tester) async {
+      await _open(
+        tester,
+        FakeEasyntService(devices: many()),
+        window: const Size(800, 600),
+      );
+      await tester.pumpAndSettle();
+
+      final list = find.descendant(
+        of: _key('network-setup-table-content'),
+        matching: find.byType(ListView),
+      );
+      final list0 = tester.widget<ListView>(list);
+      expect((list0.padding as EdgeInsets).bottom, kNetworkScrollbarTrack);
+      final scrollable = tester.state<ScrollableState>(
+        find.descendant(of: list, matching: find.byType(Scrollable)),
+      );
+      scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
+      await tester.pump();
+
+      final content = tester.getRect(_key('network-setup-table-content'));
+      final lastRow = tester.getRect(_row('B8208E000013'));
+      expect(lastRow.bottom, content.bottom - kNetworkScrollbarTrack);
+    });
+
+    testWidgets('nothing is reserved when the table fits the card', (
+      tester,
+    ) async {
+      await _open(tester, FakeEasyntService(devices: many()));
+      await tester.pumpAndSettle();
+
+      final list = tester.widget<ListView>(
+        find.descendant(
+          of: _key('network-setup-table-content'),
+          matching: find.byType(ListView),
+        ),
+      );
+      expect((list.padding as EdgeInsets).bottom, 0);
     });
   });
 }
