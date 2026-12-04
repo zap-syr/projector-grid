@@ -35,6 +35,9 @@ class NetworkSetupScanButton extends StatelessWidget {
     return FilledButton.tonalIcon(
       key: const ValueKey('network-setup-scan'),
       style: const ButtonStyle(
+        // No fade when the button turns on or off (the list of interfaces
+        // arriving, a retry): a colour that animates is a flash.
+        animationDuration: Duration.zero,
         // The theme's compact density would take 8 px off the 40.
         visualDensity: VisualDensity.standard,
         minimumSize: WidgetStatePropertyAll(Size(0, 40)),
