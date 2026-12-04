@@ -75,9 +75,17 @@ class _EasyntBulkResultDialogState
   static const _verifyRounds = 4;
   static const _verifyWait = Duration(seconds: 3);
 
+  // A unit with nothing to change is finished from the start: no SET goes to
+  // it, but its row says what became of the unit the user ticked.
   late List<EasyntRowState> _rows = [
-    for (final _ in widget.jobs) const EasyntRowState.waiting(),
+    for (final job in widget.jobs)
+      job.noChange
+          ? const EasyntRowState.noChange()
+          : const EasyntRowState.waiting(),
   ];
+
+  /// Where Enter lands once the run has ended.
+  final _doneFocus = FocusNode();
 
   var _phase = _Phase.sending;
 
@@ -118,13 +126,19 @@ class _EasyntBulkResultDialogState
     // a build in progress does not allow.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        unawaited(_run([for (var i = 0; i < widget.jobs.length; i++) i]));
+        unawaited(
+          _run([
+            for (var i = 0; i < widget.jobs.length; i++)
+              if (!widget.jobs[i].noChange) i,
+          ]),
+        );
       }
     });
   }
 
   @override
   void dispose() {
+    _doneFocus.dispose();
     _openLock.dispose();
     _pressLock.dispose();
     _roundSub?.cancel();
@@ -155,7 +169,19 @@ class _EasyntBulkResultDialogState
       return;
     }
     _pressLock.lock();
-    setState(() => _stopRequested = true);
+    setState(() {
+      _stopRequested = true;
+      // The SET in flight may take seconds to answer; the units after it are
+      // already known not to be sent, so the rows say so now.
+      if (_phase == _Phase.sending) {
+        _rows = [
+          for (final row in _rows)
+            row.stage == EasyntRowStage.waiting
+                ? const EasyntRowState.notSent()
+                : row,
+        ];
+      }
+    });
     // A check in progress ends now with what it has seen.
     final round = _round;
     if (_phase == _Phase.verifying && round != null && !round.isCompleted) {
@@ -293,6 +319,10 @@ class _EasyntBulkResultDialogState
     // double click on Stop must not land on it.
     _pressLock.lock();
     setState(() => _phase = _Phase.done);
+    // Done is disabled until now and cannot take focus before the rebuild.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _doneFocus.requestFocus();
+    });
     final unexpected = _unexpected;
     if (unexpected != null) {
       final stack = _unexpectedStack!;
@@ -432,6 +462,7 @@ class _EasyntBulkResultDialogState
                   icon: Icons.tune,
                   title: 'Configure projectors',
                   onClose: _close,
+                  closeEnabled: !_running,
                 ),
                 Expanded(
                   child: Padding(
@@ -487,7 +518,8 @@ class _EasyntBulkResultDialogState
     final t = AppText.of(context);
     final sc = AppStatusColors.of(context);
     final cs = Theme.of(context).colorScheme;
-    final total = widget.jobs.length;
+    // Units with nothing to change were never part of the run.
+    final total = easyntBulkChangeCount(widget.jobs);
     final succeeded = easyntConfiguredCount(_rows);
     final retry = easyntRetryCount(_rows);
     final Widget icon;
@@ -495,7 +527,9 @@ class _EasyntBulkResultDialogState
     switch (_phase) {
       case _Phase.sending:
         icon = _spinner(cs.primary);
-        text = 'Configuring ${math.max(_position, 1)} of $_runSize';
+        text = _stopRequested
+            ? 'Stopping after this projector'
+            : 'Configuring ${math.max(_position, 1)} of $_runSize';
       case _Phase.verifying:
         icon = _spinner(cs.primary);
         text = 'Checking the projectors';
@@ -541,23 +575,24 @@ class _EasyntBulkResultDialogState
     final t = AppText.of(context);
     final job = widget.jobs[i];
     final row = _rows[i];
-    final confirmed = row.outcome == EasyntRowOutcome.configured;
+    // A unit with no change keeps the name it shows: nothing is waiting on it.
+    final settled =
+        row.outcome == EasyntRowOutcome.configured ||
+        row.outcome == EasyntRowOutcome.noChange;
     final dim = t.body.copyWith(color: t.tertiary);
     return _TableRow(
       key: ValueKey('bulk-result-row-${job.device.mac}'),
       showName: showName,
-      projector: Text(
-        job.device.model,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: t.body.copyWith(fontWeight: FontWeight.w500),
+      projector: _ProjectorCell(
+        key: ValueKey('bulk-result-projector-${job.device.mac}'),
+        device: job.device,
       ),
       // What the unit will be called, dim until its own reply says so.
       name: Text(
         row.fresh?.name ?? job.newName ?? job.device.name,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: confirmed ? t.body : dim,
+        style: settled ? t.body : dim,
       ),
       mac: Text(
         formatMac(job.device.mac),
@@ -575,10 +610,15 @@ class _EasyntBulkResultDialogState
     final retry = easyntRetryCount(_rows);
     final Widget slot;
     if (_running) {
-      slot = TextButton(
-        key: const ValueKey('bulk-stop'),
-        onPressed: _phase == _Phase.sending && _stopRequested ? null : _stop,
-        child: const Text('Stop'),
+      // At the slot's right edge, next to Done, as Cancel sits in the other
+      // dialogs; the slot keeps its width for Retry failed.
+      slot = Align(
+        alignment: Alignment.centerRight,
+        child: TextButton(
+          key: const ValueKey('bulk-stop'),
+          onPressed: _phase == _Phase.sending && _stopRequested ? null : _stop,
+          child: const Text('Stop'),
+        ),
       );
     } else if (retry > 0) {
       slot = FilledButton.tonalIcon(
@@ -605,6 +645,7 @@ class _EasyntBulkResultDialogState
         ),
         FilledButton(
           key: const ValueKey('bulk-done'),
+          focusNode: _doneFocus,
           style: _noFade,
           onPressed: _running ? null : _close,
           child: const Text('Done'),
@@ -620,9 +661,70 @@ class _EasyntBulkResultDialogState
 
 const double _rowHeight = 44;
 const double _headerRowHeight = 32;
-const double _nameWidth = 150;
+const double _nameWidth = 130;
 const double _macWidth = 168;
-const double _resultWidth = 196;
+const double _resultWidth = 180;
+
+/// The unit as the form's preview rows show it: its current name over its
+/// model and IP in mono, so a run of one model still tells its rows apart.
+/// The two lines go in a tooltip when the column cuts either.
+class _ProjectorCell extends StatelessWidget {
+  const _ProjectorCell({super.key, required this.device});
+
+  final EasyntDevice device;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppText.of(context);
+    final nameStyle = t.body.copyWith(fontWeight: FontWeight.w600);
+    final ip = device.ipAddress;
+    final detail = ip == null ? device.model : '${device.model}  $ip';
+    return LayoutBuilder(
+      builder: (context, box) {
+        bool cut(String text, TextStyle style) {
+          final painter = TextPainter(
+            // The ambient style first, as the Text below gets it.
+            text: TextSpan(
+              text: text,
+              style: DefaultTextStyle.of(context).style.merge(style),
+            ),
+            maxLines: 1,
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+          )..layout(maxWidth: box.maxWidth);
+          final exceeded = painter.didExceedMaxLines;
+          painter.dispose();
+          return exceeded;
+        }
+
+        return CustomTooltip(
+          message: device.name,
+          detail: detail,
+          maxWidth: 340,
+          enabled: cut(device.name, nameStyle) || cut(detail, t.monoSmall),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                device.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: nameStyle,
+              ),
+              Text(
+                detail,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.monoSmall,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
 
 /// One line of the result table, the same four columns for the header and a
 /// unit. The New name column is there only when a rename was asked for.
@@ -726,7 +828,7 @@ class _Badge extends StatelessWidget {
           color: cs.error,
           icon: Icons.error_outline,
         ),
-        EasyntRowOutcome.notSent => StatusPill(
+        EasyntRowOutcome.notSent || EasyntRowOutcome.noChange => StatusPill(
           label: easyntRowLabel(row.outcome!),
           color: t.secondary,
         ),
@@ -734,7 +836,26 @@ class _Badge extends StatelessWidget {
     };
     final detail = row.detail;
     if (detail == null) return pill;
-    return CustomTooltip(message: detail, maxWidth: 340, child: pill);
+    // A small icon tells there is a reason to read; the tooltip is the same
+    // over the pill and over the icon. The longest badge (Has an account now)
+    // and the icon are a few pixels wider than the 164 px the column leaves,
+    // so the pair shrinks to fit instead of running over the card's edge.
+    return CustomTooltip(
+      message: detail,
+      maxWidth: 340,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            pill,
+            const SizedBox(width: 6),
+            Icon(Icons.info_outline, size: 14, color: t.secondary),
+          ],
+        ),
+      ),
+    );
   }
 }
 

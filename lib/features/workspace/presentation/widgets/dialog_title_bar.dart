@@ -24,6 +24,7 @@ class DialogTitleBar extends StatelessWidget {
     required this.icon,
     required this.title,
     this.onClose,
+    this.closeEnabled = true,
     this.projectorId,
     this.pairIds,
     this.subtitle,
@@ -37,6 +38,11 @@ class DialogTitleBar extends StatelessWidget {
   /// Defaults to popping the current route. Override when closing needs a
   /// side effect first (e.g. a warning that a setting stays active).
   final VoidCallback? onClose;
+
+  /// False draws the ✕ disabled: the dialog cannot close right now (a write
+  /// is in flight), and a button that looks live but does nothing misleads.
+  /// A null [onClose] means the default pop, so it cannot say this itself.
+  final bool closeEnabled;
 
   /// The projector a per-projector dialog was opened for: its model + IP go
   /// under the title, its group pill and connection badge before ✕, kept
@@ -119,7 +125,9 @@ class DialogTitleBar extends StatelessWidget {
                   iconSize: 20,
                   color: cs.onSurfaceVariant,
                   tooltip: 'Close',
-                  onPressed: onClose ?? () => Navigator.of(context).pop(),
+                  onPressed: closeEnabled
+                      ? onClose ?? () => Navigator.of(context).pop()
+                      : null,
                 ),
               ),
             ],

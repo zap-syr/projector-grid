@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -335,7 +336,7 @@ void main() {
       expect(_badge(tester, 5), 'Has an account now');
       expect(
         _tip(tester, 5),
-        'Close and scan again, then configure it with its current login.',
+        'Close and scan again, then configure it with the login it has now.',
       );
       expect(_badge(tester, 6), 'Failed');
       expect(_tip(tester, 6), 'Could not send: Bad value');
@@ -836,7 +837,8 @@ void main() {
       final sentAtStop = fake.setCalls.length;
       expect(_doneEnabled(tester), isTrue);
       expect(_key('bulk-retry'), findsOneWidget);
-      expect(tester.getCenter(_key('bulk-retry')).dx, closeTo(at.dx, 1));
+      // Stop sits at the slot's right edge, inside the area Retry takes over.
+      expect(tester.getRect(_key('bulk-retry')).contains(at), isTrue);
 
       await clickAt(tester, at);
       await tester.pump();
@@ -1114,4 +1116,316 @@ void main() {
       expect(_header(tester), '30 of 30 succeeded');
     });
   });
+
+  group('QA-060: every ticked unit has a row', () {
+    testWidgets('a unit with no change gets a neutral row from the start, no '
+        'SET and no log line, and is not counted', (tester) async {
+      final jobs = [_noChange(1), _job(2)];
+      final fake = _fakeHearing(jobs)..setDelay = const Duration(seconds: 2);
+      final popped = await _open(tester, fake, jobs);
+
+      expect(_header(tester), 'Configuring 1 of 1');
+      expect(_badge(tester, 1), 'No change');
+      expect(_badge(tester, 2), 'Sending');
+      expect(_tip(tester, 1), isNull);
+
+      await _finish(tester);
+      expect([for (final c in fake.setCalls) c.mac], [_mac(2)]);
+      expect(_badge(tester, 1), 'No change');
+      expect(_badge(tester, 2), 'Configured');
+      expect(_header(tester), '1 of 1 succeeded');
+      expect(_container(tester).read(eventLogProvider), hasLength(1));
+      expect(_key('bulk-retry'), findsNothing);
+      expect(find.textContaining('retry'), findsNothing);
+
+      await tester.tap(_done);
+      await tester.pumpAndSettle();
+      expect(popped.result!.rescan, isFalse);
+      expect(popped.result!.devices, hasLength(1));
+    });
+
+    testWidgets('No change is not in Retry failed and does not rescan', (
+      tester,
+    ) async {
+      final jobs = [_noChange(1), _job(2)];
+      final fake = _fakeHearing(jobs);
+      fake.setResultsByMac[_mac(2)] = _attempt(
+        EasyntSetStatus.rejected,
+        code: '3',
+      );
+      final popped = await _open(tester, fake, jobs);
+      await _finish(tester);
+
+      expect(_header(tester), '0 of 1 succeeded');
+      expect(find.text('Retry failed (1)'), findsOneWidget);
+      expect(find.text('1 needs a retry'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(_key('bulk-retry'), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      await _finish(tester);
+      expect([for (final c in fake.setCalls) c.mac], [_mac(2), _mac(2)]);
+      expect(_badge(tester, 1), 'No change');
+
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(_done);
+      await tester.pumpAndSettle();
+      expect(popped.result!.rescan, isFalse);
+    });
+  });
+
+  group('UI-R-70: the Projector cell', () {
+    testWidgets('the current name over the model and IP in mono, MAC in its '
+        'own column, no IP column', (tester) async {
+      final jobs = [_job(1, newName: 'PJ1')];
+      await _open(tester, _fakeHearing(jobs), jobs);
+      await _finish(tester);
+
+      final cell = _key('bulk-result-projector-${_mac(1)}');
+      final name = tester.widget<Text>(
+        find.descendant(of: cell, matching: find.text('FAKE01')),
+      );
+      final body = AppText.of(tester.element(_dialog)).body;
+      expect(name.style!.fontWeight, FontWeight.w600);
+      expect(name.style!.fontSize, body.fontSize);
+      final sub = tester.widget<Text>(
+        find.descendant(of: cell, matching: find.text('PT-FAKE1  192.168.0.1')),
+      );
+      final mono = AppText.of(tester.element(_dialog)).monoSmall;
+      expect(sub.style!.fontFamily, mono.fontFamily);
+      expect(sub.style!.fontSize, mono.fontSize);
+      expect(find.text('PT-FAKE1'), findsNothing);
+      expect(find.text('B8:20:8E:00:00:01'), findsOneWidget);
+      expect(find.text('IP'), findsNothing);
+      expect(find.text('New IP'), findsNothing);
+    });
+
+    testWidgets('columns: New name 130, MAC 168, Result 180, rows 44', (
+      tester,
+    ) async {
+      final jobs = [_job(1, newName: 'PJ1')];
+      await _open(tester, _fakeHearing(jobs), jobs);
+      await _finish(tester);
+
+      final nameX = tester.getTopLeft(find.text('New name')).dx;
+      final macX = tester.getTopLeft(find.text('MAC')).dx;
+      final resultX = tester.getTopLeft(find.text('Result')).dx;
+      expect(macX - nameX, 130);
+      expect(resultX - macX, 168);
+      final card = tester.getRect(_key('bulk-result-card'));
+      expect(card.right - resultX, closeTo(180 - 16, 2));
+      expect(tester.getSize(_key('bulk-result-row-${_mac(1)}')).height, 44);
+    });
+
+    testWidgets('a tooltip with both lines only when something is cut', (
+      tester,
+    ) async {
+      final long = easyntFakeDevice(
+        mac: _mac(1),
+        model: 'PT-VERYLONGMODEL-NAME-TOO',
+        name: 'FAKE01',
+        ip: '192.168.0.1',
+      );
+      final jobs = [
+        // A rename gives the New name column, which narrows the Projector one.
+        EasyntBulkJob(device: long, newName: 'PJ1', newAccount: _account),
+        _job(2, newName: 'PJ2'),
+      ];
+      await _open(
+        tester,
+        _fakeHearing(jobs),
+        jobs,
+        window: const Size(800, 600),
+      );
+      await _finish(tester);
+
+      CustomTooltip tip(int i) => tester.widget<CustomTooltip>(
+        find.descendant(
+          of: _key('bulk-result-projector-${_mac(i)}'),
+          matching: find.byType(CustomTooltip),
+        ),
+      );
+      expect(tip(1).enabled, isTrue);
+      expect(tip(1).message, 'FAKE01');
+      expect(tip(1).detail, 'PT-VERYLONGMODEL-NAME-TOO  192.168.0.1');
+      expect(tip(2).enabled, isFalse);
+    });
+  });
+
+  group('UI-R-71: Stop answers at once', () {
+    testWidgets('the header says it is stopping and the rest is Not sent '
+        'while the SET in flight is still out', (tester) async {
+      final jobs = [_job(1), _job(2), _job(3)];
+      final fake = _fakeHearing(jobs)..setDelay = const Duration(seconds: 2);
+      await _open(tester, fake, jobs);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(_key('bulk-stop'), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+
+      expect(_header(tester), 'Stopping after this projector');
+      expect(
+        find.descendant(
+          of: _key('bulk-result-header'),
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
+      );
+      expect(_badge(tester, 1), 'Sending');
+      expect(_badge(tester, 2), 'Not sent');
+      expect(_badge(tester, 3), 'Not sent');
+      expect(fake.setCalls, hasLength(1));
+
+      await _finish(tester);
+      expect(_header(tester), '1 of 3 succeeded');
+      expect(fake.setCalls, hasLength(1));
+    });
+  });
+
+  group('UI-R-76: Stop sits next to Done', () {
+    testWidgets('at the slot\'s right edge at its own width, so Retry failed '
+        'keeps the whole slot', (tester) async {
+      final jobs = [_job(1)];
+      final fake = _fakeHearing(jobs)
+        ..setDelay = const Duration(seconds: 1)
+        ..setResultsByMac[_mac(1)] = _attempt(EasyntSetStatus.noAck);
+      await _open(tester, fake, jobs);
+      final stop = tester.getRect(_key('bulk-stop'));
+      final done = tester.getRect(_done);
+      await _finish(tester);
+      final retry = tester.getRect(_key('bulk-retry'));
+
+      expect(stop.right, retry.right);
+      expect(stop.width, lessThan(retry.width));
+      expect(done.left - stop.right, done.left - retry.right);
+      expect(tester.getRect(_done), done);
+    });
+  });
+
+  group('UI-R-77: a reason has a cue', () {
+    testWidgets('an info icon after the badge, and the tooltip on both', (
+      tester,
+    ) async {
+      final jobs = [_job(1, setUp: true), _job(2), _job(3)];
+      final fake = _fakeHearing(jobs);
+      fake.setResultsByMac[_mac(1)] = _attempt(
+        EasyntSetStatus.rejected,
+        code: '3',
+      );
+      fake.setResultsByMac[_mac(2)] = _attempt(EasyntSetStatus.accountNowSetUp);
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+      expect(tester.takeException(), isNull);
+
+      Finder icon(int i) => find.descendant(
+        of: _key('bulk-result-badge-${_mac(i)}'),
+        matching: find.byIcon(Icons.info_outline),
+      );
+      expect(icon(1), findsOneWidget);
+      expect(icon(2), findsOneWidget);
+      expect(icon(3), findsNothing);
+      final pill1 = tester.getRect(
+        find.descendant(
+          of: _key('bulk-result-badge-${_mac(1)}'),
+          matching: find.byType(StatusPill),
+        ),
+      );
+      expect(tester.getRect(icon(1)).left, greaterThanOrEqualTo(pill1.right));
+
+      const reason = 'Account change not supported by this projector.';
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(icon(1)));
+      await tester.pump();
+      expect(find.text(reason), findsOneWidget);
+
+      await mouse.moveTo(Offset.zero);
+      await tester.pump();
+      expect(find.text(reason), findsNothing);
+
+      await mouse.moveTo(
+        tester.getCenter(
+          find.descendant(
+            of: _key('bulk-result-badge-${_mac(1)}'),
+            matching: find.text('Failed'),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text(reason), findsOneWidget);
+    });
+
+    testWidgets('every badge with a reason fits its column at 800 x 600', (
+      tester,
+    ) async {
+      final jobs = [
+        _job(1, newName: 'PJ1'),
+        _job(2, newName: 'PJ2'),
+        _job(3, newName: 'PJ3'),
+        _job(4, newName: 'PJ4'),
+      ];
+      final fake = FakeEasyntService()..devicesForCall = (_) => [];
+      fake.setResultsByMac[_mac(1)] = _attempt(EasyntSetStatus.accountNowSetUp);
+      fake.setResultsByMac[_mac(2)] = _attempt(EasyntSetStatus.noAck);
+      fake.setResultsByMac[_mac(3)] = _attempt(EasyntSetStatus.notFound);
+      await _open(tester, fake, jobs, window: const Size(800, 600));
+      await _finish(tester);
+
+      expect(_badge(tester, 1), 'Has an account now');
+      expect(_badge(tester, 2), 'Response timeout');
+      expect(_badge(tester, 4), 'Not confirmed');
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('UI-R-78: the end of the run', () {
+    testWidgets('the cross is drawn disabled while closing is blocked', (
+      tester,
+    ) async {
+      final jobs = [_job(1)];
+      final fake = _fakeHearing(jobs)..setDelay = const Duration(seconds: 2);
+      await _open(tester, fake, jobs);
+      await tester.pump(const Duration(milliseconds: 500));
+      final cross = find.widgetWithIcon(IconButton, Icons.close);
+      expect(tester.widget<IconButton>(cross).onPressed, isNull);
+
+      await _finish(tester);
+      expect(tester.widget<IconButton>(cross).onPressed, isNotNull);
+    });
+
+    testWidgets('focus moves to Done when the run ends', (tester) async {
+      final jobs = [_job(1), _job(2)];
+      final fake = _fakeHearing(jobs);
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+      expect(
+        tester.widget<FilledButton>(_done).focusNode?.hasPrimaryFocus,
+        isTrue,
+      );
+    });
+
+    testWidgets('Enter presses Done', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      try {
+        final jobs = [_job(1)];
+        final popped = await _open(tester, _fakeHearing(jobs), jobs);
+        await _finish(tester);
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(popped.done, isTrue);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  });
 }
+
+/// A unit that is set up with nothing asked of it: no rename, no account.
+EasyntBulkJob _noChange(int i) => EasyntBulkJob(
+  device: _unit(i, setUp: true),
+  currentAccount: const EasyntAccount(
+    id: _currentLogin,
+    password: _currentPassword,
+  ),
+);

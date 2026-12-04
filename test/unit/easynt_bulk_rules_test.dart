@@ -67,7 +67,7 @@ void main() {
         easyntBulkSubtitle([_new(1), _new(2), _set(3)]),
         'Selected, 2 not set up, 1 set up',
       );
-      expect(easyntBulkSubtitle([_set(1)]), 'Selected, all set up');
+      expect(easyntBulkSubtitle([_set(1), _set(2)]), 'Selected, all set up');
     });
   });
 
@@ -365,38 +365,35 @@ void main() {
         currentLogin: 'cur',
       );
       expect(check.hasChange, isFalse);
-      expect(check.jobs, isEmpty);
+      expect(check.jobs.where((j) => !j.noChange), isEmpty);
     });
   });
 
   group('jobs', () {
-    test(
-      'one job per unit with a change, in order, with the right account',
-      () {
-        final check = _check(
-          [_new(1), _set(2), _set(3, name: 'PJ3')],
-          pattern: 'PJ{n}',
-          login: 'a',
-          password: 'b',
-          currentLogin: 'cur',
-          currentPassword: 'pw',
-        );
-        final jobs = check.jobs;
-        expect(jobs.length, 3);
-        expect(jobs[0].device.mac, _new(1).mac);
-        expect(jobs[0].newName, 'PJ1');
-        expect(jobs[0].newAccount!.id, 'a');
-        expect(jobs[0].currentAccount, isNull);
-        expect(jobs[1].newName, 'PJ2');
-        expect(jobs[1].currentAccount!.id, 'cur');
-        expect(jobs[1].currentAccount!.password, 'pw');
-        // Its name is its own: only the account goes.
-        expect(jobs[2].newName, isNull);
-        expect(jobs[2].newAccount!.id, 'a');
-      },
-    );
+    test('one job per ticked unit, in order, with the right account', () {
+      final check = _check(
+        [_new(1), _set(2), _set(3, name: 'PJ3')],
+        pattern: 'PJ{n}',
+        login: 'a',
+        password: 'b',
+        currentLogin: 'cur',
+        currentPassword: 'pw',
+      );
+      final jobs = check.jobs;
+      expect(jobs.length, 3);
+      expect(jobs[0].device.mac, _new(1).mac);
+      expect(jobs[0].newName, 'PJ1');
+      expect(jobs[0].newAccount!.id, 'a');
+      expect(jobs[0].currentAccount, isNull);
+      expect(jobs[1].newName, 'PJ2');
+      expect(jobs[1].currentAccount!.id, 'cur');
+      expect(jobs[1].currentAccount!.password, 'pw');
+      // Its name is its own: only the account goes.
+      expect(jobs[2].newName, isNull);
+      expect(jobs[2].newAccount!.id, 'a');
+    });
 
-    test('a set up unit with nothing to change gets no job', () {
+    test('a set up unit with nothing to change gets a job with no change', () {
       final check = _check(
         [_new(1), _set(2, name: 'PJ2')],
         pattern: 'PJ{n}',
@@ -412,7 +409,13 @@ void main() {
         pattern: 'PJ{n}',
         currentLogin: 'cur',
       );
-      expect([for (final j in renameOnly.jobs) j.device.mac], [_set(2).mac]);
+      expect(
+        [
+          for (final j in renameOnly.jobs)
+            if (!j.noChange) j.device.mac,
+        ],
+        [_set(2).mac],
+      );
     });
 
     test('names kept: no job carries a rename', () {
@@ -470,8 +473,7 @@ void main() {
       expect(row.outcome, EasyntRowOutcome.hasAccountNow);
       expect(
         row.detail,
-        'Close and scan again, then configure it with its '
-        'current login.',
+        'Close and scan again, then configure it with the login it has now.',
       );
       expect(row.maybeChanged, isFalse);
     });
@@ -552,6 +554,7 @@ void main() {
           EasyntRowOutcome.notFound: 'Not found',
           EasyntRowOutcome.hasAccountNow: 'Has an account now',
           EasyntRowOutcome.notSent: 'Not sent',
+          EasyntRowOutcome.noChange: 'No change',
         },
       );
     });
@@ -767,6 +770,178 @@ void main() {
       expect(
         easyntRowLogResult(easyntRowAfterCheck(_job(), _new(1))),
         'Configured',
+      );
+    });
+  });
+
+  group('QA-060: every ticked unit has a row', () {
+    test('a unit with nothing to change is a job that says so', () {
+      final check = _check(
+        [_set(1, name: 'PJ1'), _set(2), _new(3, name: 'PJ3')],
+        pattern: 'PJ{n}',
+        login: '',
+        password: '',
+        currentLogin: 'cur',
+      );
+      expect(
+        [for (final j in check.jobs) j.device.mac],
+        [_set(1).mac, _set(2).mac, _new(3).mac],
+      );
+      expect([for (final j in check.jobs) j.noChange], [true, false, false]);
+      expect(check.changeCount, 2);
+    });
+
+    test('a not set up unit always has a change, a set up one with a new '
+        'account too', () {
+      final withAccount = _check(
+        [_set(1, name: 'PJ1')],
+        pattern: 'PJ{n}',
+        login: 'a',
+        password: 'b',
+        currentLogin: 'cur',
+      );
+      expect(withAccount.jobs.single.noChange, isFalse);
+      expect(_check([_new(1)]).jobs.single.noChange, isFalse);
+    });
+
+    test('nothing to change anywhere: every job is no change, the count is 0 '
+        'and Configure is held back', () {
+      final check = _check(
+        [_set(1, name: 'PJ1'), _set(2, name: 'PJ2')],
+        pattern: 'PJ{n}',
+        currentLogin: 'cur',
+      );
+      expect(check.jobs.every((j) => j.noChange), isTrue);
+      expect(check.changeCount, 0);
+      expect(check.canConfigure, isFalse);
+    });
+
+    test('names kept: the count is the not set up units, plus all of them '
+        'when an account is asked for', () {
+      expect(_check([_set(1), _new(2)], currentLogin: 'cur').changeCount, 1);
+      expect(
+        _check(
+          [_set(1), _set(2)],
+          currentLogin: 'cur',
+          login: 'a',
+          password: 'b',
+        ).changeCount,
+        2,
+      );
+    });
+
+    test('the count of jobs that get a change', () {
+      expect(
+        easyntBulkChangeCount([
+          _job(),
+          _job(device: _set(2)),
+          _job(device: _set(3), newName: 'PJ3'),
+        ]),
+        2,
+      );
+    });
+
+    test('No change is a finished, neutral row: sent nothing, nothing to '
+        'retry, no rescan', () {
+      const row = EasyntRowState.noChange();
+      expect(row.finished, isTrue);
+      expect(row.outcome, EasyntRowOutcome.noChange);
+      expect(row.maybeChanged, isFalse);
+      expect(easyntRowLabel(EasyntRowOutcome.noChange), 'No change');
+      expect(easyntRowRetryable(row), isFalse);
+      expect(easyntRetryCount([row, row]), 0);
+      expect(easyntConfiguredCount([row]), 0);
+      final result = easyntBulkResultOf([
+        row,
+        easyntRowAfterCheck(_job(), _new(1)),
+      ]);
+      expect(result.rescan, isFalse);
+      expect(result.devices, hasLength(1));
+    });
+  });
+
+  group('UI-R-70 and the wording rules', () {
+    test('a row with an account now tells to scan with the login it has '
+        'now', () {
+      final row = easyntRowAfterSet(
+        _job(),
+        _attempt(EasyntSetStatus.accountNowSetUp),
+      );
+      expect(
+        row.detail,
+        'Close and scan again, then configure it with the login it has now.',
+      );
+    });
+
+    test('UI-R-72: the current login card names the set-up units', () {
+      expect(
+        easyntBulkLoginSubtitle(1),
+        'The login the set-up projector uses now',
+      );
+      expect(
+        easyntBulkLoginSubtitle(3),
+        'The login the set-up projectors use now',
+      );
+    });
+
+    test('UI-R-75: one unit is not "all"', () {
+      expect(easyntBulkSubtitle([_new(1)]), 'Selected, not set up');
+      expect(easyntBulkSubtitle([_set(1)]), 'Selected, set up');
+      expect(
+        easyntBulkSubtitle([_new(1), _new(2)]),
+        'Selected, all not set up',
+      );
+    });
+
+    test('UI-R-75: one unit with a pattern without {n} shows the name, and '
+        'the start number is not used', () {
+      expect(
+        easyntBulkPatternHelp(pattern: 'STAGE-L', start: '1', count: 1),
+        'Leave empty to keep current names. Renames to STAGE-L',
+      );
+      expect(
+        easyntBulkPatternHelp(pattern: 'PJ{n}', start: '4', count: 1),
+        'Leave empty to keep current names. {n} counts up: PJ4',
+      );
+      expect(easyntPatternUsesStart('STAGE-L'), isFalse);
+      expect(easyntPatternUsesStart(''), isFalse);
+      expect(easyntPatternUsesStart('PJ{n}'), isTrue);
+    });
+
+    test('UI-R-75: a start number nobody uses is not an error', () {
+      final check = _check([_new(1)], pattern: 'STAGE-L', start: '');
+      expect(check.startError, isNull);
+      expect(check.units.single.newName, 'STAGE-L');
+      final counted = _check([_new(1), _new(2)], pattern: 'ST{n}', start: '');
+      expect(counted.startError, 'Enter a number from 0 to 9999');
+    });
+
+    test('UI-R-74: the name rules of the strictest unit', () {
+      expect(
+        easyntBulkNameRules([_new(1), _new(2)]),
+        'Names: 1 to 8 characters, A-Z, 0-9, - and .',
+      );
+      // Lower case only when every unit already has some.
+      expect(
+        easyntBulkNameRules([_new(1, name: 'abc'), _new(2, name: 'Stage')]),
+        'Names: 1 to 8 characters, A-Z, a-z, 0-9, - and .',
+      );
+      expect(
+        easyntBulkNameRules([_new(1, name: 'abc'), _new(2)]),
+        'Names: 1 to 8 characters, A-Z, 0-9, - and .',
+      );
+      // A name already longer than 8 keeps its own length for that unit; the
+      // shortest limit rules.
+      expect(
+        easyntBulkNameRules([
+          _new(1, name: 'HALLNORTHSTAGE01'),
+          _new(2, name: 'HALLNORTHSTAGE02'),
+        ]),
+        'Names: 1 to 16 characters, A-Z, 0-9, - and .',
+      );
+      expect(
+        easyntBulkNameRules([_new(1, name: 'HALLNORTHSTAGE01'), _new(2)]),
+        'Names: 1 to 8 characters, A-Z, 0-9, - and .',
       );
     });
   });

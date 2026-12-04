@@ -4,6 +4,8 @@
 /// row. The dialogs only call these.
 library;
 
+import 'dart:math' as math;
+
 import '../../../core/services/easynt_service.dart';
 import 'easynt_configure_rules.dart';
 import 'easynt_device.dart';
@@ -27,10 +29,35 @@ String easyntBulkSubtitle(Iterable<EasyntDevice> devices) {
       .where((d) => d.accountStatus == EasyntAccountStatus.setUp)
       .length;
   final total = devices.length;
-  if (setUp == 0) return 'Selected, all not set up';
-  if (setUp == total) return 'Selected, all set up';
+  // "All" of one unit would read as if more were meant.
+  if (setUp == 0) {
+    return total == 1 ? 'Selected, not set up' : 'Selected, all not set up';
+  }
+  if (setUp == total) {
+    return total == 1 ? 'Selected, set up' : 'Selected, all set up';
+  }
   return 'Selected, ${total - setUp} not set up, $setUp set up';
 }
+
+/// The Current login card's line: it names the units it is for, since the
+/// selection may hold units that are not set up and need no current login.
+String easyntBulkLoginSubtitle(int setUpCount) => setUpCount == 1
+    ? 'The login the set-up projector uses now'
+    : 'The login the set-up projectors use now';
+
+/// The name rules for the whole selection, for the pattern's info tooltip:
+/// the shortest limit of its units, and lower case only when every unit
+/// already has some (what [validateEasyntName] enforces for the strictest).
+String easyntBulkNameRules(Iterable<EasyntDevice> devices) {
+  final limit = devices.map((d) => easyntNameLimit(d.name)).reduce(math.min);
+  final lower = devices.every((d) => easyntNameAllowsLower(d.name));
+  return 'Names: 1 to $limit characters, '
+      '${lower ? 'A-Z, a-z' : 'A-Z'}, 0-9, - and .';
+}
+
+/// Whether [pattern] counts up from the start number: a pattern without
+/// `{n}` names every unit the same, so the start number is not used.
+bool easyntPatternUsesStart(String pattern) => pattern.contains('{n}');
 
 /// The start number a field holds, or null when it is not a whole number
 /// from 0 to [kEasyntStartMax].
@@ -45,12 +72,16 @@ String expandEasyntNamePattern(String pattern, int number) =>
 
 /// The help line under the pattern row: what [pattern] makes of the first
 /// three of [count] units, or the same example with `PJ{n}` while the pattern
-/// is empty. At most three names, so the line never grows.
+/// is empty. At most three names, so the line never grows. One unit with a
+/// pattern that does not count up gets its plain name: nothing counts.
 String easyntBulkPatternHelp({
   required String pattern,
   required String start,
   required int count,
 }) {
+  if (count == 1 && pattern.isNotEmpty && !easyntPatternUsesStart(pattern)) {
+    return 'Leave empty to keep current names. Renames to $pattern';
+  }
   final base = pattern.isEmpty ? '$_exampleBase{n}' : pattern;
   final first = parseEasyntStartNumber(start) ?? 1;
   final shown = count < 3 ? count : 3;
@@ -85,6 +116,10 @@ class EasyntBulkUnit {
   bool get setUp => device.accountStatus == EasyntAccountStatus.setUp;
 }
 
+/// How many of [jobs] get a SET: the rest have nothing to change.
+int easyntBulkChangeCount(Iterable<EasyntBulkJob> jobs) =>
+    jobs.where((j) => !j.noChange).length;
+
 /// What a SET is asked to do to one unit.
 class EasyntBulkJob {
   const EasyntBulkJob({
@@ -108,6 +143,10 @@ class EasyntBulkJob {
 
   bool get wasSetUp => device.accountStatus == EasyntAccountStatus.setUp;
   bool get accountSent => newAccount != null;
+
+  /// A set-up unit that keeps its name and gets no account: nothing is sent
+  /// to it, but the result still lists it.
+  bool get noChange => wasSetUp && newName == null && newAccount == null;
 }
 
 /// What the dialog's fields add up to for the selected units.
@@ -181,18 +220,25 @@ class EasyntBulkCheck {
 
   bool get canConfigure => valid && hasChange;
 
-  /// The SETs to send, in the units' order. A unit with nothing to change
-  /// (set up, name kept or already that name, no account) gets none.
+  /// How many selected units are set up.
+  int get setUpCount => units.where((u) => u.setUp).length;
+
+  /// One job per ticked unit, in the units' order, so the result accounts for
+  /// every unit picked. A unit with nothing to change (set up, name kept or
+  /// already that name, no account) is a job with [EasyntBulkJob.noChange]:
+  /// it gets no SET.
   List<EasyntBulkJob> get jobs => [
     for (final u in units)
-      if (!u.setUp || u.newName != null || newAccount != null)
-        EasyntBulkJob(
-          device: u.device,
-          newName: u.newName,
-          newAccount: newAccount,
-          currentAccount: u.setUp ? currentAccount : null,
-        ),
+      EasyntBulkJob(
+        device: u.device,
+        newName: u.newName,
+        newAccount: newAccount,
+        currentAccount: u.setUp ? currentAccount : null,
+      ),
   ];
+
+  /// How many units get a SET: what `Configure N` counts.
+  int get changeCount => easyntBulkChangeCount(jobs);
 }
 
 /// Checks the field values for [devices], the ticked units in table order.
@@ -212,7 +258,9 @@ EasyntBulkCheck checkEasyntBulk({
 }) {
   final keep = pattern.isEmpty;
   final first = parseEasyntStartNumber(start);
-  final startError = !keep && first == null
+  // The start number only matters to a pattern that counts up.
+  final usesStart = easyntPatternUsesStart(pattern);
+  final startError = usesStart && first == null
       ? 'Enter a number from 0 to $kEasyntStartMax'
       : null;
   final patternError = !keep && devices.length > 1 && !pattern.contains('{n}')
@@ -224,7 +272,7 @@ EasyntBulkCheck checkEasyntBulk({
     final device = devices[i];
     // With no usable start number the names cannot be worked out: the start
     // message says so, and no unit is blamed for it.
-    if (keep || first == null) {
+    if (keep || (usesStart && first == null)) {
       units.add(
         EasyntBulkUnit(
           device: device,
@@ -235,7 +283,7 @@ EasyntBulkCheck checkEasyntBulk({
       );
       continue;
     }
-    final name = expandEasyntNamePattern(pattern, first + i);
+    final name = expandEasyntNamePattern(pattern, (first ?? 0) + i);
     units.add(
       EasyntBulkUnit(
         device: device,
@@ -321,6 +369,9 @@ enum EasyntRowOutcome {
 
   /// The run was stopped before this unit's turn.
   notSent,
+
+  /// The unit was ticked but has nothing to change; nothing was sent.
+  noChange,
 }
 
 /// Where a row is in a run.
@@ -349,6 +400,10 @@ class EasyntRowState {
         outcome: EasyntRowOutcome.notSent,
         detail: 'Stopped before this projector was reached.',
       );
+
+  /// A unit with nothing to change: finished from the start, with no SET.
+  const EasyntRowState.noChange()
+    : this._(EasyntRowStage.finished, outcome: EasyntRowOutcome.noChange);
 
   final EasyntRowStage stage;
   final EasyntRowOutcome? outcome;
@@ -397,7 +452,7 @@ EasyntRowState easyntRowAfterSet(EasyntBulkJob job, EasyntSetAttempt attempt) {
     EasyntRowStage.finished,
     outcome: outcome,
     detail: outcome == EasyntRowOutcome.hasAccountNow
-        ? 'Close and scan again, then configure it with its current login.'
+        ? 'Close and scan again, then configure it with the login it has now.'
         : detail,
     setStatus: attempt.status,
   );
@@ -461,10 +516,11 @@ String easyntRowLabel(EasyntRowOutcome outcome) => switch (outcome) {
   EasyntRowOutcome.notFound => 'Not found',
   EasyntRowOutcome.hasAccountNow => 'Has an account now',
   EasyntRowOutcome.notSent => 'Not sent',
+  EasyntRowOutcome.noChange => 'No change',
 };
 
-/// Whether Retry failed runs this row again: everything that is neither done
-/// nor in need of a login the dialog does not have.
+/// Whether Retry failed runs this row again: everything that is neither done,
+/// nor in need of a login the dialog does not have, nor without a change.
 bool easyntRowRetryable(EasyntRowState row) => switch (row.outcome) {
   EasyntRowOutcome.failed ||
   EasyntRowOutcome.responseTimeout ||
