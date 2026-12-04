@@ -42,6 +42,11 @@ enum EasyntSetStatus {
 
   /// The unit did not answer the fresh probe; no SET was sent.
   notFound,
+
+  /// The fresh probe shows an account on a unit the caller believed had none
+  /// (set up meanwhile, or by an earlier SET that went unanswered), and no
+  /// account to authenticate with was given; no SET was sent.
+  accountNowSetUp,
 }
 
 /// The result of one [EasyntService.set].
@@ -63,6 +68,43 @@ EasyntSetStatus easyntSetStatusForCode(String code) => switch (code) {
   '3' => EasyntSetStatus.rejected,
   _ => EasyntSetStatus.unknownCode,
 };
+
+/// Sorts the datagrams one [EasyntService.set] receives into the unit's
+/// discovery reply and the answer to the SET.
+///
+/// Replies are broadcast, so another PC's SET answer can reach the socket
+/// during the probe: an answer counts only after [markSetSent], that is after
+/// our own SET went out, and only from the address the unit's own discovery
+/// reply came from (it answers both from its own IP). Separate from the
+/// socket so that order is testable.
+class EasyntSetSession {
+  EasyntSetSession(this.mac);
+
+  /// The unit being set, compared case-insensitively.
+  final String mac;
+
+  final Completer<EasyntDevice> found = Completer<EasyntDevice>();
+  final Completer<EasyntSetResult> ack = Completer<EasyntSetResult>();
+  bool _setSent = false;
+  String? _unitAddress;
+
+  /// Call right after the SET packet was written to the socket.
+  void markSetSent() => _setSent = true;
+
+  /// [data] arrived from [from].
+  void onDatagram(Uint8List data, InternetAddress from) {
+    if (!found.isCompleted) {
+      final device = EasyntDevice.fromBytes(data);
+      if (device != null && device.mac.toUpperCase() == mac.toUpperCase()) {
+        _unitAddress = from.address;
+        found.complete(device);
+      }
+    } else if (_setSent && !ack.isCompleted && from.address == _unitAddress) {
+      final result = EasyntSetResult.parse(data);
+      if (result != null) ack.complete(result);
+    }
+  }
+}
 
 class EasyntService {
   /// [broadcastAddress] and [port] exist so tests can aim at a loopback fake
@@ -182,31 +224,30 @@ class EasyntService {
     final socket = await _bind(interfaceAddress);
     StreamSubscription<RawSocketEvent>? sub;
     try {
-      final found = Completer<EasyntDevice>();
-      final ack = Completer<EasyntSetResult>();
+      final session = EasyntSetSession(mac);
       sub = socket.listen((event) {
         if (event != RawSocketEvent.read) return;
         for (final dg in _drain(socket)) {
-          final data = Uint8List.fromList(dg.data);
-          if (!found.isCompleted) {
-            final device = EasyntDevice.fromBytes(data);
-            if (device != null &&
-                device.mac.toUpperCase() == mac.toUpperCase()) {
-              found.complete(device);
-            }
-          } else if (!ack.isCompleted) {
-            final result = EasyntSetResult.parse(data);
-            if (result != null) ack.complete(result);
-          }
+          session.onDatagram(Uint8List.fromList(dg.data), dg.address);
         }
       });
 
       _send(socket, buildSearchPacket());
-      final device = await found.future
+      final device = await session.found.future
           .then<EasyntDevice?>((d) => d)
           .timeout(findWait, onTimeout: () => null);
       if (device == null) {
         return const EasyntSetAttempt(status: EasyntSetStatus.notFound);
+      }
+
+      // The caller's account fields were built for a unit with no account;
+      // without the current one, the set-up unit would only be refused.
+      if (currentAccount == null &&
+          device.accountStatus == EasyntAccountStatus.setUp) {
+        return EasyntSetAttempt(
+          status: EasyntSetStatus.accountNowSetUp,
+          device: device,
+        );
       }
 
       final packet = buildSetPacket(
@@ -216,8 +257,9 @@ class EasyntService {
         newName: newName,
       );
       _send(socket, packet);
+      session.markSetSent();
 
-      final result = await ack.future
+      final result = await session.ack.future
           .then<EasyntSetResult?>((r) => r)
           .timeout(ackWait, onTimeout: () => null);
       if (result == null) {

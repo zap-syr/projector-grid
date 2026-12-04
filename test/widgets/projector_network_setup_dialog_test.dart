@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1000,9 +1001,7 @@ void main() {
   });
 
   group('read only', () {
-    testWidgets('Configure, the pencils and Add selected are disabled', (
-      tester,
-    ) async {
+    testWidgets('Configure (N) and Add selected are disabled', (tester) async {
       await _open(tester, FakeEasyntService(devices: _units()));
       await tester.pumpAndSettle();
       await tester.tap(_checkbox('B8208E0000F2'));
@@ -1011,10 +1010,6 @@ void main() {
       expect(find.text('Configure (1)'), findsWidgets);
       expect(
         tester.widget<FilledButton>(_key('network-configure')).onPressed,
-        isNull,
-      );
-      expect(
-        tester.widget<IconButton>(_key('network-edit-B8208E0000F2')).onPressed,
         isNull,
       );
       expect(
@@ -1629,6 +1624,194 @@ void main() {
 
       final bar = tester.getRect(_key('network-setup-scrollbar-horizontal'));
       expect(tester.getRect(list()).bottom, bar.bottom);
+    });
+  });
+
+  group('configure one projector', () {
+    bool pencilEnabled(WidgetTester tester, String mac) =>
+        tester.widget<IconButton>(_key('network-edit-$mac')).onPressed != null;
+
+    testWidgets('the pencil is enabled for every unit that can be set', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService(
+        devices: [
+          ..._units(),
+          // Another subnet, and two units sharing one IP.
+          easyntFakeDevice(mac: 'B8208E0000F5', ip: '10.0.4.15'),
+          easyntFakeDevice(mac: 'B8208E0000F6', ip: '192.168.0.250'),
+          easyntFakeDevice(
+            mac: 'B8208E0000F7',
+            ip: '192.168.0.60',
+            protocol: '0003',
+            status: EasyntAccountStatus.unsupported,
+          ),
+        ],
+      );
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+
+      for (final mac in [
+        'B8208E0000F2', // not set up
+        'B8208E0000F4', // set up
+        'B8208E0000F5', // other subnet
+        'B8208E0000F3', // shared IP
+      ]) {
+        expect(pencilEnabled(tester, mac), isTrue, reason: mac);
+      }
+      expect(pencilEnabled(tester, 'B8208E0000F7'), isFalse);
+    });
+
+    testWidgets('the pencil opens the dialog for that unit and sends nothing', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService(devices: _units());
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+
+      await tester.tap(_key('network-edit-B8208E0000F4'));
+      await tester.pumpAndSettle();
+
+      expect(_key('easynt-configure-dialog'), findsOneWidget);
+      expect(find.text('Configure projector'), findsOneWidget);
+      expect(find.text('Set up'), findsWidgets);
+      expect(fake.setCalls, isEmpty);
+      // The main dialog is still there, and its own buttons stay as they are.
+      expect(_key('network-setup-dialog'), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(_key('network-add-selected')).onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets('a verified SET replaces the row and keeps it ticked', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService(devices: _units());
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+      await tester.tap(_checkbox('B8208E0000F2'));
+      await tester.pump();
+
+      await tester.tap(_key('network-edit-B8208E0000F2'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('configure-name'), 'STAGE');
+      await tester.enterText(_key('configure-login'), 'admin1');
+      await tester.enterText(_key('configure-password'), 'secret1');
+      await tester.pump();
+
+      // What the unit reports once the SET is applied.
+      fake.devices = [
+        easyntFakeDevice(
+          mac: 'B8208E0000F2',
+          name: 'STAGE',
+          serial: 'FAKESN0001',
+          ip: '192.168.0.9',
+          status: EasyntAccountStatus.setUp,
+        ),
+      ];
+      await tester.tap(_key('configure-submit'));
+      await tester.pumpAndSettle();
+
+      expect(fake.setCalls, hasLength(1));
+      expect(_key('easynt-configure-dialog'), findsNothing);
+      expect(
+        find.descendant(of: _row('B8208E0000F2'), matching: find.text('STAGE')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: _row('B8208E0000F2'),
+          matching: find.text('Set up'),
+        ),
+        findsOneWidget,
+      );
+      expect(_checked(tester, 'B8208E0000F2'), isTrue);
+      // The other rows were not touched, and no new scan started.
+      expect(find.text('FAKE02'), findsOneWidget);
+      expect(fake.discoverAddresses, hasLength(2));
+    });
+
+    testWidgets('closing after an applied SET that was not verified scans '
+        'again', (tester) async {
+      final fake = FakeEasyntService(devices: _units());
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+      expect(fake.discoverAddresses, hasLength(1));
+
+      await tester.tap(_key('network-edit-B8208E0000F2'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('configure-login'), 'admin1');
+      await tester.enterText(_key('configure-password'), 'secret1');
+      await tester.pump();
+
+      // The unit never answers the checking scans.
+      fake.devices = [];
+      await tester.tap(_key('configure-submit'));
+      await tester.pump();
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Applied, but the projector has not answered a scan yet. '
+          'Scan again in a few seconds.',
+        ),
+        findsOneWidget,
+      );
+
+      fake.devices = _units();
+      await tester.tap(_key('configure-close'));
+      await tester.pumpAndSettle();
+
+      expect(_key('easynt-configure-dialog'), findsNothing);
+      // One scan at the start, four checking rounds, one rescan.
+      expect(fake.discoverAddresses, hasLength(6));
+    });
+
+    testWidgets('a double click on the pencil leaves the dialog open', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService(devices: _units());
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+
+      // The second click lands on the new dialog's barrier, which must not
+      // dismiss a dialog that holds typed credentials. A real mouse, as on
+      // the desktop.
+      Future<void> click(Offset at) async {
+        final g = await tester.startGesture(at, kind: PointerDeviceKind.mouse);
+        await g.up();
+      }
+
+      final at = tester.getCenter(_key('network-edit-B8208E0000F2'));
+      await click(at);
+      await tester.pump(const Duration(milliseconds: 100));
+      await click(at);
+      await tester.pumpAndSettle();
+      expect(_key('easynt-configure-dialog'), findsOneWidget);
+
+      // Escape still closes, and so does a deliberate click outside.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_key('easynt-configure-dialog'), findsNothing);
+    });
+
+    testWidgets('cancelling changes nothing in the list', (tester) async {
+      final fake = FakeEasyntService(devices: _units());
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+
+      await tester.tap(_key('network-edit-B8208E0000F2'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('configure-cancel'));
+      await tester.pumpAndSettle();
+
+      expect(_key('easynt-configure-dialog'), findsNothing);
+      expect(fake.setCalls, isEmpty);
+      expect(fake.discoverAddresses, hasLength(1));
+      expect(find.text('3 projectors answered'), findsOneWidget);
     });
   });
 }

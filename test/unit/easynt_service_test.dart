@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/easynt_service.dart';
@@ -31,6 +33,78 @@ void main() {
       expect(easyntSetStatusForCode('0'), EasyntSetStatus.applied);
       expect(easyntSetStatusForCode('3'), EasyntSetStatus.rejected);
       expect(easyntSetStatusForCode('7'), EasyntSetStatus.unknownCode);
+    });
+  });
+
+  // A loopback fake cannot place a datagram between the reply and the SET
+  // (the socket delivers them in separate events on Windows), so the order
+  // is tested on the session the socket feeds.
+  group('EasyntSetSession', () {
+    final reply = easyntFakeReply();
+    final ackOk = Uint8List.fromList(ascii.encode('Z05IPACK0\r'));
+    final ackRejected = Uint8List.fromList(ascii.encode('Z05IPACK3\r'));
+
+    final unitAddress = InternetAddress('192.168.0.9');
+    final otherAddress = InternetAddress('192.168.0.77');
+
+    test('a Z05IPACK before the SET was sent is ignored', () async {
+      final session = EasyntSetSession('b8208e0000f2');
+      session.onDatagram(reply, unitAddress);
+      expect(session.found.isCompleted, isTrue);
+
+      session.onDatagram(ackOk, unitAddress);
+      expect(session.ack.isCompleted, isFalse);
+
+      session.markSetSent();
+      session.onDatagram(ackRejected, unitAddress);
+      expect((await session.ack.future).code, '3');
+    });
+
+    test('the first answer after the SET wins', () async {
+      final session = EasyntSetSession('B8208E0000F2')
+        ..onDatagram(reply, unitAddress);
+      session.markSetSent();
+      session.onDatagram(ackRejected, unitAddress);
+      session.onDatagram(ackOk, unitAddress);
+      expect((await session.ack.future).code, '3');
+    });
+
+    test('an answer before the unit was found is ignored', () {
+      final session = EasyntSetSession('B8208E0000F2')
+        ..markSetSent()
+        ..onDatagram(ackOk, unitAddress);
+      expect(session.found.isCompleted, isFalse);
+      expect(session.ack.isCompleted, isFalse);
+    });
+
+    test('a reply of another MAC does not find the unit', () {
+      final session = EasyntSetSession('B8208E0000F2')
+        ..onDatagram(easyntFakeReply(mac: 'B8208E0000F3'), unitAddress);
+      expect(session.found.isCompleted, isFalse);
+    });
+
+    test('an answer from another address is not the unit\'s', () async {
+      final session = EasyntSetSession('B8208E0000F2')
+        ..onDatagram(reply, unitAddress);
+      session.markSetSent();
+
+      session.onDatagram(ackOk, otherAddress);
+      expect(session.ack.isCompleted, isFalse);
+
+      session.onDatagram(ackRejected, unitAddress);
+      expect((await session.ack.future).code, '3');
+    });
+
+    test('the unit is the address its discovery reply came from', () async {
+      final session = EasyntSetSession('B8208E0000F2');
+      // Another unit's reply and a stray one never set the address.
+      session.onDatagram(easyntFakeReply(mac: 'B8208E0000F3'), otherAddress);
+      session.onDatagram(reply, unitAddress);
+      session.markSetSent();
+      session.onDatagram(ackOk, otherAddress);
+      expect(session.ack.isCompleted, isFalse);
+      session.onDatagram(ackOk, unitAddress);
+      expect((await session.ack.future).code, '0');
     });
   });
 
@@ -183,13 +257,45 @@ void main() {
       expect(unit.setPackets, isEmpty);
     });
 
-    test('a set-up unit without currentAccount throws ArgumentError', () async {
+    test('a unit that is set up now, asked without its account, is '
+        'accountNowSetUp and nothing is sent', () async {
       unit.flag = '0';
+      final attempt = await service.set(
+        interfaceAddress: _lo,
+        mac: 'B8208E0000F2',
+        newAccount: _account,
+        findWait: _short,
+        ackWait: _short,
+      );
+      expect(attempt.status, EasyntSetStatus.accountNowSetUp);
+      expect(attempt.device!.accountStatus, EasyntAccountStatus.setUp);
+      expect(unit.setPackets, isEmpty);
+    });
+
+    test('a set-up unit given its account is set as usual', () async {
+      unit.flag = '0';
+      final attempt = await service.set(
+        interfaceAddress: _lo,
+        mac: 'B8208E0000F2',
+        currentAccount: _account,
+        newName: 'X',
+        findWait: _short,
+        ackWait: _short,
+      );
+      expect(attempt.status, EasyntSetStatus.applied);
+      expect(unit.setPackets, hasLength(1));
+    });
+
+    test('a unit with no IP and a new account throws ArgumentError and '
+        'sends nothing', () async {
+      await unit.close();
+      unit = await EasyntFakeUnit.start(ip: '\x00' * 8);
+      service = EasyntService(broadcastAddress: _lo, port: unit.port);
       await expectLater(
         service.set(
           interfaceAddress: _lo,
           mac: 'B8208E0000F2',
-          newName: 'X',
+          newAccount: _account,
           findWait: _short,
           ackWait: _short,
         ),

@@ -5,6 +5,7 @@ import '../../../domain/easynt_device.dart';
 import '../../../domain/easynt_table.dart';
 import '../common/status_pill.dart';
 import '../custom_tooltip.dart';
+import 'account_pill.dart';
 import 'network_setup_columns.dart';
 
 /// The checkbox of a unit row and of the header: no ink and no highlight of
@@ -38,6 +39,7 @@ class NetworkSetupRow extends StatefulWidget {
     required this.shared,
     required this.selected,
     required this.onToggle,
+    required this.onConfigure,
   });
 
   final EasyntDevice device;
@@ -49,6 +51,9 @@ class NetworkSetupRow extends StatefulWidget {
   final bool shared;
   final bool selected;
   final ValueChanged<bool> onToggle;
+
+  /// The pencil: opens Configure projector for this unit.
+  final VoidCallback onConfigure;
 
   @override
   State<NetworkSetupRow> createState() => _NetworkSetupRowState();
@@ -154,16 +159,14 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
               overflow: TextOverflow.ellipsis,
               style: t.mono.copyWith(color: quietColor),
             ),
-            account: _accountPill(context),
+            account: AccountPill(device: d),
             action: CustomTooltip(
               message: unsupported
                   ? 'Protocol ${d.protocol} is not supported yet'
                   : 'Configure',
               child: IconButton(
                 key: ValueKey('network-edit-${d.mac}'),
-                // Wired up with the Configure dialog; shown now so nothing
-                // moves when it is.
-                onPressed: null,
+                onPressed: d.canSet ? widget.onConfigure : null,
                 icon: const Icon(Icons.edit_outlined, size: 18),
                 iconSize: 18,
                 visualDensity: VisualDensity.compact,
@@ -217,27 +220,5 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
         if (pill != null) ...[const SizedBox(width: 8), pill],
       ],
     );
-  }
-
-  Widget _accountPill(BuildContext context) {
-    final d = widget.device;
-    final t = AppText.of(context);
-    return switch (d.accountStatus) {
-      EasyntAccountStatus.notSetUp => StatusPill(
-        label: 'Not set up',
-        color: AppStatusColors.of(context).warning,
-        icon: Icons.lock_open,
-      ),
-      EasyntAccountStatus.setUp => StatusPill(
-        label: 'Set up',
-        color: t.secondary,
-        icon: Icons.lock_outline,
-      ),
-      EasyntAccountStatus.unsupported => CustomTooltip(
-        message:
-            'Protocol ${d.protocol}; setting the account is not supported yet',
-        child: StatusPill(label: 'Unsupported', color: t.tertiary),
-      ),
-    };
   }
 }

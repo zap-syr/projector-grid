@@ -118,6 +118,28 @@ void main() {
       expect(packet.sublist(73, 89), _f16('STAGE1'));
     });
 
+    test('a new account needs the unit to report its IP', () {
+      // The credential key is built from the unit's own IP; a NUL IP field
+      // must fail as a plain argument error the UI can show, not a TypeError.
+      final reply = EasyntReply.parse(_reply(ip: '\x00' * 8))!;
+      expect(reply.ipAddress, isNull);
+      expect(
+        () => buildSetPacket(reply: reply, newAccount: _account),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            'the projector reports no IP address',
+          ),
+        ),
+      );
+    });
+
+    test('a rename alone does not need the unit to report its IP', () {
+      final reply = EasyntReply.parse(_reply(ip: '\x00' * 8))!;
+      expect(buildSetPacket(reply: reply, newName: 'STAGE1').length, 150);
+    });
+
     test('a set-up unit needs its current account', () {
       final reply = EasyntReply.parse(_reply(flag: '0'))!;
       expect(() => buildSetPacket(reply: reply), throwsArgumentError);

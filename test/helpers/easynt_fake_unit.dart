@@ -10,20 +10,29 @@ import 'easynt_fake_data.dart';
 /// a new nonce (a counter), and answers a SET with a scripted result code.
 /// Replies go unicast to the sender, so nothing leaves the machine.
 class EasyntFakeUnit {
-  EasyntFakeUnit._(this._socket, {required this.macs, this.setCode = '0'}) {
+  EasyntFakeUnit._(
+    this._socket, {
+    required this.macs,
+    this.setCode = '0',
+    required this.ip,
+  }) {
     _sub = _socket.listen(_onEvent);
   }
 
   static Future<EasyntFakeUnit> start({
     List<String> macs = const ['B8208E0000F2'],
     String? setCode = '0',
+    String ip = 'C0A800FA',
   }) async {
     final socket = await RawDatagramSocket.bind(
       InternetAddress.loopbackIPv4,
       0,
     );
-    return EasyntFakeUnit._(socket, macs: macs, setCode: setCode);
+    return EasyntFakeUnit._(socket, macs: macs, setCode: setCode, ip: ip);
   }
+
+  /// The IP field of the replies, 8 hex characters (NUL bytes: unset).
+  final String ip;
 
   final RawDatagramSocket _socket;
   late final StreamSubscription<RawSocketEvent> _sub;
@@ -87,6 +96,7 @@ class EasyntFakeUnit {
               nonce: nonceFor(_probes),
               flag: flag,
               protocol: protocol,
+              ip: ip,
             ),
             dg,
           );
