@@ -626,7 +626,27 @@ void main() {
       expect(_badge(tester, 1), 'Not confirmed');
     });
 
-    testWidgets('a Not confirmed unit seen with the change becomes Configured '
+    testWidgets('a Not confirmed unit that still shows the old name is sent '
+        'its SET again, and becomes Configured when it takes', (tester) async {
+      final jobs = [_job(1, setUp: true, newName: 'PJ1', account: false)];
+      final old = _unit(1, setUp: true);
+      // Code 0 but the rename did not take: the first run hears the old name.
+      final fake = FakeEasyntService()..devicesForCall = (_) => [old];
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+      expect(_badge(tester, 1), 'Not confirmed');
+      expect(_tip(tester, 1), contains('still reports the name FAKE01'));
+      final seen = fake.discoverAddresses.length;
+      // The retry check still hears the old name; the check after the SET
+      // hears the new one.
+      fake.devicesForCall = (call) => call == seen ? [old] : [_fresh(jobs[0])];
+
+      await retry(tester);
+      expect(fake.setCalls, hasLength(2));
+      expect(_badge(tester, 1), 'Configured');
+    });
+
+    testWidgets('a Not confirmed unit seen with the change becomes Configured'
         'without a SET', (tester) async {
       final jobs = [_job(1, newName: 'PJ1')];
       // Not seen while the SET is checked, seen on the retry.

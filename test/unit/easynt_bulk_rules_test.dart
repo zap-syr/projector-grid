@@ -657,11 +657,24 @@ void main() {
       );
     });
 
-    test('Not confirmed is only re-checked, never written', () {
+    test('Not confirmed is written again only when the reply shows the old '
+        'state', () {
       final job = _job(newName: 'PJ1');
-      final stillOld = easyntRetryVerdict(job, notConfirmed, fresh(job));
-      expect(stillOld.sendSet, isFalse);
-      expect(stillOld.row!.outcome, EasyntRowOutcome.notConfirmed);
+      expect(easyntRetryVerdict(job, notConfirmed, fresh(job)).sendSet, isTrue);
+      final reset = _job(newAccount: _account);
+      expect(
+        easyntRetryVerdict(reset, notConfirmed, fresh(reset)).sendSet,
+        isTrue,
+      );
+
+      // A set-up unit sent only an account shows nothing either way.
+      final accountOnly = _job(device: _set(1), newAccount: _account);
+      final same = easyntRetryVerdict(
+        accountOnly,
+        notConfirmed,
+        fresh(accountOnly),
+      );
+      expect(same.sendSet, isFalse);
 
       final unseen = easyntRetryVerdict(job, notConfirmed, null);
       expect(unseen.sendSet, isFalse);

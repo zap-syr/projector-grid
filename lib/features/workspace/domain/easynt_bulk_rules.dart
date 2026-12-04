@@ -510,11 +510,11 @@ class EasyntRetryVerdict {
 }
 
 /// What the retry check of a [EasyntRetryFirst.check] row decides, given the
-/// unit's [fresh] reply (null when no round saw it). A Not confirmed row is
-/// only ever re-checked. A Response timeout row is settled when the reply
-/// shows the change; written again only when the reply clearly shows it was
-/// not applied; left as it was when the unit is not seen or the reply cannot
-/// tell (a set-up unit sent only an account looks the same either way).
+/// unit's [fresh] reply (null when no round saw it). A row is settled when the
+/// reply shows the change; written again only when the reply clearly shows
+/// the old state (a Not confirmed row can only leave that state this way);
+/// left as it was when the unit is not seen or the reply cannot tell (a
+/// set-up unit sent only an account looks the same either way).
 EasyntRetryVerdict easyntRetryVerdict(
   EasyntBulkJob job,
   EasyntRowState previous,
@@ -522,6 +522,16 @@ EasyntRetryVerdict easyntRetryVerdict(
   bool stopped = false,
 }) {
   if (previous.outcome == EasyntRowOutcome.notConfirmed) {
+    if (fresh != null &&
+        easyntStillReports(
+              fresh,
+              requestedName: job.newName,
+              accountSent: job.accountSent,
+              wasSetUp: job.wasSetUp,
+            ) !=
+            null) {
+      return const EasyntRetryVerdict.send();
+    }
     return EasyntRetryVerdict.settled(
       easyntRowAfterCheck(job, fresh, stopped: stopped),
     );
