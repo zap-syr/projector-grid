@@ -2152,7 +2152,115 @@ void _reviewTableFixTests() {
       });
     }
 
-    testWidgets('a row that keeps its name shows the current name across '
+    group('UI-R-87: the pair sits right after the longest current name', () {
+      const names = ['A', 'BBBBBBBB', 'CCC', 'DDDDDDD', 'E', 'FFFFFF'];
+
+      Future<void> openPair(WidgetTester tester, Size window) async {
+        await _open(tester, [
+          for (var i = 1; i <= 6; i++) _new(i, name: names[i - 1]),
+        ], window: window);
+        await _fillNewAccount(tester);
+        await _type(tester, 'bulk-pattern', 'PJ{n}');
+        await _goReview(tester);
+      }
+
+      testWidgets('at 1280 x 720 the arrow is after the widest current name '
+          'and the new name ends well before MAC', (tester) async {
+        await openPair(tester, const Size(1280, 720));
+        final widest = tester
+            .renderObject<RenderParagraph>(_rowText(2, 'BBBBBBBB'))
+            .getMaxIntrinsicWidth(double.infinity)
+            .ceilToDouble();
+        final cell = tester.getTopLeft(
+          _key('bulk-review-cell-name-${_mac(2)}'),
+        );
+        final arrowX = <double>{};
+        for (var i = 1; i <= 6; i++) {
+          arrowX.add(tester.getTopLeft(_inRow(i, Icons.arrow_forward)).dx);
+          final macLeft = tester
+              .getTopLeft(_key('bulk-review-cell-mac-${_mac(i)}'))
+              .dx;
+          final next = tester.getTopRight(_rowText(i, 'PJ$i')).dx;
+          expect(next, lessThan(macLeft - 100), reason: 'row $i');
+        }
+        expect(arrowX.length, 1, reason: '$arrowX');
+        // Cell left + the 16 px padding + the widest current name + the gap.
+        expect(arrowX.first, moreOrLessEquals(cell.dx + 16 + widest + 6));
+        // No current name is cut.
+        for (var i = 1; i <= 6; i++) {
+          _expectWhole(tester, _rowText(i, names[i - 1]), names[i - 1]);
+        }
+      });
+
+      testWidgets('at 800 x 600 the arrow and the new name keep their x', (
+        tester,
+      ) async {
+        // Long current names: the room cap applies, as before this rule.
+        await _open(tester, [
+          _new(1, name: 'HALLNORTHSTAGE01'),
+          _new(2, name: 'HALLNORTHSTAGE02'),
+          _new(3, name: 'HALLNORTHSTAGE03'),
+        ], window: const Size(800, 600));
+        await _fillNewAccount(tester);
+        await _type(tester, 'bulk-pattern', 'SCREEN{n}');
+        await _goReview(tester);
+        final arrow = tester.getTopLeft(_inRow(2, Icons.arrow_forward)).dx;
+        final next = tester.getTopLeft(_rowText(2, 'SCREEN2')).dx;
+        final cell = tester.getTopLeft(
+          _key('bulk-review-cell-name-${_mac(2)}'),
+        );
+        // The values of the layout at e84767e, before the current part got
+        // its own width.
+        expect(arrow - cell.dx, 91);
+        expect(next - cell.dx, 111);
+        for (var i = 1; i <= 3; i++) {
+          expect(
+            tester.getTopLeft(_inRow(i, Icons.arrow_forward)).dx,
+            arrow,
+            reason: 'row $i',
+          );
+        }
+      });
+    });
+
+    group('QA-071: the new name is never cut at 800 x 600', () {
+      testWidgets('a refused 14-character name next to a one-letter current '
+          'name', (tester) async {
+        await _open(tester, [
+          _new(1, name: 'A'),
+          _new(2, name: 'B'),
+        ], window: const Size(800, 600));
+        await _fillNewAccount(tester);
+        await _type(tester, 'bulk-pattern', 'HALLSOUTHSTAG{n}');
+        await _goReview(tester);
+        for (final i in [1, 2]) {
+          _expectWhole(tester, _rowText(i, 'HALLSOUTHSTAG$i'), 'row $i');
+        }
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('a valid 15-character name next to 16-character current '
+          'names', (tester) async {
+        await _open(tester, [
+          _new(1, name: 'HALLNORTHSTAGE01'),
+          _new(2, name: 'HALLNORTHSTAGE02'),
+        ], window: const Size(800, 600));
+        await _fillNewAccount(tester);
+        await _type(tester, 'bulk-pattern', 'HALLSOUTHSTAGE{n}');
+        await _goReview(tester);
+        for (final i in [1, 2]) {
+          _expectWhole(tester, _rowText(i, 'HALLSOUTHSTAGE$i'), 'row $i');
+        }
+        final arrowX = {
+          for (final i in [1, 2])
+            tester.getTopLeft(_inRow(i, Icons.arrow_forward)).dx,
+        };
+        expect(arrowX.length, 1);
+        expect(tester.takeException(), isNull);
+      });
+    });
+
+    testWidgets('a row that keeps its name shows the current name across'
         'the cell', (tester) async {
       await _open(tester, [
         _new(1, name: 'PJ1'),
