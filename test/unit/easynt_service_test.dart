@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/easynt_service.dart';
@@ -31,6 +32,50 @@ void main() {
       expect(easyntSetStatusForCode('0'), EasyntSetStatus.applied);
       expect(easyntSetStatusForCode('3'), EasyntSetStatus.rejected);
       expect(easyntSetStatusForCode('7'), EasyntSetStatus.unknownCode);
+    });
+  });
+
+  // A loopback fake cannot place a datagram between the reply and the SET
+  // (the socket delivers them in separate events on Windows), so the order
+  // is tested on the session the socket feeds.
+  group('EasyntSetSession', () {
+    final reply = easyntFakeReply();
+    final ackOk = Uint8List.fromList(ascii.encode('Z05IPACK0\r'));
+    final ackRejected = Uint8List.fromList(ascii.encode('Z05IPACK3\r'));
+
+    test('a Z05IPACK before the SET was sent is ignored', () async {
+      final session = EasyntSetSession('b8208e0000f2');
+      session.onDatagram(reply);
+      expect(session.found.isCompleted, isTrue);
+
+      session.onDatagram(ackOk);
+      expect(session.ack.isCompleted, isFalse);
+
+      session.markSetSent();
+      session.onDatagram(ackRejected);
+      expect((await session.ack.future).code, '3');
+    });
+
+    test('the first answer after the SET wins', () async {
+      final session = EasyntSetSession('B8208E0000F2')..onDatagram(reply);
+      session.markSetSent();
+      session.onDatagram(ackRejected);
+      session.onDatagram(ackOk);
+      expect((await session.ack.future).code, '3');
+    });
+
+    test('an answer before the unit was found is ignored', () {
+      final session = EasyntSetSession('B8208E0000F2')
+        ..markSetSent()
+        ..onDatagram(ackOk);
+      expect(session.found.isCompleted, isFalse);
+      expect(session.ack.isCompleted, isFalse);
+    });
+
+    test('a reply of another MAC does not find the unit', () {
+      final session = EasyntSetSession('B8208E0000F2')
+        ..onDatagram(easyntFakeReply(mac: 'B8208E0000F3'));
+      expect(session.found.isCompleted, isFalse);
     });
   });
 

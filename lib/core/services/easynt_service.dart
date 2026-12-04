@@ -64,6 +64,38 @@ EasyntSetStatus easyntSetStatusForCode(String code) => switch (code) {
   _ => EasyntSetStatus.unknownCode,
 };
 
+/// Sorts the datagrams one [EasyntService.set] receives into the unit's
+/// discovery reply and the answer to the SET.
+///
+/// Replies are broadcast, so another PC's SET answer can reach the socket
+/// during the probe: an answer counts only after [markSetSent], that is after
+/// our own SET went out. Separate from the socket so that order is testable.
+class EasyntSetSession {
+  EasyntSetSession(this.mac);
+
+  /// The unit being set, compared case-insensitively.
+  final String mac;
+
+  final Completer<EasyntDevice> found = Completer<EasyntDevice>();
+  final Completer<EasyntSetResult> ack = Completer<EasyntSetResult>();
+  bool _setSent = false;
+
+  /// Call right after the SET packet was written to the socket.
+  void markSetSent() => _setSent = true;
+
+  void onDatagram(Uint8List data) {
+    if (!found.isCompleted) {
+      final device = EasyntDevice.fromBytes(data);
+      if (device != null && device.mac.toUpperCase() == mac.toUpperCase()) {
+        found.complete(device);
+      }
+    } else if (_setSent && !ack.isCompleted) {
+      final result = EasyntSetResult.parse(data);
+      if (result != null) ack.complete(result);
+    }
+  }
+}
+
 class EasyntService {
   /// [broadcastAddress] and [port] exist so tests can aim at a loopback fake
   /// unit; the app always uses the defaults.
@@ -182,27 +214,16 @@ class EasyntService {
     final socket = await _bind(interfaceAddress);
     StreamSubscription<RawSocketEvent>? sub;
     try {
-      final found = Completer<EasyntDevice>();
-      final ack = Completer<EasyntSetResult>();
+      final session = EasyntSetSession(mac);
       sub = socket.listen((event) {
         if (event != RawSocketEvent.read) return;
         for (final dg in _drain(socket)) {
-          final data = Uint8List.fromList(dg.data);
-          if (!found.isCompleted) {
-            final device = EasyntDevice.fromBytes(data);
-            if (device != null &&
-                device.mac.toUpperCase() == mac.toUpperCase()) {
-              found.complete(device);
-            }
-          } else if (!ack.isCompleted) {
-            final result = EasyntSetResult.parse(data);
-            if (result != null) ack.complete(result);
-          }
+          session.onDatagram(Uint8List.fromList(dg.data));
         }
       });
 
       _send(socket, buildSearchPacket());
-      final device = await found.future
+      final device = await session.found.future
           .then<EasyntDevice?>((d) => d)
           .timeout(findWait, onTimeout: () => null);
       if (device == null) {
@@ -216,8 +237,9 @@ class EasyntService {
         newName: newName,
       );
       _send(socket, packet);
+      session.markSetSent();
 
-      final result = await ack.future
+      final result = await session.ack.future
           .then<EasyntSetResult?>((r) => r)
           .timeout(ackWait, onTimeout: () => null);
       if (result == null) {
