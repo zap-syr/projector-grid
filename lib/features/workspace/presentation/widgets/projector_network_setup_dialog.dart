@@ -16,6 +16,7 @@ import 'common/app_dropdown.dart';
 import 'common/dialog_parts.dart';
 import 'common/skeleton.dart';
 import 'dialog_title_bar.dart';
+import 'network_setup/easynt_bulk_configure_dialog.dart';
 import 'network_setup/easynt_configure_dialog.dart';
 import 'network_setup/network_setup_results.dart';
 import 'network_setup/network_setup_scan_button.dart';
@@ -246,13 +247,44 @@ class _ProjectorNetworkSetupDialogState
     if (!mounted || result == null) return;
     final fresh = result.device;
     if (fresh != null) {
-      final key = _found.keys.firstWhere(
-        (mac) => mac.toUpperCase() == fresh.mac.toUpperCase(),
-        orElse: () => '',
-      );
-      if (key.isNotEmpty) setState(() => _found[key] = fresh);
+      setState(() => _replace(fresh));
     } else if (result.rescan) {
       _startScan();
+    }
+  }
+
+  /// Puts [fresh] where its unit's row is (found by MAC, so the selection,
+  /// which is by MAC too, stays).
+  void _replace(EasyntDevice fresh) {
+    final key = _found.keys.firstWhere(
+      (mac) => mac.toUpperCase() == fresh.mac.toUpperCase(),
+      orElse: () => '',
+    );
+    if (key.isNotEmpty) _found[key] = fresh;
+  }
+
+  /// `Configure (N)`: the ticked units, in table order, through the bulk form
+  /// and its result. A running scan goes on behind them. The confirmed units'
+  /// rows take their fresh replies; a unit that may have changed without
+  /// being confirmed starts a new scan.
+  Future<void> _configureSelected() async {
+    final address = _scannedAddress;
+    if (address == null) return;
+    final ticked = sortEasyntDevices([
+      for (final d in _devices)
+        if (_selected.contains(d.mac) && isSelectable(d)) d,
+    ], address);
+    if (ticked.isEmpty) return;
+    final result = await EasyntBulkConfigureDialog.run(
+      context,
+      devices: ticked,
+      interfaceAddress: address,
+    );
+    if (!mounted || result == null) return;
+    if (result.rescan) {
+      _startScan();
+    } else {
+      setState(() => result.devices.forEach(_replace));
     }
   }
 
@@ -351,6 +383,7 @@ class _ProjectorNetworkSetupDialogState
                           onToggleAll: _toggleAll,
                           onSelectNotSetUp: _selectNotSetUp,
                           onConfigure: _configure,
+                          onConfigureSelected: _configureSelected,
                         ),
                       ),
                     ],
