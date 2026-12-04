@@ -89,6 +89,45 @@ void main() {
     });
   });
 
+  group('easyntNameHelp', () {
+    test('the rule for a unit with an upper-case name', () {
+      expect(easyntNameHelp('FAKE01'), 'Up to 8 characters: A-Z, 0-9, - and .');
+    });
+
+    test('lower case is named when the current name has some', () {
+      expect(
+        easyntNameHelp('Fake01'),
+        'Up to 8 characters: A-Z, a-z, 0-9, - and .',
+      );
+    });
+
+    test('a longer current name sets the limit', () {
+      expect(
+        easyntNameHelp('PROJECTOR1'),
+        'Up to 10 characters: A-Z, 0-9, - and .',
+      );
+      expect(
+        easyntNameHelp('Projector1'),
+        'Up to 10 characters: A-Z, a-z, 0-9, - and .',
+      );
+    });
+
+    test('says what validateEasyntName accepts', () {
+      // The limit in the help is the limit the check enforces.
+      for (final current in ['FAKE01', 'Fake01', 'PROJECTOR1', '']) {
+        final limit = RegExp(r'Up to (\d+)')
+            .firstMatch(easyntNameHelp(current))!
+            .group(1)!;
+        final ok = 'A' * int.parse(limit);
+        expect(validateEasyntName(ok, currentName: current), isNull);
+        expect(
+          validateEasyntName('${ok}A', currentName: current),
+          'Up to $limit characters',
+        );
+      }
+    });
+  });
+
   group('validateEasyntLogin', () {
     test('up to 16 printable characters without a colon is valid', () {
       expect(validateEasyntLogin('admin1'), isNull);
@@ -308,8 +347,8 @@ void main() {
       );
       expect(
         msg(EasyntSetStatus.noAck),
-        'No answer from the projector. The change may or may not be applied; '
-        'scan again to check.',
+        'No answer from the projector. It may have applied the change: scan '
+        'again to check.',
       );
       expect(
         msg(EasyntSetStatus.notFound),

@@ -21,6 +21,10 @@ final RegExp _anyCaseName = RegExp(r'^[A-Za-z0-9.\-]+$');
 final RegExp _printableAscii = RegExp(r'^[\x20-\x7E]*$');
 final RegExp _lowerLetter = RegExp('[a-z]');
 
+int _nameLimit(String currentName) => currentName.length > kEasyntNameMaxLength
+    ? currentName.length
+    : kEasyntNameMaxLength;
+
 /// The message for a [name] the projector would not take, or null. A name
 /// that equals [currentName] is always fine: it is not sent.
 ///
@@ -29,9 +33,7 @@ final RegExp _lowerLetter = RegExp('[a-z]');
 String? validateEasyntName(String name, {required String currentName}) {
   if (name == currentName) return null;
   if (name.isEmpty) return 'Enter a name';
-  final limit = currentName.length > kEasyntNameMaxLength
-      ? currentName.length
-      : kEasyntNameMaxLength;
+  final limit = _nameLimit(currentName);
   final lowerAllowed = _lowerLetter.hasMatch(currentName);
   if (!(lowerAllowed ? _anyCaseName : _upperName).hasMatch(name)) {
     return lowerAllowed
@@ -40,6 +42,14 @@ String? validateEasyntName(String name, {required String currentName}) {
   }
   if (name.length > limit) return 'Up to $limit characters';
   return null;
+}
+
+/// The standing help line under the name field: the rule
+/// [validateEasyntName] enforces for a unit whose name is [currentName].
+String easyntNameHelp(String currentName) {
+  final limit = _nameLimit(currentName);
+  final letters = _lowerLetter.hasMatch(currentName) ? 'A-Z, a-z' : 'A-Z';
+  return 'Up to $limit characters: $letters, 0-9, - and .';
 }
 
 /// The message for a [login] that cannot be sent, or null. Empty is not a
@@ -187,8 +197,8 @@ String easyntSetOutcomeMessage(
   EasyntSetStatus.unknownCode =>
     'The projector answered with error code ${attempt.code}.',
   EasyntSetStatus.noAck =>
-    'No answer from the projector. The change may or may not be applied; '
-        'scan again to check.',
+    'No answer from the projector. It may have applied the change: scan '
+        'again to check.',
   EasyntSetStatus.notFound =>
     'The projector did not answer, so nothing was sent.',
   EasyntSetStatus.accountNowSetUp =>
