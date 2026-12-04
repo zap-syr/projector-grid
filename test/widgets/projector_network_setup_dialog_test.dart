@@ -1001,13 +1001,17 @@ void main() {
   });
 
   group('read only', () {
-    testWidgets('Configure (N) waits for a ticked unit; Add selected is off', (
+    testWidgets('Configure (N) and Add selected wait for a ticked unit', (
       tester,
     ) async {
       await _open(tester, FakeEasyntService(devices: _units()));
       await tester.pumpAndSettle();
       expect(
         tester.widget<FilledButton>(_key('network-configure')).onPressed,
+        isNull,
+      );
+      expect(
+        tester.widget<FilledButton>(_key('network-add-selected')).onPressed,
         isNull,
       );
 
@@ -1019,9 +1023,10 @@ void main() {
         tester.widget<FilledButton>(_key('network-configure')).onPressed,
         isNotNull,
       );
+      // A unit on this network without a shared IP can go into the project.
       expect(
         tester.widget<FilledButton>(_key('network-add-selected')).onPressed,
-        isNull,
+        isNotNull,
       );
       expect(find.text('Close'), findsWidgets);
     });

@@ -1,0 +1,1074 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:projector_grid/core/services/app_log_file.dart';
+import 'package:projector_grid/core/services/panasonic_protocol_service.dart'
+    show ProbeResult;
+import 'package:projector_grid/core/theme/app_theme.dart';
+import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
+import 'package:projector_grid/features/workspace/domain/projector_node.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/easynt_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/projector_network_setup_dialog.dart';
+
+import '../helpers/app_fonts.dart';
+import '../helpers/easynt_fake_device.dart';
+import '../helpers/fake_easynt_service.dart';
+import '../helpers/fake_protocol_service.dart';
+import '../helpers/test_config_dir.dart';
+
+const _ethernet = (name: 'Ethernet', address: '192.168.0.5');
+
+String _mac(int i) =>
+    'B8208E0000${i.toRadixString(16).toUpperCase().padLeft(2, '0')}';
+String _ip(int i) => '192.168.0.${20 + i}';
+
+/// Unit [i] on 192.168.0.(20 + i), set up unless said otherwise.
+EasyntDevice _unit(
+  int i, {
+  EasyntAccountStatus status = EasyntAccountStatus.setUp,
+  String? name,
+}) => easyntFakeDevice(
+  mac: _mac(i),
+  name: name ?? 'SCREEN$i',
+  serial: 'FAKESN${i.toString().padLeft(4, '0')}',
+  ip: _ip(i),
+  status: status,
+);
+
+/// The board: six set up units, one not set up, one already in the project.
+List<EasyntDevice> _board() => [
+  for (var i = 1; i <= 6; i++) _unit(i),
+  _unit(7, status: EasyntAccountStatus.notSetUp, name: 'NAME0007'),
+  _unit(8),
+];
+
+Map<String, dynamic> _answer(int i, String status) => {
+  'ip': _ip(i),
+  'name': 'PT-FAKE1',
+  'status': status,
+};
+
+class _H {
+  _H(this.container, this.easynt, this.protocol);
+
+  final ProviderContainer container;
+  final FakeEasyntService easynt;
+  final FakeProtocolService protocol;
+
+  List<ProjectorNode> get nodes => container.read(workspaceProvider);
+  ProjectorNode node(int i) => nodes.singleWhere((n) => n.ipAddress == _ip(i));
+}
+
+Future<_H> _openNetwork(
+  WidgetTester tester, {
+  required List<EasyntDevice> devices,
+  Size window = const Size(1600, 1000),
+  List<int> inProject = const [],
+  String? lastUsedLogin,
+  FakeProtocolService? protocol,
+  FakeEasyntService? easynt,
+  ThemeData? theme,
+}) async {
+  tester.view.physicalSize = window;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  final fakeEasynt = easynt ?? FakeEasyntService(devices: devices);
+  final fakeProtocol = protocol ?? FakeProtocolService();
+  // A test that opens the dialog twice starts from a clean tree.
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        easyntServiceProvider.overrideWithValue(fakeEasynt),
+        protocolServiceProvider.overrideWithValue(fakeProtocol),
+      ],
+      child: MaterialApp(
+        theme: theme ?? AppTheme.darkTheme,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => ProjectorNetworkSetupDialog(
+                  loadInterfaces: () async => [_ethernet],
+                ),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  // The scope owns the container, so it disposes the workspace's polling
+  // timer with the tree.
+  final container = ProviderScope.containerOf(
+    tester.element(find.text('open')),
+  );
+  if (lastUsedLogin != null) {
+    container
+        .read(appSettingsProvider.notifier)
+        .setLastProjectorLogin(lastUsedLogin, 'last1');
+  }
+  if (inProject.isNotEmpty) {
+    container.read(workspaceProvider.notifier).addProjectors([
+      for (final i in inProject)
+        {
+          'ip': _ip(i),
+          'name': 'PT-FAKE1',
+          'port': 1024,
+          'login': '',
+          'password': '',
+          'status': 'online',
+        },
+    ]);
+  }
+  await tester.tap(find.text('open'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pumpAndSettle();
+  return _H(container, fakeEasynt, fakeProtocol);
+}
+
+Finder _key(String k) => find.byKey(ValueKey(k));
+Finder _checkbox(String mac) => find.descendant(
+  of: _key('network-row-$mac'),
+  matching: find.byType(Checkbox),
+);
+Finder get _dlg => _key('easynt-add-dialog');
+Finder _in(Finder f) => find.descendant(of: _dlg, matching: f);
+Finder _text(String s) => _in(find.text(s));
+Finder _cell(int i) => _key('add-cell-${_mac(i)}');
+Finder _cellText(int i, String s) =>
+    find.descendant(of: _cell(i), matching: find.text(s));
+
+Future<void> _tick(WidgetTester tester, Iterable<int> units) async {
+  for (final i in units) {
+    await tester.tap(_checkbox(_mac(i)));
+    await tester.pump();
+  }
+}
+
+/// Ticks [units] in the main dialog and opens `Add N projectors`. A pick of
+/// more than five is every unit there is: the table shows about six rows, so
+/// the header checkbox ticks them.
+Future<void> _openAdd(WidgetTester tester, Iterable<int> units) async {
+  if (units.length > 5) {
+    await tester.tap(_key('network-select-all'));
+    await tester.pump();
+  } else {
+    await _tick(tester, units);
+  }
+  await tester.tap(_key('network-add-selected'));
+  await tester.pumpAndSettle();
+}
+
+Finder get _slot => _key('add-primary-slot');
+
+/// The one live button of the slot: Add to project, then Done.
+Finder get _primary => _key('add-primary');
+
+bool _primaryEnabled(WidgetTester tester) =>
+    tester.widget<FilledButton>(_primary).onPressed != null;
+
+String _message(WidgetTester tester) =>
+    tester.widget<Text>(_key('add-message')).data!;
+
+Future<void> _press(WidgetTester tester, Finder f) async {
+  await tester.tap(f);
+  await tester.pump();
+}
+
+/// Lets every held check go and the add finish.
+Future<void> _release(WidgetTester tester, _H h) async {
+  for (final hold in h.protocol.holdProbes.values) {
+    if (!hold.isCompleted) hold.complete();
+  }
+  await tester.pumpAndSettle();
+}
+
+Future<void> _startAdd(WidgetTester tester) async {
+  await tester.tap(_primary);
+  await tester.pump();
+}
+
+void main() {
+  useTempConfigDir();
+  setUpAll(loadAppFonts);
+
+  group('Add selected', () {
+    testWidgets('is off until a unit that can be added is ticked', (
+      tester,
+    ) async {
+      await _openNetwork(tester, devices: _board());
+      expect(
+        tester.widget<FilledButton>(_key('network-add-selected')).onPressed,
+        isNull,
+      );
+      await _tick(tester, [1]);
+      expect(
+        tester.widget<FilledButton>(_key('network-add-selected')).onPressed,
+        isNotNull,
+      );
+    });
+
+    testWidgets('a unit that shares an IP or is on another subnet does not '
+        'turn it on', (tester) async {
+      final devices = [
+        easyntFakeDevice(mac: _mac(1), ip: '10.0.4.15'),
+        easyntFakeDevice(mac: _mac(2), ip: '192.168.0.60'),
+        easyntFakeDevice(mac: _mac(3), ip: '192.168.0.60'),
+      ];
+      await _openNetwork(tester, devices: devices);
+      await _tick(tester, [1, 2, 3]);
+      expect(
+        tester.widget<FilledButton>(_key('network-add-selected')).onPressed,
+        isNull,
+      );
+    });
+  });
+
+  group('ready', () {
+    testWidgets('lists the picked units with the board counts', (tester) async {
+      await _openNetwork(tester, devices: _board(), inProject: [8]);
+      await _openAdd(tester, [1, 2, 3, 4, 5, 6, 7, 8]);
+
+      expect(_dlg, findsOneWidget);
+      expect(_text('Add 8 projectors'), findsOneWidget);
+      expect(_text('Selected in Projector Network Setup'), findsOneWidget);
+      expect(_text('Login'), findsWidgets);
+      expect(_message(tester), '6 of 8 can be added');
+      for (var i = 1; i <= 6; i++) {
+        expect(_cellText(i, 'Login above'), findsOneWidget, reason: '$i');
+        expect(_key('add-edit-${_mac(i)}'), findsOneWidget);
+      }
+      expect(_cellText(7, 'Configure first'), findsOneWidget);
+      expect(_cellText(8, 'Already in project'), findsOneWidget);
+      expect(_key('add-edit-${_mac(7)}'), findsNothing);
+      expect(_key('add-edit-${_mac(8)}'), findsNothing);
+      expect(find.text('Add to project'), findsWidgets);
+      expect(_primaryEnabled(tester), isTrue);
+    });
+
+    testWidgets('names a unit by its name over model and IP', (tester) async {
+      await _openNetwork(tester, devices: _board());
+      await _openAdd(tester, [1]);
+      final row = _key('add-row-${_mac(1)}');
+      expect(
+        find.descendant(of: row, matching: find.text('SCREEN1')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row, matching: find.text('PT-FAKE1  ${_ip(1)}')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('nothing addable: the button is off and the count says 0', (
+      tester,
+    ) async {
+      await _openNetwork(tester, devices: _board());
+      await _openAdd(tester, [7]);
+      expect(_message(tester), '0 of 1 can be added');
+      expect(_primaryEnabled(tester), isFalse);
+      expect(_in(find.text('Add to project')), findsWidgets);
+    });
+
+    testWidgets('the card is prefilled with the last used login', (
+      tester,
+    ) async {
+      await _openNetwork(tester, devices: _board(), lastUsedLogin: 'crew');
+      await _openAdd(tester, [1]);
+      expect(
+        tester.widget<TextField>(_key('add-card-login')).controller!.text,
+        'crew',
+      );
+      expect(_text('Last used'), findsOneWidget);
+      await tester.enterText(_key('add-card-login'), 'crew2');
+      await tester.pump();
+      expect(_text('Last used'), findsNothing);
+    });
+
+    testWidgets('Cancel closes without adding', (tester) async {
+      final h = await _openNetwork(tester, devices: _board());
+      await _openAdd(tester, [1]);
+      await _press(tester, _key('add-cancel'));
+      await tester.pumpAndSettle();
+      expect(_dlg, findsNothing);
+      expect(h.nodes, isEmpty);
+      expect(h.protocol.probes, isEmpty);
+    });
+  });
+
+  group('layout', () {
+    for (final window in [const Size(1280, 720), const Size(800, 600)]) {
+      testWidgets('one size and one button rect in every state at '
+          '${window.width.toInt()} x ${window.height.toInt()}', (tester) async {
+        final protocol = FakeProtocolService();
+        for (var i = 1; i <= 6; i++) {
+          protocol.probeResults[_ip(i)] = _answer(i, 'online');
+        }
+        final h = await _openNetwork(
+          tester,
+          devices: _board(),
+          window: window,
+          inProject: [8],
+          protocol: protocol,
+        );
+        await _openAdd(tester, [1, 2, 3, 4, 5, 6, 7, 8]);
+
+        final size = tester.getSize(_dlg);
+        expect(size.width, window.width == 1280 ? 760 : 720);
+        expect(size.height, window.height == 720 ? 640 : 552);
+        final ready = tester.getRect(_slot);
+        expect(tester.getRect(_primary), ready);
+        final card = tester.getRect(_key('add-login-card'));
+        final table = tester.getRect(_key('add-table'));
+        final cancel = tester.getRect(_key('add-cancel'));
+
+        for (var i = 1; i <= 6; i++) {
+          protocol.holdProbes[_ip(i)] = Completer<void>();
+        }
+        await _startAdd(tester);
+        expect(_message(tester), 'Checking logins: 0 of 6 done');
+        expect(tester.getSize(_dlg), size);
+        expect(tester.getRect(_slot), ready);
+        expect(tester.getRect(_primary), ready);
+        expect(tester.getRect(_key('add-login-card')), card);
+        expect(tester.getRect(_key('add-table')), table);
+        expect(tester.getRect(_key('add-cancel')), cancel);
+
+        await _release(tester, h);
+        expect(
+          find.descendant(of: _primary, matching: find.text('Done')),
+          findsOneWidget,
+        );
+        expect(tester.getSize(_dlg), size);
+        expect(tester.getRect(_slot), ready);
+        expect(tester.getRect(_primary), ready);
+        // The summary card takes the login card's slot.
+        expect(tester.getRect(_key('add-summary')), card);
+        expect(tester.getRect(_key('add-table')), table);
+      });
+    }
+
+    testWidgets('both themes build without exceptions', (tester) async {
+      for (final theme in [AppTheme.darkTheme, AppTheme.lightTheme]) {
+        await _openNetwork(tester, devices: _board(), theme: theme);
+        await _openAdd(tester, [1, 2]);
+        expect(_dlg, findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await _press(tester, _key('add-cancel'));
+        await tester.pumpAndSettle();
+      }
+    });
+  });
+
+  group('where a login comes from', () {
+    /// A not set up unit takes its login through the single Configure; the
+    /// unit then reports as set up.
+    Future<void> configureOne(
+      WidgetTester tester,
+      _H h,
+      int i, {
+      bool seenAgain = true,
+      String login = 'stage2',
+      String password = 'secret1',
+    }) async {
+      await tester.tap(_key('network-edit-${_mac(i)}'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('configure-login'), login);
+      await tester.enterText(_key('configure-password'), password);
+      await tester.pump();
+      h.easynt.devices = seenAgain ? [_unit(i)] : [];
+      await tester.tap(_key('configure-submit'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    List<EasyntDevice> twoNew() => [
+      _unit(1, status: EasyntAccountStatus.notSetUp),
+      _unit(2),
+    ];
+
+    testWidgets('a unit configured in this session shows Login set just now '
+        'and is added with that login', (tester) async {
+      final protocol = FakeProtocolService()
+        ..probeResults[_ip(1)] = _answer(1, 'online')
+        ..probeResults[_ip(2)] = _answer(2, 'online');
+      final h = await _openNetwork(
+        tester,
+        devices: twoNew(),
+        protocol: protocol,
+      );
+      await configureOne(tester, h, 1);
+      await _openAdd(tester, [1, 2]);
+
+      expect(_cellText(1, 'Login set just now'), findsOneWidget);
+      expect(_cellText(2, 'Login above'), findsOneWidget);
+      await tester.enterText(_key('add-card-login'), 'operator');
+      await tester.enterText(_key('add-card-password'), 'card1');
+      await tester.pump();
+      await _startAdd(tester);
+      await tester.pumpAndSettle();
+
+      expect(
+        {for (final p in protocol.probes) p.$1: (p.$2, p.$3)},
+        {_ip(1): ('stage2', 'secret1'), _ip(2): ('operator', 'card1')},
+      );
+      expect(h.node(1).login, 'stage2');
+      expect(h.node(1).password, 'secret1');
+      expect(h.node(2).login, 'operator');
+    });
+
+    testWidgets('a unit configured in the bulk Configure shows it too', (
+      tester,
+    ) async {
+      final devices = [
+        _unit(1, status: EasyntAccountStatus.notSetUp),
+        _unit(2, status: EasyntAccountStatus.notSetUp),
+        _unit(3),
+      ];
+      final protocol = FakeProtocolService();
+      final h = await _openNetwork(
+        tester,
+        devices: devices,
+        protocol: protocol,
+      );
+      await _tick(tester, [1, 2]);
+      await tester.tap(_key('network-configure'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('configure-login'), 'stage2');
+      await tester.enterText(_key('configure-password'), 'secret1');
+      await tester.pump();
+      h.easynt.devicesForCall = (call) =>
+          call == 0 ? devices : [_unit(1), _unit(2)];
+      await tester.tap(_key('bulk-review'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(_key('bulk-submit'));
+      await tester.pump();
+      for (var i = 0; i < 100; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        if (_key('bulk-done').evaluate().isNotEmpty &&
+            tester.widget<FilledButton>(_key('bulk-done')).onPressed != null) {
+          break;
+        }
+      }
+      await tester.tap(_key('bulk-done'));
+      await tester.pumpAndSettle();
+
+      await _tick(tester, [3]);
+      await tester.tap(_key('network-add-selected'));
+      await tester.pumpAndSettle();
+      expect(_cellText(1, 'Login set just now'), findsOneWidget);
+      expect(_cellText(2, 'Login set just now'), findsOneWidget);
+      expect(_cellText(3, 'Login above'), findsOneWidget);
+    });
+
+    testWidgets('a configure the unit never confirmed is not set just now', (
+      tester,
+    ) async {
+      final devices = [_unit(1), _unit(2)];
+      final h = await _openNetwork(tester, devices: devices);
+      // A set up unit gets a new login but never answers the checking scan.
+      // One scan at the start, four checking rounds that do not hear unit 1,
+      // then the rescan that closing asks for.
+      h.easynt.devicesForCall = (call) =>
+          call == 0 || call > 4 ? devices : [_unit(2)];
+      await tester.tap(_key('network-edit-${_mac(1)}'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('configure-current-login'), 'old1');
+      await tester.enterText(_key('configure-current-password'), 'old2');
+      await tester.enterText(_key('configure-login'), 'stage2');
+      await tester.enterText(_key('configure-password'), 'secret1');
+      await tester.pump();
+      await tester.tap(_key('configure-submit'));
+      await tester.pump();
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await tester.tap(_key('configure-close'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+
+      await _openAdd(tester, [1, 2]);
+      expect(_cellText(1, 'Login above'), findsOneWidget);
+      expect(_text('Login set just now'), findsNothing);
+    });
+
+    testWidgets('a name-only configure is not a new login', (tester) async {
+      final devices = [_unit(1, status: EasyntAccountStatus.notSetUp)];
+      final h = await _openNetwork(tester, devices: devices);
+      await tester.tap(_key('network-edit-${_mac(1)}'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('configure-name'), 'STAGE');
+      await tester.enterText(_key('configure-login'), 'stage2');
+      await tester.enterText(_key('configure-password'), 'secret1');
+      await tester.pump();
+      h.easynt.devices = [_unit(1, name: 'STAGE')];
+      await tester.tap(_key('configure-submit'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      // A set up unit, renamed only.
+      await tester.tap(_key('network-edit-${_mac(1)}'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('configure-current-login'), 'stage2');
+      await tester.enterText(_key('configure-current-password'), 'secret1');
+      await tester.enterText(_key('configure-name'), 'STAGE2');
+      await tester.pump();
+      h.easynt.devices = [_unit(1, name: 'STAGE2')];
+      await tester.tap(_key('configure-submit'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      // The first configure set a login, so the unit still has it.
+      await _openAdd(tester, [1]);
+      expect(_cellText(1, 'Login set just now'), findsOneWidget);
+    });
+
+    testWidgets('closing and opening Network Setup forgets it', (tester) async {
+      final h = await _openNetwork(
+        tester,
+        devices: [_unit(1, status: EasyntAccountStatus.notSetUp)],
+      );
+      await configureOne(tester, h, 1);
+      await _openAdd(tester, [1]);
+      expect(_cellText(1, 'Login set just now'), findsOneWidget);
+      await _press(tester, _key('add-cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(_key('network-setup-dialog'), findsNothing);
+
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      await _openAdd(tester, [1]);
+      expect(_cellText(1, 'Login above'), findsOneWidget);
+      expect(_text('Login set just now'), findsNothing);
+    });
+
+    testWidgets('a unit set just now still has its pencil', (tester) async {
+      final h = await _openNetwork(
+        tester,
+        devices: [_unit(1, status: EasyntAccountStatus.notSetUp)],
+      );
+      await configureOne(tester, h, 1);
+      await _openAdd(tester, [1]);
+      expect(_key('add-edit-${_mac(1)}'), findsOneWidget);
+    });
+  });
+
+  group('own login', () {
+    Future<void> openEditor(WidgetTester tester, int i) async {
+      await tester.tap(_key('add-edit-${_mac(i)}'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the pencil opens the row popover with the login focused', (
+      tester,
+    ) async {
+      await _openNetwork(tester, devices: _board());
+      await _openAdd(tester, [1, 2]);
+      expect(_key('add-own'), findsNothing);
+
+      await openEditor(tester, 1);
+
+      expect(_key('add-own'), findsOneWidget);
+      expect(find.text('Own login'), findsWidgets);
+      expect(
+        tester.widget<TextField>(_key('add-own-login')).focusNode!.hasFocus,
+        isTrue,
+      );
+      expect(find.text('Use login above'), findsOneWidget);
+      expect(find.text('Cancel'), findsWidgets);
+      expect(find.text('Use'), findsOneWidget);
+      // One filled button at a time: the primary waits for the popover.
+      expect(_primaryEnabled(tester), isFalse);
+    });
+
+    testWidgets('Enter uses the login and the row shows it over Own login', (
+      tester,
+    ) async {
+      final protocol = FakeProtocolService()
+        ..probeResults[_ip(1)] = _answer(1, 'online')
+        ..probeResults[_ip(2)] = _answer(2, 'online');
+      final h = await _openNetwork(
+        tester,
+        devices: _board(),
+        protocol: protocol,
+      );
+      await _openAdd(tester, [1, 2]);
+      await openEditor(tester, 1);
+      await tester.enterText(_key('add-own-login'), 'stage2');
+      await tester.enterText(_key('add-own-password'), 'own1');
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(_key('add-own'), findsNothing);
+      expect(_cellText(1, 'stage2'), findsOneWidget);
+      expect(_cellText(1, 'Own login'), findsOneWidget);
+      expect(_cellText(2, 'Login above'), findsOneWidget);
+      expect(_primaryEnabled(tester), isTrue);
+
+      await tester.enterText(_key('add-card-login'), 'operator');
+      await tester.enterText(_key('add-card-password'), 'card1');
+      await tester.pump();
+      await _startAdd(tester);
+      await tester.pumpAndSettle();
+      expect(h.node(1).login, 'stage2');
+      expect(h.node(1).password, 'own1');
+      expect(h.node(2).login, 'operator');
+    });
+
+    testWidgets('Escape cancels and keeps what the row had', (tester) async {
+      await _openNetwork(tester, devices: _board());
+      await _openAdd(tester, [1]);
+      await openEditor(tester, 1);
+      await tester.enterText(_key('add-own-login'), 'stage2');
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(_key('add-own'), findsNothing);
+      // Escape closed the popover only.
+      expect(_dlg, findsOneWidget);
+      expect(_cellText(1, 'Login above'), findsOneWidget);
+      expect(_primaryEnabled(tester), isTrue);
+    });
+
+    testWidgets('Cancel closes the popover and changes nothing', (
+      tester,
+    ) async {
+      await _openNetwork(tester, devices: _board());
+      await _openAdd(tester, [1]);
+      await openEditor(tester, 1);
+      await tester.enterText(_key('add-own-login'), 'stage2');
+      await tester.pump();
+      await _press(tester, _key('add-own-cancel'));
+      await tester.pumpAndSettle();
+      expect(_cellText(1, 'Login above'), findsOneWidget);
+    });
+
+    testWidgets('Use login above gives the row back to the login above', (
+      tester,
+    ) async {
+      await _openNetwork(tester, devices: _board());
+      await _openAdd(tester, [1]);
+      await openEditor(tester, 1);
+      await tester.enterText(_key('add-own-login'), 'stage2');
+      await tester.enterText(_key('add-own-password'), 'own1');
+      await _press(tester, _key('add-own-use'));
+      await tester.pumpAndSettle();
+      expect(_cellText(1, 'Own login'), findsOneWidget);
+
+      await openEditor(tester, 1);
+      // The popover opens on what the row has.
+      expect(
+        tester.widget<TextField>(_key('add-own-login')).controller!.text,
+        'stage2',
+      );
+      await _press(tester, _key('add-own-revert'));
+      await tester.pumpAndSettle();
+      expect(_cellText(1, 'Login above'), findsOneWidget);
+      expect(_cellText(1, 'Own login'), findsNothing);
+    });
+
+    testWidgets('the pencil says what it does', (tester) async {
+      await _openNetwork(tester, devices: _board());
+      await _openAdd(tester, [1]);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      Future<String?> tip() async {
+        await mouse.moveTo(Offset.zero);
+        await tester.pump(const Duration(milliseconds: 100));
+        await mouse.moveTo(tester.getCenter(_key('add-edit-${_mac(1)}')));
+        await tester.pump(const Duration(milliseconds: 800));
+        return find.text('Use its own login').evaluate().isNotEmpty
+            ? 'Use its own login'
+            : find.text('Change its own login').evaluate().isNotEmpty
+            ? 'Change its own login'
+            : null;
+      }
+
+      expect(await tip(), 'Use its own login');
+      await tester.tap(_key('add-edit-${_mac(1)}'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('add-own-login'), 'stage2');
+      await _press(tester, _key('add-own-use'));
+      await tester.pumpAndSettle();
+      expect(await tip(), 'Change its own login');
+    });
+  });
+
+  group('checking', () {
+    Future<_H> openTwenty(WidgetTester tester) async {
+      final protocol = FakeProtocolService();
+      final devices = [for (var i = 1; i <= 20; i++) _unit(i)];
+      for (var i = 1; i <= 20; i++) {
+        protocol.holdProbes[_ip(i)] = Completer<void>();
+        protocol.probeResults[_ip(i)] = _answer(i, 'online');
+      }
+      final h = await _openNetwork(
+        tester,
+        devices: devices,
+        protocol: protocol,
+      );
+      await _openAdd(tester, [for (var i = 1; i <= 20; i++) i]);
+      return h;
+    }
+
+    testWidgets('at most 8 checks are in flight with 20 units', (tester) async {
+      final h = await openTwenty(tester);
+      await _startAdd(tester);
+
+      expect(h.protocol.probes, hasLength(8));
+      expect(h.protocol.maxProbesInFlight, 8);
+      expect(_message(tester), 'Checking logins: 0 of 20 done');
+
+      // One ends: the next starts, still 8 at a time.
+      h.protocol.holdProbes[_ip(1)]!.complete();
+      await tester.pump();
+      expect(h.protocol.probes, hasLength(9));
+      expect(_message(tester), 'Checking logins: 1 of 20 done');
+      expect(h.protocol.maxProbesInFlight, 8);
+
+      await _release(tester, h);
+      expect(h.protocol.probes, hasLength(20));
+      expect(h.protocol.maxProbesInFlight, 8);
+    });
+
+    testWidgets('rows say Waiting, Checking and the result', (tester) async {
+      final h = await openTwenty(tester);
+      await _startAdd(tester);
+      expect(_cellText(1, 'Checking'), findsOneWidget);
+      expect(_cellText(8, 'Checking'), findsOneWidget);
+      expect(_cellText(9, 'Waiting'), findsOneWidget);
+      h.protocol.holdProbes[_ip(1)]!.complete();
+      await tester.pump();
+      expect(_cellText(1, 'Online'), findsOneWidget);
+      expect(_cellText(9, 'Checking'), findsOneWidget);
+    });
+
+    testWidgets('Escape, the barrier, the cross and Cancel do nothing', (
+      tester,
+    ) async {
+      final h = await openTwenty(tester);
+      await _startAdd(tester);
+
+      // Not pumpAndSettle: the spinners never settle.
+      const step = Duration(milliseconds: 300);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(step);
+      expect(_dlg, findsOneWidget);
+
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pump(step);
+      expect(_dlg, findsOneWidget);
+
+      await tester.tap(_in(find.byIcon(Icons.close)), warnIfMissed: false);
+      await tester.pump(step);
+      expect(_dlg, findsOneWidget);
+      expect(
+        tester.widget<IconButton>(_in(find.byType(IconButton)).first).onPressed,
+        isNull,
+      );
+
+      await tester.tap(_key('add-cancel'), warnIfMissed: false);
+      await tester.pump(step);
+      expect(_dlg, findsOneWidget);
+      expect(tester.widget<TextButton>(_key('add-cancel')).onPressed, isNull);
+      expect(_primaryEnabled(tester), isFalse);
+      // The pencils are not offered while the checks run.
+      expect(_key('add-edit-${_mac(1)}'), findsNothing);
+      expect(h.nodes, isEmpty);
+    });
+
+    testWidgets('all units are added together, once, after every check', (
+      tester,
+    ) async {
+      final h = await openTwenty(tester);
+      await _startAdd(tester);
+      for (var i = 1; i <= 19; i++) {
+        h.protocol.holdProbes[_ip(i)]!.complete();
+        await tester.pump();
+      }
+      // Nothing is added while one check is still out.
+      expect(h.nodes, isEmpty);
+      h.protocol.holdProbes[_ip(20)]!.complete();
+      await tester.pumpAndSettle();
+      expect(h.nodes, hasLength(20));
+
+      // One undo step takes all twenty out: a single addProjectors call.
+      h.container.read(workspaceProvider.notifier).undo();
+      expect(h.nodes, isEmpty);
+    });
+
+    testWidgets('a wrong login is added as Wrong login, no answer as '
+        'offline', (tester) async {
+      final protocol = FakeProtocolService()
+        ..probeResults[_ip(1)] = _answer(1, 'online')
+        ..probeResults[_ip(2)] = _answer(2, 'auth_error')
+        ..probeResults[_ip(3)] = _answer(3, 'unprotected')
+        // What the workspace's own poll finds once the units are in.
+        ..pollResults[_ip(1)] = (
+          ProbeResult.online,
+          telemetry(modelName: 'PT-FAKE1'),
+        )
+        ..pollResults[_ip(3)] = (
+          ProbeResult.unprotected,
+          telemetry(modelName: 'PT-FAKE1'),
+        );
+      final h = await _openNetwork(
+        tester,
+        devices: [for (var i = 1; i <= 4; i++) _unit(i)],
+        protocol: protocol,
+      );
+      await _openAdd(tester, [1, 2, 3, 4]);
+      await tester.enterText(_key('add-card-login'), 'operator');
+      await tester.enterText(_key('add-card-password'), 'card1');
+      await tester.pump();
+      await _startAdd(tester);
+      await tester.pumpAndSettle();
+
+      expect(h.node(1).connectionStatus, ConnectionStatus.connected);
+      expect(h.node(2).connectionStatus, ConnectionStatus.unauthorized);
+      expect(h.node(3).connectionStatus, ConnectionStatus.unprotected);
+      expect(h.node(4).connectionStatus, ConnectionStatus.offline);
+      // Named by the model, as Discover names a unit.
+      expect(h.node(1).name, 'PT-FAKE1');
+      expect(h.node(2).login, 'operator');
+      expect(h.node(1).port, 1024);
+    });
+
+    testWidgets('an IP that joined the project meanwhile is skipped', (
+      tester,
+    ) async {
+      final h = await openTwenty(tester);
+      await _startAdd(tester);
+      h.container.read(workspaceProvider.notifier).addProjectors([
+        {
+          'ip': _ip(3),
+          'name': 'PT-FAKE1',
+          'port': 1024,
+          'login': '',
+          'password': '',
+          'status': 'online',
+        },
+      ]);
+      await _release(tester, h);
+      expect(h.nodes.where((n) => n.ipAddress == _ip(3)), hasLength(1));
+      expect(h.nodes, hasLength(20));
+      expect(_cellText(3, 'Already in project'), findsOneWidget);
+    });
+  });
+
+  group('outcome', () {
+    Future<_H> finishBoard(WidgetTester tester) async {
+      final protocol = FakeProtocolService()
+        ..probeResults[_ip(1)] = _answer(1, 'online')
+        ..probeResults[_ip(2)] = _answer(2, 'online')
+        ..probeResults[_ip(3)] = _answer(3, 'online')
+        ..probeResults[_ip(4)] = _answer(4, 'auth_error')
+        ..probeResults[_ip(5)] = _answer(5, 'online');
+      final h = await _openNetwork(
+        tester,
+        devices: _board(),
+        inProject: [8],
+        protocol: protocol,
+      );
+      await _openAdd(tester, [1, 2, 3, 4, 5, 6, 7, 8]);
+      await _startAdd(tester);
+      await tester.pumpAndSettle();
+      return h;
+    }
+
+    testWidgets('the summary and the rows say what happened', (tester) async {
+      final h = await finishBoard(tester);
+
+      expect(_key('add-login-card'), findsNothing);
+      expect(_key('add-summary'), findsOneWidget);
+      expect(_text('6 of 8 added'), findsOneWidget);
+      expect(
+        _text('1 with a wrong login, 1 offline, 2 skipped'),
+        findsOneWidget,
+      );
+      expect(_text('Result'), findsOneWidget);
+      for (var i = 1; i <= 6; i++) {
+        expect(_cellText(i, 'Added'), findsOneWidget, reason: '$i');
+      }
+      expect(_cellText(1, 'Online'), findsOneWidget);
+      expect(_cellText(4, 'Wrong login'), findsOneWidget);
+      expect(_cellText(6, 'Offline'), findsOneWidget);
+      expect(_cellText(7, 'Skipped: configure first'), findsOneWidget);
+      expect(_cellText(8, 'Already in project'), findsOneWidget);
+      expect(_message(tester), 'Added with the status each login check found');
+      expect(_key('add-edit-${_mac(1)}'), findsNothing);
+      // Only Done is left.
+      expect(_key('add-cancel'), findsNothing);
+      expect(_primary, findsOneWidget);
+      expect(
+        find.descendant(of: _slot, matching: find.text('Done')),
+        findsWidgets,
+      );
+      // Six went in next to the one that was there.
+      expect(h.nodes, hasLength(7));
+    });
+
+    testWidgets('the event log says how many were added, with no login', (
+      tester,
+    ) async {
+      final errors = <String>[];
+      AppLog.debugOnError = (source, error, stack) => errors.add('$error');
+      addTearDown(() => AppLog.debugOnError = null);
+      final h = await _openNetwork(
+        tester,
+        devices: _board(),
+        inProject: [6],
+        protocol: FakeProtocolService()
+          ..probeResults[_ip(1)] = _answer(1, 'online'),
+      );
+      // One to add, one not set up, one that is in the project.
+      await _openAdd(tester, [1, 6, 7]);
+      await tester.enterText(_key('add-card-login'), 'operator');
+      await tester.enterText(_key('add-card-password'), 'card9pw');
+      await tester.pump();
+      await _startAdd(tester);
+      await tester.pumpAndSettle();
+
+      final log = [
+        for (final e in h.container.read(eventLogProvider)) e.message,
+      ];
+      expect(
+        log.where(
+          (m) => m == 'Projector Network Setup: 1 of 3 added (2 skipped)',
+        ),
+        hasLength(1),
+      );
+      for (final m in [...log, ...errors]) {
+        expect(m, isNot(contains('card9pw')));
+        expect(m, isNot(contains('operator')));
+      }
+    });
+
+    testWidgets('a key held from Add to project cannot press Done', (
+      tester,
+    ) async {
+      final protocol = FakeProtocolService()
+        ..probeResults[_ip(1)] = _answer(1, 'online');
+      final h = await _openNetwork(
+        tester,
+        devices: _board(),
+        protocol: protocol,
+      );
+      await _openAdd(tester, [1]);
+      tester.widget<FilledButton>(_primary).focusNode!.requestFocus();
+      await tester.pump();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      for (var i = 0; i < 30; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+        await tester.pump(const Duration(milliseconds: 33));
+      }
+      // The add has ended and Done has the focus; the key is still down.
+      expect(
+        find.descendant(of: _primary, matching: find.text('Done')),
+        findsOneWidget,
+      );
+      expect(tester.widget<FilledButton>(_primary).focusNode!.hasFocus, isTrue);
+      for (var i = 0; i < 20; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+        await tester.pump(const Duration(milliseconds: 33));
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(_dlg, findsOneWidget);
+      expect(h.nodes, hasLength(1));
+
+      // A new press closes it.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(_dlg, findsNothing);
+    });
+
+    testWidgets('Done closes and the added units leave the selection', (
+      tester,
+    ) async {
+      final h = await finishBoard(tester);
+      expect(h.nodes, isNotEmpty);
+      await tester.tap(_primary);
+      await tester.pumpAndSettle();
+
+      expect(_dlg, findsNothing);
+      expect(_key('network-setup-dialog'), findsOneWidget);
+      for (var i = 1; i <= 6; i++) {
+        expect(
+          tester.widget<Checkbox>(_checkbox(_mac(i))).value,
+          isFalse,
+          reason: '$i',
+        );
+      }
+      // The skipped ones stay ticked.
+      expect(tester.widget<Checkbox>(_checkbox(_mac(7))).value, isTrue);
+      // Asking again marks the added units as in the project.
+      await _tick(tester, [1]);
+      await tester.tap(_key('network-add-selected'));
+      await tester.pumpAndSettle();
+      expect(_cellText(1, 'Already in project'), findsOneWidget);
+    });
+
+    testWidgets('the card login is remembered only when a unit used it', (
+      tester,
+    ) async {
+      final protocol = FakeProtocolService()
+        ..probeResults[_ip(1)] = _answer(1, 'online')
+        ..probeResults[_ip(2)] = _answer(2, 'online');
+      final h = await _openNetwork(
+        tester,
+        devices: _board(),
+        protocol: protocol,
+        lastUsedLogin: 'crew',
+      );
+      // Unit 1 has its own login, so the card is not used.
+      await _openAdd(tester, [1]);
+      await tester.tap(_key('add-edit-${_mac(1)}'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('add-own-login'), 'stage2');
+      await _press(tester, _key('add-own-use'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('add-card-login'), 'unused');
+      await tester.pump();
+      await _startAdd(tester);
+      await tester.pumpAndSettle();
+      expect(h.container.read(appSettingsProvider).lastProjectorLogin, 'crew');
+      await tester.tap(_primary);
+      await tester.pumpAndSettle();
+
+      // Unit 2 takes the card: it is remembered.
+      await _tick(tester, [2]);
+      await tester.tap(_key('network-add-selected'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('add-card-login'), 'operator');
+      await tester.enterText(_key('add-card-password'), 'card1');
+      await tester.pump();
+      await _startAdd(tester);
+      await tester.pumpAndSettle();
+      final s = h.container.read(appSettingsProvider);
+      expect(s.lastProjectorLogin, 'operator');
+      expect(s.lastProjectorPassword, 'card1');
+    });
+  });
+}
