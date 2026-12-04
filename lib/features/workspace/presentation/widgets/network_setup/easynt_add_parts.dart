@@ -7,6 +7,8 @@ import '../../../domain/easynt_table.dart';
 import '../common/dialog_parts.dart';
 import '../common/status_pill.dart';
 import '../custom_tooltip.dart';
+import '../projector_form/projector_login_card.dart';
+import 'activation_key_guard.dart';
 import 'configure_text_field.dart';
 import 'network_projector_cell.dart';
 
@@ -81,105 +83,37 @@ class _Spinner extends StatelessWidget {
   }
 }
 
-/// The login card on top, in one row: what it is, then the two fields. It
-/// is the login for every unit that has none of its own.
+/// The login card on top: Add Projectors' one-row login (the shared
+/// [CompactProjectorLogin]) in the slot the summary card takes later. It is
+/// the login for every unit that has none of its own.
 class AddLoginCard extends StatelessWidget {
   const AddLoginCard({
     super.key,
     required this.login,
     required this.password,
-    required this.loginFocus,
-    required this.passwordFocus,
+    required this.guard,
     required this.lastUsed,
     required this.busy,
-    required this.compact,
-    required this.onEdited,
+    required this.onSubmitted,
   });
 
   final TextEditingController login;
   final TextEditingController password;
-  final FocusNode loginFocus;
-  final FocusNode passwordFocus;
+
+  /// Keeps a held Enter from submitting again and again.
+  final ActivationKeyGuard guard;
 
   /// The fields still hold the login saved from the last add.
   final bool lastUsed;
 
   /// The checks run: the card is dimmed and cannot be edited.
   final bool busy;
-  final bool compact;
-  final VoidCallback onEdited;
+
+  /// Enter in either field.
+  final VoidCallback onSubmitted;
 
   @override
   Widget build(BuildContext context) {
-    final t = AppText.of(context);
-    final card = DialogCard(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 15),
-        child: Row(
-          children: [
-            const DialogIconTile(Icons.lock_outline),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Projector login',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.cardTitle,
-                  ),
-                  Row(
-                    children: [
-                      if (lastUsed) ...[
-                        Icon(Icons.history, size: 14, color: t.secondary),
-                        const SizedBox(width: 5),
-                      ],
-                      Flexible(
-                        child: Text(
-                          lastUsed ? 'Last used' : 'Optional',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: t.description,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 14),
-            SizedBox(
-              width: compact ? 150 : 170,
-              child: ConfigureTextField(
-                fieldKey: const ValueKey('add-card-login'),
-                controller: login,
-                focusNode: loginFocus,
-                hintText: 'Login',
-                autofocus: true,
-                onChanged: onEdited,
-                onSubmitted: () => passwordFocus.requestFocus(),
-              ),
-            ),
-            const SizedBox(width: 10),
-            SizedBox(
-              width: compact ? 170 : 190,
-              child: ConfigureTextField(
-                fieldKey: const ValueKey('add-card-password'),
-                controller: password,
-                focusNode: passwordFocus,
-                hintText: 'Password',
-                secret: true,
-                revealable: true,
-                onChanged: onEdited,
-                onSubmitted: () {},
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
     return SizedBox(
       key: const ValueKey('add-login-card'),
       height: kAddCardHeight,
@@ -187,7 +121,22 @@ class AddLoginCard extends StatelessWidget {
         opacity: busy ? 0.38 : 1,
         child: IgnorePointer(
           ignoring: busy,
-          child: ExcludeFocus(excluding: busy, child: card),
+          child: ExcludeFocus(
+            excluding: busy,
+            child: ActivationKeyGuarded(
+              guard: guard,
+              child: CompactProjectorLogin(
+                login: login,
+                password: password,
+                subtitle: lastUsed ? 'Last used' : 'Optional',
+                subtitleIcon: lastUsed ? Icons.history : null,
+                fixedLabels: true,
+                height: kAddCardHeight,
+                autofocusLogin: true,
+                onSubmitted: onSubmitted,
+              ),
+            ),
+          ),
         ),
       ),
     );

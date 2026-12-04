@@ -16,6 +16,8 @@ import 'package:projector_grid/features/workspace/presentation/providers/easynt_
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/dialog_title_bar.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/projector_form/projector_login_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/projector_network_setup_dialog.dart';
 
 import '../helpers/app_fonts.dart';
@@ -198,6 +200,11 @@ Finder get _slot => _key('add-primary-slot');
 
 /// The one live button of the slot: Add to project, then Done.
 Finder get _primary => _key('add-primary');
+
+bool _primaryIsDone(WidgetTester tester) => find
+    .descendant(of: _primary, matching: find.text('Done'))
+    .evaluate()
+    .isNotEmpty;
 
 bool _primaryEnabled(WidgetTester tester) =>
     tester.widget<FilledButton>(_primary).onPressed != null;
@@ -448,6 +455,108 @@ void main() {
     });
   });
 
+  group('login card', () {
+    Finder inCard(Finder f) =>
+        find.descendant(of: _key('add-login-card'), matching: f);
+
+    testWidgets('QA-081 the card is the shared one-row login of Add '
+        'Projectors', (tester) async {
+      await _openNetwork(tester, devices: [_unit(1)], lastUsedLogin: 'crew');
+      await _openAdd(tester, [1]);
+      expect(_in(find.byType(CompactProjectorLogin)), findsOneWidget);
+      // The shared fields, with their clear buttons.
+      expect(_key('clear-login'), findsOneWidget);
+      expect(_key('clear-password'), findsOneWidget);
+      await tester.tap(_key('clear-login'));
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(_key('projector-login')).controller!.text,
+        isEmpty,
+      );
+    });
+
+    testWidgets('UI-R-95 the fields keep their names once they hold a value', (
+      tester,
+    ) async {
+      await _openNetwork(tester, devices: [_unit(1)], lastUsedLogin: 'crew');
+      await _openAdd(tester, [1]);
+      expect(
+        tester.widget<TextField>(_key('projector-login')).controller!.text,
+        'crew',
+      );
+      expect(inCard(find.text('Login')), findsOneWidget);
+      expect(inCard(find.text('Password')), findsOneWidget);
+      // The names stay when the fields are empty, too.
+      await tester.tap(_key('clear-login'));
+      await tester.pump();
+      expect(inCard(find.text('Login')), findsOneWidget);
+    });
+
+    testWidgets('the card says what the login is, in the slot the summary '
+        'takes', (tester) async {
+      await _openNetwork(tester, devices: [_unit(1)]);
+      await _openAdd(tester, [1]);
+      expect(inCard(find.text('Projector login')), findsOneWidget);
+      expect(inCard(find.text('Optional')), findsOneWidget);
+      expect(inCard(find.byIcon(Icons.history)), findsNothing);
+      expect(tester.getSize(_key('add-login-card')).height, 72);
+
+      await tester.enterText(_key('projector-login'), 'operator');
+      await tester.pump();
+      expect(inCard(find.text('Optional')), findsOneWidget);
+    });
+
+    testWidgets('a last used login shows its history icon', (tester) async {
+      await _openNetwork(tester, devices: [_unit(1)], lastUsedLogin: 'crew');
+      await _openAdd(tester, [1]);
+      expect(inCard(find.text('Last used')), findsOneWidget);
+      expect(inCard(find.byIcon(Icons.history)), findsOneWidget);
+    });
+
+    for (final field in ['projector-login', 'projector-password']) {
+      testWidgets('UI-R-93 Enter in the card\'s $field adds', (tester) async {
+        final protocol = FakeProtocolService()
+          ..probeResults[_ip(1)] = _answer(1, 'online');
+        final h = await _openNetwork(
+          tester,
+          devices: [_unit(1)],
+          protocol: protocol,
+        );
+        await _openAdd(tester, [1]);
+        await tester.enterText(_key('projector-login'), 'operator');
+        await tester.enterText(_key('projector-password'), 'card1');
+        await tester.showKeyboard(_key(field));
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(protocol.probes, [(_ip(1), 'operator', 'card1')]);
+        expect(h.nodes, hasLength(1));
+        expect(_primaryIsDone(tester), isTrue);
+      });
+    }
+
+    testWidgets('UI-R-93 Enter in the card does nothing while the add is '
+        'held back', (tester) async {
+      final protocol = FakeProtocolService()
+        ..probeResults[_ip(1)] = _answer(1, 'online');
+      final h = await _openNetwork(
+        tester,
+        devices: [_unit(1)],
+        protocol: protocol,
+      );
+      await _tick(tester, [1]);
+      await tester.tap(_key('network-add-selected'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      // Inside the open lock.
+      await tester.showKeyboard(_key('projector-password'));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(protocol.probes, isEmpty);
+      expect(h.nodes, isEmpty);
+      expect(_primaryIsDone(tester), isFalse);
+    });
+  });
+
   group('ready', () {
     testWidgets('lists the picked units with the board counts', (tester) async {
       await _openNetwork(tester, devices: _board(), inProject: [8]);
@@ -499,11 +608,11 @@ void main() {
       await _openNetwork(tester, devices: _board(), lastUsedLogin: 'crew');
       await _openAdd(tester, [1]);
       expect(
-        tester.widget<TextField>(_key('add-card-login')).controller!.text,
+        tester.widget<TextField>(_key('projector-login')).controller!.text,
         'crew',
       );
       expect(_text('Last used'), findsOneWidget);
-      await tester.enterText(_key('add-card-login'), 'crew2');
+      await tester.enterText(_key('projector-login'), 'crew2');
       await tester.pump();
       expect(_text('Last used'), findsNothing);
     });
@@ -625,8 +734,8 @@ void main() {
 
       expect(_cellText(1, 'Login set just now'), findsOneWidget);
       expect(_cellText(2, 'Login above'), findsOneWidget);
-      await tester.enterText(_key('add-card-login'), 'operator');
-      await tester.enterText(_key('add-card-password'), 'card1');
+      await tester.enterText(_key('projector-login'), 'operator');
+      await tester.enterText(_key('projector-password'), 'card1');
       await tester.pump();
       await _startAdd(tester);
       await tester.pumpAndSettle();
@@ -832,8 +941,8 @@ void main() {
       expect(_cellText(2, 'Login above'), findsOneWidget);
       expect(_primaryEnabled(tester), isTrue);
 
-      await tester.enterText(_key('add-card-login'), 'operator');
-      await tester.enterText(_key('add-card-password'), 'card1');
+      await tester.enterText(_key('projector-login'), 'operator');
+      await tester.enterText(_key('projector-password'), 'card1');
       await tester.pump();
       await _startAdd(tester);
       await tester.pumpAndSettle();
@@ -988,13 +1097,15 @@ void main() {
       await tester.pump(step);
       expect(_dlg, findsOneWidget);
 
-      await tester.tap(_in(find.byIcon(Icons.close)), warnIfMissed: false);
+      // The title bar's cross (the card's fields have their own clear ones).
+      final cross = find.descendant(
+        of: _in(find.byType(DialogTitleBar)),
+        matching: find.byType(IconButton),
+      );
+      await tester.tap(cross, warnIfMissed: false);
       await tester.pump(step);
       expect(_dlg, findsOneWidget);
-      expect(
-        tester.widget<IconButton>(_in(find.byType(IconButton)).first).onPressed,
-        isNull,
-      );
+      expect(tester.widget<IconButton>(cross).onPressed, isNull);
 
       await tester.tap(_key('add-cancel'), warnIfMissed: false);
       await tester.pump(step);
@@ -1047,8 +1158,8 @@ void main() {
         protocol: protocol,
       );
       await _openAdd(tester, [1, 2, 3, 4]);
-      await tester.enterText(_key('add-card-login'), 'operator');
-      await tester.enterText(_key('add-card-password'), 'card1');
+      await tester.enterText(_key('projector-login'), 'operator');
+      await tester.enterText(_key('projector-password'), 'card1');
       await tester.pump();
       await _startAdd(tester);
       await tester.pumpAndSettle();
@@ -1152,8 +1263,8 @@ void main() {
       );
       // One to add, one not set up, one that is in the project.
       await _openAdd(tester, [1, 6, 7]);
-      await tester.enterText(_key('add-card-login'), 'operator');
-      await tester.enterText(_key('add-card-password'), 'card9pw');
+      await tester.enterText(_key('projector-login'), 'operator');
+      await tester.enterText(_key('projector-password'), 'card9pw');
       await tester.pump();
       await _startAdd(tester);
       await tester.pumpAndSettle();
@@ -1262,7 +1373,7 @@ void main() {
       await tester.enterText(_key('add-own-login'), 'stage2');
       await _press(tester, _key('add-own-use'));
       await tester.pumpAndSettle();
-      await tester.enterText(_key('add-card-login'), 'unused');
+      await tester.enterText(_key('projector-login'), 'unused');
       await tester.pump();
       await _startAdd(tester);
       await tester.pumpAndSettle();
@@ -1274,8 +1385,8 @@ void main() {
       await _tick(tester, [2]);
       await tester.tap(_key('network-add-selected'));
       await tester.pumpAndSettle();
-      await tester.enterText(_key('add-card-login'), 'operator');
-      await tester.enterText(_key('add-card-password'), 'card1');
+      await tester.enterText(_key('projector-login'), 'operator');
+      await tester.enterText(_key('projector-password'), 'card1');
       await tester.pump();
       await _startAdd(tester);
       await tester.pumpAndSettle();

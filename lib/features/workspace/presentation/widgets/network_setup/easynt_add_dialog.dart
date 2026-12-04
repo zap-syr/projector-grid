@@ -74,8 +74,6 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
   late final _password = TextEditingController(
     text: ref.read(appSettingsProvider).lastProjectorPassword,
   );
-  final _loginFocus = FocusNode();
-  final _passwordFocus = FocusNode();
 
   final _ownLogin = TextEditingController();
   final _ownPassword = TextEditingController();
@@ -123,10 +121,26 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
   final _added = <String>{};
   AddSummary? _summary;
 
+  /// What the card shows under its title: the fields still hold the login
+  /// saved from the last add.
+  late var _lastUsedShown = _lastUsed;
+
   @override
   void initState() {
     super.initState();
-    _keyGuard.attach();
+    // The Enter that pressed Add selected may still be down when the card
+    // takes the focus: it must not submit the card before anyone has seen it.
+    _keyGuard
+      ..attach()
+      ..record();
+    _login.addListener(_onCardText);
+    _password.addListener(_onCardText);
+  }
+
+  void _onCardText() {
+    if (_lastUsed != _lastUsedShown) {
+      setState(() => _lastUsedShown = _lastUsed);
+    }
   }
 
   @override
@@ -136,8 +150,6 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
     _outcomeLock.dispose();
     _login.dispose();
     _password.dispose();
-    _loginFocus.dispose();
-    _passwordFocus.dispose();
     _ownLogin.dispose();
     _ownPassword.dispose();
     _ownLoginFocus.dispose();
@@ -244,6 +256,10 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
   }
 
   // The add.
+
+  /// Enter in the card's fields presses Add to project, as it does in Add
+  /// Projectors and Configure; `_add` ignores it while the button is off.
+  void _addFromCard() => unawaited(_add());
 
   Future<void> _add() async {
     if (_openLock.locked || _phase != _Phase.ready || _editing != null) return;
@@ -458,12 +474,10 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
                                   : AddLoginCard(
                                       login: _login,
                                       password: _password,
-                                      loginFocus: _loginFocus,
-                                      passwordFocus: _passwordFocus,
-                                      lastUsed: _lastUsed,
+                                      guard: _keyGuard,
+                                      lastUsed: _lastUsedShown,
                                       busy: checking,
-                                      compact: compact,
-                                      onEdited: () => setState(() {}),
+                                      onSubmitted: _addFromCard,
                                     ),
                               const SizedBox(height: 14),
                               Expanded(
