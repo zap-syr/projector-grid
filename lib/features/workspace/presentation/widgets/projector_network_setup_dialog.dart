@@ -1,0 +1,329 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/services/easynt_service.dart';
+import '../../domain/easynt_device.dart';
+import '../../domain/easynt_table.dart';
+import '../providers/easynt_service_provider.dart';
+import 'add_projector/discover_tab.dart';
+import 'common/app_dropdown.dart';
+import 'common/dialog_parts.dart';
+import 'dialog_title_bar.dart';
+import 'network_setup/network_setup_results.dart';
+import 'network_setup/network_setup_scan_button.dart';
+
+/// Tools, Projector Network Setup: finds the projectors on a network by their
+/// own broadcast reply, whatever IP they have, and lists them with their
+/// network and account state. This step only reads.
+///
+/// A scan starts on its own when the dialog opens, on the first interface;
+/// the scan state lives here, like Discover's.
+class ProjectorNetworkSetupDialog extends ConsumerStatefulWidget {
+  const ProjectorNetworkSetupDialog({
+    super.key,
+    this.loadInterfaces = listNetInterfaces,
+  });
+
+  /// The machine's network interfaces; tests pass their own.
+  final Future<List<NetInterface>> Function() loadInterfaces;
+
+  @override
+  ConsumerState<ProjectorNetworkSetupDialog> createState() =>
+      _ProjectorNetworkSetupDialogState();
+}
+
+class _ProjectorNetworkSetupDialogState
+    extends ConsumerState<ProjectorNetworkSetupDialog> {
+  static const _tick = Duration(milliseconds: 100);
+
+  /// Null while the list loads.
+  List<NetInterface>? _interfaces;
+  String? _address;
+
+  /// The address of the running or last scan.
+  String? _scannedAddress;
+  var _phase = NetworkScanPhase.idle;
+  String? _error;
+  StreamSubscription<EasyntDevice>? _scan;
+  Timer? _ticker;
+  final _elapsed = ValueNotifier<int>(0);
+
+  /// What answered, by MAC (a unit answers once per scan).
+  final Map<String, EasyntDevice> _found = {};
+  final Set<String> _selected = {};
+
+  var _scannedOnce = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInterfaces();
+  }
+
+  @override
+  void dispose() {
+    _scan?.cancel();
+    _ticker?.cancel();
+    _elapsed.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadInterfaces() async {
+    final interfaces = await widget.loadInterfaces();
+    if (!mounted) return;
+    setState(() {
+      _interfaces = interfaces;
+      _address = interfaces.firstOrNull?.address;
+    });
+    // Discovery only reads, so it starts without a click.
+    _startScan();
+  }
+
+  void _startScan() {
+    final address = _address;
+    if (address == null) return;
+    _scan?.cancel();
+    _ticker?.cancel();
+    setState(() {
+      _scannedAddress = address;
+      _scannedOnce = true;
+      _phase = NetworkScanPhase.scanning;
+      _error = null;
+      _found.clear();
+      _selected.clear();
+      _elapsed.value = 0;
+    });
+    _ticker = Timer.periodic(_tick, (timer) {
+      _elapsed.value += _tick.inMilliseconds;
+      if (_elapsed.value >= kEasyntDiscoveryWait.inMilliseconds) {
+        timer.cancel();
+      }
+    });
+    _scan = ref
+        .read(easyntServiceProvider)
+        .discover(interfaceAddress: address)
+        .listen(
+          (device) {
+            if (!mounted) return;
+            setState(() => _found[device.mac] = device);
+          },
+          onError: (Object e) {
+            if (!mounted) return;
+            _scan?.cancel();
+            _end(NetworkScanPhase.failed, error: _message(e));
+          },
+          onDone: () {
+            if (!mounted) return;
+            _end(NetworkScanPhase.done);
+          },
+        );
+  }
+
+  /// Keeps what was found; the service closes its socket on cancel.
+  void _stopScan() {
+    _scan?.cancel();
+    _end(NetworkScanPhase.done);
+  }
+
+  void _end(NetworkScanPhase phase, {String? error}) {
+    _scan = null;
+    _ticker?.cancel();
+    setState(() {
+      _phase = phase;
+      _error = error;
+    });
+  }
+
+  static String _message(Object e) {
+    if (e is SocketException) {
+      final os = e.osError?.message ?? '';
+      return os.isNotEmpty ? os : e.message;
+    }
+    return '$e';
+  }
+
+  void _pickInterface(String address) {
+    setState(() => _address = address);
+    _startScan();
+  }
+
+  List<EasyntDevice> get _devices => _found.values.toList();
+
+  void _toggle(String mac, bool on) =>
+      setState(() => on ? _selected.add(mac) : _selected.remove(mac));
+
+  void _toggleAll(bool on) {
+    final address = _scannedAddress;
+    if (address == null) return;
+    setState(() {
+      _selected.clear();
+      if (on) _selected.addAll(selectableMacs(_devices, address));
+    });
+  }
+
+  void _selectNotSetUp() {
+    final address = _scannedAddress;
+    if (address == null) return;
+    setState(() {
+      _selected
+        ..clear()
+        ..addAll(notSetUpSelectableMacs(_devices, address));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final devices = _devices;
+    final address = _scannedAddress;
+    final notice = _phase == NetworkScanPhase.done && address != null
+        ? otherSubnetNotice(devices, address)
+        : null;
+    final Widget? message = notice != null
+        ? Text(notice.footer)
+        : devices.isNotEmpty
+        ? Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: '${_selected.length}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const TextSpan(text: ' selected'),
+              ],
+            ),
+          )
+        : _phase == NetworkScanPhase.scanning
+        ? const Text('Listening for replies')
+        : null;
+
+    return Dialog(
+      clipBehavior: Clip.antiAlias,
+      backgroundColor: DialogSurfaces.of(context).body,
+      child: LayoutBuilder(
+        builder: (context, constraints) => SizedBox(
+          key: const ValueKey('network-setup-dialog'),
+          width: math.min(1020, constraints.maxWidth),
+          height: math.min(700, constraints.maxHeight),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const DialogTitleBar(
+                icon: Icons.language,
+                title: 'Projector Network Setup',
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _networkRow(context),
+                      const SizedBox(height: 16),
+                      Expanded(
+                        child: NetworkSetupResults(
+                          phase: _phase,
+                          devices: devices,
+                          interfaceAddress: address,
+                          error: _error,
+                          elapsedMs: _elapsed,
+                          selected: _selected,
+                          onToggle: _toggle,
+                          onToggleAll: _toggleAll,
+                          onSelectNotSetUp: _selectNotSetUp,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              DialogFooter(
+                message: message,
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Close'),
+                  ),
+                  // Wired up with the Configure dialog; shown now so nothing
+                  // moves when it is.
+                  FilledButton.icon(
+                    key: const ValueKey('network-add-selected'),
+                    onPressed: null,
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Add selected'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _networkRow(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final interfaces = _interfaces;
+    final Widget network;
+    if (interfaces == null) {
+      network = const SizedBox(height: dialogFieldHeight);
+    } else if (interfaces.isEmpty) {
+      network = SizedBox(
+        height: dialogFieldHeight,
+        child: Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, size: 18, color: cs.error),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'No active network interfaces found',
+                style: TextStyle(color: cs.error),
+              ),
+            ),
+          ],
+        ),
+      );
+    } else {
+      network = AppDropdown<String>(
+        key: const ValueKey('network-setup-network'),
+        value: _address,
+        items: [
+          for (final i in interfaces)
+            AppDropdownItem(
+              value: i.address,
+              label: '${i.name} (${i.address})',
+              menuTitle: i.name,
+              detail: i.address,
+            ),
+        ],
+        onChanged: _pickInterface,
+      );
+    }
+    final scanning = _phase == NetworkScanPhase.scanning;
+    return Row(
+      key: const ValueKey('network-setup-header'),
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: LabeledField(label: 'Network', child: network),
+        ),
+        const SizedBox(width: 12),
+        NetworkSetupScanButton(
+          action: scanning
+              ? NetworkScanAction.stop
+              : _scannedOnce
+              ? NetworkScanAction.again
+              : NetworkScanAction.scan,
+          onPressed: scanning
+              ? _stopScan
+              : _address == null
+              ? null
+              : _startScan,
+        ),
+      ],
+    );
+  }
+}

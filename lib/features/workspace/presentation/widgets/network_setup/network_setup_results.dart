@@ -1,0 +1,394 @@
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../../../core/services/easynt_service.dart';
+import '../../../../../core/theme/app_theme.dart';
+import '../../../domain/easynt_device.dart';
+import '../../../domain/easynt_table.dart';
+import '../common/dialog_parts.dart';
+import '../custom_tooltip.dart';
+import 'network_setup_table.dart';
+import 'stable_label.dart';
+
+/// Where a scan is.
+enum NetworkScanPhase {
+  /// Nothing scanned yet.
+  idle,
+  scanning,
+
+  /// Finished, or stopped by the user: what was found is on show.
+  done,
+  failed,
+}
+
+/// The height of the card's header line in every state, so the chip and the
+/// Configure button coming and going never resize it.
+const double _headerHeight = 52;
+
+/// The one card of the dialog: a header line with the scan's result, a
+/// progress slot, a notice when every unit is elsewhere, and the table, the
+/// skeleton rows or the empty state. The card has the same size in every
+/// state.
+class NetworkSetupResults extends StatelessWidget {
+  const NetworkSetupResults({
+    super.key,
+    required this.phase,
+    required this.devices,
+    required this.interfaceAddress,
+    required this.error,
+    required this.elapsedMs,
+    required this.selected,
+    required this.onToggle,
+    required this.onToggleAll,
+    required this.onSelectNotSetUp,
+  });
+
+  final NetworkScanPhase phase;
+  final List<EasyntDevice> devices;
+
+  /// The address of the running or last scan, null before the first.
+  final String? interfaceAddress;
+
+  /// The OS message of a failed scan.
+  final String? error;
+
+  /// Milliseconds into the discovery window.
+  final ValueListenable<int> elapsedMs;
+  final Set<String> selected;
+  final void Function(String mac, bool on) onToggle;
+  final ValueChanged<bool> onToggleAll;
+  final VoidCallback onSelectNotSetUp;
+
+  @override
+  Widget build(BuildContext context) {
+    final address = interfaceAddress;
+    final notice = phase == NetworkScanPhase.done && address != null
+        ? otherSubnetNotice(devices, address)
+        : null;
+    final Widget body;
+    if (address == null) {
+      body = const SizedBox.shrink();
+    } else if (devices.isNotEmpty || phase == NetworkScanPhase.scanning) {
+      body = NetworkSetupTable(
+        devices: devices,
+        interfaceAddress: address,
+        selected: selected,
+        onToggle: onToggle,
+        onToggleAll: onToggleAll,
+      );
+    } else if (phase == NetworkScanPhase.done) {
+      body = const _EmptyState();
+    } else {
+      body = const SizedBox.shrink();
+    }
+    return DialogCard(
+      key: const ValueKey('network-setup-card'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            key: const ValueKey('network-setup-card-header'),
+            height: _headerHeight,
+            child: _HeaderLine(
+              phase: phase,
+              count: devices.length,
+              notSetUp: notSetUpCount(devices),
+              selectedCount: selected.length,
+              interfaceAddress: address,
+              error: error,
+              elapsedMs: elapsedMs,
+              onSelectNotSetUp: onSelectNotSetUp,
+            ),
+          ),
+          _ProgressSlot(
+            scanning: phase == NetworkScanPhase.scanning,
+            elapsedMs: elapsedMs,
+          ),
+          if (notice != null) _NoticeStrip(text: notice.strip),
+          Expanded(child: body),
+        ],
+      ),
+    );
+  }
+}
+
+class _HeaderLine extends StatelessWidget {
+  const _HeaderLine({
+    required this.phase,
+    required this.count,
+    required this.notSetUp,
+    required this.selectedCount,
+    required this.interfaceAddress,
+    required this.error,
+    required this.elapsedMs,
+    required this.onSelectNotSetUp,
+  });
+
+  final NetworkScanPhase phase;
+  final int count;
+  final int notSetUp;
+  final int selectedCount;
+  final String? interfaceAddress;
+  final String? error;
+  final ValueListenable<int> elapsedMs;
+  final VoidCallback onSelectNotSetUp;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = AppText.of(context);
+    final sc = AppStatusColors.of(context);
+    final scanning = phase == NetworkScanPhase.scanning;
+
+    final Widget icon = switch (phase) {
+      NetworkScanPhase.scanning => SizedBox.square(
+        dimension: 18,
+        child: Center(
+          child: SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(strokeWidth: 2, color: cs.primary),
+          ),
+        ),
+      ),
+      NetworkScanPhase.done when count > 0 => Icon(
+        Icons.check,
+        size: 18,
+        color: sc.success,
+      ),
+      NetworkScanPhase.done => Icon(
+        Icons.search_off,
+        size: 18,
+        color: t.secondary,
+      ),
+      NetworkScanPhase.failed => Icon(
+        Icons.error_outline,
+        size: 18,
+        color: cs.error,
+      ),
+      NetworkScanPhase.idle => Icon(Icons.search, size: 18, color: t.tertiary),
+    };
+    final summary = switch (phase) {
+      NetworkScanPhase.idle => 'Not scanned yet',
+      NetworkScanPhase.scanning => 'Scanning',
+      NetworkScanPhase.done => answeredSummary(count),
+      NetworkScanPhase.failed => 'Scan failed',
+    };
+    final sub = switch (phase) {
+      NetworkScanPhase.idle => '',
+      NetworkScanPhase.failed => error ?? '',
+      _ => 'broadcast on $interfaceAddress',
+    };
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 12, 0),
+      child: Row(
+        children: [
+          icon,
+          const SizedBox(width: 10),
+          Text(summary, style: t.cardTitle),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              sub,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.description,
+            ),
+          ),
+          const SizedBox(width: 12),
+          if (scanning)
+            ValueListenableBuilder<int>(
+              valueListenable: elapsedMs,
+              builder: (context, ms, _) {
+                final left = ((kEasyntDiscoveryWait.inMilliseconds - ms) / 1000)
+                    .ceil()
+                    .clamp(0, kEasyntDiscoveryWait.inSeconds);
+                return Text('$left s', style: t.description);
+              },
+            )
+          else if (count > 0) ...[
+            if (notSetUp > 0) ...[
+              _NotSetUpChip(count: notSetUp, onPressed: onSelectNotSetUp),
+              const SizedBox(width: 10),
+            ],
+            // Wired up with the Configure dialog; shown now so nothing moves
+            // when it is.
+            FilledButton.tonalIcon(
+              key: const ValueKey('network-configure'),
+              style: const ButtonStyle(
+                visualDensity: VisualDensity.standard,
+                minimumSize: WidgetStatePropertyAll(Size(0, 32)),
+                padding: WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 14),
+                ),
+              ),
+              onPressed: null,
+              icon: const Icon(Icons.tune, size: 16),
+              label: StableLabel(
+                'Configure ($selectedCount)',
+                widest: 'Configure (99)',
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// `3 not set up`: an amber chip that ticks exactly the units without a
+/// login that can be picked.
+class _NotSetUpChip extends StatelessWidget {
+  const _NotSetUpChip({required this.count, required this.onPressed});
+
+  final int count;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final sc = AppStatusColors.of(context);
+    final style = AppText.of(context).label.copyWith(color: sc.warning);
+    return CustomTooltip(
+      message: 'Select the units that are not set up',
+      child: Material(
+        key: const ValueKey('network-not-set-up-chip'),
+        color: sc.warningContainer,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
+          child: SizedBox(
+            height: 28,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 11),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: sc.warning,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Text('$count not set up', style: style),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A 3 px slot under the header: the countdown bar while scanning, a hairline
+/// after, so the table never moves when a scan starts or ends.
+class _ProgressSlot extends StatelessWidget {
+  const _ProgressSlot({required this.scanning, required this.elapsedMs});
+
+  final bool scanning;
+  final ValueListenable<int> elapsedMs;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return SizedBox(
+      height: 3,
+      child: scanning
+          ? ValueListenableBuilder<int>(
+              valueListenable: elapsedMs,
+              builder: (context, ms, _) => LinearProgressIndicator(
+                value: (ms / kEasyntDiscoveryWait.inMilliseconds).clamp(
+                  0.0,
+                  1.0,
+                ),
+                minHeight: 3,
+                borderRadius: BorderRadius.zero,
+                backgroundColor: cs.outlineVariant,
+              ),
+            )
+          : Align(
+              alignment: Alignment.bottomCenter,
+              child: Divider(height: 1, thickness: 1, color: cs.outlineVariant),
+            ),
+    );
+  }
+}
+
+/// Said once, in the card, when every unit that answered is on another subnet.
+class _NoticeStrip extends StatelessWidget {
+  const _NoticeStrip({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      key: const ValueKey('network-setup-strip'),
+      color: cs.primaryContainer,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(Icons.language, size: 15, color: cs.onPrimaryContainer),
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text(
+              text,
+              style: AppText.of(context).description.copyWith(
+                color: cs.onPrimaryContainer,
+                fontWeight: FontWeight.w500,
+                height: 1.45,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppText.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const DialogIconTile(Icons.wifi_off, size: 52, muted: true),
+            const SizedBox(height: 12),
+            Text(
+              'No projectors answered',
+              style: t.body.copyWith(
+                fontWeight: FontWeight.w600,
+                color: t.secondary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 300),
+              child: Text(
+                'Check the cable, that the projectors are on, and that the '
+                'chosen network reaches them.',
+                textAlign: TextAlign.center,
+                style: t.description,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
