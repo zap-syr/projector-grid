@@ -257,6 +257,10 @@ class _NotSetUpChip extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onPressed,
+          // No ink and no press highlight: a click that changes nothing
+          // visible must not flash. Hover and the keyboard focus ring stay.
+          splashFactory: NoSplash.splashFactory,
+          highlightColor: Colors.transparent,
           child: SizedBox(
             height: 28,
             child: Padding(

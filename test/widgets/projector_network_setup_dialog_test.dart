@@ -645,6 +645,22 @@ void main() {
       expect(_footerText('0 selected'), findsOneWidget);
     });
 
+    testWidgets('the not set up chip shows no ink or press highlight', (
+      tester,
+    ) async {
+      await _open(tester, FakeEasyntService(devices: _units()));
+      await tester.pumpAndSettle();
+
+      final ink = tester.widget<InkWell>(
+        find.descendant(
+          of: find.byKey(const ValueKey('network-not-set-up-chip')),
+          matching: find.byType(InkWell),
+        ),
+      );
+      expect(ink.splashFactory, NoSplash.splashFactory);
+      expect(ink.highlightColor, Colors.transparent);
+    });
+
     testWidgets('a checkbox shows no highlight or ink on click', (
       tester,
     ) async {
