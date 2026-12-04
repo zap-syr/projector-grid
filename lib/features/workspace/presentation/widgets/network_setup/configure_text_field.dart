@@ -3,20 +3,21 @@ import 'package:material_ui/material_ui.dart';
 import '../common/dialog_parts.dart';
 
 /// A field of Configure projector: the dialog's usual outlined field, which
-/// can go read only while a SET is out, show an error border, and hide its
+/// can go disabled while a SET is out, show an error border, and hide its
 /// text behind an eye button.
 ///
 /// Not [LoginField] / [PasswordField]: those clear themselves with a cross,
-/// keep fixed keys and have no read-only or error state, and this dialog
+/// keep fixed keys and have no disabled or error state, and this dialog
 /// needs two of each kind.
 class ConfigureTextField extends StatefulWidget {
   const ConfigureTextField({
     super.key,
     required this.fieldKey,
     required this.controller,
+    required this.focusNode,
     required this.onChanged,
     required this.onSubmitted,
-    this.readOnly = false,
+    this.enabled = true,
     this.hasError = false,
     this.autofocus = false,
     this.secret = false,
@@ -26,11 +27,15 @@ class ConfigureTextField extends StatefulWidget {
   /// The key of the [TextField] itself, so a test reaches the field.
   final Key fieldKey;
   final TextEditingController controller;
+  final FocusNode focusNode;
 
   /// Called for the user's own edits only, never for a prefilled value.
   final VoidCallback onChanged;
   final VoidCallback onSubmitted;
-  final bool readOnly;
+
+  /// False draws the field disabled (text and border) and takes it out of
+  /// editing and focus; its size does not change.
+  final bool enabled;
   final bool hasError;
   final bool autofocus;
 
@@ -50,43 +55,53 @@ class _ConfigureTextFieldState extends State<ConfigureTextField> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final decoration = dialogFieldDecoration(
+      context,
+      error: widget.hasError,
+      suffixIcon: widget.revealable
+          ? Padding(
+              padding: const EdgeInsets.only(right: 4),
+              // 28 px, so it stays inside the field's 40.
+              child: IconButton(
+                tooltip: _visible ? 'Hide password' : 'Show password',
+                iconSize: 16,
+                color: cs.onSurfaceVariant,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 28,
+                  height: 28,
+                ),
+                style: const ButtonStyle(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: Icon(
+                  _visible
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                ),
+                onPressed: widget.enabled
+                    ? () => setState(() => _visible = !_visible)
+                    : null,
+              ),
+            )
+          : null,
+    );
     return TextField(
       key: widget.fieldKey,
       controller: widget.controller,
-      readOnly: widget.readOnly,
+      focusNode: widget.focusNode,
+      enabled: widget.enabled,
+      readOnly: !widget.enabled,
       autofocus: widget.autofocus,
       obscureText: widget.secret && !_visible,
       style: plainFieldStyle,
       onChanged: (_) => widget.onChanged(),
       onSubmitted: (_) => widget.onSubmitted(),
-      decoration: dialogFieldDecoration(
-        context,
-        error: widget.hasError,
-        suffixIcon: widget.revealable
-            ? Padding(
-                padding: const EdgeInsets.only(right: 4),
-                // 28 px, so it stays inside the field's 40.
-                child: IconButton(
-                  tooltip: _visible ? 'Hide password' : 'Show password',
-                  iconSize: 16,
-                  color: cs.onSurfaceVariant,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 28,
-                    height: 28,
-                  ),
-                  style: const ButtonStyle(
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  icon: Icon(
-                    _visible
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined,
-                  ),
-                  onPressed: () => setState(() => _visible = !_visible),
-                ),
-              )
-            : null,
+      decoration: decoration.copyWith(
+        disabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: cs.onSurface.withValues(alpha: 0.12)),
+        ),
       ),
     );
   }

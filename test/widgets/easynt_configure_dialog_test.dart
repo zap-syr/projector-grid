@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +15,7 @@ import 'package:projector_grid/features/workspace/domain/log_event.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/easynt_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/easynt_configure_dialog.dart';
 
 import '../helpers/app_fonts.dart';
@@ -218,7 +220,7 @@ void main() {
       expect(find.text('Current login'), findsNothing);
       expect(_key('configure-current-login'), findsNothing);
       expect(_footerMessage(tester), 'Sent to the projector over the network');
-      expect(find.text('Cancel'), findsOneWidget);
+      expect(_key('configure-cancel'), findsOneWidget);
       expect(find.text('Configure'), findsOneWidget);
 
       // The name starts as the unit's own.
@@ -353,7 +355,8 @@ void main() {
 
       await _type(tester, 'configure-login', _login);
       expect(_canSubmit(tester), isFalse);
-      expect(find.text('Enter a password'), findsOneWidget);
+      // Not yet visited, so no message for it (UI-R-56).
+      expect(find.text('Enter a password'), findsNothing);
 
       await _type(tester, 'configure-password', _password);
       expect(_canSubmit(tester), isTrue);
@@ -569,8 +572,8 @@ void main() {
       await fail(tester, _attempt(EasyntSetStatus.noAck));
       expect(
         _footerMessage(tester),
-        'No answer from the projector. The change may or may not be applied; '
-        'scan again to check.',
+        'No answer from the projector. It may have applied the change: scan '
+        'again to check.',
       );
     });
 
@@ -1160,7 +1163,9 @@ void main() {
       final popped = await _open(tester, fake, _notSetUp());
       await _fillNewAccount(tester);
       await clickOn(tester, _submit);
-      await escape(tester);
+      // The spinner runs, so no settling here.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(milliseconds: 100));
       expect(_dialog, findsOneWidget);
       expect(popped.done, isFalse);
 
@@ -1221,6 +1226,401 @@ void main() {
       await click(tester, const Offset(4, 4));
       await tester.pumpAndSettle();
       expect(popped.done, isTrue);
+    });
+  });
+
+  group('UI audit', () {
+    ScrollPosition scrollOf(WidgetTester tester) => tester
+        .widget<SingleChildScrollView>(
+          find.descendant(
+            of: find.byType(DialogScrollBody),
+            matching: find.byType(SingleChildScrollView),
+          ),
+        )
+        .controller!
+        .position;
+
+    Finder inMessage(Finder matching) =>
+        find.descendant(of: _key('configure-message'), matching: matching);
+
+    Color messageColor(WidgetTester tester) =>
+        tester.widget<Text>(inMessage(find.byType(Text))).style!.color!;
+
+    Color messageIconColor(WidgetTester tester) =>
+        tester.widget<Icon>(inMessage(find.byType(Icon))).color!;
+
+    testWidgets('UI-R-55 a set-up unit opens at the top with the current '
+        'login right under the unit', (tester) async {
+      for (final window in [const Size(1600, 1000), const Size(800, 600)]) {
+        await _open(tester, FakeEasyntService(), _setUp(), window: window);
+        expect(scrollOf(tester).pixels, 0, reason: '$window');
+        // The unit, then its current login, then the changes.
+        final unit = tester.getRect(find.text('PT-FAKE1'));
+        final card = tester.getRect(find.text('Current login'));
+        final name = tester.getRect(find.text('New name'));
+        expect(card.top, greaterThan(unit.bottom));
+        expect(name.top, greaterThan(card.bottom));
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('UI-R-55 a not-set-up unit keeps its order', (tester) async {
+      await _open(tester, FakeEasyntService(), _notSetUp());
+      final hint = tester.getRect(find.textContaining('no account after'));
+      final name = tester.getRect(find.text('New name'));
+      final login = tester.getRect(find.text('New login'));
+      expect(name.top, greaterThan(hint.bottom));
+      expect(login.top, greaterThan(name.top));
+    });
+
+    testWidgets('UI-R-55 an attempt scrolls the first field with a message '
+        'into view', (tester) async {
+      await _open(
+        tester,
+        FakeEasyntService(),
+        _setUp(),
+        window: const Size(800, 600),
+      );
+      await _type(tester, 'configure-name', 'STAGE');
+      final position = scrollOf(tester);
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+      expect(position.pixels, greaterThan(0));
+
+      // Enter with the current login empty: the message is on it.
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Enter the current login'), findsOneWidget);
+      final viewport = tester.getRect(find.byType(DialogScrollBody));
+      final field = tester.getRect(_key('configure-current-login'));
+      final message = tester.getRect(find.text('Enter the current login'));
+      expect(field.top, greaterThanOrEqualTo(viewport.top));
+      expect(message.bottom, lessThanOrEqualTo(viewport.bottom));
+    });
+
+    testWidgets('UI-R-56 typing the login does not mark the password', (
+      tester,
+    ) async {
+      await _open(tester, FakeEasyntService(), _notSetUp());
+      await _type(tester, 'configure-login', 'a');
+
+      expect(find.text('Enter a password'), findsNothing);
+      expect(find.text('Enter a login'), findsNothing);
+      final password = tester.widget<TextField>(_key('configure-password'));
+      expect(
+        password.decoration!.enabledBorder!.borderSide.color,
+        isNot(Theme.of(tester.element(_dialog)).colorScheme.error),
+      );
+    });
+
+    testWidgets('UI-R-56 a required message waits for the field to be '
+        'edited or left, or for an attempt', (tester) async {
+      await _open(tester, FakeEasyntService(), _notSetUp());
+      await _type(tester, 'configure-login', 'a');
+      expect(find.text('Enter a password'), findsNothing);
+
+      // Left without typing.
+      await tester.tap(_key('configure-password'));
+      await tester.pump();
+      expect(find.text('Enter a password'), findsNothing);
+      await tester.tap(_key('configure-name'));
+      await tester.pump();
+      expect(find.text('Enter a password'), findsOneWidget);
+    });
+
+    testWidgets('UI-R-56 an attempt shows the required messages', (
+      tester,
+    ) async {
+      await _open(tester, FakeEasyntService(), _notSetUp());
+      await _type(tester, 'configure-login', 'a');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(find.text('Enter a password'), findsOneWidget);
+    });
+
+    testWidgets('UI-R-56 a format message is immediate', (tester) async {
+      await _open(tester, FakeEasyntService(), _notSetUp());
+      await _type(tester, 'configure-login', 'a:b');
+      expect(find.text('A colon is not allowed'), findsOneWidget);
+      await _type(tester, 'configure-login', ' ab');
+      expect(
+        find.text('No spaces at the start or end of the login'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('UI-R-57 while the SET is out the footer says so with a '
+        'spinner, then the check', (tester) async {
+      final fake = _ScriptedService(
+        devices: [],
+        holdOpen: true,
+        gate: Completer<void>(),
+      );
+      await _open(tester, fake, _notSetUp());
+      await _fillNewAccount(tester);
+      final idleIcon = tester.getRect(inMessage(find.byType(Icon)));
+      await tester.tap(_submit);
+      await tester.pump();
+
+      expect(_footerMessage(tester), 'Sending to the projector');
+      expect(inMessage(find.byType(CircularProgressIndicator)), findsOneWidget);
+      expect(
+        messageColor(tester),
+        AppText.of(tester.element(_dialog)).secondary,
+      );
+      // The spinner sits where the lock was.
+      expect(
+        tester.getCenter(inMessage(find.byType(CircularProgressIndicator))),
+        idleIcon.center,
+      );
+
+      fake.gate!.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(_footerMessage(tester), 'Applied. Checking the projector');
+    });
+
+    testWidgets('UI-R-58 the footer is 61 px and stays so in every state', (
+      tester,
+    ) async {
+      final fake = _ScriptedService(setResult: _attempt(EasyntSetStatus.noAck));
+      await _open(tester, fake, _notSetUp());
+      expect(tester.getSize(find.byType(DialogFooter)).height, 61);
+      await _fillNewAccount(tester);
+      await _press(tester);
+      expect(tester.getSize(find.byType(DialogFooter)).height, 61);
+    });
+
+    testWidgets('UI-R-58 the no-answer text fits two lines of the slot', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        _ScriptedService(setResult: _attempt(EasyntSetStatus.noAck)),
+        _notSetUp(),
+      );
+      await _fillNewAccount(tester);
+      await _press(tester);
+
+      expect(
+        _footerMessage(tester),
+        'No answer from the projector. It may have applied the change: scan '
+        'again to check.',
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: inMessage(find.byType(Text)),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(paragraph.didExceedMaxLines, isFalse);
+      expect(
+        paragraph.size.height,
+        lessThanOrEqualTo(tester.getSize(_key('configure-message')).height),
+      );
+    });
+
+    testWidgets('UI-R-58 a message cut at two lines has its full text in a '
+        'tooltip', (tester) async {
+      const long =
+          'A very long operating system message that goes on and on about '
+          'the interface that was there a moment ago and is not any more, '
+          'and then some more words so it needs more than two lines';
+      await _open(
+        tester,
+        _ScriptedService(error: const SocketException(long)),
+        _notSetUp(),
+      );
+      await _fillNewAccount(tester);
+      final idleFooter = tester.getSize(find.byType(DialogFooter));
+      await _press(tester);
+
+      expect(_footerMessage(tester), 'Could not send: $long');
+      final tip = tester.widget<CustomTooltip>(
+        inMessage(find.byType(CustomTooltip)),
+      );
+      expect(tip.message, 'Could not send: $long');
+      expect(tip.enabled, isTrue);
+      expect(tester.getSize(find.byType(DialogFooter)), idleFooter);
+    });
+
+    testWidgets('UI-R-58 a short message has no tooltip', (tester) async {
+      await _open(tester, FakeEasyntService(), _notSetUp());
+      final tip = tester.widget<CustomTooltip>(
+        inMessage(find.byType(CustomTooltip)),
+      );
+      expect(tip.enabled, isFalse);
+    });
+
+    testWidgets('UI-R-59 no answer is a warning, a refusal an error', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        _ScriptedService(setResult: _attempt(EasyntSetStatus.noAck)),
+        _notSetUp(),
+      );
+      await _fillNewAccount(tester);
+      await _press(tester);
+
+      final warning = AppStatusColors.of(tester.element(_dialog)).warning;
+      expect(messageColor(tester), warning);
+      expect(messageIconColor(tester), warning);
+      expect(
+        tester.widget<Icon>(inMessage(find.byType(Icon))).icon,
+        Icons.warning_amber_rounded,
+      );
+    });
+
+    testWidgets('UI-R-60 New name shows its rule until there is a message', (
+      tester,
+    ) async {
+      await _open(tester, FakeEasyntService(), _notSetUp());
+      expect(
+        find.text('Up to 8 characters: A-Z, 0-9, - and .'),
+        findsOneWidget,
+      );
+      final loginTop = tester.getTopLeft(_key('configure-login'));
+      final nameTop = tester.getTopLeft(_key('configure-name'));
+
+      await _type(tester, 'configure-name', 'bad name');
+      expect(find.text('Up to 8 characters: A-Z, 0-9, - and .'), findsNothing);
+      expect(find.text('Use A-Z, 0-9, - and . only'), findsOneWidget);
+      expect(tester.getTopLeft(_key('configure-login')), loginTop);
+      expect(tester.getTopLeft(_key('configure-name')), nameTop);
+
+      await _type(tester, 'configure-name', 'GOOD');
+      expect(
+        find.text('Up to 8 characters: A-Z, 0-9, - and .'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('UI-R-60 the rule follows the current name', (tester) async {
+      await _open(
+        tester,
+        FakeEasyntService(),
+        easyntFakeDevice(name: 'Projector1'),
+      );
+      expect(
+        find.text('Up to 10 characters: A-Z, a-z, 0-9, - and .'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('UI-R-61 fields are drawn disabled, in place, while the SET '
+        'is out, being checked and when done', (tester) async {
+      final fake = _ScriptedService(
+        devices: [],
+        holdOpen: true,
+        gate: Completer<void>(),
+      );
+      await _open(tester, fake, _setUp());
+      await _fillCurrentAccount(tester);
+      await _fillNewAccount(tester);
+      const keys = [
+        'configure-name',
+        'configure-login',
+        'configure-password',
+        'configure-current-login',
+        'configure-current-password',
+      ];
+      final rects = {for (final k in keys) k: tester.getRect(_key(k))};
+      for (final k in keys) {
+        expect(tester.widget<TextField>(_key(k)).enabled, isNot(false));
+      }
+
+      Future<void> expectDisabled() async {
+        for (final k in keys) {
+          final field = tester.widget<TextField>(_key(k));
+          expect(field.enabled, isFalse, reason: k);
+          expect(field.readOnly, isTrue, reason: k);
+          expect(tester.getRect(_key(k)), rects[k], reason: k);
+        }
+        final eye = tester.widget<IconButton>(
+          find.ancestor(
+            of: find.byIcon(Icons.visibility_outlined),
+            matching: find.byType(IconButton),
+          ),
+        );
+        expect(eye.onPressed, isNull);
+      }
+
+      await tester.tap(_submit);
+      await tester.pump();
+      await expectDisabled();
+
+      fake.gate!.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(_footerMessage(tester), 'Applied. Checking the projector');
+      await expectDisabled();
+
+      await fake.finishDiscovery();
+      for (var i = 0; i < 6; i++) {
+        await tester.pump();
+        await fake.finishDiscovery();
+      }
+      await tester.pumpAndSettle();
+      expect(_key('configure-close'), findsOneWidget);
+      await expectDisabled();
+    });
+
+    testWidgets('UI-R-61 after a failure the fields are enabled again', (
+      tester,
+    ) async {
+      final fake = _ScriptedService(
+        setResult: _attempt(EasyntSetStatus.rejected, code: '3'),
+      );
+      await _open(tester, fake, _notSetUp());
+      await _fillNewAccount(tester);
+      await _press(tester);
+
+      expect(
+        tester.widget<TextField>(_key('configure-login')).enabled,
+        isNot(false),
+      );
+      expect(
+        tester.widget<TextField>(_key('configure-login')).readOnly,
+        isFalse,
+      );
+    });
+
+    testWidgets('UI-R-64 the text button reads Close while checking, in '
+        'Cancel\'s rect', (tester) async {
+      final fake = FakeEasyntService(devices: [], holdOpen: true);
+      await _open(tester, fake, _notSetUp());
+      await _fillNewAccount(tester);
+      final cancel = tester.getRect(_key('configure-cancel'));
+      expect(
+        tester
+            .widget<Text>(
+              find.descendant(
+                of: _key('configure-cancel'),
+                matching: find.byType(Text),
+              ),
+            )
+            .data,
+        'Cancel',
+      );
+
+      await tester.tap(_submit);
+      await tester.pump();
+      await tester.pump();
+      expect(_footerMessage(tester), 'Applied. Checking the projector');
+      expect(
+        tester
+            .widget<Text>(
+              find.descendant(
+                of: _key('configure-cancel'),
+                matching: find.byType(Text),
+              ),
+            )
+            .data,
+        'Close',
+      );
+      expect(tester.getRect(_key('configure-cancel')), cancel);
     });
   });
 

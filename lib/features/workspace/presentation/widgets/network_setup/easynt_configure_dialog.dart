@@ -15,6 +15,7 @@ import '../../../domain/log_event.dart';
 import '../../providers/easynt_service_provider.dart';
 import '../../providers/event_log_provider.dart';
 import '../common/dialog_parts.dart';
+import '../custom_tooltip.dart';
 import '../dialog_title_bar.dart';
 import 'account_pill.dart';
 import 'configure_text_field.dart';
@@ -102,9 +103,10 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   static const _verifyRounds = 4;
   static const _verifyWait = Duration(seconds: 3);
 
-  /// The footer holds up to three lines of message, so a long one never
-  /// changes the dialog's height.
-  static const _messageHeight = 54.0;
+  /// The footer holds two lines of message (the footer is then as tall as
+  /// any other), so a long one is cut and never changes the dialog's height.
+  static const _messageLines = 2;
+  static const _messageHeight = DialogFooter.heightWithButton - 21;
 
   late final _name = TextEditingController(text: _device.name);
   final _login = TextEditingController();
@@ -112,10 +114,29 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   final _currentLogin = TextEditingController();
   final _currentPassword = TextEditingController();
 
-  /// The fields the user edited: a message shows only for those, or for all
-  /// of them after a Configure attempt that could not go out.
+  /// The focus of each field, by the name [_touched] and the messages use.
+  final _focus = <String, FocusNode>{
+    'name': FocusNode(),
+    'login': FocusNode(),
+    'password': FocusNode(),
+    'currentLogin': FocusNode(),
+    'currentPassword': FocusNode(),
+  };
+
+  /// The fields the user edited or left: an empty-field message shows only
+  /// for those, or for all of them after a Configure attempt that could not
+  /// go out. A format message (a colon, too long) shows as soon as there is
+  /// text.
   final _touched = <String>{};
   var _attempted = false;
+
+  /// The field that had focus when the SET went out; it is disabled for the
+  /// wait, so focus goes back to it when the dialog is usable again.
+  FocusNode? _focusBeforeSend;
+
+  /// Set first thing in dispose: disposing a focused node reports a loss of
+  /// focus, which is no visit and must not touch state.
+  var _disposing = false;
 
   var _phase = _Phase.idle;
   _Notice? _notice;
@@ -141,6 +162,15 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   void initState() {
     super.initState();
     _openLock = Timer(kDoubleTapTimeout, () => _justOpened = false);
+    for (final entry in _focus.entries) {
+      entry.value.addListener(() {
+        // Leaving a field counts as visiting it. A field disabled by the SET
+        // loses focus too, which is not a visit.
+        if (!entry.value.hasFocus && !_disposing && _phase == _Phase.idle) {
+          if (_touched.add(entry.key)) setState(() {});
+        }
+      });
+    }
   }
 
   /// What Close returns once [_phase] is [_Phase.done].
@@ -164,11 +194,15 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
 
   @override
   void dispose() {
+    _disposing = true;
     _openLock?.cancel();
     _pressLock?.cancel();
     _roundSub?.cancel();
     final round = _round;
     if (round != null && !round.isCompleted) round.complete(null);
+    for (final node in _focus.values) {
+      node.dispose();
+    }
     _name.dispose();
     _login.dispose();
     _password.dispose();
@@ -212,12 +246,20 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
     final check = _check;
     if (!check.canConfigure) {
       setState(() => _attempted = true);
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _scrollToFirstMessage(),
+      );
       return;
     }
     _lockPress();
+    _focusBeforeSend = _focus.values.where((n) => n.hasFocus).firstOrNull;
     setState(() {
       _phase = _Phase.sending;
-      _notice = null;
+      _notice = const _Notice(
+        'Sending to the projector',
+        _Tone.info,
+        busy: true,
+      );
     });
     final EasyntSetAttempt attempt;
     try {
@@ -272,9 +314,61 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
       }
       _phase = nowSetUp ? _Phase.done : _Phase.idle;
       if (nowSetUp) _doneResult = const EasyntConfigureResult.rescan();
-      _notice = _Notice(text, _Tone.error);
+      // No answer is uncertain, not a refusal: it may have worked.
+      _notice = _Notice(
+        text,
+        attempt.status == EasyntSetStatus.noAck ? _Tone.warning : _Tone.error,
+      );
+    });
+    if (!nowSetUp) _refocus();
+  }
+
+  /// Gives focus back to the field the SET took it from, once it is enabled
+  /// again.
+  void _refocus() {
+    final node = _focusBeforeSend;
+    _focusBeforeSend = null;
+    if (node == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _phase == _Phase.idle) node.requestFocus();
     });
   }
+
+  /// After an attempt that shows messages: the first field with one, in the
+  /// order the fields are on screen, is brought into view.
+  void _scrollToFirstMessage() {
+    if (!mounted) return;
+    final check = _check;
+    final fields = [
+      if (_setUp) ...[
+        ('currentLogin', check.currentLoginError, _currentLogin),
+        ('currentPassword', check.currentPasswordError, _currentPassword),
+      ],
+      ('name', check.nameError, _name),
+      ('login', check.loginError, _login),
+      ('password', check.passwordError, _password),
+    ];
+    for (final (field, error, controller) in fields) {
+      if (!_messageShows(field, error, controller)) continue;
+      final context = _focus[field]!.context;
+      // A little below the top edge, so the message under the field shows too.
+      if (context != null) {
+        Scrollable.ensureVisible(context, alignment: 0.25);
+      }
+      return;
+    }
+  }
+
+  /// Whether [field]'s [error] is on screen: a format message as soon as
+  /// there is text, an empty-field message only for a visited field or after
+  /// an attempt.
+  bool _messageShows(
+    String field,
+    String? error,
+    TextEditingController controller,
+  ) =>
+      error != null &&
+      (controller.text.isNotEmpty || _attempted || _touched.contains(field));
 
   void _thrown(EasyntConfigureCheck check, Object error) {
     if (!mounted) return;
@@ -285,6 +379,7 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
       _phase = _Phase.idle;
       _notice = _Notice(text, _Tone.error);
     });
+    _refocus();
   }
 
   /// One entry per SET outcome: which unit, what was asked for and how it
@@ -424,27 +519,36 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
     );
   }
 
-  bool get _readOnly => _phase != _Phase.idle;
+  /// The fields are disabled for the SET, the check and once finished.
+  bool get _enabled => _phase == _Phase.idle;
 
   Widget _body(BuildContext context, EasyntConfigureCheck check) {
-    final nameError = _shows('name') ? check.nameError : null;
+    final nameError = _messageShows('name', check.nameError, _name)
+        ? check.nameError
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _IdentityCard(device: _device),
+        // A set-up unit is authenticated first: its login right under the
+        // unit, so the dialog opens at the top with the field that has focus
+        // in view, and Tab goes on from there to the changes.
+        if (_setUp) ...[const SizedBox(height: 16), _currentLoginCard(check)],
         if (!_setUp) ...[const SizedBox(height: 16), const _NoAccountHint()],
         const SizedBox(height: 16),
         LabeledField(
           label: 'New name',
           error: nameError != null,
+          // The rule stands in the reserved line until a message replaces it.
           help: FieldHelp(
-            nameError ?? '',
+            nameError ?? easyntNameHelp(_device.name),
             tone: nameError == null ? FieldHelpTone.muted : FieldHelpTone.error,
           ),
           child: ConfigureTextField(
             fieldKey: const ValueKey('configure-name'),
             controller: _name,
-            readOnly: _readOnly,
+            focusNode: _focus['name']!,
+            enabled: _enabled,
             hasError: nameError != null,
             onChanged: () => _edited('name'),
             onSubmitted: _configure,
@@ -454,21 +558,18 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
         _newAccount(check),
         const SizedBox(height: 16),
         const _NetworkSettingsRow(),
-        if (_setUp) ...[const SizedBox(height: 16), _currentLoginCard(check)],
       ],
     );
   }
 
-  bool _shows(String field) => _attempted || _touched.contains(field);
-
-  /// The new login and password show their messages together: one without
-  /// the other is the thing to point at.
-  bool get _showsAccount =>
-      _attempted || _touched.contains('login') || _touched.contains('password');
-
   Widget _newAccount(EasyntConfigureCheck check) {
-    final loginError = _showsAccount ? check.loginError : null;
-    final passwordError = _showsAccount ? check.passwordError : null;
+    final loginError = _messageShows('login', check.loginError, _login)
+        ? check.loginError
+        : null;
+    final passwordError =
+        _messageShows('password', check.passwordError, _password)
+        ? check.passwordError
+        : null;
     final error = loginError ?? passwordError;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -483,7 +584,8 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
                 child: ConfigureTextField(
                   fieldKey: const ValueKey('configure-login'),
                   controller: _login,
-                  readOnly: _readOnly,
+                  focusNode: _focus['login']!,
+                  enabled: _enabled,
                   hasError: loginError != null,
                   autofocus: !_setUp,
                   onChanged: () => _edited('login'),
@@ -499,7 +601,8 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
                 child: ConfigureTextField(
                   fieldKey: const ValueKey('configure-password'),
                   controller: _password,
-                  readOnly: _readOnly,
+                  focusNode: _focus['password']!,
+                  enabled: _enabled,
                   hasError: passwordError != null,
                   secret: true,
                   revealable: true,
@@ -529,12 +632,18 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   Widget _currentLoginCard(EasyntConfigureCheck check) {
     final cs = Theme.of(context).colorScheme;
     final t = AppText.of(context);
-    final shown =
-        _attempted ||
-        _touched.contains('currentLogin') ||
-        _touched.contains('currentPassword');
-    final loginError = shown ? check.currentLoginError : null;
-    final passwordError = shown ? check.currentPasswordError : null;
+    final loginError =
+        _messageShows('currentLogin', check.currentLoginError, _currentLogin)
+        ? check.currentLoginError
+        : null;
+    final passwordError =
+        _messageShows(
+          'currentPassword',
+          check.currentPasswordError,
+          _currentPassword,
+        )
+        ? check.currentPasswordError
+        : null;
     final error = loginError ?? passwordError;
     return DialogCard(
       child: Column(
@@ -577,7 +686,8 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
                         child: ConfigureTextField(
                           fieldKey: const ValueKey('configure-current-login'),
                           controller: _currentLogin,
-                          readOnly: _readOnly,
+                          focusNode: _focus['currentLogin']!,
+                          enabled: _enabled,
                           hasError: loginError != null,
                           autofocus: true,
                           onChanged: () => _edited('currentLogin'),
@@ -595,7 +705,8 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
                             'configure-current-password',
                           ),
                           controller: _currentPassword,
-                          readOnly: _readOnly,
+                          focusNode: _focus['currentPassword']!,
+                          enabled: _enabled,
                           hasError: passwordError != null,
                           secret: true,
                           onChanged: () => _edited('currentPassword'),
@@ -622,19 +733,22 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
 
   Widget _footer(BuildContext context, EasyntConfigureCheck check) {
     final done = _phase == _Phase.done;
-    // The footer is built for the longest message, so it is as tall with
-    // the lock line as with a failure.
+    // The footer is as tall with the lock line as with a failure.
     return DialogFooter(
-      minHeight: _messageHeight + 22,
+      minHeight: DialogFooter.heightWithButton,
       message: _message(context),
       actions: [
         // Cancel may go; nothing else moves, so Close is the primary
-        // button's own rect.
+        // button's own rect. Once the change is applied nothing is left to
+        // cancel: the button closes and scans again, and says so.
         if (!done)
-          TextButton(
-            key: const ValueKey('configure-cancel'),
-            onPressed: _phase == _Phase.sending ? null : _close,
-            child: const Text('Cancel'),
+          StableSize(
+            widest: const TextButton(onPressed: null, child: Text('Cancel')),
+            child: TextButton(
+              key: const ValueKey('configure-cancel'),
+              onPressed: _phase == _Phase.sending ? null : _close,
+              child: Text(_phase == _Phase.verifying ? 'Close' : 'Cancel'),
+            ),
           ),
         StableSize(
           // `Configuring` is the longest of Configure, Configuring and
@@ -704,6 +818,12 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
         color: color,
       );
     }
+    final text =
+        notice?.text ??
+        (_setUp
+            ? 'Current login authenticates the change'
+            : 'Sent to the projector over the network');
+    final style = t.description.copyWith(color: color);
     return SizedBox(
       key: const ValueKey('configure-message'),
       height: _messageHeight,
@@ -712,14 +832,31 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
           icon,
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              notice?.text ??
-                  (_setUp
-                      ? 'Current login authenticates the change'
-                      : 'Sent to the projector over the network'),
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: t.description.copyWith(color: color),
+            // A message cut at two lines gives its full text in a tooltip.
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final painter = TextPainter(
+                  text: TextSpan(
+                    text: text,
+                    style: DefaultTextStyle.of(context).style.merge(style),
+                  ),
+                  maxLines: _messageLines,
+                  textDirection: Directionality.of(context),
+                )..layout(maxWidth: box.maxWidth);
+                final cut = painter.didExceedMaxLines;
+                painter.dispose();
+                return CustomTooltip(
+                  message: text,
+                  maxWidth: 420,
+                  enabled: cut,
+                  child: Text(
+                    text,
+                    maxLines: _messageLines,
+                    overflow: TextOverflow.ellipsis,
+                    style: style,
+                  ),
+                );
+              },
             ),
           ),
         ],
