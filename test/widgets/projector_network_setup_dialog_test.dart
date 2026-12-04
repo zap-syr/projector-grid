@@ -1464,8 +1464,13 @@ void main() {
         ),
     ];
 
-    testWidgets('the last row ends above the bar when the table scrolls '
-        'sideways', (tester) async {
+    Finder list() => find.descendant(
+      of: _key('network-setup-table-content'),
+      matching: find.byType(ListView),
+    );
+
+    testWidgets('the list ends above the strip the bar sits in, at any '
+        'scroll position', (tester) async {
       await _open(
         tester,
         FakeEasyntService(devices: many()),
@@ -1473,21 +1478,27 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final list = find.descendant(
-        of: _key('network-setup-table-content'),
-        matching: find.byType(ListView),
+      // Not scrolled: the bar's strip is below the list's viewport, so no
+      // partly visible row is under the thumb.
+      final bar = tester.getRect(_key('network-setup-scrollbar-horizontal'));
+      expect(
+        tester.getRect(list()).bottom,
+        bar.bottom - kNetworkScrollbarTrack,
       );
-      final list0 = tester.widget<ListView>(list);
-      expect((list0.padding as EdgeInsets).bottom, kNetworkScrollbarTrack);
+      expect(
+        tester.widget<ListView>(list()).padding ?? EdgeInsets.zero,
+        EdgeInsets.zero,
+      );
+
       final scrollable = tester.state<ScrollableState>(
-        find.descendant(of: list, matching: find.byType(Scrollable)),
+        find.descendant(of: list(), matching: find.byType(Scrollable)),
       );
       scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
       await tester.pump();
-
-      final content = tester.getRect(_key('network-setup-table-content'));
-      final lastRow = tester.getRect(_row('B8208E000013'));
-      expect(lastRow.bottom, content.bottom - kNetworkScrollbarTrack);
+      expect(
+        tester.getRect(_row('B8208E000013')).bottom,
+        bar.bottom - kNetworkScrollbarTrack,
+      );
     });
 
     testWidgets('nothing is reserved when the table fits the card', (
@@ -1496,13 +1507,8 @@ void main() {
       await _open(tester, FakeEasyntService(devices: many()));
       await tester.pumpAndSettle();
 
-      final list = tester.widget<ListView>(
-        find.descendant(
-          of: _key('network-setup-table-content'),
-          matching: find.byType(ListView),
-        ),
-      );
-      expect((list.padding as EdgeInsets).bottom, 0);
+      final bar = tester.getRect(_key('network-setup-scrollbar-horizontal'));
+      expect(tester.getRect(list()).bottom, bar.bottom);
     });
   });
 }
