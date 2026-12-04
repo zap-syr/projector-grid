@@ -181,6 +181,12 @@ Uint8List buildSetPacket({
     );
   }
 
+  // The credential key is built from the unit's own IP.
+  final unitIp = reply.ipAddress;
+  if (newAccount != null && unitIp == null) {
+    throw ArgumentError('the projector reports no IP address');
+  }
+
   String addr(String? dotted, String fromReply) =>
       dotted != null ? ipToHex8(dotted) : _hex8OrZero(fromReply);
 
@@ -215,7 +221,7 @@ Uint8List buildSetPacket({
         authId: auth.id,
         authPassword: auth.password,
         randomNum: reply.randomNum,
-        ipAddress: reply.ipAddress!,
+        ipAddress: unitIp!,
       ),
     );
   }
