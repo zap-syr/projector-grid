@@ -48,6 +48,28 @@ class FakeEasyntService implements EasyntService {
   /// open for its whole wait. [finishDiscovery] closes it.
   bool holdOpen;
 
+  /// What the SET for one MAC (upper case) returns instead of [setResult].
+  final Map<String, EasyntSetAttempt> setResultsByMac = {};
+
+  /// Thrown by the SET for one MAC (upper case) instead of answering.
+  final Map<String, Object> setErrorsByMac = {};
+
+  /// How long every [set] takes to answer, so a test can see whether the next
+  /// one starts before this one returned.
+  Duration setDelay = Duration.zero;
+
+  /// When set, the devices [discover] emits on its call number (0-based,
+  /// counting every call) instead of [devices]: what a later scan hears after
+  /// a unit changed.
+  List<EasyntDevice> Function(int call)? devicesForCall;
+
+  /// Every [set] start and end in order: `start <MAC>` and `end <MAC>`.
+  final List<String> setEvents = [];
+
+  /// The most [set] calls that were in flight at once.
+  int maxSetsInFlight = 0;
+  int _setsInFlight = 0;
+
   final List<EasyntSetCall> setCalls = [];
 
   /// The interface address of every [discover] call, in order.
@@ -71,12 +93,14 @@ class FakeEasyntService implements EasyntService {
     required String interfaceAddress,
     Duration wait = kEasyntDiscoveryWait,
   }) {
+    final call = discoverAddresses.length;
     discoverAddresses.add(interfaceAddress);
+    final emitted = devicesForCall?.call(call) ?? devices;
     var cancelled = false;
     late final StreamController<EasyntDevice> controller;
     controller = StreamController<EasyntDevice>(
       onListen: () async {
-        for (final d in devices) {
+        for (final d in emitted) {
           if (discoverDelay > Duration.zero) {
             await Future<void>.delayed(discoverDelay);
           }
@@ -120,6 +144,18 @@ class FakeEasyntService implements EasyntService {
         newName: newName,
       ),
     );
-    return setResult;
+    final key = mac.toUpperCase();
+    setEvents.add('start $key');
+    _setsInFlight++;
+    if (_setsInFlight > maxSetsInFlight) maxSetsInFlight = _setsInFlight;
+    try {
+      if (setDelay > Duration.zero) await Future<void>.delayed(setDelay);
+      final thrown = setErrorsByMac[key];
+      if (thrown != null) throw thrown;
+      return setResultsByMac[key] ?? setResult;
+    } finally {
+      _setsInFlight--;
+      setEvents.add('end $key');
+    }
   }
 }

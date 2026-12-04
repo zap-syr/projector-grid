@@ -1,0 +1,513 @@
+/// Pure rules behind the bulk Configure dialog and its result: what a name
+/// pattern turns into per unit, which fields a selection needs, the SET each
+/// unit gets, and how every SET and the confirming discovery map to a result
+/// row. The dialogs only call these.
+library;
+
+import '../../../core/services/easynt_service.dart';
+import 'easynt_configure_rules.dart';
+import 'easynt_device.dart';
+import 'easynt_packets.dart';
+
+/// The start number runs from 0 to this.
+const int kEasyntStartMax = 9999;
+
+/// The pattern a help line shows its example with when none is typed.
+const String _exampleBase = 'PJ';
+
+final RegExp _startDigits = RegExp(r'^[0-9]{1,4}$');
+
+/// `Configure 4 projectors`, or `Configure 1 projector`.
+String easyntBulkTitle(int count) =>
+    count == 1 ? 'Configure 1 projector' : 'Configure $count projectors';
+
+/// The line under the title: how the selection splits by account.
+String easyntBulkSubtitle(Iterable<EasyntDevice> devices) {
+  final setUp = devices
+      .where((d) => d.accountStatus == EasyntAccountStatus.setUp)
+      .length;
+  final total = devices.length;
+  if (setUp == 0) return 'Selected, all not set up';
+  if (setUp == total) return 'Selected, all set up';
+  return 'Selected, ${total - setUp} not set up, $setUp set up';
+}
+
+/// The start number a field holds, or null when it is not a whole number
+/// from 0 to [kEasyntStartMax].
+int? parseEasyntStartNumber(String text) {
+  if (!_startDigits.hasMatch(text)) return null;
+  return int.parse(text);
+}
+
+/// [pattern] with every `{n}` replaced by [number].
+String expandEasyntNamePattern(String pattern, int number) =>
+    pattern.replaceAll('{n}', '$number');
+
+/// The help line under the pattern row: what [pattern] makes of the first
+/// three of [count] units, or the same example with `PJ{n}` while the pattern
+/// is empty. At most three names, so the line never grows.
+String easyntBulkPatternHelp({
+  required String pattern,
+  required String start,
+  required int count,
+}) {
+  final base = pattern.isEmpty ? '$_exampleBase{n}' : pattern;
+  final first = parseEasyntStartNumber(start) ?? 1;
+  final shown = count < 3 ? count : 3;
+  final names = [
+    for (var i = 0; i < shown; i++) expandEasyntNamePattern(base, first + i),
+  ];
+  return 'Leave empty to keep current names. {n} counts up: '
+      '${names.join(', ')}';
+}
+
+/// One selected unit and what the pattern makes of its name.
+class EasyntBulkUnit {
+  const EasyntBulkUnit({
+    required this.device,
+    required this.resultingName,
+    required this.newName,
+    required this.nameError,
+  });
+
+  final EasyntDevice device;
+
+  /// The name the unit will have: its own when names are kept.
+  final String resultingName;
+
+  /// Null when no rename is sent for this unit (names kept, or the pattern
+  /// gives the name it has).
+  final String? newName;
+
+  /// Why the projector would not take [resultingName], or null.
+  final String? nameError;
+
+  bool get setUp => device.accountStatus == EasyntAccountStatus.setUp;
+}
+
+/// What a SET is asked to do to one unit.
+class EasyntBulkJob {
+  const EasyntBulkJob({
+    required this.device,
+    this.newName,
+    this.newAccount,
+    this.currentAccount,
+  });
+
+  final EasyntDevice device;
+
+  /// Null when the name stays.
+  final String? newName;
+
+  /// Null when no account is written.
+  final EasyntAccount? newAccount;
+
+  /// The login a set-up unit is authenticated with; null for a unit that is
+  /// not set up.
+  final EasyntAccount? currentAccount;
+
+  bool get wasSetUp => device.accountStatus == EasyntAccountStatus.setUp;
+  bool get accountSent => newAccount != null;
+}
+
+/// What the dialog's fields add up to for the selected units.
+class EasyntBulkCheck {
+  const EasyntBulkCheck({
+    required this.units,
+    this.patternError,
+    this.startError,
+    this.loginError,
+    this.passwordError,
+    this.currentLoginError,
+    this.currentPasswordError,
+    this.newAccount,
+    this.currentAccount,
+    required this.anySetUp,
+    required this.anyNotSetUp,
+    required this.hasChange,
+  });
+
+  final List<EasyntBulkUnit> units;
+
+  final String? patternError;
+  final String? startError;
+  final String? loginError;
+  final String? passwordError;
+  final String? currentLoginError;
+  final String? currentPasswordError;
+
+  /// Null when no new account is asked for.
+  final EasyntAccount? newAccount;
+
+  /// The login the set-up units are authenticated with; null when no
+  /// selected unit is set up.
+  final EasyntAccount? currentAccount;
+
+  /// Some selected unit has an account: the current login is needed.
+  final bool anySetUp;
+
+  /// Some selected unit has none: the new account is needed.
+  final bool anyNotSetUp;
+
+  /// Whether sending would change anything.
+  final bool hasChange;
+
+  /// The units whose name would not be taken.
+  List<EasyntBulkUnit> get invalidUnits => [
+    for (final u in units)
+      if (u.nameError != null) u,
+  ];
+
+  /// The line that says why names do not work, or null: the first reason,
+  /// with how many units it concerns when more than one.
+  String? get nameProblem {
+    final bad = invalidUnits;
+    if (bad.isEmpty) return null;
+    final first = bad.first.nameError!;
+    return bad.length == 1 ? first : '$first (${bad.length} projectors)';
+  }
+
+  bool get valid =>
+      patternError == null &&
+      startError == null &&
+      invalidUnits.isEmpty &&
+      loginError == null &&
+      passwordError == null &&
+      currentLoginError == null &&
+      currentPasswordError == null;
+
+  bool get canConfigure => valid && hasChange;
+
+  /// The SETs to send, in the units' order. A unit with nothing to change
+  /// (set up, name kept or already that name, no account) gets none.
+  List<EasyntBulkJob> get jobs => [
+    for (final u in units)
+      if (!u.setUp || u.newName != null || newAccount != null)
+        EasyntBulkJob(
+          device: u.device,
+          newName: u.newName,
+          newAccount: newAccount,
+          currentAccount: u.setUp ? currentAccount : null,
+        ),
+  ];
+}
+
+/// Checks the field values for [devices], the ticked units in table order.
+///
+/// A name pattern needs `{n}` with more than one unit, and every resulting
+/// name has to pass [validateEasyntName] for its own unit. The new account is
+/// required when some unit is not set up, optional (both or none) when all are
+/// set up; the current login is required when some unit is set up.
+EasyntBulkCheck checkEasyntBulk({
+  required List<EasyntDevice> devices,
+  required String pattern,
+  required String start,
+  required String login,
+  required String password,
+  required String currentLogin,
+  required String currentPassword,
+}) {
+  final keep = pattern.isEmpty;
+  final first = parseEasyntStartNumber(start);
+  final startError = !keep && first == null
+      ? 'Enter a number from 0 to $kEasyntStartMax'
+      : null;
+  final patternError = !keep && devices.length > 1 && !pattern.contains('{n}')
+      ? 'Add {n} so each name is different'
+      : null;
+
+  final units = <EasyntBulkUnit>[];
+  for (var i = 0; i < devices.length; i++) {
+    final device = devices[i];
+    // With no usable start number the names cannot be worked out: the start
+    // message says so, and no unit is blamed for it.
+    if (keep || first == null) {
+      units.add(
+        EasyntBulkUnit(
+          device: device,
+          resultingName: device.name,
+          newName: null,
+          nameError: null,
+        ),
+      );
+      continue;
+    }
+    final name = expandEasyntNamePattern(pattern, first + i);
+    units.add(
+      EasyntBulkUnit(
+        device: device,
+        resultingName: name,
+        newName: name == device.name ? null : name,
+        nameError: validateEasyntName(name, currentName: device.name),
+      ),
+    );
+  }
+
+  final anySetUp = devices.any(
+    (d) => d.accountStatus == EasyntAccountStatus.setUp,
+  );
+  final anyNotSetUp = devices.any(
+    (d) => d.accountStatus != EasyntAccountStatus.setUp,
+  );
+
+  final accountAsked = login.isNotEmpty || password.isNotEmpty;
+  final accountRequired = anyNotSetUp || accountAsked;
+  final loginError = login.isNotEmpty
+      ? validateEasyntLogin(login)
+      : accountRequired
+      ? 'Enter a login'
+      : null;
+  final passwordError = password.isNotEmpty
+      ? validateEasyntPassword(password)
+      : accountRequired
+      ? 'Enter a password'
+      : null;
+  final newAccount = login.isNotEmpty && password.isNotEmpty
+      ? EasyntAccount(id: login, password: password)
+      : null;
+
+  String? currentLoginError;
+  String? currentPasswordError;
+  EasyntAccount? currentAccount;
+  if (anySetUp) {
+    currentLoginError = currentLogin.isEmpty
+        ? 'Enter the current login'
+        : validateEasyntLogin(currentLogin);
+    currentPasswordError = validateEasyntPassword(currentPassword);
+    currentAccount = EasyntAccount(id: currentLogin, password: currentPassword);
+  }
+
+  return EasyntBulkCheck(
+    units: units,
+    patternError: patternError,
+    startError: startError,
+    loginError: loginError,
+    passwordError: passwordError,
+    currentLoginError: currentLoginError,
+    currentPasswordError: currentPasswordError,
+    newAccount: newAccount,
+    currentAccount: currentAccount,
+    anySetUp: anySetUp,
+    anyNotSetUp: anyNotSetUp,
+    hasChange:
+        anyNotSetUp ||
+        units.any((u) => u.newName != null) ||
+        newAccount != null,
+  );
+}
+
+/// How a row ended once it is finished.
+enum EasyntRowOutcome {
+  /// Code 0 and the fresh reply shows what was asked for.
+  configured,
+
+  /// Code 0, but the unit was not seen again or shows something else.
+  notConfirmed,
+
+  /// The SET went out and nothing answered.
+  responseTimeout,
+
+  /// Refused, an unknown code, or the SET could not be sent.
+  failed,
+
+  /// The unit did not answer the fresh probe; nothing was sent.
+  notFound,
+
+  /// The unit has an account now; nothing was sent.
+  hasAccountNow,
+
+  /// The run was stopped before this unit's turn.
+  notSent,
+}
+
+/// Where a row is in a run.
+enum EasyntRowStage { waiting, sending, checking, finished }
+
+/// One row of the result: its stage, and once finished its outcome.
+class EasyntRowState {
+  const EasyntRowState._(
+    this.stage, {
+    this.outcome,
+    this.detail,
+    this.setStatus,
+    this.fresh,
+  });
+
+  const EasyntRowState.waiting() : this._(EasyntRowStage.waiting);
+  const EasyntRowState.sending() : this._(EasyntRowStage.sending);
+
+  /// Code 0 came back; the verification pass has not seen the unit yet.
+  const EasyntRowState.checking()
+    : this._(EasyntRowStage.checking, setStatus: EasyntSetStatus.applied);
+
+  const EasyntRowState.notSent()
+    : this._(
+        EasyntRowStage.finished,
+        outcome: EasyntRowOutcome.notSent,
+        detail: 'Stopped before this projector was reached.',
+      );
+
+  final EasyntRowStage stage;
+  final EasyntRowOutcome? outcome;
+
+  /// What a tooltip says about the outcome; null when there is nothing to add.
+  final String? detail;
+
+  /// How the SET ended, when it got as far as an answer.
+  final EasyntSetStatus? setStatus;
+
+  /// The unit's fresh reply once it confirmed the row.
+  final EasyntDevice? fresh;
+
+  bool get finished => stage == EasyntRowStage.finished;
+
+  /// A SET packet went out for this row.
+  bool get setSent => switch (setStatus) {
+    EasyntSetStatus.applied ||
+    EasyntSetStatus.rejected ||
+    EasyntSetStatus.unknownCode ||
+    EasyntSetStatus.noAck => true,
+    _ => false,
+  };
+}
+
+/// The row after [attempt]: waiting for the check when the unit said code 0,
+/// finished with the reason otherwise.
+EasyntRowState easyntRowAfterSet(EasyntBulkJob job, EasyntSetAttempt attempt) {
+  if (attempt.status == EasyntSetStatus.applied) {
+    return const EasyntRowState.checking();
+  }
+  final detail = easyntSetOutcomeMessage(
+    attempt,
+    setUp: job.wasSetUp,
+    accountSent: job.accountSent,
+  );
+  final outcome = switch (attempt.status) {
+    EasyntSetStatus.noAck => EasyntRowOutcome.responseTimeout,
+    EasyntSetStatus.notFound => EasyntRowOutcome.notFound,
+    EasyntSetStatus.accountNowSetUp => EasyntRowOutcome.hasAccountNow,
+    _ => EasyntRowOutcome.failed,
+  };
+  return EasyntRowState._(
+    EasyntRowStage.finished,
+    outcome: outcome,
+    detail: outcome == EasyntRowOutcome.hasAccountNow
+        ? 'Close and scan again, then configure it with its current login.'
+        : detail,
+    setStatus: attempt.status,
+  );
+}
+
+/// The row after a SET that threw: nothing is known about the unit.
+EasyntRowState easyntRowAfterThrow(Object error) => EasyntRowState._(
+  EasyntRowStage.finished,
+  outcome: EasyntRowOutcome.failed,
+  detail: easyntThrownMessage(error),
+);
+
+/// Said when the check was stopped before the unit answered.
+const String kEasyntCheckStoppedMessage =
+    'Applied, but checking was stopped before the projector answered a scan.';
+
+/// The finished row of a unit whose SET was applied: [fresh] is its reply
+/// from the verification pass, null when no round saw it. [stopped] says the
+/// pass was cut short by the user.
+EasyntRowState easyntRowAfterCheck(
+  EasyntBulkJob job,
+  EasyntDevice? fresh, {
+  bool stopped = false,
+}) {
+  if (fresh == null) {
+    return EasyntRowState._(
+      EasyntRowStage.finished,
+      outcome: EasyntRowOutcome.notConfirmed,
+      detail: stopped ? kEasyntCheckStoppedMessage : kEasyntNotSeenMessage,
+      setStatus: EasyntSetStatus.applied,
+    );
+  }
+  final still = easyntStillReports(
+    fresh,
+    requestedName: job.newName,
+    accountSent: job.accountSent,
+    wasSetUp: job.wasSetUp,
+  );
+  if (still == null) {
+    return EasyntRowState._(
+      EasyntRowStage.finished,
+      outcome: EasyntRowOutcome.configured,
+      setStatus: EasyntSetStatus.applied,
+      fresh: fresh,
+    );
+  }
+  return EasyntRowState._(
+    EasyntRowStage.finished,
+    outcome: EasyntRowOutcome.notConfirmed,
+    detail: easyntMismatchMessage(still),
+    setStatus: EasyntSetStatus.applied,
+  );
+}
+
+/// The badge text of a finished row.
+String easyntRowLabel(EasyntRowOutcome outcome) => switch (outcome) {
+  EasyntRowOutcome.configured => 'Configured',
+  EasyntRowOutcome.notConfirmed => 'Not confirmed',
+  EasyntRowOutcome.responseTimeout => 'Response timeout',
+  EasyntRowOutcome.failed => 'Failed',
+  EasyntRowOutcome.notFound => 'Not found',
+  EasyntRowOutcome.hasAccountNow => 'Has an account now',
+  EasyntRowOutcome.notSent => 'Not sent',
+};
+
+/// Whether Retry failed runs this row again: everything that is neither done
+/// nor in need of a login the dialog does not have.
+bool easyntRowRetryable(EasyntRowState row) => switch (row.outcome) {
+  EasyntRowOutcome.failed ||
+  EasyntRowOutcome.responseTimeout ||
+  EasyntRowOutcome.notFound ||
+  EasyntRowOutcome.notConfirmed ||
+  EasyntRowOutcome.notSent => true,
+  _ => false,
+};
+
+/// How many rows Retry failed would run.
+int easyntRetryCount(Iterable<EasyntRowState> rows) =>
+    rows.where(easyntRowRetryable).length;
+
+/// How many rows are [EasyntRowOutcome.configured].
+int easyntConfiguredCount(Iterable<EasyntRowState> rows) =>
+    rows.where((r) => r.outcome == EasyntRowOutcome.configured).length;
+
+/// What a closed result dialog hands back.
+class EasyntBulkResult {
+  const EasyntBulkResult({required this.devices, required this.rescan});
+
+  /// The fresh reply of every confirmed unit: its row is replaced by it.
+  final List<EasyntDevice> devices;
+
+  /// Some unit may have changed without being confirmed, or no longer
+  /// matches the list: scan again.
+  final bool rescan;
+}
+
+/// What closing the result dialog hands back for [rows].
+EasyntBulkResult easyntBulkResultOf(Iterable<EasyntRowState> rows) {
+  final devices = <EasyntDevice>[];
+  var rescan = false;
+  for (final row in rows) {
+    if (row.outcome == EasyntRowOutcome.configured) {
+      devices.add(row.fresh!);
+    } else if (row.setSent || row.outcome == EasyntRowOutcome.hasAccountNow) {
+      rescan = true;
+    }
+  }
+  return EasyntBulkResult(devices: devices, rescan: rescan);
+}
+
+/// The event log line and severity text of a finished row: never a login or
+/// a password.
+String easyntRowLogResult(EasyntRowState row) {
+  final outcome = row.outcome!;
+  final label = easyntRowLabel(outcome);
+  final detail = row.detail;
+  return detail == null ? label : '$label: $detail';
+}
