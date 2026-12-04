@@ -13,6 +13,7 @@ import '../providers/easynt_service_provider.dart';
 import 'add_projector/discover_tab.dart';
 import 'common/app_dropdown.dart';
 import 'common/dialog_parts.dart';
+import 'common/skeleton.dart';
 import 'dialog_title_bar.dart';
 import 'network_setup/network_setup_results.dart';
 import 'network_setup/network_setup_scan_button.dart';
@@ -62,6 +63,9 @@ class _ProjectorNetworkSetupDialogState
 
   var _scannedOnce = false;
 
+  /// Stop was pressed while the interface list was still loading.
+  var _loadStopped = false;
+
   /// True for the double-click interval after the scan button changed its
   /// label, so a double click does one thing: the second press would
   /// otherwise land on the button's other action.
@@ -95,7 +99,10 @@ class _ProjectorNetworkSetupDialogState
       interfaces = await widget.loadInterfaces();
     } on Exception catch (e) {
       if (!mounted) return;
-      setState(() => _interfaceError = _message(e));
+      setState(() {
+        _interfaceError = _message(e);
+        _loadStopped = false;
+      });
       return;
     }
     if (!mounted) return;
@@ -104,6 +111,20 @@ class _ProjectorNetworkSetupDialogState
       _interfaceError = null;
       _address = interfaces.firstOrNull?.address;
     });
+    if (_loadStopped) {
+      // Stop was pressed while the list was loading: no scan after all.
+      _loadStopped = false;
+      final address = _address;
+      if (address != null) {
+        _lockPress();
+        setState(() {
+          _scannedAddress = address;
+          _scannedOnce = true;
+          _phase = NetworkScanPhase.stopped;
+        });
+      }
+      return;
+    }
     // Discovery only reads, so it starts without a click.
     _startScan();
   }
@@ -111,7 +132,9 @@ class _ProjectorNetworkSetupDialogState
   /// Scan, Stop and Scan again are one button.
   void _onScanPressed() {
     if (_pressLocked) return;
-    if (_phase == NetworkScanPhase.scanning) {
+    if (_loading) {
+      _loadStopped = true;
+    } else if (_phase == NetworkScanPhase.scanning) {
       _stopScan();
     } else if (_noNetwork) {
       // A cable plugged in, an adapter turned on: read the list again.
@@ -218,6 +241,11 @@ class _ProjectorNetworkSetupDialogState
   bool get _noNetwork =>
       _interfaceError != null || (_interfaces?.isEmpty ?? false);
 
+  /// The interface list is being read. The dialog already looks like a scan
+  /// that has begun, so nothing flips when the list arrives and the scan
+  /// starts.
+  bool get _loading => _interfaces == null && _interfaceError == null;
+
   @override
   Widget build(BuildContext context) {
     final devices = _devices;
@@ -247,7 +275,7 @@ class _ProjectorNetworkSetupDialogState
               ],
             ),
           )
-        : _phase == NetworkScanPhase.scanning
+        : _phase == NetworkScanPhase.scanning || _loading
         ? const Text('Listening for replies')
         : null;
 
@@ -278,6 +306,8 @@ class _ProjectorNetworkSetupDialogState
                         child: NetworkSetupResults(
                           phase: _noNetwork
                               ? NetworkScanPhase.noNetwork
+                              : _loading
+                              ? NetworkScanPhase.scanning
                               : _phase,
                           devices: devices,
                           interfaceAddress: address,
@@ -342,7 +372,12 @@ class _ProjectorNetworkSetupDialogState
     if (interfaceError != null) {
       network = warning('Could not list network interfaces: $interfaceError');
     } else if (interfaces == null) {
-      network = const SizedBox(height: dialogFieldHeight);
+      // The field's own size, so it fills in place when the list arrives.
+      network = const Skeleton(
+        key: ValueKey('network-setup-network-loading'),
+        height: dialogFieldHeight,
+        radius: 10,
+      );
     } else if (interfaces.isEmpty) {
       network = warning('No active network interfaces found');
     } else {
@@ -361,7 +396,7 @@ class _ProjectorNetworkSetupDialogState
         onChanged: _pickInterface,
       );
     }
-    final scanning = _phase == NetworkScanPhase.scanning;
+    final scanning = _phase == NetworkScanPhase.scanning || _loading;
     return Row(
       key: const ValueKey('network-setup-header'),
       crossAxisAlignment: CrossAxisAlignment.end,

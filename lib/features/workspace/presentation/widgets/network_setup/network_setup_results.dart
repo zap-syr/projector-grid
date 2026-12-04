@@ -82,16 +82,18 @@ class NetworkSetupResults extends StatelessWidget {
             'Connect a network cable or turn on a network adapter, then '
             'press Scan.',
       );
-    } else if (address == null) {
-      body = const SizedBox.shrink();
     } else if (devices.isNotEmpty || phase == NetworkScanPhase.scanning) {
+      // No address yet while the interface list loads: only the skeleton rows
+      // show then, which need none.
       body = NetworkSetupTable(
         devices: devices,
-        interfaceAddress: address,
+        interfaceAddress: address ?? '',
         selected: selected,
         onToggle: onToggle,
         onToggleAll: onToggleAll,
       );
+    } else if (address == null) {
+      body = const SizedBox.shrink();
     } else if (phase == NetworkScanPhase.done) {
       body = const _EmptyState(
         title: 'No projectors answered',
@@ -227,6 +229,9 @@ class _HeaderLine extends StatelessWidget {
     };
     // The address in the mono role, like every IP in the app.
     final sub = switch (phase) {
+      // Scanning with no address yet: the interface list is still loading.
+      NetworkScanPhase.scanning when interfaceAddress == null =>
+        const TextSpan(),
       NetworkScanPhase.scanning ||
       NetworkScanPhase.done ||
       NetworkScanPhase.stopped => TextSpan(
