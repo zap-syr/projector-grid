@@ -13,36 +13,6 @@ String formatMac(String mac) {
   return [for (var i = 0; i < 12; i += 2) upper.substring(i, i + 2)].join(':');
 }
 
-/// The table's order: by IP numerically, then by MAC so units that share an
-/// IP stay together, units without an IP last. Returns a new list.
-List<EasyntDevice> sortEasyntDevices(Iterable<EasyntDevice> devices) {
-  final sorted = devices.toList();
-  sorted.sort((a, b) {
-    final ipA = a.ipAddress;
-    final ipB = b.ipAddress;
-    if (ipA == null || ipB == null) {
-      if (ipA != null) return -1;
-      if (ipB != null) return 1;
-    } else {
-      final byIp = ipSortKey(ipA).compareTo(ipSortKey(ipB));
-      if (byIp != 0) return byIp;
-    }
-    return a.mac.compareTo(b.mac);
-  });
-  return sorted;
-}
-
-/// The IPs that two or more units report.
-Set<String> sharedIps(Iterable<EasyntDevice> devices) {
-  final seen = <String>{};
-  final shared = <String>{};
-  for (final d in devices) {
-    final ip = d.ipAddress;
-    if (ip != null && !seen.add(ip)) shared.add(ip);
-  }
-  return shared;
-}
-
 int? _ipToInt(String? ip) {
   if (ip == null) return null;
   final parts = ip.split('.');
@@ -58,39 +28,90 @@ int? _ipToInt(String? ip) {
 
 const int _slash24 = 0xFFFFFF00;
 
-/// Whether [device] sits outside the network of [interfaceAddress]. The
-/// unit's own subnet mask (or /24 when it reports none) is applied to both
-/// addresses. A unit with no IP cannot be placed, so it is not flagged.
+/// Whether the unit reports an address the app could reach: an IP that is
+/// not `0.0.0.0`, under a mask that is not `0.0.0.0` (that mask would put
+/// every address on every network).
+bool hasUsableIp(EasyntDevice device) {
+  final ip = _ipToInt(device.ipAddress);
+  if (ip == null || ip == 0) return false;
+  final mask = device.subnetMask;
+  return mask == null || _ipToInt(mask) != 0;
+}
+
+/// Whether [device] is not on the network of [interfaceAddress]: its IP is
+/// elsewhere under the unit's own subnet mask (/24 when it reports none), or
+/// it has no usable IP at all.
 bool isOtherSubnet(EasyntDevice device, String interfaceAddress) {
-  final unit = _ipToInt(device.ipAddress);
+  if (!hasUsableIp(device)) return true;
+  final unit = _ipToInt(device.ipAddress)!;
   final iface = _ipToInt(interfaceAddress);
-  if (unit == null || iface == null) return false;
+  if (iface == null) return true;
   final mask = _ipToInt(device.subnetMask) ?? _slash24;
   return (unit & mask) != (iface & mask);
 }
 
-/// Whether a row's checkbox can be ticked: a unit the app can set, on the
-/// chosen network.
-bool isSelectable(EasyntDevice device, String interfaceAddress) =>
-    device.canSet && !isOtherSubnet(device, interfaceAddress);
+/// Whether the row says `other subnet`: a real address that is elsewhere. A
+/// unit with no usable IP is gated the same way but has nothing to say.
+bool showsOtherSubnetPill(EasyntDevice device, String interfaceAddress) =>
+    hasUsableIp(device) && isOtherSubnet(device, interfaceAddress);
+
+/// The table's order: the units on the chosen network, then those on
+/// another subnet (or with no usable IP), then the unsupported ones; each
+/// group by IP numerically, then by MAC so units that share an IP stay
+/// together, a unit without an IP last. Returns a new list.
+List<EasyntDevice> sortEasyntDevices(
+  Iterable<EasyntDevice> devices,
+  String interfaceAddress,
+) {
+  int group(EasyntDevice d) => !d.canSet
+      ? 2
+      : isOtherSubnet(d, interfaceAddress)
+      ? 1
+      : 0;
+  final sorted = devices.toList();
+  sorted.sort((a, b) {
+    final byGroup = group(a).compareTo(group(b));
+    if (byGroup != 0) return byGroup;
+    final ipA = a.ipAddress;
+    final ipB = b.ipAddress;
+    if (ipA == null || ipB == null) {
+      if (ipA != null) return -1;
+      if (ipB != null) return 1;
+    } else {
+      final byIp = ipSortKey(ipA).compareTo(ipSortKey(ipB));
+      if (byIp != 0) return byIp;
+    }
+    return a.mac.compareTo(b.mac);
+  });
+  return sorted;
+}
+
+/// The IPs that two or more units report. An address no unit could be
+/// reached at (see [hasUsableIp]) is shared by nobody.
+Set<String> sharedIps(Iterable<EasyntDevice> devices) {
+  final seen = <String>{};
+  final shared = <String>{};
+  for (final d in devices) {
+    final ip = d.ipAddress;
+    if (ip != null && hasUsableIp(d) && !seen.add(ip)) shared.add(ip);
+  }
+  return shared;
+}
+
+/// Whether a row's checkbox can be ticked: every unit the app can set, on
+/// any network, so it can be configured out of the wrong one.
+bool isSelectable(EasyntDevice device) => device.canSet;
 
 /// The MACs of every row whose checkbox is enabled.
-Set<String> selectableMacs(
-  Iterable<EasyntDevice> devices,
-  String interfaceAddress,
-) => {
+Set<String> selectableMacs(Iterable<EasyntDevice> devices) => {
   for (final d in devices)
-    if (isSelectable(d, interfaceAddress)) d.mac,
+    if (isSelectable(d)) d.mac,
 };
 
-/// The MACs of the enabled rows that are not set up yet.
-Set<String> notSetUpSelectableMacs(
-  Iterable<EasyntDevice> devices,
-  String interfaceAddress,
-) => {
+/// The MACs of the units that are not set up yet and can be ticked.
+Set<String> notSetUpSelectableMacs(Iterable<EasyntDevice> devices) => {
   for (final d in devices)
-    if (d.accountStatus == EasyntAccountStatus.notSetUp &&
-        isSelectable(d, interfaceAddress))
+    if (d.accountStatus == EasyntAccountStatus.notSetUp && isSelectable(d))
       d.mac,
 };
 
@@ -98,6 +119,30 @@ Set<String> notSetUpSelectableMacs(
 int notSetUpCount(Iterable<EasyntDevice> devices) => devices
     .where((d) => d.accountStatus == EasyntAccountStatus.notSetUp)
     .length;
+
+/// The ticked units that can go into the project: on the chosen network and
+/// without an IP another unit shares.
+Set<String> addableMacs(
+  Iterable<EasyntDevice> devices,
+  Set<String> selected,
+  String interfaceAddress,
+) {
+  final shared = sharedIps(devices);
+  return {
+    for (final d in devices)
+      if (selected.contains(d.mac) &&
+          isSelectable(d) &&
+          !isOtherSubnet(d, interfaceAddress) &&
+          !shared.contains(d.ipAddress))
+        d.mac,
+  };
+}
+
+/// What follows `N selected` in the footer: how many of them can be added.
+String selectionTail(int selected, int addable) {
+  if (selected == 0) return '';
+  return addable == 0 ? ', none can be added' : ', $addable can be added';
+}
 
 /// The result line of a finished scan.
 String answeredSummary(int count) => switch (count) {

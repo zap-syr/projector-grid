@@ -24,6 +24,10 @@ enum NetworkScanPhase {
   /// network.
   stopped,
   failed,
+
+  /// No network interface to scan on (none active, or the list could not be
+  /// read).
+  noNetwork,
 }
 
 /// The height of the card's header line in every state, so the chip and the
@@ -71,7 +75,14 @@ class NetworkSetupResults extends StatelessWidget {
         ? otherSubnetNotice(devices, address)
         : null;
     final Widget body;
-    if (address == null) {
+    if (phase == NetworkScanPhase.noNetwork) {
+      body = const _EmptyState(
+        title: 'No network to scan',
+        text:
+            'Connect a network cable or turn on a network adapter, then '
+            'press Scan.',
+      );
+    } else if (address == null) {
       body = const SizedBox.shrink();
     } else if (devices.isNotEmpty || phase == NetworkScanPhase.scanning) {
       body = NetworkSetupTable(
@@ -96,6 +107,12 @@ class NetworkSetupResults extends StatelessWidget {
             'Scan again to listen for ${kEasyntDiscoveryWait.inSeconds} '
             'seconds.',
       );
+    } else if (phase == NetworkScanPhase.failed) {
+      body = const _EmptyState(
+        icon: Icons.error_outline,
+        title: 'Scan failed',
+        text: 'Check that the network is connected, then press Scan again.',
+      );
     } else {
       body = const SizedBox.shrink();
     }
@@ -111,6 +128,7 @@ class NetworkSetupResults extends StatelessWidget {
               phase: phase,
               count: devices.length,
               notSetUp: notSetUpCount(devices),
+              canConfigure: devices.any(isSelectable),
               selectedCount: selected.length,
               interfaceAddress: address,
               error: error,
@@ -135,6 +153,7 @@ class _HeaderLine extends StatelessWidget {
     required this.phase,
     required this.count,
     required this.notSetUp,
+    required this.canConfigure,
     required this.selectedCount,
     required this.interfaceAddress,
     required this.error,
@@ -145,6 +164,9 @@ class _HeaderLine extends StatelessWidget {
   final NetworkScanPhase phase;
   final int count;
   final int notSetUp;
+
+  /// Some row can be ticked, so Configure has something to act on.
+  final bool canConfigure;
   final int selectedCount;
   final String? interfaceAddress;
   final String? error;
@@ -188,6 +210,11 @@ class _HeaderLine extends StatelessWidget {
         size: 18,
         color: cs.error,
       ),
+      NetworkScanPhase.noNetwork => Icon(
+        Icons.error_outline,
+        size: 18,
+        color: cs.error,
+      ),
       NetworkScanPhase.idle => Icon(Icons.search, size: 18, color: t.tertiary),
     };
     final summary = switch (phase) {
@@ -196,11 +223,18 @@ class _HeaderLine extends StatelessWidget {
       NetworkScanPhase.done => answeredSummary(count),
       NetworkScanPhase.stopped => 'Scan stopped',
       NetworkScanPhase.failed => 'Scan failed',
+      NetworkScanPhase.noNetwork => 'No network to scan',
     };
+    // The address in the mono role, like every IP in the app.
     final sub = switch (phase) {
-      NetworkScanPhase.idle => '',
-      NetworkScanPhase.failed => error ?? '',
-      _ => 'broadcast on $interfaceAddress',
+      NetworkScanPhase.scanning ||
+      NetworkScanPhase.done ||
+      NetworkScanPhase.stopped => TextSpan(
+        text: 'broadcast on ',
+        children: [TextSpan(text: interfaceAddress, style: t.monoSmall)],
+      ),
+      NetworkScanPhase.failed => TextSpan(text: error ?? ''),
+      NetworkScanPhase.idle || NetworkScanPhase.noNetwork => const TextSpan(),
     };
 
     return Padding(
@@ -212,7 +246,7 @@ class _HeaderLine extends StatelessWidget {
           Text(summary, style: t.cardTitle),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
+            child: Text.rich(
               sub,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -230,29 +264,30 @@ class _HeaderLine extends StatelessWidget {
                 return Text('$left s', style: t.description);
               },
             )
-          else if (count > 0) ...[
+          else ...[
             if (notSetUp > 0) ...[
               _NotSetUpChip(count: notSetUp, onPressed: onSelectNotSetUp),
-              const SizedBox(width: 10),
+              if (canConfigure) const SizedBox(width: 10),
             ],
             // Wired up with the Configure dialog; shown now so nothing moves
-            // when it is.
-            FilledButton.tonalIcon(
-              key: const ValueKey('network-configure'),
-              style: const ButtonStyle(
-                visualDensity: VisualDensity.standard,
-                minimumSize: WidgetStatePropertyAll(Size(0, 32)),
-                padding: WidgetStatePropertyAll(
-                  EdgeInsets.symmetric(horizontal: 14),
+            // when it is. Only when some row can be ticked.
+            if (canConfigure)
+              FilledButton.tonalIcon(
+                key: const ValueKey('network-configure'),
+                style: const ButtonStyle(
+                  visualDensity: VisualDensity.standard,
+                  minimumSize: WidgetStatePropertyAll(Size(0, 32)),
+                  padding: WidgetStatePropertyAll(
+                    EdgeInsets.symmetric(horizontal: 14),
+                  ),
+                ),
+                onPressed: null,
+                icon: const Icon(Icons.tune, size: 16),
+                label: StableLabel(
+                  'Configure ($selectedCount)',
+                  widest: 'Configure (999)',
                 ),
               ),
-              onPressed: null,
-              icon: const Icon(Icons.tune, size: 16),
-              label: StableLabel(
-                'Configure ($selectedCount)',
-                widest: 'Configure (999)',
-              ),
-            ),
           ],
         ],
       ),
@@ -355,26 +390,28 @@ class _NoticeStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final t = AppText.of(context);
+    // Information, not state: a neutral fill, so blue stays for what is
+    // selected.
     return Container(
       key: const ValueKey('network-setup-strip'),
-      color: cs.primaryContainer,
+      decoration: BoxDecoration(
+        color: DialogSurfaces.of(context).soft,
+        border: Border(bottom: BorderSide(color: cs.outlineVariant)),
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 1),
-            child: Icon(Icons.language, size: 15, color: cs.onPrimaryContainer),
+            child: Icon(Icons.info_outline, size: 16, color: t.secondary),
           ),
           const SizedBox(width: 9),
           Expanded(
             child: Text(
               text,
-              style: AppText.of(context).description.copyWith(
-                color: cs.onPrimaryContainer,
-                fontWeight: FontWeight.w500,
-                height: 1.45,
-              ),
+              style: t.description.copyWith(color: t.primary, height: 1.45),
             ),
           ),
         ],

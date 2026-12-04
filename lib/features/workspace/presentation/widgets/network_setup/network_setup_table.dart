@@ -48,56 +48,72 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
 
   @override
   Widget build(BuildContext context) {
-    final devices = sortEasyntDevices(widget.devices);
+    final devices = sortEasyntDevices(widget.devices, widget.interfaceAddress);
     final shared = sharedIps(devices);
-    final selectable = selectableMacs(devices, widget.interfaceAddress);
+    final selectable = selectableMacs(devices);
     final allSelected =
         selectable.isNotEmpty && widget.selected.containsAll(selectable);
     final someSelected = widget.selected.isNotEmpty;
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = math.max(constraints.maxWidth, kNetworkTableMinWidth);
-        return Scrollbar(
-          controller: _horizontal,
-          child: SingleChildScrollView(
-            key: const ValueKey('network-setup-table-scroll'),
-            controller: _horizontal,
-            scrollDirection: Axis.horizontal,
-            child: SizedBox(
-              key: const ValueKey('network-setup-table-content'),
-              width: width,
-              height: constraints.maxHeight,
-              child: Column(
-                children: [
-                  _HeaderRow(
-                    allSelected: allSelected,
-                    someSelected: someSelected,
-                    enabled: selectable.isNotEmpty,
-                    onToggleAll: widget.onToggleAll,
+        // Two bars, each on the card's edge: the vertical one outside the
+        // sideways scroll (it would sit off-screen at the far end of a wide
+        // table), the sideways one always on while there is more to the right.
+        return ScrollConfiguration(
+          // The two bars below replace the automatic ones, which would draw
+          // the list's at the end of the wide content.
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: Scrollbar(
+            key: const ValueKey('network-setup-scrollbar-vertical'),
+            controller: _vertical,
+            notificationPredicate: (n) => n.depth == 1,
+            child: Scrollbar(
+              key: const ValueKey('network-setup-scrollbar-horizontal'),
+              controller: _horizontal,
+              thumbVisibility: width > constraints.maxWidth,
+              child: SingleChildScrollView(
+                key: const ValueKey('network-setup-table-scroll'),
+                controller: _horizontal,
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  key: const ValueKey('network-setup-table-content'),
+                  width: width,
+                  height: constraints.maxHeight,
+                  child: Column(
+                    children: [
+                      _HeaderRow(
+                        allSelected: allSelected,
+                        someSelected: someSelected,
+                        enabled: selectable.isNotEmpty,
+                        onToggleAll: widget.onToggleAll,
+                      ),
+                      Expanded(
+                        child: devices.isEmpty
+                            ? const _SkeletonRows()
+                            : ListView.builder(
+                                controller: _vertical,
+                                itemExtent: kNetworkRowHeight,
+                                itemCount: devices.length,
+                                itemBuilder: (context, i) {
+                                  final d = devices[i];
+                                  return NetworkSetupRow(
+                                    key: ValueKey('network-row-${d.mac}'),
+                                    device: d,
+                                    interfaceAddress: widget.interfaceAddress,
+                                    shared:
+                                        d.ipAddress != null &&
+                                        shared.contains(d.ipAddress),
+                                    selected: widget.selected.contains(d.mac),
+                                    onToggle: (on) =>
+                                        widget.onToggle(d.mac, on),
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
                   ),
-                  Expanded(
-                    child: devices.isEmpty
-                        ? const _SkeletonRows()
-                        : ListView.builder(
-                            controller: _vertical,
-                            itemExtent: kNetworkRowHeight,
-                            itemCount: devices.length,
-                            itemBuilder: (context, i) {
-                              final d = devices[i];
-                              return NetworkSetupRow(
-                                key: ValueKey('network-row-${d.mac}'),
-                                device: d,
-                                interfaceAddress: widget.interfaceAddress,
-                                shared:
-                                    d.ipAddress != null &&
-                                    shared.contains(d.ipAddress),
-                                selected: widget.selected.contains(d.mac),
-                                onToggle: (on) => widget.onToggle(d.mac, on),
-                              );
-                            },
-                          ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),

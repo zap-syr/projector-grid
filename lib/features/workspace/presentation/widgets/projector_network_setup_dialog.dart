@@ -113,8 +113,12 @@ class _ProjectorNetworkSetupDialogState
     if (_pressLocked) return;
     if (_phase == NetworkScanPhase.scanning) {
       _stopScan();
-    } else if (_interfaceError != null) {
-      setState(() => _interfaceError = null);
+    } else if (_noNetwork) {
+      // A cable plugged in, an adapter turned on: read the list again.
+      setState(() {
+        _interfaceError = null;
+        _interfaces = null;
+      });
       _loadInterfaces();
     } else {
       _startScan();
@@ -199,24 +203,20 @@ class _ProjectorNetworkSetupDialogState
   void _toggle(String mac, bool on) =>
       setState(() => on ? _selected.add(mac) : _selected.remove(mac));
 
-  void _toggleAll(bool on) {
-    final address = _scannedAddress;
-    if (address == null) return;
-    setState(() {
-      _selected.clear();
-      if (on) _selected.addAll(selectableMacs(_devices, address));
-    });
-  }
+  void _toggleAll(bool on) => setState(() {
+    _selected.clear();
+    if (on) _selected.addAll(selectableMacs(_devices));
+  });
 
-  void _selectNotSetUp() {
-    final address = _scannedAddress;
-    if (address == null) return;
-    setState(() {
-      _selected
-        ..clear()
-        ..addAll(notSetUpSelectableMacs(_devices, address));
-    });
-  }
+  void _selectNotSetUp() => setState(() {
+    _selected
+      ..clear()
+      ..addAll(notSetUpSelectableMacs(_devices));
+  });
+
+  /// No interface to scan on: none is active, or the list could not be read.
+  bool get _noNetwork =>
+      _interfaceError != null || (_interfaces?.isEmpty ?? false);
 
   @override
   Widget build(BuildContext context) {
@@ -225,7 +225,12 @@ class _ProjectorNetworkSetupDialogState
     final notice = _phase == NetworkScanPhase.done && address != null
         ? otherSubnetNotice(devices, address)
         : null;
-    final Widget? message = notice != null
+    final addable = address == null
+        ? <String>{}
+        : addableMacs(devices, _selected, address);
+    // Nothing ticked yet: the notice says what to do first. Once units are
+    // ticked the footer says how many of them can go into the project.
+    final Widget? message = notice != null && _selected.isEmpty
         ? Text(notice.footer)
         : devices.isNotEmpty
         ? Text.rich(
@@ -235,7 +240,10 @@ class _ProjectorNetworkSetupDialogState
                   text: '${_selected.length}',
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
-                const TextSpan(text: ' selected'),
+                TextSpan(
+                  text:
+                      ' selected${selectionTail(_selected.length, addable.length)}',
+                ),
               ],
             ),
           )
@@ -268,7 +276,9 @@ class _ProjectorNetworkSetupDialogState
                       const SizedBox(height: 16),
                       Expanded(
                         child: NetworkSetupResults(
-                          phase: _phase,
+                          phase: _noNetwork
+                              ? NetworkScanPhase.noNetwork
+                              : _phase,
                           devices: devices,
                           interfaceAddress: address,
                           error: _error,
@@ -366,7 +376,7 @@ class _ProjectorNetworkSetupDialogState
               : _scannedOnce
               ? NetworkScanAction.again
               : NetworkScanAction.scan,
-          onPressed: scanning || _interfaceError != null || _address != null
+          onPressed: scanning || _noNetwork || _address != null
               ? _onScanPressed
               : null,
         ),

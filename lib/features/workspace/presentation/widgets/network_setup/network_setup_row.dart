@@ -64,14 +64,15 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
     final t = AppText.of(context);
     final unsupported = !d.canSet;
     final other = isOtherSubnet(d, widget.interfaceAddress);
-    final selectable = isSelectable(d, widget.interfaceAddress);
+    final selectable = isSelectable(d);
     final background = widget.selected
         ? cs.primary.withValues(alpha: 0.10)
         : _hovered && selectable
         ? cs.primary.withValues(alpha: 0.05)
         : Colors.transparent;
 
-    final secondaryColor = unsupported ? t.disabled : t.secondary;
+    // MAC and serial stay quiet so the IP, the value to act on, leads.
+    final quietColor = unsupported ? t.disabled : t.tertiary;
     final sc = AppStatusColors.of(context);
     final ipColor = widget.shared
         ? sc.warning
@@ -80,10 +81,6 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
         : unsupported
         ? t.disabled
         : t.primary;
-
-    final checkboxTip = unsupported
-        ? 'Protocol ${d.protocol} is not supported yet'
-        : 'On another subnet; change its IP before adding it to the project';
 
     return MouseRegion(
       cursor: selectable ? SystemMouseCursors.click : MouseCursor.defer,
@@ -104,7 +101,7 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
           ),
           child: NetworkSetupRowLayout(
             check: CustomTooltip(
-              message: checkboxTip,
+              message: 'Protocol ${d.protocol} is not supported yet',
               enabled: !selectable,
               child: networkCheckbox(
                 value: widget.selected,
@@ -149,13 +146,13 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
             mac: Text(
               formatMac(d.mac),
               maxLines: 1,
-              style: t.mono.copyWith(color: secondaryColor),
+              style: t.mono.copyWith(color: quietColor),
             ),
             serial: Text(
               d.serial,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: t.mono.copyWith(color: secondaryColor),
+              style: t.mono.copyWith(color: quietColor),
             ),
             account: _accountPill(context),
             action: CustomTooltip(
@@ -188,20 +185,22 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
     final d = widget.device;
     final t = AppText.of(context);
     final ip = d.ipAddress;
-    final pill = widget.shared
+    // One pill: the other subnet explains why the unit cannot be added, and
+    // a shared IP still shows in the amber text.
+    final pill = showsOtherSubnetPill(d, widget.interfaceAddress)
+        ? CustomTooltip(
+            message:
+                'Answered the broadcast but is on another subnet; not '
+                'routable until its IP is changed',
+            child: StatusPill(label: 'other subnet', color: t.secondary),
+          )
+        : widget.shared
         ? CustomTooltip(
             message: 'Shares $ip with other units; told apart by MAC',
             child: StatusPill(
               label: 'shared',
               color: AppStatusColors.of(context).warning,
             ),
-          )
-        : isOtherSubnet(d, widget.interfaceAddress)
-        ? CustomTooltip(
-            message:
-                'Answered the broadcast but is on another subnet; not '
-                'routable until its IP is changed',
-            child: StatusPill(label: 'other subnet', color: t.secondary),
           )
         : null;
     return Row(
