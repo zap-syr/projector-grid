@@ -9,6 +9,7 @@ import '../../../domain/easynt_device.dart';
 import '../common/dialog_parts.dart';
 import '../custom_tooltip.dart';
 import '../dialog_title_bar.dart';
+import 'activation_key_guard.dart';
 import 'configure_text_field.dart';
 import 'current_login_card.dart';
 import 'easynt_bulk_result_dialog.dart';
@@ -91,37 +92,11 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
   /// hold typed credentials.
   final _openLock = PressLock(locked: true);
 
-  /// The keys that press a focused button.
-  static final _activationKeys = {
-    LogicalKeyboardKey.enter,
-    LogicalKeyboardKey.numpadEnter,
-    LogicalKeyboardKey.space,
-  };
-
-  /// The activation keys that were down when the review opened (the Enter that
-  /// pressed Review, say): Configure N takes no press from them until they
-  /// have been let go.
-  Set<LogicalKeyboardKey> _heldAtReview = {};
-
-  bool _onHardwareKey(KeyEvent event) {
-    if (event is KeyUpEvent) _heldAtReview.remove(event.logicalKey);
-    return false;
-  }
-
   /// A key that is still down from before the review, or that repeats, never
   /// presses Configure N: the review is the look before a write to hardware,
   /// and a held Enter or Space reaches Configure N as soon as it has focus.
   /// Only a new press does.
-  KeyEventResult _guardConfigureKey(FocusNode node, KeyEvent event) {
-    if (!_activationKeys.contains(event.logicalKey)) {
-      return KeyEventResult.ignored;
-    }
-    if (event is KeyRepeatEvent ||
-        (event is KeyDownEvent && _heldAtReview.contains(event.logicalKey))) {
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
-  }
+  final _keyGuard = ActivationKeyGuard();
 
   List<EasyntDevice> get _devices => widget.devices;
 
@@ -150,12 +125,12 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
       isActive: () => true,
       onChanged: () => setState(() {}),
     );
-    HardwareKeyboard.instance.addHandler(_onHardwareKey);
+    _keyGuard.attach();
   }
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
+    _keyGuard.detach();
     _visits.dispose();
     _reviewFocus.dispose();
     _configureFocus.dispose();
@@ -198,9 +173,7 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
       return;
     }
     _pressLock.lock();
-    _heldAtReview = HardwareKeyboard.instance.logicalKeysPressed.intersection(
-      _activationKeys,
-    );
+    _keyGuard.record();
     setState(() => _step = _Step.review);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -505,10 +478,8 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
           child: const Text('Back'),
         ),
         // Off while a generated name is refused: the review says which.
-        Focus(
-          canRequestFocus: false,
-          skipTraversal: true,
-          onKeyEvent: _guardConfigureKey,
+        ActivationKeyGuarded(
+          guard: _keyGuard,
           child: FilledButton(
             key: const ValueKey('bulk-submit'),
             focusNode: _configureFocus,

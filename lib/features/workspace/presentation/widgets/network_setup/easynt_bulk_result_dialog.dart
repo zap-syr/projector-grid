@@ -18,6 +18,7 @@ import '../common/dialog_parts.dart';
 import '../common/status_pill.dart';
 import '../custom_tooltip.dart';
 import '../dialog_title_bar.dart';
+import 'activation_key_guard.dart';
 import 'press_lock.dart';
 import 'stable_size.dart';
 
@@ -87,6 +88,9 @@ class _EasyntBulkResultDialogState
   /// Where Enter lands once the run has ended.
   final _doneFocus = FocusNode();
 
+  /// Keeps a key held since before the run from pressing Done or Retry failed.
+  final _keyGuard = ActivationKeyGuard();
+
   var _phase = _Phase.sending;
 
   /// Which unit of this run is in flight (1-based) and how many the run has;
@@ -122,6 +126,9 @@ class _EasyntBulkResultDialogState
   @override
   void initState() {
     super.initState();
+    _keyGuard
+      ..attach()
+      ..record();
     // After the first frame: the run changes state from its first line, which
     // a build in progress does not allow.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -138,6 +145,7 @@ class _EasyntBulkResultDialogState
 
   @override
   void dispose() {
+    _keyGuard.detach();
     _doneFocus.dispose();
     _openLock.dispose();
     _pressLock.dispose();
@@ -337,6 +345,10 @@ class _EasyntBulkResultDialogState
     // The slot that held Stop now holds Retry failed: the second click of a
     // double click on Stop must not land on it.
     _pressLock.lock();
+    // The Enter that pressed Configure N may still be down (and repeating):
+    // it must not press the Done that takes the focus now, closing the result
+    // before it was read.
+    _keyGuard.record();
     setState(() => _phase = _Phase.done);
     // Done is disabled until now and cannot take focus before the rebuild.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -667,14 +679,17 @@ class _EasyntBulkResultDialogState
             icon: const Icon(Icons.refresh, size: 18),
             label: const Text('Retry failed (999)'),
           ),
-          child: slot,
+          child: ActivationKeyGuarded(guard: _keyGuard, child: slot),
         ),
-        FilledButton(
-          key: const ValueKey('bulk-done'),
-          focusNode: _doneFocus,
-          style: _noFade,
-          onPressed: _canClose ? _close : null,
-          child: const Text('Done'),
+        ActivationKeyGuarded(
+          guard: _keyGuard,
+          child: FilledButton(
+            key: const ValueKey('bulk-done'),
+            focusNode: _doneFocus,
+            style: _noFade,
+            onPressed: _canClose ? _close : null,
+            child: const Text('Done'),
+          ),
         ),
       ],
     );
