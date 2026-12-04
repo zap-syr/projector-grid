@@ -4,6 +4,8 @@ import 'package:projector_grid/features/workspace/domain/easynt_table.dart';
 
 import '../helpers/easynt_fake_device.dart';
 
+const _iface = '192.168.0.5';
+
 void main() {
   group('formatMac', () {
     test('groups 12 hex characters in pairs, upper case', () {
@@ -17,7 +19,7 @@ void main() {
 
   group('sortEasyntDevices', () {
     List<String> order(List<EasyntDevice> d) => [
-      for (final x in sortEasyntDevices(d)) x.mac,
+      for (final x in sortEasyntDevices(d, _iface)) x.mac,
     ];
 
     test('orders IPs numerically, not as strings', () {
@@ -25,9 +27,9 @@ void main() {
         order([
           easyntFakeDevice(mac: 'A', ip: '192.168.0.10'),
           easyntFakeDevice(mac: 'B', ip: '192.168.0.9'),
-          easyntFakeDevice(mac: 'C', ip: '10.0.4.15'),
+          easyntFakeDevice(mac: 'C', ip: '192.168.0.100'),
         ]),
-        ['C', 'B', 'A'],
+        ['B', 'A', 'C'],
       );
     });
 
@@ -42,13 +44,34 @@ void main() {
       );
     });
 
-    test('puts units without an IP last', () {
+    test('units on the chosen network come first, then the others, then '
+        'unsupported ones', () {
       expect(
         order([
-          easyntFakeDevice(mac: 'A', ip: null),
-          easyntFakeDevice(mac: 'B', ip: '192.168.0.200'),
+          easyntFakeDevice(
+            mac: 'U',
+            ip: '192.168.0.2',
+            protocol: '0003',
+            status: EasyntAccountStatus.unsupported,
+          ),
+          easyntFakeDevice(mac: 'O', ip: '10.0.4.15'),
+          easyntFakeDevice(mac: 'H', ip: '192.168.0.200'),
+          easyntFakeDevice(mac: 'G', ip: '192.168.0.9'),
         ]),
-        ['B', 'A'],
+        ['G', 'H', 'O', 'U'],
+      );
+    });
+
+    test('units with no usable IP sit with the other subnets, last in '
+        'their group', () {
+      expect(
+        order([
+          easyntFakeDevice(mac: 'N', ip: null),
+          easyntFakeDevice(mac: 'Z', ip: '0.0.0.0'),
+          easyntFakeDevice(mac: 'O', ip: '10.0.4.15'),
+          easyntFakeDevice(mac: 'H', ip: '192.168.0.9'),
+        ]),
+        ['H', 'Z', 'O', 'N'],
       );
     });
 
@@ -57,7 +80,7 @@ void main() {
         easyntFakeDevice(mac: 'A', ip: '192.168.0.10'),
         easyntFakeDevice(mac: 'B', ip: '192.168.0.9'),
       ];
-      sortEasyntDevices(input);
+      sortEasyntDevices(input, _iface);
       expect(input.first.mac, 'A');
     });
   });
@@ -83,31 +106,75 @@ void main() {
         isEmpty,
       );
     });
+
+    test('an IP that is no address at all is not shared', () {
+      expect(
+        sharedIps([
+          easyntFakeDevice(mac: 'A', ip: '0.0.0.0', mask: '0.0.0.0'),
+          easyntFakeDevice(mac: 'B', ip: '0.0.0.0', mask: '0.0.0.0'),
+        ]),
+        isEmpty,
+      );
+    });
   });
 
-  group('isOtherSubnet', () {
+  group('subnet', () {
     test('compares under the unit\'s own /24 mask', () {
       final same = easyntFakeDevice(ip: '192.168.0.250');
       final other = easyntFakeDevice(ip: '192.168.1.250');
-      expect(isOtherSubnet(same, '192.168.0.5'), isFalse);
-      expect(isOtherSubnet(other, '192.168.0.5'), isTrue);
+      expect(isOtherSubnet(same, _iface), isFalse);
+      expect(isOtherSubnet(other, _iface), isTrue);
     });
 
     test('a /16 mask makes the third octet irrelevant', () {
       final unit = easyntFakeDevice(ip: '192.168.1.250', mask: '255.255.0.0');
-      expect(isOtherSubnet(unit, '192.168.0.5'), isFalse);
+      expect(isOtherSubnet(unit, _iface), isFalse);
       expect(isOtherSubnet(unit, '192.169.0.5'), isTrue);
     });
 
     test('a unit with no mask is taken as /24', () {
       final unit = easyntFakeDevice(ip: '192.168.1.250', mask: null);
-      expect(isOtherSubnet(unit, '192.168.0.5'), isTrue);
+      expect(isOtherSubnet(unit, _iface), isTrue);
       final near = easyntFakeDevice(ip: '192.168.0.250', mask: null);
-      expect(isOtherSubnet(near, '192.168.0.5'), isFalse);
+      expect(isOtherSubnet(near, _iface), isFalse);
     });
 
-    test('a unit with no IP cannot be placed, so it is not flagged', () {
-      expect(isOtherSubnet(easyntFakeDevice(ip: null), '192.168.0.5'), isFalse);
+    test('no IP, 0.0.0.0 or a 0.0.0.0 mask count as another subnet', () {
+      expect(isOtherSubnet(easyntFakeDevice(ip: null), _iface), isTrue);
+      expect(
+        isOtherSubnet(easyntFakeDevice(ip: '0.0.0.0', mask: '0.0.0.0'), _iface),
+        isTrue,
+      );
+      expect(
+        isOtherSubnet(
+          easyntFakeDevice(ip: '10.1.2.3', mask: '0.0.0.0'),
+          _iface,
+        ),
+        isTrue,
+      );
+    });
+
+    test('only a unit with a usable IP gets the other subnet pill', () {
+      expect(
+        showsOtherSubnetPill(easyntFakeDevice(ip: '10.0.4.15'), _iface),
+        isTrue,
+      );
+      expect(
+        showsOtherSubnetPill(easyntFakeDevice(ip: '192.168.0.9'), _iface),
+        isFalse,
+      );
+      expect(showsOtherSubnetPill(easyntFakeDevice(ip: null), _iface), isFalse);
+      expect(
+        showsOtherSubnetPill(easyntFakeDevice(ip: '0.0.0.0'), _iface),
+        isFalse,
+      );
+      expect(
+        showsOtherSubnetPill(
+          easyntFakeDevice(ip: '10.1.2.3', mask: '0.0.0.0'),
+          _iface,
+        ),
+        isFalse,
+      );
     });
   });
 
@@ -127,18 +194,39 @@ void main() {
         status: EasyntAccountStatus.unsupported,
       ),
       easyntFakeDevice(mac: 'E', ip: '192.168.0.11'),
+      easyntFakeDevice(mac: 'F', ip: '192.168.0.8'),
     ];
 
     test('notSetUpCount counts every not-set-up unit', () {
-      expect(notSetUpCount(devices), 3);
+      expect(notSetUpCount(devices), 4);
     });
 
-    test('selectable skips another subnet and unsupported units', () {
-      expect(selectableMacs(devices, '192.168.0.5'), {'A', 'B', 'E'});
+    test('every unit but an unsupported one can be ticked', () {
+      expect(selectableMacs(devices), {'A', 'B', 'C', 'E', 'F'});
     });
 
-    test('notSetUpSelectable is the enabled not-set-up units only', () {
-      expect(notSetUpSelectableMacs(devices, '192.168.0.5'), {'A', 'E'});
+    test('the not set up chip selects the not-set-up units it counts', () {
+      expect(notSetUpSelectableMacs(devices), {'A', 'C', 'E', 'F'});
+      expect(notSetUpSelectableMacs(devices).length, notSetUpCount(devices));
+    });
+
+    test('addable: ticked, on this subnet, without a shared IP', () {
+      expect(addableMacs(devices, {'A', 'B', 'C', 'E', 'F'}, _iface), {
+        'B',
+        'E',
+      });
+    });
+
+    test('addable never holds a unit that is not ticked', () {
+      expect(addableMacs(devices, {'B'}, _iface), {'B'});
+      expect(addableMacs(devices, <String>{}, _iface), isEmpty);
+    });
+
+    test('selectionTail says how many of the ticked can be added', () {
+      expect(selectionTail(0, 0), '');
+      expect(selectionTail(3, 1), ', 1 can be added');
+      expect(selectionTail(3, 2), ', 2 can be added');
+      expect(selectionTail(3, 0), ', none can be added');
     });
   });
 
@@ -152,13 +240,13 @@ void main() {
     test('otherSubnetNotice is null unless every unit is elsewhere', () {
       final here = easyntFakeDevice(mac: 'A', ip: '192.168.0.9');
       final there = easyntFakeDevice(mac: 'B', ip: '10.0.4.15');
-      expect(otherSubnetNotice([], '192.168.0.5'), isNull);
-      expect(otherSubnetNotice([here, there], '192.168.0.5'), isNull);
+      expect(otherSubnetNotice([], _iface), isNull);
+      expect(otherSubnetNotice([here, there], _iface), isNull);
     });
 
     test('otherSubnetNotice picks the singular for one unit', () {
       final there = easyntFakeDevice(mac: 'B', ip: '10.0.4.15');
-      final notice = otherSubnetNotice([there], '192.168.0.5')!;
+      final notice = otherSubnetNotice([there], _iface)!;
       expect(
         notice.strip,
         'It answered the broadcast but is on another subnet, so it is not '
@@ -172,7 +260,7 @@ void main() {
       final notice = otherSubnetNotice([
         easyntFakeDevice(mac: 'B', ip: '10.0.4.15'),
         easyntFakeDevice(mac: 'C', ip: '10.0.4.16'),
-      ], '192.168.0.5')!;
+      ], _iface)!;
       expect(
         notice.strip,
         'They answered the broadcast but are on another subnet, so they are '

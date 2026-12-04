@@ -55,6 +55,8 @@ Future<void> _open(
   tester.view.physicalSize = window;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
+  // A test that opens the dialog twice starts from a clean tree.
+  await tester.pumpWidget(const SizedBox());
   await tester.pumpWidget(
     ProviderScope(
       overrides: [easyntServiceProvider.overrideWithValue(fake)],
@@ -227,7 +229,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(_checkbox('B8208E0000F2'));
       await tester.pump();
-      expect(_footerText('1 selected'), findsOneWidget);
+      expect(_footerText('1 selected, 1 can be added'), findsOneWidget);
 
       fake.devices = [_units().last];
       await tester.tap(_key('network-setup-scan'));
@@ -286,21 +288,55 @@ void main() {
       await _open(tester, fake);
       await tester.pumpAndSettle();
 
-      expect(find.text('Scan failed'), findsOneWidget);
+      // The header line and the empty state's own title.
+      expect(find.text('Scan failed'), findsNWidgets(2));
       expect(find.textContaining('Interface went away'), findsOneWidget);
+      expect(
+        find.text(
+          'Check that the network is connected, then press Scan again.',
+        ),
+        findsOneWidget,
+      );
       expect(find.byType(SnackBar), findsNothing);
       expect(_scanLabel(tester), 'Scan again');
     });
 
-    testWidgets('no interfaces: says so and cannot scan', (tester) async {
-      final fake = FakeEasyntService();
-      await _open(tester, fake, loader: () async => []);
+    testWidgets('no interfaces: says so, and Scan reads the list again', (
+      tester,
+    ) async {
+      var calls = 0;
+      final fake = FakeEasyntService(devices: [_units().first]);
+      await _open(
+        tester,
+        fake,
+        loader: () async {
+          calls++;
+          return calls == 1 ? [] : [_ethernet];
+        },
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('No active network interfaces found'), findsOneWidget);
+      // The header line and the empty state's own title.
+      expect(find.text('No network to scan'), findsNWidgets(2));
+      expect(
+        find.text(
+          'Connect a network cable or turn on a network adapter, then press '
+          'Scan.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.error_outline), findsWidgets);
       expect(fake.discoverAddresses, isEmpty);
-      final button = tester.widget<FilledButton>(_key('network-setup-scan'));
-      expect(button.onPressed, isNull);
+      expect(_scanLabel(tester), 'Scan');
+
+      await tester.tap(_key('network-setup-scan'));
+      await tester.pumpAndSettle();
+
+      expect(calls, 2);
+      expect(fake.discoverAddresses, ['192.168.0.5']);
+      expect(find.text('No network to scan'), findsNothing);
+      expect(find.text('1 projector answered'), findsOneWidget);
     });
   });
 
@@ -392,36 +428,54 @@ void main() {
       Future<List<Rect>> frame() async => [
         tester.getRect(_key('network-setup-header')),
         tester.getRect(_key('network-setup-card')),
+        tester.getRect(_key('network-setup-card-header')),
         tester.getRect(_footer),
         tester.getRect(_key('network-setup-scan')),
       ];
 
-      final fake = FakeEasyntService(holdOpen: true);
-      await _open(tester, fake);
-      final scanning = await frame();
-      final cardHeader = tester.getSize(_key('network-setup-card-header'));
+      Future<List<Rect>> state(
+        FakeEasyntService fake, {
+        Future<List<NetInterface>> Function()? loader,
+        Future<void> Function()? then,
+      }) async {
+        await _open(tester, fake, loader: loader);
+        await then?.call();
+        await tester.pumpAndSettle();
+        return frame();
+      }
 
-      await fake.finishDiscovery();
-      fake.holdOpen = false;
-      await tester.pumpAndSettle();
-      final empty = await frame();
-      expect(tester.getSize(_key('network-setup-card-header')), cardHeader);
+      final scanning = await (() async {
+        await _open(tester, FakeEasyntService(holdOpen: true));
+        return frame();
+      })();
+      final states = {
+        'results': await state(FakeEasyntService(devices: _units())),
+        'empty': await state(FakeEasyntService()),
+        'stopped': await state(
+          FakeEasyntService(holdOpen: true),
+          then: () async => tester.tap(_key('network-setup-scan')),
+        ),
+        'failed': await state(
+          FakeEasyntService(discoverError: const SocketException('gone')),
+        ),
+        'other subnet': await state(
+          FakeEasyntService(
+            devices: [easyntFakeDevice(mac: 'B8208E0000F5', ip: '10.0.4.15')],
+          ),
+        ),
+        'no network': await state(FakeEasyntService(), loader: () async => []),
+        'list error': await state(
+          FakeEasyntService(),
+          loader: () async => throw const SocketException('unavailable'),
+        ),
+      };
+      // Scanning with rows already in, last: it never settles.
+      await _open(tester, FakeEasyntService(devices: _units(), holdOpen: true));
+      states['scanning with rows'] = await frame();
 
-      fake.devices = _units();
-      await tester.tap(_key('network-setup-scan'));
-      await tester.pumpAndSettle();
-      final results = await frame();
-      expect(tester.getSize(_key('network-setup-card-header')), cardHeader);
-
-      fake.devices = [easyntFakeDevice(mac: 'B8208E0000F5', ip: '10.0.4.15')];
-      await tester.tap(_key('network-setup-scan'));
-      await tester.pumpAndSettle();
-      final strip = await frame();
-      expect(tester.getSize(_key('network-setup-card-header')), cardHeader);
-
-      expect(empty, scanning);
-      expect(results, scanning);
-      expect(strip, scanning);
+      for (final entry in states.entries) {
+        expect(entry.value, scanning, reason: entry.key);
+      }
     });
 
     testWidgets('the Scan button keeps its width in every label', (
@@ -492,7 +546,7 @@ void main() {
       );
     });
 
-    testWidgets('another subnet: dim IP, pill and a disabled checkbox', (
+    testWidgets('another subnet: dim IP and pill, and the row can be ticked', (
       tester,
     ) async {
       final fake = FakeEasyntService(
@@ -505,16 +559,92 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('other subnet'), findsOneWidget);
-      expect(_enabled(tester, _checkbox('B8208E0000F5')), isFalse);
+      expect(_enabled(tester, _checkbox('B8208E0000F5')), isTrue);
       expect(_enabled(tester, _checkbox('B8208E0000F6')), isTrue);
-
-      await _hover(tester, _checkbox('B8208E0000F5'));
-      expect(
-        find.text(
-          'On another subnet; change its IP before adding it to the project',
+      final ip = tester.widget<Text>(
+        find.descendant(
+          of: _row('B8208E0000F5'),
+          matching: find.text('10.0.4.15'),
         ),
-        findsOneWidget,
       );
+      expect(
+        ip.style!.color,
+        AppText.of(tester.element(_row('B8208E0000F5'))).tertiary,
+      );
+
+      // No hover tooltip on a checkbox that works.
+      await _hover(tester, _checkbox('B8208E0000F5'));
+      expect(find.textContaining('another subnet;'), findsNothing);
+      expect(find.textContaining('change its IP'), findsNothing);
+    });
+
+    testWidgets('a shared IP on another subnet says other subnet and keeps '
+        'the amber IP', (tester) async {
+      final fake = FakeEasyntService(
+        devices: [
+          easyntFakeDevice(mac: 'B8208E0000F2', ip: '192.168.0.20'),
+          easyntFakeDevice(mac: 'B8208E0000F3', ip: '10.0.4.20'),
+          easyntFakeDevice(mac: 'B8208E0000F4', ip: '10.0.4.20'),
+        ],
+      );
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+
+      for (final mac in ['B8208E0000F3', 'B8208E0000F4']) {
+        expect(
+          find.descendant(of: _row(mac), matching: find.text('other subnet')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: _row(mac), matching: find.text('shared')),
+          findsNothing,
+        );
+        final ip = tester.widget<Text>(
+          find.descendant(of: _row(mac), matching: find.text('10.0.4.20')),
+        );
+        expect(ip.style!.color, AppStatusColors.dark.warning);
+      }
+    });
+
+    testWidgets('a unit with no usable IP is dim, has no pill and can be '
+        'ticked, but cannot be added', (tester) async {
+      final fake = FakeEasyntService(
+        devices: [
+          easyntFakeDevice(mac: 'B8208E0000F2', ip: null),
+          easyntFakeDevice(mac: 'B8208E0000F3', ip: '0.0.0.0', mask: '0.0.0.0'),
+          easyntFakeDevice(mac: 'B8208E0000F4', ip: '0.0.0.0', mask: '0.0.0.0'),
+          easyntFakeDevice(
+            mac: 'B8208E0000F5',
+            ip: '10.1.2.3',
+            mask: '0.0.0.0',
+          ),
+          easyntFakeDevice(mac: 'B8208E0000F6', ip: '192.168.0.20'),
+        ],
+      );
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+
+      expect(find.text('other subnet'), findsNothing);
+      expect(find.text('shared'), findsNothing);
+      final dash = tester.widget<Text>(
+        find.descendant(of: _row('B8208E0000F2'), matching: find.text('-')),
+      );
+      expect(
+        dash.style!.color,
+        AppText.of(tester.element(_row('B8208E0000F2'))).tertiary,
+      );
+      for (final mac in [
+        'B8208E0000F2',
+        'B8208E0000F3',
+        'B8208E0000F4',
+        'B8208E0000F5',
+      ]) {
+        expect(_enabled(tester, _checkbox(mac)), isTrue, reason: mac);
+      }
+
+      await tester.tap(_key('network-select-all'));
+      await tester.pump();
+      expect(_footerText('5 selected, 1 can be added'), findsOneWidget);
     });
 
     testWidgets('the other subnet pill explains itself on hover', (
@@ -583,13 +713,18 @@ void main() {
   });
 
   group('selection', () {
-    testWidgets('the not set up chip selects exactly the enabled such rows', (
-      tester,
-    ) async {
+    testWidgets('the not set up chip counts and selects the same units, '
+        'another subnet included', (tester) async {
       final fake = FakeEasyntService(
         devices: [
           ..._units(),
           easyntFakeDevice(mac: 'B8208E0000F5', ip: '10.0.4.15'),
+          easyntFakeDevice(
+            mac: 'B8208E0000F7',
+            ip: '192.168.0.60',
+            protocol: '0003',
+            status: EasyntAccountStatus.unsupported,
+          ),
         ],
       );
       await _open(tester, fake);
@@ -603,18 +738,41 @@ void main() {
       expect(_checked(tester, 'B8208E0000F2'), isTrue);
       expect(_checked(tester, 'B8208E0000F3'), isTrue);
       expect(_checked(tester, 'B8208E0000F4'), isFalse);
-      expect(_checked(tester, 'B8208E0000F5'), isFalse);
-      expect(_footerText('2 selected'), findsOneWidget);
-      expect(find.text('Configure (2)'), findsWidgets);
+      expect(_checked(tester, 'B8208E0000F5'), isTrue);
+      expect(_checked(tester, 'B8208E0000F7'), isFalse);
+      expect(_footerText('3 selected, 2 can be added'), findsOneWidget);
+      expect(find.text('Configure (3)'), findsWidgets);
     });
 
-    testWidgets('select all skips disabled rows and clears on a second tap', (
+    testWidgets('the chip is hidden when no unit lacks a login', (
       tester,
     ) async {
       final fake = FakeEasyntService(
         devices: [
+          easyntFakeDevice(
+            mac: 'B8208E0000F2',
+            status: EasyntAccountStatus.setUp,
+          ),
+        ],
+      );
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+      expect(_key('network-not-set-up-chip'), findsNothing);
+      expect(_key('network-configure'), findsOneWidget);
+    });
+
+    testWidgets('select all ticks every unit but an unsupported one, and '
+        'clears on a second tap', (tester) async {
+      final fake = FakeEasyntService(
+        devices: [
           ..._units(),
           easyntFakeDevice(mac: 'B8208E0000F5', ip: '10.0.4.15'),
+          easyntFakeDevice(
+            mac: 'B8208E0000F7',
+            ip: '192.168.0.60',
+            protocol: '0003',
+            status: EasyntAccountStatus.unsupported,
+          ),
         ],
       );
       await _open(tester, fake);
@@ -622,12 +780,78 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('network-select-all')));
       await tester.pump();
-      expect(_footerText('3 selected'), findsOneWidget);
-      expect(_checked(tester, 'B8208E0000F5'), isFalse);
+      expect(_footerText('4 selected, 3 can be added'), findsOneWidget);
+      expect(_checked(tester, 'B8208E0000F5'), isTrue);
+      expect(_checked(tester, 'B8208E0000F7'), isFalse);
 
       await tester.tap(find.byKey(const ValueKey('network-select-all')));
       await tester.pump();
       expect(_footerText('0 selected'), findsOneWidget);
+    });
+
+    testWidgets('the footer says none can be added when the ticked units '
+        'cannot be', (tester) async {
+      final fake = FakeEasyntService(
+        devices: [
+          easyntFakeDevice(mac: 'B8208E0000F2', ip: '192.168.0.8'),
+          easyntFakeDevice(mac: 'B8208E0000F3', ip: '192.168.0.8'),
+          easyntFakeDevice(mac: 'B8208E0000F4', ip: '192.168.0.9'),
+        ],
+      );
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+
+      await tester.tap(_checkbox('B8208E0000F2'));
+      await tester.tap(_checkbox('B8208E0000F3'));
+      await tester.pump();
+      // They share an IP, so neither can go into the project yet.
+      expect(_footerText('2 selected, none can be added'), findsOneWidget);
+
+      await tester.tap(_checkbox('B8208E0000F4'));
+      await tester.pump();
+      expect(_footerText('3 selected, 1 can be added'), findsOneWidget);
+    });
+
+    testWidgets('Configure shows when some row can be ticked, and not when '
+        'only unsupported units answered', (tester) async {
+      await _open(
+        tester,
+        FakeEasyntService(
+          devices: [easyntFakeDevice(mac: 'B8208E0000F5', ip: '10.0.4.15')],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(_key('network-configure'), findsOneWidget);
+      expect(find.text('Configure (0)'), findsWidgets);
+
+      await _open(
+        tester,
+        FakeEasyntService(
+          devices: [
+            easyntFakeDevice(
+              mac: 'B8208E0000F7',
+              ip: '192.168.0.60',
+              protocol: '0003',
+              status: EasyntAccountStatus.unsupported,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(_key('network-configure'), findsNothing);
+    });
+
+    testWidgets('once something is ticked the footer counts it, also when '
+        'every unit is on another subnet', (tester) async {
+      final fake = FakeEasyntService(
+        devices: [easyntFakeDevice(mac: 'B8208E0000F5', ip: '10.0.4.15')],
+      );
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+      await tester.tap(_checkbox('B8208E0000F5'));
+      await tester.pump();
+      expect(_footerText('1 selected, none can be added'), findsOneWidget);
+      expect(find.text('Configure (1)'), findsWidgets);
     });
 
     testWidgets('a click on the row or its checkbox toggles it once', (
@@ -931,7 +1155,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(_checkbox('B8208E0000F3'));
       await tester.pump();
-      expect(_footerText('1 selected'), findsOneWidget);
+      expect(_footerText('1 selected, 1 can be added'), findsOneWidget);
 
       await tester.tap(_key('network-setup-network'));
       await tester.pump(const Duration(milliseconds: 300));
@@ -941,7 +1165,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(fake.discoverAddresses, ['192.168.0.5']);
-      expect(_footerText('1 selected'), findsOneWidget);
+      expect(_footerText('1 selected, 1 can be added'), findsOneWidget);
     });
 
     testWidgets('Configure keeps its width with 100 or more selected', (
@@ -961,9 +1185,220 @@ void main() {
 
       await tester.tap(_key('network-select-all'));
       await tester.pump();
-      expect(_footerText('120 selected'), findsOneWidget);
+      expect(_footerText('120 selected, 120 can be added'), findsOneWidget);
       expect(tester.getRect(_key('network-configure')), before);
       expect(tester.getRect(_key('network-not-set-up-chip')), chipBefore);
     });
   });
+
+  group('look and order', () {
+    testWidgets('rows: this network first, then other subnets, then '
+        'unsupported units', (tester) async {
+      final fake = FakeEasyntService(
+        devices: [
+          easyntFakeDevice(
+            mac: 'B8208E0000F7',
+            ip: '192.168.0.2',
+            protocol: '0003',
+            status: EasyntAccountStatus.unsupported,
+          ),
+          easyntFakeDevice(mac: 'B8208E0000F5', ip: '10.0.4.15'),
+          easyntFakeDevice(mac: 'B8208E0000F2', ip: '192.168.0.200'),
+          easyntFakeDevice(mac: 'B8208E0000F3', ip: '192.168.0.9'),
+          easyntFakeDevice(mac: 'B8208E0000F6', ip: null),
+        ],
+      );
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+
+      final macs = [
+        'B8208E0000F3',
+        'B8208E0000F2',
+        'B8208E0000F5',
+        'B8208E0000F6',
+        'B8208E0000F7',
+      ];
+      final tops = [for (final m in macs) tester.getTopLeft(_row(m)).dy];
+      expect(tops, [...tops]..sort());
+      expect(tops.toSet().length, 5);
+    });
+
+    testWidgets('MAC and serial are quiet, dimmer still on an unsupported '
+        'unit; the IP is not', (tester) async {
+      final fake = FakeEasyntService(
+        devices: [
+          easyntFakeDevice(mac: 'B8208E0000F2', ip: '192.168.0.9'),
+          easyntFakeDevice(
+            mac: 'B8208E0000F7',
+            serial: 'FAKESN0007',
+            ip: '192.168.0.60',
+            protocol: '0003',
+            status: EasyntAccountStatus.unsupported,
+          ),
+        ],
+      );
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+      final t = AppText.of(tester.element(_row('B8208E0000F2')));
+
+      Color? colorIn(String mac, String text) => tester
+          .widget<Text>(
+            find.descendant(of: _row(mac), matching: find.text(text)),
+          )
+          .style!
+          .color;
+      expect(colorIn('B8208E0000F2', 'B8:20:8E:00:00:F2'), t.tertiary);
+      expect(colorIn('B8208E0000F2', 'FAKESN0001'), t.tertiary);
+      expect(colorIn('B8208E0000F2', '192.168.0.9'), t.primary);
+      expect(colorIn('B8208E0000F7', 'FAKESN0007'), t.disabled);
+    });
+
+    testWidgets('the other subnet strip is a neutral band, not a blue one', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService(
+        devices: [easyntFakeDevice(mac: 'B8208E0000F5', ip: '10.0.4.15')],
+      );
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+
+      final strip = _key('network-setup-strip');
+      final context = tester.element(strip);
+      final surfaces = DialogSurfaces.of(context);
+      final decoration =
+          tester.widget<Container>(strip).decoration! as BoxDecoration;
+      expect(decoration.color, surfaces.soft);
+      final icon = tester.widget<Icon>(
+        find.descendant(of: strip, matching: find.byIcon(Icons.info_outline)),
+      );
+      expect(icon.size, 16);
+      expect(icon.color, AppText.of(context).secondary);
+      final text = tester.widget<Text>(
+        find.descendant(of: strip, matching: find.byType(Text)),
+      );
+      expect(text.style!.color, AppText.of(context).primary);
+    });
+
+    testWidgets('the vertical bar is on the viewport, the horizontal bar '
+        'stays on while the table is wider than the card', (tester) async {
+      Future<void> pumpAt(Size window) =>
+          _open(tester, FakeEasyntService(devices: _units()), window: window);
+
+      await pumpAt(const Size(1600, 1000));
+      await tester.pumpAndSettle();
+      var vertical = tester.widget<Scrollbar>(
+        _key('network-setup-scrollbar-vertical'),
+      );
+      var horizontal = tester.widget<Scrollbar>(
+        _key('network-setup-scrollbar-horizontal'),
+      );
+      expect(horizontal.thumbVisibility, isFalse);
+      // The vertical bar wraps the sideways scroll view, not the list.
+      expect(
+        find.descendant(
+          of: _key('network-setup-scrollbar-vertical'),
+          matching: _key('network-setup-table-scroll'),
+        ),
+        findsOneWidget,
+      );
+      // It follows the list, which is one scrollable below the sideways one.
+      final context = tester.element(_key('network-setup-scrollbar-vertical'));
+      expect(
+        vertical.notificationPredicate!(_notification(context, 1)),
+        isTrue,
+      );
+      expect(
+        vertical.notificationPredicate!(_notification(context, 0)),
+        isFalse,
+      );
+
+      await pumpAt(const Size(800, 600));
+      await tester.pumpAndSettle();
+      horizontal = tester.widget<Scrollbar>(
+        _key('network-setup-scrollbar-horizontal'),
+      );
+      expect(horizontal.thumbVisibility, isTrue);
+    });
+
+    testWidgets('a label that starts at the start of its width keeps the '
+        'word beside the icon', (tester) async {
+      final loading = Completer<List<NetInterface>>();
+      final fake = FakeEasyntService(holdOpen: true);
+      await _open(tester, fake, loader: () => loading.future);
+      double labelOffset() {
+        final button = tester.getTopLeft(_key('network-setup-scan')).dx;
+        final label = find.descendant(
+          of: _key('network-setup-scan'),
+          matching: find.byType(Text),
+        );
+        final visible = label.evaluate().firstWhere((e) => !_isHidden(e));
+        return tester.getTopLeft(find.byWidget(visible.widget)).dx - button;
+      }
+
+      final scan = labelOffset();
+      loading.complete([_ethernet]);
+      await tester.pump();
+      final stop = labelOffset();
+      await fake.finishDiscovery();
+      await tester.pumpAndSettle();
+      final again = labelOffset();
+
+      expect(stop, scan);
+      expect(again, scan);
+    });
+
+    testWidgets('the network field shows the address in mono beside the '
+        'name, at the same height', (tester) async {
+      await _open(tester, FakeEasyntService(devices: _units()));
+      await tester.pumpAndSettle();
+
+      final field = _key('network-setup-network');
+      final name = tester.widget<Text>(
+        find.descendant(of: field, matching: find.text('Ethernet')),
+      );
+      final address = tester.widget<Text>(
+        find.descendant(of: field, matching: find.text('192.168.0.5')),
+      );
+      final context = tester.element(field);
+      expect(name.style!.fontSize, AppText.of(context).body.fontSize);
+      expect(address.style!.fontFamily, AppTheme.monoStyle.fontFamily);
+      expect(address.style!.fontSize, AppText.of(context).monoSmall.fontSize);
+      expect(tester.getSize(field).height, dialogFieldHeight);
+    });
+
+    testWidgets('the card header shows the broadcast address in mono', (
+      tester,
+    ) async {
+      await _open(tester, FakeEasyntService(devices: _units()));
+      await tester.pumpAndSettle();
+
+      final header = tester.widget<Text>(
+        find.descendant(
+          of: _key('network-setup-card-header'),
+          matching: find.textContaining('broadcast on'),
+        ),
+      );
+      final spans = <TextSpan>[];
+      header.textSpan!.visitChildren((s) {
+        if (s is TextSpan) spans.add(s);
+        return true;
+      });
+      final ip = spans.firstWhere((s) => s.text == '192.168.0.5');
+      expect(ip.style!.fontFamily, AppTheme.monoStyle.fontFamily);
+    });
+  });
 }
+
+ScrollNotification _notification(BuildContext context, int depth) =>
+    ScrollUpdateNotification(
+      metrics: FixedScrollMetrics(
+        minScrollExtent: 0,
+        maxScrollExtent: 100,
+        pixels: 0,
+        viewportDimension: 100,
+        axisDirection: AxisDirection.down,
+        devicePixelRatio: 1,
+      ),
+      context: context,
+      depth: depth,
+    );
