@@ -93,6 +93,12 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
                             ? const _SkeletonRows()
                             : ListView.builder(
                                 controller: _vertical,
+                                // The sideways bar sits below the last row.
+                                padding: EdgeInsets.only(
+                                  bottom: width > constraints.maxWidth
+                                      ? kNetworkScrollbarTrack
+                                      : 0,
+                                ),
                                 itemExtent: kNetworkRowHeight,
                                 itemCount: devices.length,
                                 itemBuilder: (context, i) {

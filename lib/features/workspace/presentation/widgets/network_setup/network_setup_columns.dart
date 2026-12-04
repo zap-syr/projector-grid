@@ -6,6 +6,11 @@ const double kNetworkRowHeight = 48;
 /// Height of the column header row.
 const double kNetworkHeaderHeight = 34;
 
+/// Room under the list for the sideways scroll bar, which stays on while the
+/// table is wider than the card: the thumb gets its own strip instead of
+/// covering the last row.
+const double kNetworkScrollbarTrack = 12;
+
 const double _checkWidth = 48;
 // 255.255.255.255 in mono plus the widest pill (`other subnet`).
 const double _ipWidth = 256;
