@@ -195,7 +195,12 @@ class FieldHelp extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final painter = TextPainter(
-          text: TextSpan(text: text, style: style),
+          // The ambient style first, as the Text below gets it: measuring
+          // with the role alone would use the fallback font.
+          text: TextSpan(
+            text: text,
+            style: DefaultTextStyle.of(context).style.merge(style),
+          ),
           maxLines: lines,
           textDirection: Directionality.of(context),
           textScaler: MediaQuery.textScalerOf(context),

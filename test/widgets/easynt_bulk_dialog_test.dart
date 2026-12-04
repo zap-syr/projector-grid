@@ -546,6 +546,23 @@ void main() {
       expect(tester.getRect(_key('configure-login')), login);
     });
 
+    for (final window in [const Size(1600, 1000), const Size(800, 600)]) {
+      testWidgets('PJ{n} with three units is not cut and has no tooltip at '
+          '${window.width.toInt()} x ${window.height.toInt()}', (tester) async {
+        await _open(tester, [_new(1), _new(2), _new(3)], window: window);
+        await _type(tester, 'bulk-pattern', 'PJ{n}');
+        final help = find.byType(FieldHelp).first;
+        expect(
+          tester
+              .widget<CustomTooltip>(
+                find.descendant(of: help, matching: find.byType(CustomTooltip)),
+              )
+              .enabled,
+          isFalse,
+        );
+      });
+    }
+
     testWidgets('a one-line FieldHelp has a tooltip only when its text is '
         'cut', (tester) async {
       Future<bool> tipEnabled(String text) async {
