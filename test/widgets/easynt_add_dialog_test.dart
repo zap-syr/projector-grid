@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -886,6 +887,68 @@ void main() {
       await _openAdd(tester, [1]);
       expect(_key('add-edit-${_mac(1)}'), findsOneWidget);
     });
+
+    /// The words of the open popover.
+    List<String> popoverTexts() => [
+      for (final e
+          in find
+              .descendant(of: _key('add-own'), matching: find.byType(Text))
+              .evaluate())
+        (e.widget as Text).data ?? '',
+    ];
+
+    testWidgets('QA-078 the popover of a row with a login set just now says '
+        'what it goes back to', (tester) async {
+      final h = await _openNetwork(tester, devices: twoNew());
+      await configureOne(tester, h, 1);
+      await _openAdd(tester, [1, 2]);
+
+      await tester.tap(_key('add-edit-${_mac(1)}'));
+      await tester.pumpAndSettle();
+      final texts = popoverTexts();
+      expect(texts, contains('Use login set just now'));
+      expect(
+        texts,
+        contains('For SCREEN1 only, replaces the login set just now'),
+      );
+      expect(texts.where((t) => t.contains('login above')), isEmpty);
+      // Neither line is cut.
+      for (final line in [
+        'Use login set just now',
+        'For SCREEN1 only, replaces the login set just now',
+      ]) {
+        expect(
+          tester
+              .renderObject<RenderParagraph>(find.text(line))
+              .didExceedMaxLines,
+          isFalse,
+          reason: line,
+        );
+      }
+
+      await tester.enterText(_key('add-own-login'), 'own1');
+      await _press(tester, _key('add-own-use'));
+      await tester.pumpAndSettle();
+      expect(_cellText(1, 'Own login'), findsOneWidget);
+      await tester.tap(_key('add-edit-${_mac(1)}'));
+      await tester.pumpAndSettle();
+      await _press(tester, _key('add-own-revert'));
+      await tester.pumpAndSettle();
+      // The row goes back to the login set just now, as the button said.
+      expect(_cellText(1, 'Login set just now'), findsOneWidget);
+    });
+
+    testWidgets('QA-078 a card row keeps Use login above', (tester) async {
+      final h = await _openNetwork(tester, devices: twoNew());
+      await configureOne(tester, h, 1);
+      await _openAdd(tester, [1, 2]);
+      await tester.tap(_key('add-edit-${_mac(2)}'));
+      await tester.pumpAndSettle();
+      final texts = popoverTexts();
+      expect(texts, contains('Use login above'));
+      expect(texts, contains('For SCREEN2 only, in place of the login above'));
+      expect(texts.where((t) => t.contains('just now')), isEmpty);
+    });
   });
 
   group('own login', () {
@@ -1003,6 +1066,183 @@ void main() {
       expect(_cellText(1, 'Login above'), findsOneWidget);
       expect(_cellText(1, 'Own login'), findsNothing);
     });
+
+    bool focusInside(Finder f) {
+      final focus = FocusManager.instance.primaryFocus?.context;
+      if (focus == null) return false;
+      final inside = f.evaluate().toList();
+      var found = false;
+      focus.visitAncestorElements((e) {
+        if (inside.contains(e)) {
+          found = true;
+          return false;
+        }
+        return true;
+      });
+      return found;
+    }
+
+    testWidgets('QA-079 Tab and Shift+Tab stay in the open popover', (
+      tester,
+    ) async {
+      await _openNetwork(
+        tester,
+        devices: [for (var i = 1; i <= 8; i++) _unit(i)],
+      );
+      await _openAdd(tester, [for (var i = 1; i <= 8; i++) i]);
+      await openEditor(tester, 6);
+      expect(focusInside(_key('add-own')), isTrue);
+
+      final seen = <FocusNode?>{};
+      for (var n = 0; n < 14; n++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(focusInside(_key('add-own')), isTrue, reason: 'Tab $n');
+        seen.add(FocusManager.instance.primaryFocus);
+      }
+      // Login, Password, its eye, Use login above, Cancel, Use: it cycles.
+      expect(seen.length, greaterThanOrEqualTo(6));
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      for (var n = 0; n < 14; n++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(focusInside(_key('add-own')), isTrue, reason: 'Shift+Tab $n');
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    });
+
+    testWidgets('QA-079 the pencils, the card and the footer are out of '
+        'reach while the popover is open', (tester) async {
+      await _openNetwork(
+        tester,
+        devices: [for (var i = 1; i <= 8; i++) _unit(i)],
+      );
+      await _openAdd(tester, [for (var i = 1; i <= 8; i++) i]);
+      await openEditor(tester, 1);
+      await tester.enterText(_key('add-own-login'), 'typed1');
+      await tester.pump();
+
+      // A pencil still in view, the card's field and the footer's Cancel.
+      await tester.tap(_key('add-edit-${_mac(6)}'), warnIfMissed: false);
+      await tester.pump();
+      await tester.tap(_key('projector-login'), warnIfMissed: false);
+      await tester.pump();
+      await tester.tap(_key('add-cancel'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+
+      expect(_dlg, findsOneWidget);
+      expect(
+        find.text('For SCREEN1 only, in place of the login above'),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<TextField>(_key('add-own-login')).controller!.text,
+        'typed1',
+      );
+      expect(focusInside(_key('add-own')), isTrue);
+      // None of them is in the focus order.
+      for (final key in [
+        'add-edit-${_mac(6)}',
+        'projector-login',
+        'projector-password',
+        'add-cancel',
+        'add-primary',
+      ]) {
+        final element = _key(key).evaluate().single;
+        var excluded = false;
+        element.visitAncestorElements((a) {
+          final w = a.widget;
+          if (w is ExcludeFocus && w.excluding) excluded = true;
+          return !excluded;
+        });
+        expect(excluded, isTrue, reason: key);
+      }
+    });
+
+    testWidgets('QA-079 Escape closes the popover and the pencil it came from '
+        'has the focus', (tester) async {
+      await _openNetwork(tester, devices: [_unit(1), _unit(2)]);
+      await _openAdd(tester, [1, 2]);
+      await openEditor(tester, 2);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_key('add-own'), findsNothing);
+      expect(_dlg, findsOneWidget);
+      expect(
+        tester
+            .widget<IconButton>(_key('add-edit-${_mac(2)}'))
+            .focusNode!
+            .hasFocus,
+        isTrue,
+      );
+      // And everything behind is in reach again.
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(_key('add-own'), findsOneWidget);
+    });
+
+    testWidgets('QA-080 Enter held from the popover does not open it again', (
+      tester,
+    ) async {
+      await _openNetwork(tester, devices: [_unit(1), _unit(2)]);
+      await _openAdd(tester, [1, 2]);
+      await openEditor(tester, 2);
+      await tester.enterText(_key('add-own-login'), 'own2');
+      await tester.pump();
+      // Enter goes down in the field: Use. The key stays down and repeats on
+      // the pencil that gets the focus back.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.pump();
+      expect(_key('add-own'), findsNothing);
+      var reopened = 0;
+      for (var n = 0; n < 20; n++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+        await tester.pump(const Duration(milliseconds: 33));
+        await tester.pump();
+        if (_key('add-own').evaluate().isNotEmpty) reopened++;
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(reopened, 0);
+
+      // A new press opens it.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(_key('add-own'), findsOneWidget);
+    });
+
+    for (final theme in [AppTheme.lightTheme, AppTheme.darkTheme]) {
+      testWidgets('UI-R-97 the popover shadow comes from the theme, '
+          '${theme.brightness.name}', (tester) async {
+        await _openNetwork(tester, devices: [_unit(1)], theme: theme);
+        await _openAdd(tester, [1]);
+        await openEditor(tester, 1);
+
+        final context = tester.element(_key('add-own'));
+        final menus = Theme.of(context).menuTheme.style!;
+        final popover = tester.widget<Material>(_key('add-own'));
+        // The same elevation and shadow colour the app's menus take.
+        expect(popover.elevation, menus.elevation!.resolve({}));
+        expect(popover.shadowColor, menus.shadowColor!.resolve({}));
+        expect(popover.shadowColor, Theme.of(context).colorScheme.shadow);
+        // No fixed black of a set alpha.
+        expect(
+          find.descendant(
+            of: _key('add-own'),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is DecoratedBox &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration as BoxDecoration).boxShadow != null,
+            ),
+          ),
+          findsNothing,
+        );
+      });
+    }
 
     testWidgets('the pencil says what it does', (tester) async {
       await _openNetwork(tester, devices: _board());

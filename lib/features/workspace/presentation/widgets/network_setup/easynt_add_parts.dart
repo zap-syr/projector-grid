@@ -210,6 +210,7 @@ class AddTable extends StatelessWidget {
     required this.compact,
     required this.editing,
     required this.pencilFocus,
+    required this.guard,
     required this.onEdit,
   });
 
@@ -222,6 +223,10 @@ class AddTable extends StatelessWidget {
   /// The upper case MAC whose popover is open.
   final String? editing;
   final FocusNode Function(String mac) pencilFocus;
+
+  /// Keeps an Enter or Space held from the popover from pressing the pencil
+  /// that gets the focus back.
+  final ActivationKeyGuard guard;
   final ValueChanged<AddRowData> onEdit;
 
   /// The pencils are there before the checks start only.
@@ -349,27 +354,30 @@ class AddTable extends StatelessWidget {
     final own = r.choice?.source == AddLoginSource.own;
     return CustomTooltip(
       message: own ? 'Change its own login' : 'Use its own login',
-      child: IconButton(
-        key: ValueKey('add-edit-${r.device.mac}'),
-        focusNode: pencilFocus(addMacKey(r.device.mac)),
-        onPressed: () => onEdit(r),
-        icon: const Icon(Icons.edit_outlined, size: 18),
-        iconSize: 18,
-        visualDensity: VisualDensity.compact,
-        style:
-            IconButton.styleFrom(
-              minimumSize: const Size(30, 30),
-              maximumSize: const Size(30, 30),
-              padding: EdgeInsets.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              backgroundColor: open
-                  ? DialogSurfaces.of(context).soft
-                  : Colors.transparent,
-              foregroundColor: open ? cs.primary : cs.onSurfaceVariant,
-            ).copyWith(
-              // A colour that fades in is a flash.
-              animationDuration: Duration.zero,
-            ),
+      child: ActivationKeyGuarded(
+        guard: guard,
+        child: IconButton(
+          key: ValueKey('add-edit-${r.device.mac}'),
+          focusNode: pencilFocus(addMacKey(r.device.mac)),
+          onPressed: () => onEdit(r),
+          icon: const Icon(Icons.edit_outlined, size: 18),
+          iconSize: 18,
+          visualDensity: VisualDensity.compact,
+          style:
+              IconButton.styleFrom(
+                minimumSize: const Size(30, 30),
+                maximumSize: const Size(30, 30),
+                padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                backgroundColor: open
+                    ? DialogSurfaces.of(context).soft
+                    : Colors.transparent,
+                foregroundColor: open ? cs.primary : cs.onSurfaceVariant,
+              ).copyWith(
+                // A colour that fades in is a flash.
+                animationDuration: Duration.zero,
+              ),
+        ),
       ),
     );
   }
@@ -453,6 +461,8 @@ class AddOwnLoginPopover extends StatelessWidget {
     required this.password,
     required this.loginFocus,
     required this.passwordFocus,
+    required this.revertsToSetJustNow,
+    required this.guard,
     required this.onUse,
     required this.onCancel,
     required this.onRevert,
@@ -463,101 +473,126 @@ class AddOwnLoginPopover extends StatelessWidget {
   final TextEditingController password;
   final FocusNode loginFocus;
   final FocusNode passwordFocus;
+
+  /// The row's login without its own is the one set just now, not the card's:
+  /// the words say which one the revert button goes back to.
+  final bool revertsToSetJustNow;
+
+  /// Keeps an Enter held from the pencil from using the login unseen.
+  final ActivationKeyGuard guard;
   final VoidCallback onUse;
   final VoidCallback onCancel;
   final VoidCallback onRevert;
+
+  /// As the app's menus (`menuStyle` in `app_theme.dart`): a raised layer
+  /// whose shadow the theme gives, not a fixed black.
+  static const double _elevation = 8;
+
+  /// The two text buttons take 8 px at each side instead of 12, so
+  /// `Use login set just now`, `Cancel` and `Use` fit the 344 px of the board
+  /// in one row.
+  static final ButtonStyle _tightText = TextButton.styleFrom(
+    padding: const EdgeInsets.symmetric(horizontal: 8),
+  );
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = AppText.of(context);
-    return DecoratedBox(
+    return Material(
       key: const ValueKey('add-own'),
-      decoration: BoxDecoration(
-        color: DialogSurfaces.of(context).editor,
+      color: DialogSurfaces.of(context).editor,
+      elevation: _elevation,
+      shadowColor: cs.shadow,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cs.outlineVariant),
-        boxShadow: [
-          BoxShadow(
-            color: cs.shadow.withValues(alpha: 0.5),
-            blurRadius: 28,
-            offset: const Offset(0, 10),
-          ),
-        ],
+        side: BorderSide(color: cs.outlineVariant),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Own login', style: t.cardTitle),
-            Text(
-              'For $unitName only, in place of the login above',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: t.description,
-            ),
-            const SizedBox(height: 14),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: LabeledField(
-                    label: 'Login',
-                    child: ConfigureTextField(
-                      fieldKey: const ValueKey('add-own-login'),
-                      controller: login,
-                      focusNode: loginFocus,
-                      autofocus: true,
-                      onChanged: () {},
-                      onSubmitted: onUse,
+      child: ActivationKeyGuarded(
+        guard: guard,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Own login', style: t.cardTitle),
+              Text(
+                revertsToSetJustNow
+                    ? 'For $unitName only, replaces the login set just now'
+                    : 'For $unitName only, in place of the login above',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.description,
+              ),
+              const SizedBox(height: 14),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: LabeledField(
+                      label: 'Login',
+                      child: ConfigureTextField(
+                        fieldKey: const ValueKey('add-own-login'),
+                        controller: login,
+                        focusNode: loginFocus,
+                        autofocus: true,
+                        onChanged: () {},
+                        onSubmitted: onUse,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: LabeledField(
-                    label: 'Password',
-                    child: ConfigureTextField(
-                      fieldKey: const ValueKey('add-own-password'),
-                      controller: password,
-                      focusNode: passwordFocus,
-                      secret: true,
-                      revealable: true,
-                      onChanged: () {},
-                      onSubmitted: onUse,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: LabeledField(
+                      label: 'Password',
+                      child: ConfigureTextField(
+                        fieldKey: const ValueKey('add-own-password'),
+                        controller: password,
+                        focusNode: passwordFocus,
+                        secret: true,
+                        revealable: true,
+                        onChanged: () {},
+                        onSubmitted: onUse,
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            const FieldHelp('Enter uses it, Esc closes'),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                TextButton(
-                  key: const ValueKey('add-own-revert'),
-                  onPressed: onRevert,
-                  child: const Text('Use login above'),
-                ),
-                const Spacer(),
-                TextButton(
-                  key: const ValueKey('add-own-cancel'),
-                  onPressed: onCancel,
-                  child: const Text('Cancel'),
-                ),
-                const SizedBox(width: 4),
-                FilledButton(
-                  key: const ValueKey('add-own-use'),
-                  style: const ButtonStyle(animationDuration: Duration.zero),
-                  onPressed: onUse,
-                  child: const Text('Use'),
-                ),
-              ],
-            ),
-          ],
+                ],
+              ),
+              const SizedBox(height: 6),
+              const FieldHelp('Enter uses it, Esc closes'),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  TextButton(
+                    key: const ValueKey('add-own-revert'),
+                    style: _tightText,
+                    onPressed: onRevert,
+                    child: Text(
+                      revertsToSetJustNow
+                          ? 'Use login set just now'
+                          : 'Use login above',
+                    ),
+                  ),
+                  const Spacer(),
+                  TextButton(
+                    key: const ValueKey('add-own-cancel'),
+                    style: _tightText,
+                    onPressed: onCancel,
+                    child: const Text('Cancel'),
+                  ),
+                  const SizedBox(width: 4),
+                  FilledButton(
+                    key: const ValueKey('add-own-use'),
+                    style: const ButtonStyle(animationDuration: Duration.zero),
+                    onPressed: onUse,
+                    child: const Text('Use'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

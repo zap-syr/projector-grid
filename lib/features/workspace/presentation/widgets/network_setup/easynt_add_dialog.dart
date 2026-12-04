@@ -216,6 +216,9 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
     final own = _own[key];
     _ownLogin.text = own?.login ?? '';
     _ownPassword.text = own?.password ?? '';
+    // The Enter that pressed the pencil may still be down when the popover's
+    // login takes the focus: its repeats must not use the login unseen.
+    _keyGuard.record();
     setState(() => _editing = key);
     // The card's login field already has the focus, so the popover's own
     // autofocus would not take it.
@@ -227,6 +230,9 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
   void _closeEditor() {
     final key = _editing;
     if (key == null) return;
+    // The Enter or Space that used or cancelled it may still be down: the
+    // pencil that gets the focus must not take its repeats and open it again.
+    _keyGuard.record();
     setState(() => _editing = null);
     // The popover's fields are gone: the pencil that opened it gets the focus.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -452,50 +458,67 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
               },
               child: Stack(
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      DialogTitleBar(
-                        icon: Icons.videocam_outlined,
-                        title: addDialogTitle(widget.devices.length),
-                        subtitle: 'Selected in Projector Network Setup',
-                        plainSubtitle: true,
-                        onClose: _close,
-                        closeEnabled: !checking,
-                      ),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              outcome
-                                  ? AddSummaryCard(summary: _summary!)
-                                  : AddLoginCard(
-                                      login: _login,
-                                      password: _password,
-                                      guard: _keyGuard,
-                                      lastUsed: _lastUsedShown,
-                                      busy: checking,
-                                      onSubmitted: _addFromCard,
-                                    ),
-                              const SizedBox(height: 14),
-                              Expanded(
-                                child: AddTable(
-                                  rows: _rows,
-                                  outcome: outcome,
-                                  compact: compact,
-                                  editing: _editing,
-                                  pencilFocus: _pencilFocus,
-                                  onEdit: _openEditor,
-                                ),
-                              ),
-                            ],
+                  // The popover holds the focus and the clicks while it is
+                  // open: Tab cycles inside it, and nothing behind it (a
+                  // pencil under it, the card, the footer) can be reached or
+                  // pressed, so a typed login is never dropped by a click or
+                  // key aimed at something it covers.
+                  ExcludeFocus(
+                    excluding: _editing != null,
+                    child: IgnorePointer(
+                      ignoring: _editing != null,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          DialogTitleBar(
+                            icon: Icons.videocam_outlined,
+                            title: addDialogTitle(widget.devices.length),
+                            subtitle: 'Selected in Projector Network Setup',
+                            plainSubtitle: true,
+                            onClose: _close,
+                            closeEnabled: !checking,
                           ),
-                        ),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                24,
+                                20,
+                                24,
+                                16,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  outcome
+                                      ? AddSummaryCard(summary: _summary!)
+                                      : AddLoginCard(
+                                          login: _login,
+                                          password: _password,
+                                          guard: _keyGuard,
+                                          lastUsed: _lastUsedShown,
+                                          busy: checking,
+                                          onSubmitted: _addFromCard,
+                                        ),
+                                  const SizedBox(height: 14),
+                                  Expanded(
+                                    child: AddTable(
+                                      rows: _rows,
+                                      outcome: outcome,
+                                      compact: compact,
+                                      editing: _editing,
+                                      pencilFocus: _pencilFocus,
+                                      guard: _keyGuard,
+                                      onEdit: _openEditor,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          _footer(cs),
+                        ],
                       ),
-                      _footer(cs),
-                    ],
+                    ),
                   ),
                   if (_editing != null)
                     Positioned(
@@ -506,10 +529,14 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
                         unitName: widget.devices
                             .firstWhere((d) => addMacKey(d.mac) == _editing)
                             .name,
+                        revertsToSetJustNow: widget.setJustNow.containsKey(
+                          _editing,
+                        ),
                         login: _ownLogin,
                         password: _ownPassword,
                         loginFocus: _ownLoginFocus,
                         passwordFocus: _ownPasswordFocus,
+                        guard: _keyGuard,
                         onUse: _useOwn,
                         onCancel: _closeEditor,
                         onRevert: _revertOwn,
