@@ -85,6 +85,9 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
   final _pencils = <String, FocusNode>{};
   final _primaryFocus = FocusNode();
 
+  /// The table's list, so its scrollbar can show a thumb.
+  final _tableScroll = ScrollController();
+
   /// Keeps a key held from Add to project from pressing the Done that takes
   /// its place.
   final _keyGuard = ActivationKeyGuard();
@@ -155,6 +158,7 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
     _ownLoginFocus.dispose();
     _ownPasswordFocus.dispose();
     _primaryFocus.dispose();
+    _tableScroll.dispose();
     for (final node in _pencils.values) {
       node.dispose();
     }
@@ -503,8 +507,10 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
                                   Expanded(
                                     child: AddTable(
                                       rows: _rows,
+                                      results: checking || outcome,
                                       outcome: outcome,
                                       compact: compact,
+                                      scroll: _tableScroll,
                                       editing: _editing,
                                       pencilFocus: _pencilFocus,
                                       guard: _keyGuard,

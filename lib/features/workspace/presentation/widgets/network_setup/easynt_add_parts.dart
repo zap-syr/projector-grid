@@ -206,8 +206,10 @@ class AddTable extends StatelessWidget {
   const AddTable({
     super.key,
     required this.rows,
+    required this.results,
     required this.outcome,
     required this.compact,
+    required this.scroll,
     required this.editing,
     required this.pencilFocus,
     required this.guard,
@@ -216,9 +218,16 @@ class AddTable extends StatelessWidget {
 
   final List<AddRowData> rows;
 
-  /// Past the add: the third column is Result and there are no pencils.
+  /// The checks have started (while them and in the outcome): the third column
+  /// is Result, not Login.
+  final bool results;
+
+  /// Past the add: there are no pencils.
   final bool outcome;
   final bool compact;
+
+  /// The list's controller, which the scrollbar needs for its thumb.
+  final ScrollController scroll;
 
   /// The upper case MAC whose popover is open.
   final String? editing;
@@ -243,10 +252,24 @@ class AddTable extends StatelessWidget {
         children: [
           _header(context, cols),
           Expanded(
-            child: ListView.builder(
-              itemExtent: _rowHeight,
-              itemCount: rows.length,
-              itemBuilder: (context, i) => _row(context, rows[i], cols),
+            // The only scrollbar of the list, always on while the rows
+            // scroll: the rows below the fold are the ones that explain the
+            // counts (`6 of 8 can be added`), and half a line of text is the
+            // only other sign of them. The automatic bar, which shows on
+            // hover or scroll only, is off.
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context)
+                  .copyWith(scrollbars: false),
+              child: Scrollbar(
+                controller: scroll,
+                thumbVisibility: true,
+                child: ListView.builder(
+                  controller: scroll,
+                  itemExtent: _rowHeight,
+                  itemCount: rows.length,
+                  itemBuilder: (context, i) => _row(context, rows[i], cols),
+                ),
+              ),
             ),
           ),
         ],
@@ -301,7 +324,7 @@ class AddTable extends StatelessWidget {
           cols,
           projector: const Text('Projector'),
           mac: const Text('MAC'),
-          third: Text(outcome ? 'Result' : 'Login'),
+          third: Text(results ? 'Result' : 'Login'),
           action: const SizedBox.shrink(),
         ),
       ),

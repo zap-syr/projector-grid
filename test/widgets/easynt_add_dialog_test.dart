@@ -1272,6 +1272,149 @@ void main() {
     });
   });
 
+  group('table', () {
+    Finder header(String text) =>
+        find.descendant(of: _key('add-table'), matching: find.text(text));
+
+    testWidgets('QA-082 the third column reads Login before the add and '
+        'Result from the moment the checks start, to the outcome', (
+      tester,
+    ) async {
+      final protocol = FakeProtocolService()
+        ..holdProbes[_ip(1)] = Completer<void>()
+        ..probeResults[_ip(1)] = _answer(1, 'online')
+        ..probeResults[_ip(2)] = _answer(2, 'online');
+      await _openNetwork(
+        tester,
+        devices: [_unit(1), _unit(2)],
+        protocol: protocol,
+      );
+      await _openAdd(tester, [1, 2]);
+      expect(header('Login'), findsOneWidget);
+      expect(header('Result'), findsNothing);
+
+      await _startAdd(tester);
+      await tester.pump();
+      // One answered, one is held: the cells already show results.
+      expect(_cellText(2, 'Online'), findsOneWidget);
+      expect(header('Result'), findsOneWidget);
+      expect(header('Login'), findsNothing);
+
+      protocol.holdProbes[_ip(1)]!.complete();
+      await tester.pumpAndSettle();
+      expect(_primaryIsDone(tester), isTrue);
+      expect(header('Result'), findsOneWidget);
+      expect(header('Login'), findsNothing);
+    });
+
+    testWidgets('the header does not move when it changes', (tester) async {
+      final protocol = FakeProtocolService()
+        ..holdProbes[_ip(1)] = Completer<void>()
+        ..probeResults[_ip(1)] = _answer(1, 'online');
+      await _openNetwork(tester, devices: [_unit(1)], protocol: protocol);
+      await _openAdd(tester, [1]);
+      final before = tester.getTopLeft(header('Login'));
+      await _startAdd(tester);
+      expect(tester.getTopLeft(header('Result')), before);
+      protocol.holdProbes[_ip(1)]!.complete();
+      await tester.pumpAndSettle();
+    });
+
+    /// What the table's scrollbar paints: its thumb, or nothing.
+    Finder thumb() => find.descendant(
+      of: find.descendant(
+        of: _key('add-table'),
+        matching: find.byType(Scrollbar),
+      ),
+      matching: find.byType(CustomPaint),
+    );
+
+    bool thumbPainted(WidgetTester tester) {
+      final scrollbar = find.descendant(
+        of: _key('add-table'),
+        matching: find.byType(Scrollbar),
+      );
+      final render = tester.renderObject<RenderCustomPaint>(
+        find
+            .descendant(of: scrollbar, matching: find.byType(CustomPaint))
+            .first,
+      );
+      final painter = render.foregroundPainter! as ScrollbarPainter;
+      final canvas = TestRecordingCanvas();
+      painter.paint(canvas, render.size);
+      // The thumb is a rect or a rounded rect.
+      return canvas.invocations.any(
+        (i) =>
+            i.invocation.memberName == #drawRect ||
+            i.invocation.memberName == #drawRRect,
+      );
+    }
+
+    for (final window in [const Size(1600, 1000), const Size(800, 600)]) {
+      final w = '${window.width.toInt()} x ${window.height.toInt()}';
+      testWidgets('UI-R-92 the table shows a thumb while its rows scroll, '
+          '$w', (tester) async {
+        await _openNetwork(
+          tester,
+          devices: [for (var i = 1; i <= 20; i++) _unit(i)],
+          window: window,
+        );
+        await _openAdd(tester, [for (var i = 1; i <= 20; i++) i]);
+        final bar = tester.widget<Scrollbar>(
+          find.descendant(
+            of: _key('add-table'),
+            matching: find.byType(Scrollbar),
+          ),
+        );
+        expect(bar.thumbVisibility, isTrue);
+        expect(bar.controller, isNotNull);
+        // Nobody has scrolled or hovered, and the thumb is there.
+        expect(thumbPainted(tester), isTrue);
+        expect(thumb(), findsWidgets);
+      });
+    }
+
+    testWidgets('UI-R-92 the thumb shows at 800 x 600 for the rows below the '
+        'fold of the board', (tester) async {
+      await _openNetwork(
+        tester,
+        devices: _board(),
+        window: const Size(800, 600),
+        inProject: [8],
+      );
+      await _openAdd(tester, [1, 2, 3, 4, 5, 6, 7, 8]);
+      final list = tester.widget<ListView>(
+        find.descendant(of: _key('add-table'), matching: find.byType(ListView)),
+      );
+      // Eight rows of 44 px do not fit the card at this size.
+      expect(list.controller!.position.maxScrollExtent, greaterThan(0));
+      expect(thumbPainted(tester), isTrue);
+    });
+
+    testWidgets('UI-R-92 no thumb when the rows fit', (tester) async {
+      await _openNetwork(tester, devices: [_unit(1), _unit(2)]);
+      await _openAdd(tester, [1, 2]);
+      expect(thumbPainted(tester), isFalse);
+    });
+
+    testWidgets('UI-R-92 the scrollbar is the only one on the table', (
+      tester,
+    ) async {
+      await _openNetwork(
+        tester,
+        devices: [for (var i = 1; i <= 20; i++) _unit(i)],
+      );
+      await _openAdd(tester, [for (var i = 1; i <= 20; i++) i]);
+      expect(
+        find.descendant(
+          of: _key('add-table'),
+          matching: find.byType(Scrollbar),
+        ),
+        findsOneWidget,
+      );
+    });
+  });
+
   group('checking', () {
     Future<_H> openTwenty(WidgetTester tester) async {
       final protocol = FakeProtocolService();
