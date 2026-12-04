@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -49,6 +50,22 @@ class EasyntConfigureDialog extends ConsumerStatefulWidget {
   /// The address of the interface the unit was found on; the SET goes out
   /// through it, to the unit's MAC.
   final String interfaceAddress;
+
+  /// Opens the dialog. A click outside does not close it: it holds typed
+  /// credentials and writes to a projector, and the second click of a double
+  /// click on the pencil lands on its barrier.
+  static Future<EasyntConfigureResult?> show(
+    BuildContext context, {
+    required EasyntDevice device,
+    required String interfaceAddress,
+  }) => showDialog<EasyntConfigureResult>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => EasyntConfigureDialog(
+      device: device,
+      interfaceAddress: interfaceAddress,
+    ),
+  );
 
   @override
   ConsumerState<EasyntConfigureDialog> createState() =>
@@ -104,6 +121,17 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   var _phase = _Phase.idle;
   _Notice? _notice;
 
+  /// A SET went out and its outcome does not say it was refused (no answer,
+  /// or an unknown code): the unit may have changed, so closing asks the list
+  /// to scan again.
+  var _maybeApplied = false;
+
+  /// True for the double-click interval after a press and after its outcome:
+  /// a refusal can arrive within milliseconds, and a second click of the same
+  /// double click must not send again.
+  var _pressLocked = false;
+  Timer? _pressLock;
+
   /// What Close returns once [_phase] is [_Phase.done].
   EasyntConfigureResult? _doneResult;
 
@@ -125,6 +153,7 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
 
   @override
   void dispose() {
+    _pressLock?.cancel();
     _roundSub?.cancel();
     final round = _round;
     if (round != null && !round.isCompleted) round.complete(null);
@@ -142,8 +171,15 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   EasyntConfigureResult? get _closeResult => switch (_phase) {
     _Phase.verifying => const EasyntConfigureResult.rescan(),
     _Phase.done => _doneResult,
-    _Phase.idle || _Phase.sending => null,
+    _Phase.idle => _maybeApplied ? const EasyntConfigureResult.rescan() : null,
+    _Phase.sending => null,
   };
+
+  void _lockPress() {
+    _pressLocked = true;
+    _pressLock?.cancel();
+    _pressLock = Timer(kDoubleTapTimeout, () => _pressLocked = false);
+  }
 
   void _close() {
     // The packet cannot be recalled and its answer is a few seconds away.
@@ -154,12 +190,13 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   Future<void> _configure() async {
     // The phase flips before the first await, so a second press while the
     // button has not repainted yet finds the SET already out.
-    if (_phase != _Phase.idle) return;
+    if (_phase != _Phase.idle || _pressLocked) return;
     final check = _check;
     if (!check.canConfigure) {
       setState(() => _attempted = true);
       return;
     }
+    _lockPress();
     setState(() {
       _phase = _Phase.sending;
       _notice = null;
@@ -175,17 +212,20 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
             newAccount: check.newAccount,
             newName: check.newName,
           );
-    } on SocketException catch (e) {
+    } catch (e, stack) {
       _thrown(check, e);
-      return;
-    } on UnsupportedError catch (e) {
-      _thrown(check, e);
-      return;
-    } on ArgumentError catch (e) {
-      _thrown(check, e);
+      // A SET is known to end in these three; anything else is a bug the
+      // dialog survives (it is usable again) but the app's error handler must
+      // still record.
+      if (e is! SocketException &&
+          e is! UnsupportedError &&
+          e is! ArgumentError) {
+        Error.throwWithStackTrace(e, stack);
+      }
       return;
     }
     if (!mounted) return;
+    _lockPress();
 
     if (attempt.status == EasyntSetStatus.applied) {
       _log(LogSeverity.success, check, 'applied');
@@ -204,14 +244,23 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
       check,
       text,
     );
+    // Nobody can set the unit from this dialog any more once it has an
+    // account: only Close is left, and it asks for a new scan.
+    final nowSetUp = attempt.status == EasyntSetStatus.accountNowSetUp;
     setState(() {
-      _phase = _Phase.idle;
+      if (attempt.status == EasyntSetStatus.noAck ||
+          attempt.status == EasyntSetStatus.unknownCode) {
+        _maybeApplied = true;
+      }
+      _phase = nowSetUp ? _Phase.done : _Phase.idle;
+      if (nowSetUp) _doneResult = const EasyntConfigureResult.rescan();
       _notice = _Notice(text, _Tone.error);
     });
   }
 
   void _thrown(EasyntConfigureCheck check, Object error) {
     if (!mounted) return;
+    _lockPress();
     final text = easyntThrownMessage(error);
     _log(LogSeverity.error, check, text);
     setState(() {
@@ -322,29 +371,41 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
           key: const ValueKey('easynt-configure-dialog'),
           width: math.min(560, constraints.maxWidth),
           height: math.min(650, constraints.maxHeight),
-          // Escape and a click on the barrier go through here; the title bar
-          // cross and Cancel call [_close] directly.
-          child: PopScope(
-            canPop: _phase == _Phase.idle,
-            onPopInvokedWithResult: (didPop, _) {
-              if (!didPop) _close();
+          // The barrier does not dismiss this dialog, and a route without a
+          // dismissible barrier drops Escape too, so Escape is taken here.
+          child: Actions(
+            actions: {
+              DismissIntent: CallbackAction<DismissIntent>(
+                onInvoke: (_) {
+                  _close();
+                  return null;
+                },
+              ),
             },
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DialogTitleBar(
-                  icon: _setUp ? Icons.tune : Icons.key_outlined,
-                  title: 'Configure projector',
-                  onClose: _close,
-                ),
-                Expanded(
-                  child: DialogScrollBody(
-                    padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-                    child: _body(context, check),
+            // Any other pop goes through here; the title bar cross, Cancel
+            // and Escape call [_close] directly.
+            child: PopScope(
+              canPop: _phase == _Phase.idle && !_maybeApplied,
+              onPopInvokedWithResult: (didPop, _) {
+                if (!didPop) _close();
+              },
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DialogTitleBar(
+                    icon: _setUp ? Icons.tune : Icons.key_outlined,
+                    title: 'Configure projector',
+                    onClose: _close,
                   ),
-                ),
-                _footer(context, check),
-              ],
+                  Expanded(
+                    child: DialogScrollBody(
+                      padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                      child: _body(context, check),
+                    ),
+                  ),
+                  _footer(context, check),
+                ],
+              ),
             ),
           ),
         ),
@@ -556,36 +617,40 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
       minHeight: _messageHeight + 22,
       message: _message(context),
       actions: [
-        if (done)
-          FilledButton(
-            key: const ValueKey('configure-close'),
-            style: _noFade,
-            onPressed: _close,
-            child: const Text('Close'),
-          )
-        else ...[
+        // Cancel may go; nothing else moves, so Close is the primary
+        // button's own rect.
+        if (!done)
           TextButton(
             key: const ValueKey('configure-cancel'),
             onPressed: _phase == _Phase.sending ? null : _close,
             child: const Text('Cancel'),
           ),
-          StableSize(
-            // `Configuring` is the longest label: the button keeps its width.
-            widest: FilledButton(
-              style: _noFade,
-              onPressed: null,
-              child: const Text('Configuring'),
-            ),
-            child: FilledButton(
-              key: const ValueKey('configure-submit'),
-              style: _noFade,
-              onPressed: _phase == _Phase.idle && check.canConfigure
-                  ? _configure
-                  : null,
-              child: Text(_phase == _Phase.idle ? 'Configure' : 'Configuring'),
-            ),
+        StableSize(
+          // `Configuring` is the longest of Configure, Configuring and
+          // Close: the button keeps its width.
+          widest: FilledButton(
+            style: _noFade,
+            onPressed: null,
+            child: const Text('Configuring'),
           ),
-        ],
+          child: done
+              ? FilledButton(
+                  key: const ValueKey('configure-close'),
+                  style: _noFade,
+                  onPressed: _close,
+                  child: const Text('Close'),
+                )
+              : FilledButton(
+                  key: const ValueKey('configure-submit'),
+                  style: _noFade,
+                  onPressed: _phase == _Phase.idle && check.canConfigure
+                      ? _configure
+                      : null,
+                  child: Text(
+                    _phase == _Phase.idle ? 'Configure' : 'Configuring',
+                  ),
+                ),
+        ),
       ],
     );
   }

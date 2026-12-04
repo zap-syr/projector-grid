@@ -50,6 +50,11 @@ String? validateEasyntName(String name, {required String currentName}) {
 String? validateEasyntLogin(String login) {
   if (!_printableAscii.hasMatch(login)) return 'Use printable ASCII only';
   if (login.contains(':')) return 'A colon is not allowed';
+  // An edge space is invisible in a field and would lock the unit behind a
+  // login nobody can read back.
+  if (login.startsWith(' ') || login.endsWith(' ')) {
+    return 'No spaces at the start or end of the login';
+  }
   if (login.length > kEasyntLoginMaxLength) {
     return 'Up to $kEasyntLoginMaxLength characters';
   }
@@ -175,7 +180,7 @@ String easyntSetOutcomeMessage(
 }) => switch (attempt.status) {
   EasyntSetStatus.rejected =>
     setUp && accountSent
-        ? 'Account change not supported by this projector'
+        ? 'Account change not supported by this projector.'
         : setUp
         ? 'The projector refused the change. Check the current login.'
         : 'The projector refused the change.',
@@ -186,6 +191,8 @@ String easyntSetOutcomeMessage(
         'scan again to check.',
   EasyntSetStatus.notFound =>
     'The projector did not answer, so nothing was sent.',
+  EasyntSetStatus.accountNowSetUp =>
+    'This projector already has an account now. Close and scan again.',
   EasyntSetStatus.applied => 'Applied',
 };
 

@@ -117,12 +117,10 @@ Future<_Popped> _open(
           body: Builder(
             builder: (context) => TextButton(
               onPressed: () async {
-                popped.result = await showDialog<EasyntConfigureResult>(
-                  context: context,
-                  builder: (_) => EasyntConfigureDialog(
-                    device: device,
-                    interfaceAddress: _iface,
-                  ),
+                popped.result = await EasyntConfigureDialog.show(
+                  context,
+                  device: device,
+                  interfaceAddress: _iface,
                 );
                 popped.done = true;
               },
@@ -160,7 +158,10 @@ Future<void> _fillCurrentAccount(WidgetTester tester) async {
   await _type(tester, 'configure-current-password', _currentPassword);
 }
 
+/// Presses Configure once. The wait first lets the double-click guard of an
+/// earlier press run out, so a deliberate retry is a retry.
 Future<void> _press(WidgetTester tester) async {
+  await tester.pump(const Duration(milliseconds: 400));
   await tester.tap(_submit);
   await tester.pumpAndSettle();
 }
@@ -551,7 +552,7 @@ void main() {
       );
       expect(
         _footerMessage(tester),
-        'Account change not supported by this projector',
+        'Account change not supported by this projector.',
       );
     });
 
@@ -880,6 +881,7 @@ void main() {
 
         // Checking the projector.
         fake.setResult = _attempt(EasyntSetStatus.applied);
+        await tester.pump(const Duration(milliseconds: 400));
         await tester.tap(_submit);
         await tester.pump();
         await tester.pump();
@@ -890,6 +892,232 @@ void main() {
         expect(tester.getTopLeft(_key('configure-name')), idleName);
 
         await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('the primary button has one rect while idle, sending and '
+        'done', (tester) async {
+      final fake = _ScriptedService(devices: [], gate: Completer<void>());
+      await _open(tester, fake, _notSetUp());
+      await _fillNewAccount(tester);
+      final idle = tester.getRect(_submit);
+
+      await tester.tap(_submit);
+      await tester.pump();
+      expect(_submitLabel(tester), 'Configuring');
+      expect(tester.getRect(_submit), idle);
+
+      fake.gate!.complete();
+      await tester.pumpAndSettle();
+      // No reply to the check: only Close is left, in the primary's place.
+      expect(_key('configure-close'), findsOneWidget);
+      expect(_submit, findsNothing);
+      expect(tester.getRect(_key('configure-close')), idle);
+    });
+  });
+
+  group('a SET that throws something else', () {
+    testWidgets('the dialog is closable again, says why, logs once and the '
+        'error still reaches the app', (tester) async {
+      final fake = _ScriptedService(error: StateError('socket closed'));
+      final popped = await _open(tester, fake, _notSetUp());
+      await _fillNewAccount(tester);
+      // The error is rethrown after the state change, for the app's global
+      // error handler: here a guarded zone plays that handler.
+      Object? uncaught;
+      await runZonedGuarded(() => tester.tap(_submit), (e, _) => uncaught = e);
+      await tester.pumpAndSettle();
+      expect(uncaught, isA<StateError>());
+      expect(_submitLabel(tester), 'Configure');
+      expect(_footerMessage(tester), startsWith('Could not send: '));
+      expect(_footerMessage(tester), contains('socket closed'));
+      expect(
+        tester.widget<TextButton>(_key('configure-cancel')).onPressed,
+        isNotNull,
+      );
+      expect(_container(tester).read(eventLogProvider), hasLength(1));
+      final logged = _container(tester).read(eventLogProvider).single;
+      expect(logged.severity, LogSeverity.error);
+      expect(logged.message, isNot(contains(_login)));
+      expect(logged.message, isNot(contains(_password)));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(popped.done, isTrue);
+    });
+
+    testWidgets('a unit that reports no IP: a message instead of a stuck '
+        'dialog', (tester) async {
+      final fake = _ScriptedService(
+        error: ArgumentError('the projector reports no IP address'),
+      );
+      await _open(tester, fake, _notSetUp());
+      await _fillNewAccount(tester);
+      await _press(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(
+        _footerMessage(tester),
+        'Could not send: the projector reports no IP address',
+      );
+      expect(_canSubmit(tester), isTrue);
+    });
+  });
+
+  group('a double press', () {
+    testWidgets('a double click after an instant refusal sends one SET', (
+      tester,
+    ) async {
+      final fake = _ScriptedService(
+        setResult: _attempt(EasyntSetStatus.rejected, code: '3'),
+      );
+      await _open(tester, fake, _setUp());
+      await _fillCurrentAccount(tester);
+      await _fillNewAccount(tester);
+
+      // Two clicks 120 ms apart; the unit's refusal is over before the
+      // second one lands.
+      final at = tester.getCenter(_submit);
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.tapAt(at);
+      await tester.pumpAndSettle();
+
+      expect(fake.setCalls, hasLength(1));
+      expect(
+        _footerMessage(tester),
+        'Account change not supported by this projector.',
+      );
+    });
+
+    testWidgets('Enter right after a refusal sends nothing more', (
+      tester,
+    ) async {
+      final fake = _ScriptedService(
+        setResult: _attempt(EasyntSetStatus.rejected, code: '3'),
+      );
+      await _open(tester, fake, _notSetUp());
+      await _fillNewAccount(tester);
+      await tester.tap(_submit);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(_key('configure-password'));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(fake.setCalls, hasLength(1));
+    });
+
+    testWidgets('a deliberate retry after the guard is a second SET', (
+      tester,
+    ) async {
+      final fake = _ScriptedService(
+        setResult: _attempt(EasyntSetStatus.rejected, code: '3'),
+      );
+      await _open(tester, fake, _notSetUp());
+      await _fillNewAccount(tester);
+      await tester.tap(_submit);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(_submit);
+      await tester.pumpAndSettle();
+
+      expect(fake.setCalls, hasLength(2));
+    });
+  });
+
+  group('a unit that has an account by the time Configure is pressed', () {
+    testWidgets('says so, leaves only Close and closing asks for a rescan', (
+      tester,
+    ) async {
+      final fake = _ScriptedService(
+        setResult: _attempt(EasyntSetStatus.accountNowSetUp),
+      );
+      final popped = await _open(tester, fake, _notSetUp());
+      await _fillNewAccount(tester);
+      await _press(tester);
+
+      const text =
+          'This projector already has an account now. Close and scan again.';
+      expect(_footerMessage(tester), text);
+      final message = tester.widget<Text>(
+        find.descendant(
+          of: _key('configure-message'),
+          matching: find.byType(Text),
+        ),
+      );
+      expect(
+        message.style!.color,
+        Theme.of(tester.element(_dialog)).colorScheme.error,
+      );
+      expect(_submit, findsNothing);
+      expect(_key('configure-cancel'), findsNothing);
+      expect(
+        tester.widget<TextField>(_key('configure-login')).readOnly,
+        isTrue,
+      );
+      expect(_container(tester).read(eventLogProvider), hasLength(1));
+
+      await tester.tap(_key('configure-close'));
+      await tester.pumpAndSettle();
+      expect(popped.result?.rescan, isTrue);
+    });
+  });
+
+  group('closing after a SET that may have gone in', () {
+    Future<_Popped> failed(
+      WidgetTester tester,
+      EasyntSetAttempt attempt,
+    ) async {
+      final popped = await _open(
+        tester,
+        _ScriptedService(setResult: attempt),
+        _notSetUp(),
+      );
+      await _fillNewAccount(tester);
+      await _press(tester);
+      return popped;
+    }
+
+    testWidgets('Cancel after no answer asks for a rescan', (tester) async {
+      final popped = await failed(tester, _attempt(EasyntSetStatus.noAck));
+      await tester.tap(_key('configure-cancel'));
+      await tester.pumpAndSettle();
+      expect(popped.done, isTrue);
+      expect(popped.result?.rescan, isTrue);
+    });
+
+    testWidgets('the cross after an unknown code asks for a rescan', (
+      tester,
+    ) async {
+      final popped = await failed(
+        tester,
+        _attempt(EasyntSetStatus.unknownCode, code: '7'),
+      );
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(popped.result?.rescan, isTrue);
+    });
+
+    testWidgets('Escape after no answer asks for a rescan', (tester) async {
+      final popped = await failed(tester, _attempt(EasyntSetStatus.noAck));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(popped.done, isTrue);
+      expect(popped.result?.rescan, isTrue);
+    });
+
+    testWidgets('a refusal or a unit not found asks for nothing', (
+      tester,
+    ) async {
+      for (final status in [
+        EasyntSetStatus.rejected,
+        EasyntSetStatus.notFound,
+      ]) {
+        final popped = await failed(tester, _attempt(status));
+        await tester.tap(_key('configure-cancel'));
+        await tester.pumpAndSettle();
+        expect(popped.done, isTrue);
+        expect(popped.result, isNull, reason: '$status');
       }
     });
   });

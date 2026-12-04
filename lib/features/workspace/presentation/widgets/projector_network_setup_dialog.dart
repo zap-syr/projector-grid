@@ -238,10 +238,10 @@ class _ProjectorNetworkSetupDialogState
   Future<void> _configure(EasyntDevice device) async {
     final address = _scannedAddress;
     if (address == null) return;
-    final result = await showDialog<EasyntConfigureResult>(
-      context: context,
-      builder: (_) =>
-          EasyntConfigureDialog(device: device, interfaceAddress: address),
+    final result = await EasyntConfigureDialog.show(
+      context,
+      device: device,
+      interfaceAddress: address,
     );
     if (!mounted || result == null) return;
     final fresh = result.device;

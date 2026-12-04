@@ -42,6 +42,11 @@ enum EasyntSetStatus {
 
   /// The unit did not answer the fresh probe; no SET was sent.
   notFound,
+
+  /// The fresh probe shows an account on a unit the caller believed had none
+  /// (set up meanwhile, or by an earlier SET that went unanswered), and no
+  /// account to authenticate with was given; no SET was sent.
+  accountNowSetUp,
 }
 
 /// The result of one [EasyntService.set].
@@ -69,7 +74,9 @@ EasyntSetStatus easyntSetStatusForCode(String code) => switch (code) {
 ///
 /// Replies are broadcast, so another PC's SET answer can reach the socket
 /// during the probe: an answer counts only after [markSetSent], that is after
-/// our own SET went out. Separate from the socket so that order is testable.
+/// our own SET went out, and only from the address the unit's own discovery
+/// reply came from (it answers both from its own IP). Separate from the
+/// socket so that order is testable.
 class EasyntSetSession {
   EasyntSetSession(this.mac);
 
@@ -79,17 +86,20 @@ class EasyntSetSession {
   final Completer<EasyntDevice> found = Completer<EasyntDevice>();
   final Completer<EasyntSetResult> ack = Completer<EasyntSetResult>();
   bool _setSent = false;
+  String? _unitAddress;
 
   /// Call right after the SET packet was written to the socket.
   void markSetSent() => _setSent = true;
 
-  void onDatagram(Uint8List data) {
+  /// [data] arrived from [from].
+  void onDatagram(Uint8List data, InternetAddress from) {
     if (!found.isCompleted) {
       final device = EasyntDevice.fromBytes(data);
       if (device != null && device.mac.toUpperCase() == mac.toUpperCase()) {
+        _unitAddress = from.address;
         found.complete(device);
       }
-    } else if (_setSent && !ack.isCompleted) {
+    } else if (_setSent && !ack.isCompleted && from.address == _unitAddress) {
       final result = EasyntSetResult.parse(data);
       if (result != null) ack.complete(result);
     }
@@ -218,7 +228,7 @@ class EasyntService {
       sub = socket.listen((event) {
         if (event != RawSocketEvent.read) return;
         for (final dg in _drain(socket)) {
-          session.onDatagram(Uint8List.fromList(dg.data));
+          session.onDatagram(Uint8List.fromList(dg.data), dg.address);
         }
       });
 
@@ -228,6 +238,16 @@ class EasyntService {
           .timeout(findWait, onTimeout: () => null);
       if (device == null) {
         return const EasyntSetAttempt(status: EasyntSetStatus.notFound);
+      }
+
+      // The caller's account fields were built for a unit with no account;
+      // without the current one, the set-up unit would only be refused.
+      if (currentAccount == null &&
+          device.accountStatus == EasyntAccountStatus.setUp) {
+        return EasyntSetAttempt(
+          status: EasyntSetStatus.accountNowSetUp,
+          device: device,
+        );
       }
 
       final packet = buildSetPacket(

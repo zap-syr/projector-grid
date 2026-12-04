@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1767,6 +1768,31 @@ void main() {
       expect(_key('easynt-configure-dialog'), findsNothing);
       // One scan at the start, four checking rounds, one rescan.
       expect(fake.discoverAddresses, hasLength(6));
+    });
+
+    testWidgets('a double click on the pencil leaves the dialog open', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService(devices: _units());
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+
+      // The second click lands on the new dialog's barrier, which must not
+      // dismiss a dialog that holds typed credentials.
+      final at = tester.getCenter(_key('network-edit-B8208E0000F2'));
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tapAt(at);
+      await tester.pumpAndSettle();
+      expect(_key('easynt-configure-dialog'), findsOneWidget);
+
+      // A click on the barrier does nothing, Escape still closes.
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
+      expect(_key('easynt-configure-dialog'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_key('easynt-configure-dialog'), findsNothing);
     });
 
     testWidgets('cancelling changes nothing in the list', (tester) async {

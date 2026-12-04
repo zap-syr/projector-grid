@@ -109,6 +109,20 @@ void main() {
       expect(validateEasyntLogin('a\tb'), 'Use printable ASCII only');
     });
 
+    test('a space at the start or the end is refused, one inside is fine', () {
+      const message = 'No spaces at the start or end of the login';
+      expect(validateEasyntLogin(' admin'), message);
+      expect(validateEasyntLogin('admin '), message);
+      expect(validateEasyntLogin(' '), message);
+      expect(validateEasyntLogin('ad min'), isNull);
+    });
+
+    test('the current login follows the same space rule', () {
+      final c = _check(setUp: true, name: 'X', currentLogin: 'admin ');
+      expect(c.currentLoginError, 'No spaces at the start or end of the login');
+      expect(c.canConfigure, isFalse);
+    });
+
     test('empty has no format problem (required is checked elsewhere)', () {
       expect(validateEasyntLogin(''), isNull);
     });
@@ -265,7 +279,14 @@ void main() {
     test('rejected after an account change on a set-up unit', () {
       expect(
         msg(EasyntSetStatus.rejected, setUp: true, accountSent: true),
-        'Account change not supported by this projector',
+        'Account change not supported by this projector.',
+      );
+    });
+
+    test('the unit now has an account', () {
+      expect(
+        msg(EasyntSetStatus.accountNowSetUp),
+        'This projector already has an account now. Close and scan again.',
       );
     });
 
