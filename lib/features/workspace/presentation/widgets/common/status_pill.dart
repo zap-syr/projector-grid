@@ -13,11 +13,15 @@ class StatusPill extends StatelessWidget {
     required this.color,
     this.icon,
     this.dot = false,
+    this.busy = false,
   });
 
   final String label;
   final Color color;
   final IconData? icon;
+
+  /// A small spinner in the icon's place: something is going on.
+  final bool busy;
 
   /// A coloured dot before the label instead of an icon.
   final bool dot;
@@ -35,7 +39,13 @@ class StatusPill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[
+          if (busy) ...[
+            SizedBox.square(
+              dimension: 12,
+              child: CircularProgressIndicator(strokeWidth: 2, color: color),
+            ),
+            const SizedBox(width: 6),
+          ] else if (icon != null) ...[
             Icon(icon, size: 14, color: color),
             const SizedBox(width: 4),
           ] else if (dot) ...[

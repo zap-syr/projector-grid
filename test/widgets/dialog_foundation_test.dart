@@ -58,6 +58,26 @@ void main() {
       expect(find.byIcon(Icons.close), findsOneWidget);
     });
 
+    testWidgets('the close button is live by default and drawn disabled when '
+        'closing is blocked', (tester) async {
+      Finder cross() => find.widgetWithIcon(IconButton, Icons.close);
+      await tester.pumpWidget(
+        _app(const DialogTitleBar(icon: Icons.layers, title: 'Groups')),
+      );
+      expect(tester.widget<IconButton>(cross()).onPressed, isNotNull);
+
+      await tester.pumpWidget(
+        _app(
+          const DialogTitleBar(
+            icon: Icons.layers,
+            title: 'Groups',
+            closeEnabled: false,
+          ),
+        ),
+      );
+      expect(tester.widget<IconButton>(cross()).onPressed, isNull);
+    });
+
     testWidgets('with a projector: model + IP, group pill, live status', (
       tester,
     ) async {

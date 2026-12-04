@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -19,6 +18,11 @@ import '../custom_tooltip.dart';
 import '../dialog_title_bar.dart';
 import 'account_pill.dart';
 import 'configure_text_field.dart';
+import 'current_login_card.dart';
+import 'field_visits.dart';
+import 'network_settings_row.dart';
+import 'new_account_fields.dart';
+import 'press_lock.dart';
 import 'stable_size.dart';
 
 /// What Configure projector hands back when it closes after a SET went out.
@@ -114,29 +118,15 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   final _currentLogin = TextEditingController();
   final _currentPassword = TextEditingController();
 
-  /// The focus of each field, by the name [_touched] and the messages use.
-  final _focus = <String, FocusNode>{
-    'name': FocusNode(),
-    'login': FocusNode(),
-    'password': FocusNode(),
-    'currentLogin': FocusNode(),
-    'currentPassword': FocusNode(),
-  };
+  /// The fields' focus and which of them were visited, by the names the
+  /// messages use.
+  late final FieldVisits _visits;
 
-  /// The fields the user edited or left: an empty-field message shows only
-  /// for those, or for all of them after a Configure attempt that could not
-  /// go out. A format message (a colon, too long) shows as soon as there is
-  /// text.
-  final _touched = <String>{};
-  var _attempted = false;
+  Map<String, FocusNode> get _focus => _visits.focus;
 
   /// The field that had focus when the SET went out; it is disabled for the
   /// wait, so focus goes back to it when the dialog is usable again.
   FocusNode? _focusBeforeSend;
-
-  /// Set first thing in dispose: disposing a focused node reports a loss of
-  /// focus, which is no visit and must not touch state.
-  var _disposing = false;
 
   var _phase = _Phase.idle;
   _Notice? _notice;
@@ -146,38 +136,30 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   /// to scan again.
   var _maybeApplied = false;
 
-  /// True for the double-click interval after a press and after its outcome:
-  /// a refusal can arrive within milliseconds, and a second click of the same
-  /// double click must not send again.
-  var _pressLocked = false;
-  Timer? _pressLock;
+  /// Locked for the double-click interval after a press and after its
+  /// outcome: a refusal can arrive within milliseconds, and a second click of
+  /// the same double click must not send again.
+  final _pressLock = PressLock();
 
-  /// True for the double-click interval after the dialog opened: the second
+  /// Locked for the double-click interval after the dialog opened: the second
   /// click of a double click on the pencil lands on this dialog's barrier,
   /// and must not close a dialog that is meant to hold typed credentials.
-  var _justOpened = true;
-  Timer? _openLock;
+  final _openLock = PressLock(locked: true);
 
   @override
   void initState() {
     super.initState();
-    _openLock = Timer(kDoubleTapTimeout, () => _justOpened = false);
-    for (final entry in _focus.entries) {
-      entry.value.addListener(() {
-        // Moving on to another field counts as visiting this one. Focus
-        // going to a button, the title bar or the barrier does not: those
-        // close or leave the dialog, and a message flashing during the close
-        // fade is noise. A field disabled by the SET loses focus too, which
-        // is not a visit either.
-        final next = FocusManager.instance.primaryFocus;
-        if (!entry.value.hasFocus &&
-            !_disposing &&
-            _phase == _Phase.idle &&
-            _focus.values.contains(next)) {
-          if (_touched.add(entry.key)) setState(() {});
-        }
-      });
-    }
+    _visits = FieldVisits(
+      fields: const [
+        'name',
+        'login',
+        'password',
+        'currentLogin',
+        'currentPassword',
+      ],
+      isActive: () => _phase == _Phase.idle,
+      onChanged: () => setState(() {}),
+    );
   }
 
   /// What Close returns once [_phase] is [_Phase.done].
@@ -201,15 +183,12 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
 
   @override
   void dispose() {
-    _disposing = true;
-    _openLock?.cancel();
-    _pressLock?.cancel();
+    _visits.dispose();
+    _openLock.dispose();
+    _pressLock.dispose();
     _roundSub?.cancel();
     final round = _round;
     if (round != null && !round.isCompleted) round.complete(null);
-    for (final node in _focus.values) {
-      node.dispose();
-    }
     _name.dispose();
     _login.dispose();
     _password.dispose();
@@ -218,7 +197,7 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
     super.dispose();
   }
 
-  void _edited(String field) => setState(() => _touched.add(field));
+  void _edited(String field) => setState(() => _visits.edited(field));
 
   /// What Close hands back right now.
   EasyntConfigureResult? get _closeResult => switch (_phase) {
@@ -228,15 +207,9 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
     _Phase.sending => null,
   };
 
-  void _lockPress() {
-    _pressLocked = true;
-    _pressLock?.cancel();
-    _pressLock = Timer(kDoubleTapTimeout, () => _pressLocked = false);
-  }
-
   /// Escape or a click on the barrier.
   void _onPopRequest() {
-    if (_justOpened) return;
+    if (_openLock.locked) return;
     _close();
   }
 
@@ -249,17 +222,17 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   Future<void> _configure() async {
     // The phase flips before the first await, so a second press while the
     // button has not repainted yet finds the SET already out.
-    if (_phase != _Phase.idle || _pressLocked) return;
+    if (_phase != _Phase.idle || _pressLock.locked) return;
     final check = _check;
     if (!check.canConfigure) {
-      setState(() => _attempted = true);
+      setState(() => _visits.attempted = true);
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _scrollToFirstMessage(),
       );
       return;
     }
-    _lockPress();
-    _focusBeforeSend = _focus.values.where((n) => n.hasFocus).firstOrNull;
+    _pressLock.lock();
+    _focusBeforeSend = _visits.focused;
     setState(() {
       _phase = _Phase.sending;
       _notice = const _Notice(
@@ -292,7 +265,7 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
       return;
     }
     if (!mounted) return;
-    _lockPress();
+    _pressLock.lock();
 
     if (attempt.status == EasyntSetStatus.applied) {
       _log(LogSeverity.success, check, 'applied');
@@ -356,45 +329,15 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
       ('password', check.passwordError, _password),
     ];
     for (final (field, error, controller) in fields) {
-      if (!_messageShows(field, error, controller)) continue;
-      final context = _focus[field]!.context;
-      if (context != null && !_fieldAndMessageInView(context)) {
-        // A little below the top edge, so the message under the field shows
-        // too.
-        Scrollable.ensureVisible(context, alignment: 0.25);
-      }
+      if (!_visits.messageShows(field, error, controller)) continue;
+      _visits.scrollIntoView(field);
       return;
     }
   }
 
-  /// The help line under a field or a row of fields.
-  static const _messageReserve = 28.0;
-
-  /// Scrolling a field that is fully in view, with its message line, would
-  /// only hide what the user was looking at (the identity card).
-  bool _fieldAndMessageInView(BuildContext field) {
-    final box = field.findRenderObject()! as RenderBox;
-    final viewport =
-        Scrollable.of(field).context.findRenderObject()! as RenderBox;
-    final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
-    return top >= 0 &&
-        top + box.size.height + _messageReserve <= viewport.size.height;
-  }
-
-  /// Whether [field]'s [error] is on screen: a format message as soon as
-  /// there is text, an empty-field message only for a visited field or after
-  /// an attempt.
-  bool _messageShows(
-    String field,
-    String? error,
-    TextEditingController controller,
-  ) =>
-      error != null &&
-      (controller.text.isNotEmpty || _attempted || _touched.contains(field));
-
   void _thrown(EasyntConfigureCheck check, Object error) {
     if (!mounted) return;
-    _lockPress();
+    _pressLock.lock();
     final text = easyntThrownMessage(error);
     _log(LogSeverity.error, check, text);
     setState(() {
@@ -456,21 +399,14 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
       setState(() {
         _phase = _Phase.done;
         _doneResult = EasyntConfigureResult.updated(fresh);
-        _notice = _Notice(
-          'The projector answered OK but still reports $still.',
-          _Tone.error,
-        );
+        _notice = _Notice(easyntMismatchMessage(still), _Tone.error);
       });
       return;
     }
     setState(() {
       _phase = _Phase.done;
       _doneResult = const EasyntConfigureResult.rescan();
-      _notice = const _Notice(
-        'Applied, but the projector has not answered a scan yet. '
-        'Scan again in a few seconds.',
-        _Tone.warning,
-      );
+      _notice = const _Notice(kEasyntNotSeenMessage, _Tone.warning);
     });
   }
 
@@ -545,9 +481,7 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   bool get _enabled => _phase == _Phase.idle;
 
   Widget _body(BuildContext context, EasyntConfigureCheck check) {
-    final nameError = _messageShows('name', check.nameError, _name)
-        ? check.nameError
-        : null;
+    final nameError = _visits.shown('name', check.nameError, _name);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -555,7 +489,29 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
         // A set-up unit is authenticated first: its login right under the
         // unit, so the dialog opens at the top with the field that has focus
         // in view, and Tab goes on from there to the changes.
-        if (_setUp) ...[const SizedBox(height: 16), _currentLoginCard(check)],
+        if (_setUp) ...[
+          const SizedBox(height: 16),
+          CurrentLoginCard(
+            subtitle: 'The login this projector uses now',
+            login: _currentLogin,
+            password: _currentPassword,
+            loginFocus: _focus['currentLogin']!,
+            passwordFocus: _focus['currentPassword']!,
+            loginError: _visits.shown(
+              'currentLogin',
+              check.currentLoginError,
+              _currentLogin,
+            ),
+            passwordError: _visits.shown(
+              'currentPassword',
+              check.currentPasswordError,
+              _currentPassword,
+            ),
+            enabled: _enabled,
+            onEdited: _edited,
+            onSubmitted: _configure,
+          ),
+        ],
         if (!_setUp) ...[const SizedBox(height: 16), const _NoAccountHint()],
         const SizedBox(height: 16),
         LabeledField(
@@ -577,179 +533,33 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
           ),
         ),
         const SizedBox(height: 16),
-        _newAccount(check),
+        NewAccountFields(
+          login: _login,
+          password: _password,
+          loginFocus: _focus['login']!,
+          passwordFocus: _focus['password']!,
+          loginError: _visits.shown('login', check.loginError, _login),
+          passwordError: _visits.shown(
+            'password',
+            check.passwordError,
+            _password,
+          ),
+          help: _setUp
+              ? 'Leave both empty to keep the current login.'
+              : 'The projector will require this login for NTCONTROL '
+                    'afterwards.',
+          enabled: _enabled,
+          autofocusLogin: !_setUp,
+          onEdited: _edited,
+          onSubmitted: _configure,
+        ),
         const SizedBox(height: 16),
-        const _NetworkSettingsRow(),
-      ],
-    );
-  }
-
-  Widget _newAccount(EasyntConfigureCheck check) {
-    final loginError = _messageShows('login', check.loginError, _login)
-        ? check.loginError
-        : null;
-    final passwordError =
-        _messageShows('password', check.passwordError, _password)
-        ? check.passwordError
-        : null;
-    final error = loginError ?? passwordError;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: LabeledField(
-                label: 'New login',
-                error: loginError != null,
-                child: ConfigureTextField(
-                  fieldKey: const ValueKey('configure-login'),
-                  controller: _login,
-                  focusNode: _focus['login']!,
-                  enabled: _enabled,
-                  hasError: loginError != null,
-                  autofocus: !_setUp,
-                  onChanged: () => _edited('login'),
-                  onSubmitted: _configure,
-                ),
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: LabeledField(
-                label: 'New password',
-                error: passwordError != null,
-                child: ConfigureTextField(
-                  fieldKey: const ValueKey('configure-password'),
-                  controller: _password,
-                  focusNode: _focus['password']!,
-                  enabled: _enabled,
-                  hasError: passwordError != null,
-                  secret: true,
-                  revealable: true,
-                  onChanged: () => _edited('password'),
-                  onSubmitted: _configure,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        // The message replaces the help line, so the row never grows.
-        FieldHelp(
-          error ??
-              (_setUp
-                  ? 'Leave both empty to keep the current login.'
-                  : 'The projector will require this login for NTCONTROL '
-                        'afterwards.'),
-          tone: error == null ? FieldHelpTone.muted : FieldHelpTone.error,
+        const NetworkSettingsRow(
+          title: 'Network settings',
+          subtitle: 'IP address, subnet, gateway, DNS',
+          switchKey: ValueKey('configure-network-switch'),
         ),
       ],
-    );
-  }
-
-  /// A set-up unit cannot be reached without the login it has now, so this
-  /// card is required (the approved board shows it optional).
-  Widget _currentLoginCard(EasyntConfigureCheck check) {
-    final cs = Theme.of(context).colorScheme;
-    final t = AppText.of(context);
-    final loginError =
-        _messageShows('currentLogin', check.currentLoginError, _currentLogin)
-        ? check.currentLoginError
-        : null;
-    final passwordError =
-        _messageShows(
-          'currentPassword',
-          check.currentPasswordError,
-          _currentPassword,
-        )
-        ? check.currentPasswordError
-        : null;
-    final error = loginError ?? passwordError;
-    return DialogCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-            child: Row(
-              children: [
-                const DialogIconTile(Icons.lock_outline),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Current login', style: t.cardTitle),
-                      Text(
-                        'The login this projector uses now',
-                        style: t.description,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.6)),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: LabeledField(
-                        label: 'Login',
-                        error: loginError != null,
-                        child: ConfigureTextField(
-                          fieldKey: const ValueKey('configure-current-login'),
-                          controller: _currentLogin,
-                          focusNode: _focus['currentLogin']!,
-                          enabled: _enabled,
-                          hasError: loginError != null,
-                          autofocus: true,
-                          onChanged: () => _edited('currentLogin'),
-                          onSubmitted: _configure,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: LabeledField(
-                        label: 'Password',
-                        error: passwordError != null,
-                        child: ConfigureTextField(
-                          fieldKey: const ValueKey(
-                            'configure-current-password',
-                          ),
-                          controller: _currentPassword,
-                          focusNode: _focus['currentPassword']!,
-                          enabled: _enabled,
-                          hasError: passwordError != null,
-                          secret: true,
-                          onChanged: () => _edited('currentPassword'),
-                          onSubmitted: _configure,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                FieldHelp(
-                  error ?? '',
-                  tone: error == null
-                      ? FieldHelpTone.muted
-                      : FieldHelpTone.error,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -958,47 +768,6 @@ class _NoAccountHint extends StatelessWidget {
               'password so network control is protected.',
               style: t.description.copyWith(color: t.primary, height: 1.45),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The network fields (IP address, subnet, gateway, DNS) are a later step:
-/// the row is here, off and disabled, so the dialog already has its final
-/// shape and nothing moves when they arrive.
-class _NetworkSettingsRow extends StatelessWidget {
-  const _NetworkSettingsRow();
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppText.of(context);
-    return DialogCard(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Row(
-        children: [
-          const DialogIconTile(Icons.language, muted: true),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Network settings',
-                  style: t.cardTitle.copyWith(color: t.disabled),
-                ),
-                Text(
-                  'IP address, subnet, gateway, DNS',
-                  style: t.description.copyWith(color: t.disabled),
-                ),
-              ],
-            ),
-          ),
-          const Switch(
-            key: ValueKey('configure-network-switch'),
-            value: false,
-            onChanged: null,
           ),
         ],
       ),

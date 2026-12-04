@@ -51,6 +51,7 @@ class NetworkSetupResults extends StatelessWidget {
     required this.onToggleAll,
     required this.onSelectNotSetUp,
     required this.onConfigure,
+    required this.onConfigureSelected,
   });
 
   final NetworkScanPhase phase;
@@ -71,6 +72,9 @@ class NetworkSetupResults extends StatelessWidget {
 
   /// A row's pencil.
   final ValueChanged<EasyntDevice> onConfigure;
+
+  /// The header's `Configure (N)`: the ticked units.
+  final VoidCallback onConfigureSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -141,6 +145,7 @@ class NetworkSetupResults extends StatelessWidget {
               error: error,
               elapsedMs: elapsedMs,
               onSelectNotSetUp: onSelectNotSetUp,
+              onConfigureSelected: onConfigureSelected,
             ),
           ),
           _ProgressSlot(
@@ -166,6 +171,7 @@ class _HeaderLine extends StatelessWidget {
     required this.error,
     required this.elapsedMs,
     required this.onSelectNotSetUp,
+    required this.onConfigureSelected,
   });
 
   final NetworkScanPhase phase;
@@ -179,6 +185,7 @@ class _HeaderLine extends StatelessWidget {
   final String? error;
   final ValueListenable<int> elapsedMs;
   final VoidCallback onSelectNotSetUp;
+  final VoidCallback onConfigureSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -279,8 +286,7 @@ class _HeaderLine extends StatelessWidget {
               _NotSetUpChip(count: notSetUp, onPressed: onSelectNotSetUp),
               if (canConfigure) const SizedBox(width: 10),
             ],
-            // Wired up with the Configure dialog; shown now so nothing moves
-            // when it is. Only when some row can be ticked.
+            // Only when some row can be ticked; it acts on the ticked ones.
             if (canConfigure)
               // The size of `Configure (999)`, whatever the count, with the
               // icon and word in the middle.
@@ -289,6 +295,7 @@ class _HeaderLine extends StatelessWidget {
                 child: _configureButton(
                   'Configure ($selectedCount)',
                   key: const ValueKey('network-configure'),
+                  onPressed: selectedCount > 0 ? onConfigureSelected : null,
                 ),
               ),
           ],
@@ -298,17 +305,18 @@ class _HeaderLine extends StatelessWidget {
   }
 }
 
-Widget _configureButton(String label, {Key? key}) => FilledButton.tonalIcon(
-  key: key,
-  style: const ButtonStyle(
-    visualDensity: VisualDensity.standard,
-    minimumSize: WidgetStatePropertyAll(Size(0, 32)),
-    padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14)),
-  ),
-  onPressed: null,
-  icon: const Icon(Icons.tune, size: 16),
-  label: Text(label),
-);
+Widget _configureButton(String label, {Key? key, VoidCallback? onPressed}) =>
+    FilledButton.tonalIcon(
+      key: key,
+      style: const ButtonStyle(
+        visualDensity: VisualDensity.standard,
+        minimumSize: WidgetStatePropertyAll(Size(0, 32)),
+        padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14)),
+      ),
+      onPressed: onPressed,
+      icon: const Icon(Icons.tune, size: 16),
+      label: Text(label),
+    );
 
 /// `3 not set up`: an amber chip that ticks exactly the units without a
 /// login that can be picked.

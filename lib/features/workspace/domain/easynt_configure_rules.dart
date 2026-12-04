@@ -21,9 +21,15 @@ final RegExp _anyCaseName = RegExp(r'^[A-Za-z0-9.\-]+$');
 final RegExp _printableAscii = RegExp(r'^[\x20-\x7E]*$');
 final RegExp _lowerLetter = RegExp('[a-z]');
 
-int _nameLimit(String currentName) => currentName.length > kEasyntNameMaxLength
+/// The longest name [currentName]'s unit takes.
+int easyntNameLimit(String currentName) =>
+    currentName.length > kEasyntNameMaxLength
     ? currentName.length
     : kEasyntNameMaxLength;
+
+/// Whether the unit takes lower case: only when its own name already has some.
+bool easyntNameAllowsLower(String currentName) =>
+    _lowerLetter.hasMatch(currentName);
 
 /// The message for a [name] the projector would not take, or null. A name
 /// that equals [currentName] is always fine: it is not sent.
@@ -33,8 +39,8 @@ int _nameLimit(String currentName) => currentName.length > kEasyntNameMaxLength
 String? validateEasyntName(String name, {required String currentName}) {
   if (name == currentName) return null;
   if (name.isEmpty) return 'Enter a name';
-  final limit = _nameLimit(currentName);
-  final lowerAllowed = _lowerLetter.hasMatch(currentName);
+  final limit = easyntNameLimit(currentName);
+  final lowerAllowed = easyntNameAllowsLower(currentName);
   if (!(lowerAllowed ? _anyCaseName : _upperName).hasMatch(name)) {
     return lowerAllowed
         ? 'Use letters, digits, - and . only'
@@ -47,8 +53,8 @@ String? validateEasyntName(String name, {required String currentName}) {
 /// The standing help line under the name field: the rule
 /// [validateEasyntName] enforces for a unit whose name is [currentName].
 String easyntNameHelp(String currentName) {
-  final limit = _nameLimit(currentName);
-  final letters = _lowerLetter.hasMatch(currentName) ? 'A-Z, a-z' : 'A-Z';
+  final limit = easyntNameLimit(currentName);
+  final letters = easyntNameAllowsLower(currentName) ? 'A-Z, a-z' : 'A-Z';
   return 'Up to $limit characters: $letters, 0-9, - and .';
 }
 
@@ -239,6 +245,15 @@ String? easyntStillReports(
   ];
   return parts.isEmpty ? null : parts.join(' and ');
 }
+
+/// Why a unit seen again does not match what was asked for.
+String easyntMismatchMessage(String still) =>
+    'The projector answered OK but still reports $still.';
+
+/// Said for a unit that answered OK and has not answered a scan since.
+const String kEasyntNotSeenMessage =
+    'Applied, but the projector has not answered a scan yet. Scan again in a '
+    'few seconds.';
 
 /// The event log line of one SET: which unit, what was asked for (never a
 /// login or password) and how it ended.

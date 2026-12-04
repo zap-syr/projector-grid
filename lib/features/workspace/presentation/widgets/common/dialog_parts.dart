@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
+import '../custom_tooltip.dart';
 import 'scroll_fade.dart';
 
 /// Surfaces of the redesigned dialogs: the body sits below its cards, so a
@@ -145,10 +146,19 @@ enum FieldHelpTone { muted, success, error }
 
 /// One line under a field: plain help, a green check or an error.
 class FieldHelp extends StatelessWidget {
-  const FieldHelp(this.text, {super.key, this.tone = FieldHelpTone.muted});
+  const FieldHelp(
+    this.text, {
+    super.key,
+    this.tone = FieldHelpTone.muted,
+    this.maxLines,
+  });
 
   final String text;
   final FieldHelpTone tone;
+
+  /// Null lets the line wrap. A number cuts it with an ellipsis and shows the
+  /// whole text in a tooltip, so a long text never pushes the fields below it.
+  final int? maxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -173,13 +183,42 @@ class FieldHelp extends StatelessWidget {
           ),
           const SizedBox(width: 6),
         ],
-        Expanded(
+        Expanded(child: _text(context, color)),
+      ],
+    );
+  }
+
+  Widget _text(BuildContext context, Color color) {
+    final style = AppText.of(context).description.copyWith(color: color);
+    final lines = maxLines;
+    if (lines == null) return Text(text, style: style);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          // The ambient style first, as the Text below gets it: measuring
+          // with the role alone would use the fallback font.
+          text: TextSpan(
+            text: text,
+            style: DefaultTextStyle.of(context).style.merge(style),
+          ),
+          maxLines: lines,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout(maxWidth: constraints.maxWidth);
+        final cut = painter.didExceedMaxLines;
+        painter.dispose();
+        return CustomTooltip(
+          message: text,
+          maxWidth: 420,
+          enabled: cut,
           child: Text(
             text,
-            style: AppText.of(context).description.copyWith(color: color),
+            maxLines: lines,
+            overflow: TextOverflow.ellipsis,
+            style: style,
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 }

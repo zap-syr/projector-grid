@@ -1001,16 +1001,23 @@ void main() {
   });
 
   group('read only', () {
-    testWidgets('Configure (N) and Add selected are disabled', (tester) async {
+    testWidgets('Configure (N) waits for a ticked unit; Add selected is off', (
+      tester,
+    ) async {
       await _open(tester, FakeEasyntService(devices: _units()));
       await tester.pumpAndSettle();
+      expect(
+        tester.widget<FilledButton>(_key('network-configure')).onPressed,
+        isNull,
+      );
+
       await tester.tap(_checkbox('B8208E0000F2'));
       await tester.pump();
 
       expect(find.text('Configure (1)'), findsWidgets);
       expect(
         tester.widget<FilledButton>(_key('network-configure')).onPressed,
-        isNull,
+        isNotNull,
       );
       expect(
         tester.widget<FilledButton>(_key('network-add-selected')).onPressed,
@@ -1696,7 +1703,7 @@ void main() {
       await tester.tap(_key('network-edit-B8208E0000F2'));
       await tester.pumpAndSettle();
       await tester.enterText(_key('configure-name'), 'STAGE');
-      await tester.enterText(_key('configure-login'), 'admin1');
+      await tester.enterText(_key('configure-login'), 'operator');
       await tester.enterText(_key('configure-password'), 'secret1');
       await tester.pump();
 
@@ -1741,7 +1748,7 @@ void main() {
 
       await tester.tap(_key('network-edit-B8208E0000F2'));
       await tester.pumpAndSettle();
-      await tester.enterText(_key('configure-login'), 'admin1');
+      await tester.enterText(_key('configure-login'), 'operator');
       await tester.enterText(_key('configure-password'), 'secret1');
       await tester.pump();
 
@@ -1812,6 +1819,177 @@ void main() {
       expect(fake.setCalls, isEmpty);
       expect(fake.discoverAddresses, hasLength(1));
       expect(find.text('3 projectors answered'), findsOneWidget);
+    });
+  });
+
+  group('configure the ticked projectors', () {
+    /// Pumps until the result dialog has finished (Done is enabled).
+    Future<void> finishRun(WidgetTester tester) async {
+      for (var i = 0; i < 100; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        final done = _key('bulk-done');
+        if (done.evaluate().isNotEmpty &&
+            tester.widget<FilledButton>(done).onPressed != null) {
+          break;
+        }
+      }
+      await tester.pump();
+    }
+
+    Future<void> tick(WidgetTester tester, List<String> macs) async {
+      for (final mac in macs) {
+        await tester.tap(_checkbox(mac));
+        await tester.pump();
+      }
+    }
+
+    EasyntDevice fresh(String mac, String name) => easyntFakeDevice(
+      mac: mac,
+      name: name,
+      serial: 'FAKESN',
+      ip: '192.168.0.9',
+      status: EasyntAccountStatus.setUp,
+    );
+
+    testWidgets('Configure (N) opens the form for the ticked units in table '
+        'order and sends nothing', (tester) async {
+      final fake = FakeEasyntService(devices: _units());
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+      // Ticked in the opposite order of the table (F2 is on .9, F3 on .250).
+      await tick(tester, ['B8208E0000F3', 'B8208E0000F2']);
+
+      await tester.tap(_key('network-configure'));
+      await tester.pumpAndSettle();
+
+      expect(_key('easynt-bulk-dialog'), findsOneWidget);
+      expect(find.text('Configure 2 projectors'), findsOneWidget);
+      expect(find.text('Selected, all not set up'), findsOneWidget);
+      // The review lists them in table order.
+      await tester.enterText(_key('configure-login'), 'operator');
+      await tester.enterText(_key('configure-password'), 'secret1');
+      await tester.pump();
+      await tester.tap(_key('bulk-review'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(_key('bulk-review-row-B8208E0000F2')).dy,
+        lessThan(tester.getTopLeft(_key('bulk-review-row-B8208E0000F3')).dy),
+      );
+      expect(_key('bulk-review-row-B8208E0000F4'), findsNothing);
+      expect(fake.setCalls, isEmpty);
+      // The main dialog is still behind it.
+      expect(_key('network-setup-dialog'), findsOneWidget);
+    });
+
+    testWidgets('a set-up unit in the selection is configured too', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService(devices: _units());
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+      await tick(tester, ['B8208E0000F2', 'B8208E0000F4']);
+
+      await tester.tap(_key('network-configure'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Selected, 1 not set up, 1 set up'), findsOneWidget);
+      expect(find.text('Current login'), findsOneWidget);
+    });
+
+    testWidgets('Done puts the confirmed units back into their rows and keeps '
+        'them ticked', (tester) async {
+      final fake = FakeEasyntService(devices: _units());
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+      await tick(tester, ['B8208E0000F2', 'B8208E0000F3']);
+      await tester.tap(_key('network-configure'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(_key('bulk-pattern'), 'PJ{n}');
+      await tester.enterText(_key('configure-login'), 'operator');
+      await tester.enterText(_key('configure-password'), 'secret1');
+      await tester.pump();
+      // The first scan is call 0; what the checking scan hears is the units
+      // as renamed.
+      fake.devicesForCall = (call) => call == 0
+          ? _units()
+          : [fresh('B8208E0000F2', 'PJ1'), fresh('B8208E0000F3', 'PJ2')];
+      await tester.tap(_key('bulk-review'));
+      await tester.pumpAndSettle();
+      // The double-click lock of the Review press runs out.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(_key('bulk-submit'));
+      await tester.pump();
+      await finishRun(tester);
+
+      expect(
+        [for (final c in fake.setCalls) c.mac],
+        ['B8208E0000F2', 'B8208E0000F3'],
+      );
+      await tester.tap(_key('bulk-done'));
+      await tester.pumpAndSettle();
+
+      expect(_key('easynt-bulk-result-dialog'), findsNothing);
+      expect(
+        find.descendant(of: _row('B8208E0000F2'), matching: find.text('PJ1')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: _row('B8208E0000F3'), matching: find.text('PJ2')),
+        findsOneWidget,
+      );
+      expect(_checked(tester, 'B8208E0000F2'), isTrue);
+      expect(_checked(tester, 'B8208E0000F3'), isTrue);
+      // The unit that was not touched stays as it was, and nothing rescanned:
+      // one scan at the start and one checking round.
+      expect(find.text('FAKE03'), findsOneWidget);
+      expect(fake.discoverAddresses, hasLength(2));
+    });
+
+    testWidgets('Done scans again when a unit was not confirmed', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService(devices: _units());
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+      await tick(tester, ['B8208E0000F2']);
+      await tester.tap(_key('network-configure'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('configure-login'), 'operator');
+      await tester.enterText(_key('configure-password'), 'secret1');
+      await tester.pump();
+
+      // The unit never answers the checking scans.
+      fake.devicesForCall = (call) => call == 0 ? _units() : [];
+      await tester.tap(_key('bulk-review'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(_key('bulk-submit'));
+      await tester.pump();
+      await finishRun(tester);
+      expect(find.text('Not confirmed'), findsOneWidget);
+      await tester.tap(_key('bulk-done'));
+      await tester.pumpAndSettle();
+
+      // One scan at the start, four checking rounds, one rescan.
+      expect(fake.discoverAddresses, hasLength(6));
+    });
+
+    testWidgets('cancelling the form changes nothing', (tester) async {
+      final fake = FakeEasyntService(devices: _units());
+      await _open(tester, fake);
+      await tester.pumpAndSettle();
+      await tick(tester, ['B8208E0000F2']);
+      await tester.tap(_key('network-configure'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(_key('bulk-cancel'));
+      await tester.pumpAndSettle();
+
+      expect(_key('easynt-bulk-dialog'), findsNothing);
+      expect(fake.setCalls, isEmpty);
+      expect(fake.discoverAddresses, hasLength(1));
+      expect(_checked(tester, 'B8208E0000F2'), isTrue);
     });
   });
 }

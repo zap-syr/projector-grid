@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../common/dialog_parts.dart';
@@ -22,6 +23,9 @@ class ConfigureTextField extends StatefulWidget {
     this.autofocus = false,
     this.secret = false,
     this.revealable = false,
+    this.hintText,
+    this.mono = false,
+    this.inputFormatters,
   });
 
   /// The key of the [TextField] itself, so a test reaches the field.
@@ -45,6 +49,13 @@ class ConfigureTextField extends StatefulWidget {
   /// Adds the show/hide eye button (only with [secret]).
   final bool revealable;
 
+  /// The placeholder, in the field's own font.
+  final String? hintText;
+
+  /// Types the value in the mono font (a number, an address).
+  final bool mono;
+  final List<TextInputFormatter>? inputFormatters;
+
   @override
   State<ConfigureTextField> createState() => _ConfigureTextFieldState();
 }
@@ -58,6 +69,7 @@ class _ConfigureTextFieldState extends State<ConfigureTextField> {
     final decoration = dialogFieldDecoration(
       context,
       error: widget.hasError,
+      hintText: widget.hintText,
       suffixIcon: widget.revealable
           ? Padding(
               padding: const EdgeInsets.only(right: 4),
@@ -94,7 +106,8 @@ class _ConfigureTextFieldState extends State<ConfigureTextField> {
       readOnly: !widget.enabled,
       autofocus: widget.autofocus,
       obscureText: widget.secret && !_visible,
-      style: plainFieldStyle,
+      style: widget.mono ? monoFieldStyle : plainFieldStyle,
+      inputFormatters: widget.inputFormatters,
       onChanged: (_) => widget.onChanged(),
       onSubmitted: (_) => widget.onSubmitted(),
       decoration: decoration.copyWith(

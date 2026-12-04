@@ -24,9 +24,11 @@ class DialogTitleBar extends StatelessWidget {
     required this.icon,
     required this.title,
     this.onClose,
+    this.closeEnabled = true,
     this.projectorId,
     this.pairIds,
     this.subtitle,
+    this.plainSubtitle = false,
     this.badges = const [],
   });
 
@@ -36,6 +38,11 @@ class DialogTitleBar extends StatelessWidget {
   /// Defaults to popping the current route. Override when closing needs a
   /// side effect first (e.g. a warning that a setting stays active).
   final VoidCallback? onClose;
+
+  /// False draws the cross disabled: the dialog cannot close right now (a write
+  /// is in flight), and a button that looks live but does nothing misleads.
+  /// A null [onClose] means the default pop, so it cannot say this itself.
+  final bool closeEnabled;
 
   /// The projector a per-projector dialog was opened for: its model + IP go
   /// under the title, its group pill and connection badge before ✕, kept
@@ -52,6 +59,10 @@ class DialogTitleBar extends StatelessWidget {
   /// Monospace line under the title for dialogs that span several projectors
   /// (a grid); ignored when [projectorId] or [pairIds] is set.
   final String? subtitle;
+
+  /// Sets [subtitle] in the description role instead of the monospace one:
+  /// it is words, not an address.
+  final bool plainSubtitle;
 
   /// Read-only pills before ✕ for the multi-projector cases.
   final List<Widget> badges;
@@ -95,6 +106,7 @@ class DialogTitleBar extends StatelessWidget {
                             child: _TitleBlock(
                               title: titleText,
                               subtitle: subtitle,
+                              plain: plainSubtitle,
                             ),
                           ),
                           for (final b in badges) ...[
@@ -113,7 +125,9 @@ class DialogTitleBar extends StatelessWidget {
                   iconSize: 20,
                   color: cs.onSurfaceVariant,
                   tooltip: 'Close',
-                  onPressed: onClose ?? () => Navigator.of(context).pop(),
+                  onPressed: closeEnabled
+                      ? onClose ?? () => Navigator.of(context).pop()
+                      : null,
                 ),
               ),
             ],
@@ -126,10 +140,11 @@ class DialogTitleBar extends StatelessWidget {
 }
 
 class _TitleBlock extends StatelessWidget {
-  const _TitleBlock({required this.title, this.subtitle});
+  const _TitleBlock({required this.title, this.subtitle, this.plain = false});
 
   final Widget title;
   final String? subtitle;
+  final bool plain;
 
   @override
   Widget build(BuildContext context) {
@@ -143,7 +158,11 @@ class _TitleBlock extends StatelessWidget {
           subtitle!,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: AppText.of(context).monoSmall.copyWith(height: 1.25),
+          style:
+              (plain
+                      ? AppText.of(context).description
+                      : AppText.of(context).monoSmall)
+                  .copyWith(height: 1.25),
         ),
       ],
     );
