@@ -361,10 +361,12 @@ class EasyntRowState {
 
   bool get finished => stage == EasyntRowStage.finished;
 
-  /// A SET packet went out for this row.
-  bool get setSent => switch (setStatus) {
+  /// The unit may have changed without the row being settled: the SET was
+  /// applied, was answered with a code nobody knows, or was not answered. A
+  /// plain refusal changed nothing, and nothing was sent when it was not
+  /// found or has an account now.
+  bool get maybeChanged => switch (setStatus) {
     EasyntSetStatus.applied ||
-    EasyntSetStatus.rejected ||
     EasyntSetStatus.unknownCode ||
     EasyntSetStatus.noAck => true,
     _ => false,
@@ -496,7 +498,8 @@ EasyntBulkResult easyntBulkResultOf(Iterable<EasyntRowState> rows) {
   for (final row in rows) {
     if (row.outcome == EasyntRowOutcome.configured) {
       devices.add(row.fresh!);
-    } else if (row.setSent || row.outcome == EasyntRowOutcome.hasAccountNow) {
+    } else if (row.maybeChanged ||
+        row.outcome == EasyntRowOutcome.hasAccountNow) {
       rescan = true;
     }
   }

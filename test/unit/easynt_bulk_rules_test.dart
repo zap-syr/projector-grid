@@ -414,7 +414,8 @@ void main() {
       );
       expect(row.outcome, EasyntRowOutcome.failed);
       expect(row.detail, 'Account change not supported by this projector.');
-      expect(row.setSent, isTrue);
+      // A refusal changed nothing.
+      expect(row.maybeChanged, isFalse);
     });
 
     test('an unknown code is Failed and says the code', () {
@@ -424,19 +425,19 @@ void main() {
       );
       expect(row.outcome, EasyntRowOutcome.failed);
       expect(row.detail, 'The projector answered with error code 7.');
-      expect(row.setSent, isTrue);
+      expect(row.maybeChanged, isTrue);
     });
 
     test('no answer is a Response timeout', () {
       final row = easyntRowAfterSet(_job(), _attempt(EasyntSetStatus.noAck));
       expect(row.outcome, EasyntRowOutcome.responseTimeout);
-      expect(row.setSent, isTrue);
+      expect(row.maybeChanged, isTrue);
     });
 
     test('a unit that did not answer the probe is Not found, nothing sent', () {
       final row = easyntRowAfterSet(_job(), _attempt(EasyntSetStatus.notFound));
       expect(row.outcome, EasyntRowOutcome.notFound);
-      expect(row.setSent, isFalse);
+      expect(row.maybeChanged, isFalse);
     });
 
     test('a unit with an account now says what to do', () {
@@ -450,7 +451,7 @@ void main() {
         'Close and scan again, then configure it with its '
         'current login.',
       );
-      expect(row.setSent, isFalse);
+      expect(row.maybeChanged, isFalse);
     });
 
     test('a thrown error is Failed, with no stack and no credentials', () {
@@ -463,7 +464,7 @@ void main() {
       const row = EasyntRowState.notSent();
       expect(row.outcome, EasyntRowOutcome.notSent);
       expect(row.finished, isTrue);
-      expect(row.setSent, isFalse);
+      expect(row.maybeChanged, isFalse);
     });
   });
 
@@ -582,6 +583,10 @@ void main() {
 
     test('refused, not found and not sent rows ask for no rescan', () {
       final result = easyntBulkResultOf([
+        easyntRowAfterSet(
+          _job(),
+          _attempt(EasyntSetStatus.rejected, code: '3'),
+        ),
         easyntRowAfterSet(_job(), _attempt(EasyntSetStatus.notFound)),
         const EasyntRowState.notSent(),
       ]);

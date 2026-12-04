@@ -27,6 +27,7 @@ class DialogTitleBar extends StatelessWidget {
     this.projectorId,
     this.pairIds,
     this.subtitle,
+    this.plainSubtitle = false,
     this.badges = const [],
   });
 
@@ -52,6 +53,10 @@ class DialogTitleBar extends StatelessWidget {
   /// Monospace line under the title for dialogs that span several projectors
   /// (a grid); ignored when [projectorId] or [pairIds] is set.
   final String? subtitle;
+
+  /// Sets [subtitle] in the description role instead of the monospace one:
+  /// it is words, not an address.
+  final bool plainSubtitle;
 
   /// Read-only pills before ✕ for the multi-projector cases.
   final List<Widget> badges;
@@ -95,6 +100,7 @@ class DialogTitleBar extends StatelessWidget {
                             child: _TitleBlock(
                               title: titleText,
                               subtitle: subtitle,
+                              plain: plainSubtitle,
                             ),
                           ),
                           for (final b in badges) ...[
@@ -126,10 +132,11 @@ class DialogTitleBar extends StatelessWidget {
 }
 
 class _TitleBlock extends StatelessWidget {
-  const _TitleBlock({required this.title, this.subtitle});
+  const _TitleBlock({required this.title, this.subtitle, this.plain = false});
 
   final Widget title;
   final String? subtitle;
+  final bool plain;
 
   @override
   Widget build(BuildContext context) {
@@ -143,7 +150,11 @@ class _TitleBlock extends StatelessWidget {
           subtitle!,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: AppText.of(context).monoSmall.copyWith(height: 1.25),
+          style:
+              (plain
+                      ? AppText.of(context).description
+                      : AppText.of(context).monoSmall)
+                  .copyWith(height: 1.25),
         ),
       ],
     );
