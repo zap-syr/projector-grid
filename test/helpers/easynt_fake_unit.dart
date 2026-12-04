@@ -66,35 +66,63 @@ class EasyntFakeUnit {
 
   void _onEvent(RawSocketEvent event) {
     if (event != RawSocketEvent.read) return;
-    final dg = _socket.receive();
-    if (dg == null) return;
+    while (true) {
+      final dg = _socket.receive();
+      if (dg == null) return;
+      _handle(dg);
+    }
+  }
+
+  void _handle(Datagram dg) {
     final data = Uint8List.fromList(dg.data);
     received.add(data);
     if (_startsWith(data, 'Z02IPSEARCH')) {
       _probes++;
-      if (sendJunkFirst) {
-        _socket.send(ascii.encode('junk'), dg.address, dg.port);
-      }
+      if (sendJunkFirst) _enqueue(ascii.encode('junk'), dg);
       for (var i = 0; i < (answerTwice ? 2 : 1); i++) {
         for (final mac in macs) {
-          _socket.send(
+          _enqueue(
             easyntFakeReply(
               mac: mac,
               nonce: nonceFor(_probes),
               flag: flag,
               protocol: protocol,
             ),
-            dg.address,
-            dg.port,
+            dg,
           );
         }
       }
     } else if (_startsWith(data, 'Z04IPSET') && setCode != null) {
-      _socket.send(ascii.encode('Z05IPACK$setCode\r'), dg.address, dg.port);
+      _enqueue(ascii.encode('Z05IPACK$setCode\r'), dg);
+    }
+  }
+
+  // A send that returns 0 (full buffer) is retried, so a burst of replies is
+  // never lost by the fake and the tests measure the service only.
+  final _outbox = <(List<int>, InternetAddress, int)>[];
+  Timer? _retry;
+  bool _closed = false;
+
+  void _enqueue(List<int> data, Datagram to) {
+    _outbox.add((data, to.address, to.port));
+    _flush();
+  }
+
+  void _flush() {
+    _retry = null;
+    while (!_closed && _outbox.isNotEmpty) {
+      final (data, address, port) = _outbox.first;
+      if (_socket.send(data, address, port) == 0) {
+        _retry = Timer(const Duration(milliseconds: 1), _flush);
+        return;
+      }
+      _outbox.removeAt(0);
     }
   }
 
   Future<void> close() async {
+    _closed = true;
+    _retry?.cancel();
     await _sub.cancel();
     _socket.close();
   }

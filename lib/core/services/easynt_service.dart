@@ -89,8 +89,23 @@ class EasyntService {
     return socket;
   }
 
-  void _probe(RawDatagramSocket socket) {
-    socket.send(buildSearchPacket(), _broadcastAddress, _port);
+  /// A send that wrote nothing (a full socket buffer) is an error, never
+  /// ignored; the caller must not resend a SET on its own.
+  void _send(RawDatagramSocket socket, List<int> packet) {
+    if (socket.send(packet, _broadcastAddress, _port) != packet.length) {
+      throw const SocketException('Datagram was not sent');
+    }
+  }
+
+  /// One read event can stand for many queued datagrams (about twenty units
+  /// answer a probe at once), and a single receive() would leave the rest
+  /// unread until the next event, which may never come.
+  Iterable<Datagram> _drain(RawDatagramSocket socket) sync* {
+    while (true) {
+      final dg = socket.receive();
+      if (dg == null) return;
+      yield dg;
+    }
   }
 
   /// Sends one probe and emits each unit that answers once (first reply wins,
@@ -124,12 +139,12 @@ class EasyntService {
         socket = bound;
         sub = bound.listen((event) {
           if (event != RawSocketEvent.read) return;
-          final dg = bound.receive();
-          if (dg == null) return;
-          final device = EasyntDevice.fromBytes(Uint8List.fromList(dg.data));
-          if (device != null && seen.add(device.mac)) controller.add(device);
+          for (final dg in _drain(bound)) {
+            final device = EasyntDevice.fromBytes(Uint8List.fromList(dg.data));
+            if (device != null && seen.add(device.mac)) controller.add(device);
+          }
         });
-        _probe(bound);
+        _send(bound, buildSearchPacket());
         timer = Timer(wait, () {
           stop();
           controller.close();
@@ -171,21 +186,22 @@ class EasyntService {
       final ack = Completer<EasyntSetResult>();
       sub = socket.listen((event) {
         if (event != RawSocketEvent.read) return;
-        final dg = socket.receive();
-        if (dg == null) return;
-        final data = Uint8List.fromList(dg.data);
-        if (!found.isCompleted) {
-          final device = EasyntDevice.fromBytes(data);
-          if (device != null && device.mac.toUpperCase() == mac.toUpperCase()) {
-            found.complete(device);
+        for (final dg in _drain(socket)) {
+          final data = Uint8List.fromList(dg.data);
+          if (!found.isCompleted) {
+            final device = EasyntDevice.fromBytes(data);
+            if (device != null &&
+                device.mac.toUpperCase() == mac.toUpperCase()) {
+              found.complete(device);
+            }
+          } else if (!ack.isCompleted) {
+            final result = EasyntSetResult.parse(data);
+            if (result != null) ack.complete(result);
           }
-        } else if (!ack.isCompleted) {
-          final result = EasyntSetResult.parse(data);
-          if (result != null) ack.complete(result);
         }
       });
 
-      _probe(socket);
+      _send(socket, buildSearchPacket());
       final device = await found.future
           .then<EasyntDevice?>((d) => d)
           .timeout(findWait, onTimeout: () => null);
@@ -199,7 +215,7 @@ class EasyntService {
         newAccount: newAccount,
         newName: newName,
       );
-      socket.send(packet, _broadcastAddress, _port);
+      _send(socket, packet);
 
       final result = await ack.future
           .then<EasyntSetResult?>((r) => r)

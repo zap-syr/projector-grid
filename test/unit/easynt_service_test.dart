@@ -51,6 +51,19 @@ void main() {
       expect(devices.map((d) => d.mac), ['B8208E0000F2', 'B8208E0000F3']);
     });
 
+    test('a burst of 20 MACs gives 20 devices', () async {
+      await unit.close();
+      final macs = [
+        for (var i = 0; i < 20; i++)
+          'B8208E0000${i.toRadixString(16).toUpperCase().padLeft(2, '0')}',
+      ];
+      unit = await EasyntFakeUnit.start(macs: macs);
+      service = EasyntService(broadcastAddress: _lo, port: unit.port);
+      final devices = await discover();
+      expect(devices.map((d) => d.mac).toSet(), macs.toSet());
+      expect(devices, hasLength(20));
+    });
+
     test('ignores a packet that is not a reply', () async {
       unit.sendJunkFirst = true;
       final devices = await discover();
