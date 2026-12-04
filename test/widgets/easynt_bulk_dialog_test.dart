@@ -28,12 +28,14 @@ const _currentPassword = 'zq7oldpass';
 
 String _mac(int i) => 'B8208E0000${i.toString().padLeft(2, '0')}';
 
-EasyntDevice _new(int i, {String name = 'FAKE01'}) => easyntFakeDevice(
-  mac: _mac(i),
-  name: name,
-  serial: 'FAKESN00$i',
-  ip: '192.168.0.$i',
-);
+EasyntDevice _new(int i, {String name = 'FAKE01', String model = 'PT-FAKE1'}) =>
+    easyntFakeDevice(
+      mac: _mac(i),
+      model: model,
+      name: name,
+      serial: 'FAKESN00$i',
+      ip: '192.168.0.$i',
+    );
 
 EasyntDevice _set(int i, {String name = 'FAKE01'}) => easyntFakeDevice(
   mac: _mac(i),
@@ -509,6 +511,9 @@ void main() {
       expect(_canReview(tester), isTrue);
 
       await _goReview(tester);
+      // The refused row is all that shows; switch the filter off to see both.
+      await tester.tap(_key('bulk-problems-switch'));
+      await tester.pumpAndSettle();
       final warning = AppStatusColors.of(tester.element(_dialog)).warning;
       Color? nameColor(int i, String name) =>
           tester.widget<Text>(_rowText(i, name)).style?.color;
@@ -1158,6 +1163,7 @@ void main() {
 
   _reviewTests();
   _fixRound2Tests();
+  _reviewTableFixTests();
 }
 
 /// Fills every field a mixed selection needs, with a pattern that is valid.
@@ -1217,7 +1223,7 @@ void _reviewTests() {
     ) async {
       for (final (window, widths) in [
         (const Size(1280, 720), [40.0, 112.0, 256.0, 168.0]),
-        (const Size(800, 600), [32.0, 80.0, 234.0, 146.0]),
+        (const Size(800, 600), [32.0, 100.0, 214.0, 146.0]),
       ]) {
         await _open(tester, [_new(1), _new(2)], window: window);
         await _fillNewAccount(tester);
@@ -1305,6 +1311,8 @@ void _reviewTests() {
         tester,
       ) async {
         await openProblems(tester);
+        await tester.tap(_key('bulk-problems-switch'));
+        await tester.pumpAndSettle();
         expect(find.text('2 invalid'), findsOneWidget);
         expect(find.text('all not set up'), findsOneWidget);
         expect(_inRow(1, Icons.warning_amber_rounded), findsOneWidget);
@@ -1320,13 +1328,9 @@ void _reviewTests() {
       ) async {
         await openProblems(tester);
         final sw = _key('bulk-problems-switch');
-        expect(tester.widget<Switch>(sw).value, isFalse);
-        expect(tester.widget<Switch>(sw).onChanged, isNotNull);
-        expect(_row(2), findsOneWidget);
-
-        await tester.tap(sw);
-        await tester.pumpAndSettle();
+        // On entry (UI-R-84): the refused rows are what shows.
         expect(tester.widget<Switch>(sw).value, isTrue);
+        expect(tester.widget<Switch>(sw).onChanged, isNotNull);
         expect(_row(1), findsOneWidget);
         expect(_row(2), findsNothing);
         expect(_row(3), findsOneWidget);
@@ -1334,8 +1338,14 @@ void _reviewTests() {
 
         await tester.tap(sw);
         await tester.pumpAndSettle();
+        expect(tester.widget<Switch>(sw).value, isFalse);
         expect(_row(2), findsOneWidget);
         expect(find.text('all not set up'), findsOneWidget);
+
+        await tester.tap(sw);
+        await tester.pumpAndSettle();
+        expect(_row(2), findsNothing);
+        expect(find.text('all not set up, showing 2'), findsOneWidget);
       });
 
       testWidgets('the switch is off and disabled when nothing is invalid', (
@@ -1847,14 +1857,16 @@ void _fixRound2Tests() {
           tester.getRect(_dialog).right - off.right,
           moreOrLessEquals(24, epsilon: 0.5),
         );
-        expect(find.text('20 not set up, 2 set up'), findsOneWidget);
+        // Review opens with the filter on, the refused names showing.
+        expect(find.textContaining('showing'), findsOneWidget);
 
         await tester.tap(sw);
         await tester.pumpAndSettle();
-        expect(find.textContaining('showing'), findsOneWidget);
+        expect(find.text('20 not set up, 2 set up'), findsOneWidget);
         expect(tester.getRect(sw), off);
         await tester.tap(sw);
         await tester.pumpAndSettle();
+        expect(find.textContaining('showing'), findsOneWidget);
         expect(tester.getRect(sw), off);
         await tester.pumpWidget(const SizedBox());
       }
@@ -1932,6 +1944,230 @@ void _fixRound2Tests() {
       final t = AppText.of(tester.element(_dialog));
       final text = tester.widget<Text>(_rowText(1, 'PT-FAKE1'));
       expect(text.style?.color, t.secondary);
+    });
+  });
+}
+
+/// Whether the text at [at] is shown whole: not cut by its line.
+void _expectWhole(WidgetTester tester, Finder at, String reason) {
+  final paragraph = tester.renderObject<RenderParagraph>(at);
+  expect(paragraph.didExceedMaxLines, isFalse, reason: reason);
+  expect(
+    paragraph.size.width,
+    greaterThanOrEqualTo(paragraph.getMaxIntrinsicWidth(double.infinity)),
+    reason: reason,
+  );
+}
+
+/// The rows of the open review that are built, as unit numbers.
+List<int> _visibleRows(int count) => [
+  for (var i = 1; i <= count; i++)
+    if (_row(i).evaluate().isNotEmpty) i,
+];
+
+void _reviewTableFixTests() {
+  group('QA-068: the Model column fits the real models at 800 x 600', () {
+    testWidgets('PT-RQ25KE and PT-RZ34K are whole, IP gives up the room', (
+      tester,
+    ) async {
+      await _open(tester, [
+        _new(1, model: 'PT-RQ25KE'),
+        _new(2, model: 'PT-RZ34K'),
+      ], window: const Size(800, 600));
+      await _fillNewAccount(tester);
+      await _goReview(tester);
+
+      _expectWhole(tester, _rowText(1, 'PT-RQ25KE'), 'PT-RQ25KE');
+      _expectWhole(tester, _rowText(2, 'PT-RZ34K'), 'PT-RZ34K');
+      for (final i in [1, 2]) {
+        final tip = tester.widget<CustomTooltip>(
+          find.descendant(
+            of: _key('bulk-review-cell-model-${_mac(i)}'),
+            matching: find.byType(CustomTooltip),
+          ),
+        );
+        expect(tip.enabled, isFalse);
+      }
+
+      final row = tester.getRect(_row(1));
+      final marker = tester.getRect(_key('bulk-review-cell-mark-${_mac(1)}'));
+      final model = tester.getRect(_key('bulk-review-cell-model-${_mac(1)}'));
+      final ip = tester.getRect(_key('bulk-review-cell-ip-${_mac(1)}'));
+      final name = tester.getRect(_key('bulk-review-cell-name-${_mac(1)}'));
+      final mac = tester.getRect(_key('bulk-review-cell-mac-${_mac(1)}'));
+      // Model 80 -> 100, IP 234 -> 214: the same total, so the Name and MAC
+      // columns start where they did.
+      expect(model.width, 100);
+      expect(ip.width, 214);
+      expect(model.width + ip.width, 80 + 234);
+      expect(name.left, row.left + 32 + 80 + 234);
+      expect(name.width, row.width - (32 + 80 + 234) - 146);
+      expect(mac.width, 146);
+      expect(mac.right, row.right);
+      expect(marker.width, 32);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the regular widths stay, with IP on or off', (tester) async {
+      await _open(tester, [
+        _new(1, model: 'PT-RQ25KE'),
+      ], window: const Size(1280, 720));
+      await _fillNewAccount(tester);
+      await _goReview(tester);
+      expect(
+        tester.getSize(_key('bulk-review-cell-model-${_mac(1)}')).width,
+        112,
+      );
+      expect(tester.getSize(_key('bulk-review-cell-ip-${_mac(1)}')).width, 256);
+    });
+  });
+
+  group('UI-R-84: Show only problems opens on when a name is refused', () {
+    testWidgets('on with the 2 refused rows, off when none, off after a fix', (
+      tester,
+    ) async {
+      await _open(tester, [_new(1), _new(2, name: 'Stage2'), _new(3)]);
+      await _fillNewAccount(tester);
+      await _type(tester, 'bulk-pattern', 'pj{n}');
+      await _goReview(tester);
+
+      final sw = _key('bulk-problems-switch');
+      expect(tester.widget<Switch>(sw).value, isTrue);
+      expect(tester.widget<Switch>(sw).onChanged, isNotNull);
+      expect(_row(1), findsOneWidget);
+      expect(_row(2), findsNothing);
+      expect(_row(3), findsOneWidget);
+      expect(find.text('all not set up, showing 2'), findsOneWidget);
+
+      // The operator can still switch it off.
+      await tester.tap(sw);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(sw).value, isFalse);
+      expect(_row(2), findsOneWidget);
+
+      // Back and Review again re-apply the rule from the current state.
+      await _goBack(tester);
+      await _type(tester, 'bulk-pattern', 'PJ{n}');
+      await _goReview(tester);
+      final fixed = tester.widget<Switch>(sw);
+      expect(fixed.value, isFalse);
+      expect(fixed.onChanged, isNull);
+      expect(_row(2), findsOneWidget);
+
+      // Break it again: on again, although it was left off before.
+      await _goBack(tester);
+      await _type(tester, 'bulk-pattern', 'pj{n}');
+      await _goReview(tester);
+      expect(tester.widget<Switch>(sw).value, isTrue);
+    });
+
+    testWidgets('with no refused name it opens off and disabled', (
+      tester,
+    ) async {
+      await _open(tester, [_new(1), _new(2)]);
+      await _fillNewAccount(tester);
+      await _goReview(tester);
+      final sw = tester.widget<Switch>(_key('bulk-problems-switch'));
+      expect(sw.value, isFalse);
+      expect(sw.onChanged, isNull);
+      expect(_row(1), findsOneWidget);
+      expect(_row(2), findsOneWidget);
+    });
+  });
+
+  group('UI-R-86: arrows and new names form straight columns', () {
+    for (final window in [const Size(1280, 720), const Size(800, 600)]) {
+      testWidgets('mixed name lengths at '
+          '${window.width.toInt()} x ${window.height.toInt()}', (tester) async {
+        const names = [
+          'A',
+          'BBBBBBBB',
+          'CCC',
+          'DDDDDDD',
+          'E',
+          'FFFFFF',
+          'GGGGGGGG',
+          'HH',
+          'IIIII',
+          'J',
+          'KKKKKKKK',
+          'LLLL',
+        ];
+        await _open(tester, [
+          for (var i = 1; i <= 12; i++) _new(i, name: names[i - 1]),
+        ], window: window);
+        await _fillNewAccount(tester);
+        await _type(tester, 'bulk-pattern', 'PJ{n}');
+        await _goReview(tester);
+
+        final rows = _visibleRows(12);
+        expect(rows.length, greaterThanOrEqualTo(6));
+        final arrowX = <double>{};
+        final nameX = <double>{};
+        for (final i in rows) {
+          arrowX.add(tester.getTopLeft(_inRow(i, Icons.arrow_forward)).dx);
+          final next = _rowText(i, 'PJ$i');
+          nameX.add(tester.getTopLeft(next).dx);
+          _expectWhole(tester, next, 'PJ$i');
+        }
+        expect(arrowX.length, 1, reason: '$arrowX');
+        expect(nameX.length, 1, reason: '$nameX');
+        // Right of the arrow, and the current name left of it.
+        expect(nameX.first, greaterThan(arrowX.first));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('with refused 9-character names too, and a kept name '
+          'at '
+          '${window.width.toInt()} x ${window.height.toInt()}', (tester) async {
+        await _open(tester, [
+          _new(1, name: 'NAME0001'),
+          _new(2, name: 'N2'),
+          _new(3, name: 'NAME0003'),
+        ], window: window);
+        await _fillNewAccount(tester);
+        await _type(tester, 'bulk-pattern', 'SCREEN{n}');
+        await _type(tester, 'bulk-start', '98');
+        await _goReview(tester);
+        // SCREEN98, SCREEN99 fit; SCREEN100 is refused (9 characters), so the
+        // filter is on and only it shows.
+        expect(tester.widget<Switch>(_key('bulk-problems-switch')).value, true);
+        await tester.tap(_key('bulk-problems-switch'));
+        await tester.pumpAndSettle();
+
+        final arrowX = <double>{};
+        final nameX = <double>{};
+        for (final (i, next) in [
+          (1, 'SCREEN98'),
+          (2, 'SCREEN99'),
+          (3, 'SCREEN100'),
+        ]) {
+          arrowX.add(tester.getTopLeft(_inRow(i, Icons.arrow_forward)).dx);
+          final text = _rowText(i, next);
+          nameX.add(tester.getTopLeft(text).dx);
+          _expectWhole(tester, text, next);
+        }
+        expect(arrowX.length, 1, reason: '$arrowX');
+        expect(nameX.length, 1, reason: '$nameX');
+      });
+    }
+
+    testWidgets('a row that keeps its name shows the current name across '
+        'the cell', (tester) async {
+      await _open(tester, [
+        _new(1, name: 'PJ1'),
+        _new(2, name: 'LONGERNAME2'),
+      ], window: const Size(800, 600));
+      await _fillNewAccount(tester);
+      await _type(tester, 'bulk-pattern', 'PJ{n}');
+      await _goReview(tester);
+      // Unit 1 keeps PJ1: no arrow in its row, the name starts at the cell.
+      expect(_inRow(1, Icons.arrow_forward), findsNothing);
+      expect(_inRow(2, Icons.arrow_forward), findsOneWidget);
+      expect(
+        tester.getTopLeft(_rowText(1, 'PJ1')).dx,
+        tester.getTopLeft(_key('bulk-review-cell-name-${_mac(1)}')).dx + 12,
+      );
     });
   });
 }
