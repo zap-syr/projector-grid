@@ -1,5 +1,6 @@
 // Focus and scroll behaviour of Configure projector: when an empty-field
-// message may show (QA-056). The network is always the fake.
+// message may show (QA-056) and when a failed attempt scrolls (UI-R-66).
+// The network is always the fake.
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/easynt_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/easynt_configure_dialog.dart';
 
 import '../helpers/app_fonts.dart';
@@ -64,6 +66,16 @@ Color _borderColor(WidgetTester tester, String key) => tester
     .enabledBorder!
     .borderSide
     .color;
+
+ScrollPosition _scrollOf(WidgetTester tester) => tester
+    .widget<SingleChildScrollView>(
+      find.descendant(
+        of: find.byType(DialogScrollBody),
+        matching: find.byType(SingleChildScrollView),
+      ),
+    )
+    .controller!
+    .position;
 
 void main() {
   useTempConfigDir();
@@ -134,6 +146,47 @@ void main() {
       await tester.pump();
 
       expect(find.text('Enter a login'), findsOneWidget);
+    });
+  });
+
+  group('UI-R-66 scrolling to a message', () {
+    testWidgets('a message already in view does not scroll the body', (
+      tester,
+    ) async {
+      await _open(tester, easyntFakeDevice(status: EasyntAccountStatus.setUp));
+      final position = _scrollOf(tester);
+      expect(position.pixels, 0);
+
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Enter the current login'), findsOneWidget);
+      expect(position.pixels, 0);
+    });
+
+    testWidgets('a message above the view scrolls into full view', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        easyntFakeDevice(status: EasyntAccountStatus.setUp),
+        window: const Size(800, 600),
+      );
+      await tester.enterText(_key('configure-name'), 'STAGE');
+      await tester.pump();
+      final position = _scrollOf(tester);
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+      expect(position.pixels, greaterThan(0));
+
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      final viewport = tester.getRect(find.byType(DialogScrollBody));
+      final field = tester.getRect(_key('configure-current-login'));
+      final message = tester.getRect(find.text('Enter the current login'));
+      expect(field.top, greaterThanOrEqualTo(viewport.top));
+      expect(message.bottom, lessThanOrEqualTo(viewport.bottom));
     });
   });
 }

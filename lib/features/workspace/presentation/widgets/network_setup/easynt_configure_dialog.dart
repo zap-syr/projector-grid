@@ -358,12 +358,27 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
     for (final (field, error, controller) in fields) {
       if (!_messageShows(field, error, controller)) continue;
       final context = _focus[field]!.context;
-      // A little below the top edge, so the message under the field shows too.
-      if (context != null) {
+      if (context != null && !_fieldAndMessageInView(context)) {
+        // A little below the top edge, so the message under the field shows
+        // too.
         Scrollable.ensureVisible(context, alignment: 0.25);
       }
       return;
     }
+  }
+
+  /// The help line under a field or a row of fields.
+  static const _messageReserve = 28.0;
+
+  /// Scrolling a field that is fully in view, with its message line, would
+  /// only hide what the user was looking at (the identity card).
+  bool _fieldAndMessageInView(BuildContext field) {
+    final box = field.findRenderObject()! as RenderBox;
+    final viewport =
+        Scrollable.of(field).context.findRenderObject()! as RenderBox;
+    final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+    return top >= 0 &&
+        top + box.size.height + _messageReserve <= viewport.size.height;
   }
 
   /// Whether [field]'s [error] is on screen: a format message as soon as
