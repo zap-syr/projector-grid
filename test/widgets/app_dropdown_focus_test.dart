@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -58,8 +59,12 @@ Future<List<String>> _openDialog(WidgetTester tester) async {
   return picked;
 }
 
+/// The pointer of the current run: a mouse press (the desktop case) and a
+/// touch tap move focus differently.
+PointerDeviceKind _kind = PointerDeviceKind.touch;
+
 Future<void> _openList(WidgetTester tester) async {
-  await tester.tap(find.byType(AppDropdown<String>));
+  await tester.tap(find.byType(AppDropdown<String>), kind: _kind);
   await tester.pumpAndSettle();
   expect(find.byType(MenuItemButton), findsNWidgets(_items.length));
 }
@@ -74,6 +79,15 @@ void main() {
 
   setUpAll(loadAppFonts);
 
+  for (final kind in [PointerDeviceKind.touch, PointerDeviceKind.mouse]) {
+    group(kind.name, () {
+      setUp(() => _kind = kind);
+      _tests();
+    });
+  }
+}
+
+void _tests() {
   group('dialog', () {
     testWidgets('Escape closes the list, then the dialog', (tester) async {
       await _openDialog(tester);
@@ -93,7 +107,10 @@ void main() {
       await _openDialog(tester);
       await _openList(tester);
 
-      await tester.tap(find.widgetWithText(MenuItemButton, 'Alpha'));
+      await tester.tap(
+        find.widgetWithText(MenuItemButton, 'Alpha'),
+        kind: _kind,
+      );
       await tester.pumpAndSettle();
       expect(find.byType(MenuItemButton), findsNothing);
       expect(find.byType(AlertDialog), findsOneWidget);
@@ -107,7 +124,10 @@ void main() {
       await _openDialog(tester);
       await _openList(tester);
 
-      await tester.tapAt(tester.getCenter(find.text('dialog body')));
+      await tester.tapAt(
+        tester.getCenter(find.text('dialog body')),
+        kind: _kind,
+      );
       await tester.pumpAndSettle();
       expect(find.byType(MenuItemButton), findsNothing);
       expect(find.byType(AlertDialog), findsOneWidget);
@@ -121,7 +141,10 @@ void main() {
       final picked = await _openDialog(tester);
       await _openList(tester);
 
-      await tester.tap(find.widgetWithText(MenuItemButton, 'Bravo'));
+      await tester.tap(
+        find.widgetWithText(MenuItemButton, 'Bravo'),
+        kind: _kind,
+      );
       await tester.pumpAndSettle();
       expect(picked, ['b']);
       expect(find.byType(AlertDialog), findsOneWidget);
@@ -204,7 +227,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ProjectorNetworkSetupDialog), findsOneWidget);
 
-      await tester.tap(find.byType(AppDropdown<String>).first);
+      await tester.tap(find.byType(AppDropdown<String>).first, kind: _kind);
       await tester.pumpAndSettle();
       expect(find.byType(MenuItemButton), findsWidgets);
 
@@ -253,7 +276,7 @@ void main() {
       );
       await tester.pump();
 
-      await tester.tap(find.byType(AppDropdown<String>));
+      await tester.tap(find.byType(AppDropdown<String>), kind: _kind);
       await tester.pumpAndSettle();
       expect(find.byType(MenuItemButton), findsNWidgets(_items.length));
 
