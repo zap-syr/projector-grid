@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
@@ -34,7 +36,7 @@ class AppDropdownItem<T> {
 /// The app's dropdown: a field whose list opens right under it at the
 /// field's own width (an M3 [DropdownMenu]), not Flutter's classic popup
 /// over the field. The control bar uses the same widget in its pill shape.
-class AppDropdown<T> extends StatelessWidget {
+class AppDropdown<T> extends StatefulWidget {
   const AppDropdown({
     super.key,
     required this.items,
@@ -55,7 +57,63 @@ class AppDropdown<T> extends StatelessWidget {
   final double menuHeight;
 
   @override
+  State<AppDropdown<T>> createState() => _AppDropdownState<T>();
+}
+
+class _AppDropdownState<T> extends State<AppDropdown<T>> {
+  final _menuController = MenuController();
+
+  /// Only watches whether focus is somewhere inside the dropdown.
+  final _focusWatch = FocusNode(
+    debugLabel: 'AppDropdown',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+  bool _wasOpen = false;
+
+  @override
+  void dispose() {
+    _focusWatch.dispose();
+    super.dispose();
+  }
+
+  /// Runs on every rebuild of the field, which includes each open and close
+  /// of the list.
+  void _watchClose() {
+    final open = _menuController.isOpen;
+    final closed = _wasOpen && !open;
+    _wasOpen = open;
+    if (!closed) return;
+    // Why: DropdownMenu focuses a hidden node when it opens, and that node
+    // (like the arrow button) sits under a Shortcuts/Actions pair that eats
+    // Escape even while the list is closed, so a dialog or the workspace
+    // would never see it. So focus goes back to what had it before the list
+    // opened (the workspace's shortcut focus), which a plain unfocus would
+    // drop in favour of the bare scope. After the frame: focus can't change
+    // mid-build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_focusWatch.hasFocus) return;
+      FocusManager.instance.primaryFocus?.unfocus(
+        disposition: UnfocusDisposition.previouslyFocusedChild,
+      );
+      // Opened from the keyboard, the node before was the arrow button, which
+      // is just as deaf to Escape: leave the dropdown for the scope then.
+      scheduleMicrotask(() {
+        if (mounted && _focusWatch.hasFocus) {
+          FocusManager.instance.primaryFocus?.unfocus();
+        }
+      });
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final items = widget.items;
+    final value = widget.value;
+    final onChanged = widget.onChanged;
+    final height = widget.height;
+    final radius = widget.radius;
+    final menuHeight = widget.menuHeight;
     final cs = Theme.of(context).colorScheme;
     OutlineInputBorder border(Color color, [double width = 1]) =>
         OutlineInputBorder(
@@ -68,98 +126,108 @@ class AppDropdown<T> extends StatelessWidget {
     final hasLeading = items.any((i) => i.leading != null);
     final picked = items.where((i) => i.value == value).firstOrNull;
     final pickedLeading = hasLeading ? picked?.leading : null;
+    final Widget? leading = hasLeading
+        ? UnconstrainedBox(
+            child: Padding(
+              padding: const EdgeInsets.only(left: 12, right: 8),
+              child: pickedLeading ?? const SizedBox.shrink(),
+            ),
+          )
+        : null;
     // An item with a detail shows it in the closed field too: the field's
     // own text goes transparent (one font per text field) and the name and
     // the detail are drawn over it in their own roles.
     final pickedDetail = picked?.detail;
-    final field = Theme(
-      data: Theme.of(context).copyWith(
-        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        iconButtonTheme: IconButtonThemeData(
-          style: IconButton.styleFrom(
-            minimumSize: Size.zero,
-            padding: EdgeInsets.zero,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-        ),
-      ),
-      child: DropdownMenu<T>(
-        // A new list of items (e.g. interfaces read later) must rebuild the
-        // field's text, which DropdownMenu only reads from initialSelection
-        // on first build.
-        key: ValueKey(Object.hashAll([value, ...items.map((i) => i.value)])),
-        enabled: onChanged != null,
-        requestFocusOnTap: false,
-        enableFilter: false,
-        expandedInsets: EdgeInsets.zero,
-        menuHeight: menuHeight,
-        initialSelection: value,
-        textStyle: pickedDetail == null
-            ? plainFieldStyle
-            : plainFieldStyle.copyWith(color: Colors.transparent),
-        leadingIcon: hasLeading
-            ? UnconstrainedBox(
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 12, right: 8),
-                  child: pickedLeading ?? const SizedBox.shrink(),
-                ),
-              )
-            : null,
-        trailingIcon: const UnconstrainedBox(
-          child: Icon(Icons.expand_more, size: 20),
-        ),
-        selectedTrailingIcon: const UnconstrainedBox(
-          child: Icon(Icons.expand_less, size: 20),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          constraints: BoxConstraints.tightFor(height: height),
-          isDense: true,
-          filled: true,
-          fillColor: DialogSurfaces.of(context).field,
-          contentPadding: hasLeading
-              ? const EdgeInsets.only(right: 12)
-              : const EdgeInsets.symmetric(horizontal: 12),
-          prefixIconConstraints: hasLeading
-              ? BoxConstraints(minHeight: height)
-              : null,
-          suffixIconConstraints: BoxConstraints(
-            minHeight: height,
-            minWidth: 36,
-          ),
-          border: border(idle),
-          enabledBorder: border(idle),
-          disabledBorder: border(idle.withValues(alpha: 0.3)),
-          focusedBorder: border(cs.primary, 2),
-        ),
-        menuStyle: MenuStyle(
-          padding: const WidgetStatePropertyAll(
-            EdgeInsets.symmetric(vertical: 4),
-          ),
-          shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(radius),
-              side: BorderSide(color: cs.outlineVariant),
+    final field = Focus(
+      focusNode: _focusWatch,
+      child: Theme(
+        data: Theme.of(context).copyWith(
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          iconButtonTheme: IconButtonThemeData(
+            style: IconButton.styleFrom(
+              minimumSize: Size.zero,
+              padding: EdgeInsets.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
           ),
         ),
-        dropdownMenuEntries: [
-          for (final item in items)
-            DropdownMenuEntry<T>(
-              value: item.value,
-              label: item.label,
-              leadingIcon: item.leading,
-              labelWidget: Text(
-                item.menuTitle ?? item.label,
-                overflow: TextOverflow.ellipsis,
+        child: DropdownMenu<T>(
+          // A new list of items (e.g. interfaces read later) must rebuild the
+          // field's text, which DropdownMenu only reads from initialSelection
+          // on first build.
+          key: ValueKey(Object.hashAll([value, ...items.map((i) => i.value)])),
+          menuController: _menuController,
+          // Stands in for the default decoration (same prefix icon, and the
+          // default arrow button stays because suffixIcon is left null).
+          decorationBuilder: (context, controller) {
+            _watchClose();
+            return InputDecoration(prefixIcon: leading);
+          },
+          enabled: onChanged != null,
+          requestFocusOnTap: false,
+          enableFilter: false,
+          expandedInsets: EdgeInsets.zero,
+          menuHeight: menuHeight,
+          initialSelection: value,
+          textStyle: pickedDetail == null
+              ? plainFieldStyle
+              : plainFieldStyle.copyWith(color: Colors.transparent),
+          trailingIcon: const UnconstrainedBox(
+            child: Icon(Icons.expand_more, size: 20),
+          ),
+          selectedTrailingIcon: const UnconstrainedBox(
+            child: Icon(Icons.expand_less, size: 20),
+          ),
+          inputDecorationTheme: InputDecorationTheme(
+            constraints: BoxConstraints.tightFor(height: height),
+            isDense: true,
+            filled: true,
+            fillColor: DialogSurfaces.of(context).field,
+            contentPadding: hasLeading
+                ? const EdgeInsets.only(right: 12)
+                : const EdgeInsets.symmetric(horizontal: 12),
+            prefixIconConstraints: hasLeading
+                ? BoxConstraints(minHeight: height)
+                : null,
+            suffixIconConstraints: BoxConstraints(
+              minHeight: height,
+              minWidth: 36,
+            ),
+            border: border(idle),
+            enabledBorder: border(idle),
+            disabledBorder: border(idle.withValues(alpha: 0.3)),
+            focusedBorder: border(cs.primary, 2),
+          ),
+          menuStyle: MenuStyle(
+            padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(vertical: 4),
+            ),
+            shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(radius),
+                side: BorderSide(color: cs.outlineVariant),
               ),
-              trailingIcon: item.detail == null
-                  ? null
-                  : Text(item.detail!, style: AppText.of(context).monoSmall),
             ),
-        ],
-        onSelected: (v) {
-          if (v != null) onChanged?.call(v);
-        },
+          ),
+          dropdownMenuEntries: [
+            for (final item in items)
+              DropdownMenuEntry<T>(
+                value: item.value,
+                label: item.label,
+                leadingIcon: item.leading,
+                labelWidget: Text(
+                  item.menuTitle ?? item.label,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailingIcon: item.detail == null
+                    ? null
+                    : Text(item.detail!, style: AppText.of(context).monoSmall),
+              ),
+          ],
+          onSelected: (v) {
+            if (v != null) onChanged?.call(v);
+          },
+        ),
       ),
     );
     if (pickedDetail == null) return field;
