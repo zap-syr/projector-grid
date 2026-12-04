@@ -164,9 +164,16 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
     _openLock = Timer(kDoubleTapTimeout, () => _justOpened = false);
     for (final entry in _focus.entries) {
       entry.value.addListener(() {
-        // Leaving a field counts as visiting it. A field disabled by the SET
-        // loses focus too, which is not a visit.
-        if (!entry.value.hasFocus && !_disposing && _phase == _Phase.idle) {
+        // Moving on to another field counts as visiting this one. Focus
+        // going to a button, the title bar or the barrier does not: those
+        // close or leave the dialog, and a message flashing during the close
+        // fade is noise. A field disabled by the SET loses focus too, which
+        // is not a visit either.
+        final next = FocusManager.instance.primaryFocus;
+        if (!entry.value.hasFocus &&
+            !_disposing &&
+            _phase == _Phase.idle &&
+            _focus.values.contains(next)) {
           if (_touched.add(entry.key)) setState(() {});
         }
       });
