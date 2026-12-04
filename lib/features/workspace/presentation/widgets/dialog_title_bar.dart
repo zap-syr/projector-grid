@@ -39,7 +39,7 @@ class DialogTitleBar extends StatelessWidget {
   /// side effect first (e.g. a warning that a setting stays active).
   final VoidCallback? onClose;
 
-  /// False draws the ✕ disabled: the dialog cannot close right now (a write
+  /// False draws the cross disabled: the dialog cannot close right now (a write
   /// is in flight), and a button that looks live but does nothing misleads.
   /// A null [onClose] means the default pop, so it cannot say this itself.
   final bool closeEnabled;

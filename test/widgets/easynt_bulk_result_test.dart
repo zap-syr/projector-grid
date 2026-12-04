@@ -131,11 +131,12 @@ Finder get _dialog => _key('easynt-bulk-result-dialog');
 bool _doneEnabled(WidgetTester tester) =>
     tester.widget<FilledButton>(_done).onPressed != null;
 
-/// Pumps until the dialog has finished (Done is enabled).
+/// Pumps until the dialog has finished: nothing is running, so Stop is gone
+/// (Done is live during the check already, as closing ends the check).
 Future<void> _finish(WidgetTester tester) async {
   for (var i = 0; i < 200; i++) {
     await tester.pump(const Duration(milliseconds: 100));
-    if (_doneEnabled(tester)) break;
+    if (_key('bulk-stop').evaluate().isEmpty) break;
   }
   await tester.pump();
 }
@@ -250,7 +251,8 @@ void main() {
       expect(_header(tester), 'Checking the projectors');
       expect(_badge(tester, 1), 'Configured');
       expect(_badge(tester, 2), 'Checking');
-      expect(_doneEnabled(tester), isFalse);
+      // The check only looks, so Done may end it.
+      expect(_doneEnabled(tester), isTrue);
 
       // Every round runs its wait out without hearing the second unit.
       for (var round = 0; round < 4; round++) {
@@ -938,26 +940,72 @@ void main() {
       expect(popped.done, isFalse);
     });
 
-    testWidgets('nor while the check runs', (tester) async {
-      final jobs = [_job(1)];
-      final fake = FakeEasyntService()..holdOpen = true;
+    final closers = <String, Future<void> Function(WidgetTester)>{
+      'Escape': (t) => t.sendKeyEvent(LogicalKeyboardKey.escape),
+      'the cross': (t) async => t.tap(
+        find.widgetWithIcon(IconButton, Icons.close),
+        kind: PointerDeviceKind.mouse,
+      ),
+      'Done': (t) async => t.tap(_done, kind: PointerDeviceKind.mouse),
+      'the barrier': (t) async {
+        final g = await t.startGesture(
+          const Offset(5, 5),
+          kind: PointerDeviceKind.mouse,
+        );
+        await g.up();
+      },
+    };
+    for (final entry in closers.entries) {
+      testWidgets('${entry.key} during the check ends it and closes with a '
+          'rescan', (tester) async {
+        final jobs = [_job(1), _job(2)];
+        // The first unit is heard, the second never: the round stays open.
+        final fake = FakeEasyntService()
+          ..holdOpen = true
+          ..devicesForCall = (_) => [_fresh(jobs[0])];
+        final popped = await _open(tester, fake, jobs);
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(_header(tester), 'Checking the projectors');
+        expect(_badge(tester, 2), 'Checking');
+        // The cross is live while only the check runs.
+        expect(
+          tester
+              .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.close))
+              .onPressed,
+          isNotNull,
+        );
+
+        await entry.value(tester);
+        await tester.pumpAndSettle();
+
+        expect(_dialog, findsNothing);
+        expect(popped.done, isTrue);
+        expect(popped.result!.rescan, isTrue);
+        expect(popped.result!.devices, hasLength(1));
+        // The round was cancelled and no other one started.
+        expect(fake.discoverAddresses, hasLength(1));
+        expect(fake.discoverCancelCount, 1);
+        expect(fake.setCalls, hasLength(2));
+      });
+    }
+
+    testWidgets('the unseen row of a check closed on is Not confirmed with the '
+        'stopped reason', (tester) async {
+      final jobs = [_job(1), _job(2)];
+      final fake = FakeEasyntService()
+        ..holdOpen = true
+        ..devicesForCall = (_) => [_fresh(jobs[0])];
       final popped = await _open(tester, fake, jobs);
-      await tester.pump(const Duration(milliseconds: 600));
-      expect(_header(tester), 'Checking the projectors');
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.tap(_done, kind: PointerDeviceKind.mouse);
+      // One frame: the dialog is still on screen as it pops.
       await tester.pump();
-      await tester.tap(find.byIcon(Icons.close));
       await tester.pump();
-      expect(_dialog, findsOneWidget);
-      expect(popped.done, isFalse);
-
-      // The single unit is never heard: the rounds run out one by one.
-      for (var round = 0; round < 4; round++) {
-        await fake.finishDiscovery();
-        await tester.pump();
-      }
-      await _finish(tester);
+      expect(_badge(tester, 1), 'Configured');
+      expect(_badge(tester, 2), 'Not confirmed');
+      expect(_tip(tester, 2), contains('checking was stopped'));
+      await tester.pumpAndSettle();
+      expect(popped.done, isTrue);
     });
 
     testWidgets('once finished, Escape and the cross close it with the '

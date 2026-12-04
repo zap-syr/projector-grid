@@ -136,9 +136,8 @@ Future<void> _fillCurrentAccount(WidgetTester tester) async {
 Future<void> _finishRun(WidgetTester tester) async {
   for (var i = 0; i < 100; i++) {
     await tester.pump(const Duration(milliseconds: 100));
-    final done = _key('bulk-done');
-    if (done.evaluate().isNotEmpty &&
-        tester.widget<FilledButton>(done).onPressed != null) {
+    if (_key('bulk-done').evaluate().isNotEmpty &&
+        _key('bulk-stop').evaluate().isEmpty) {
       break;
     }
   }

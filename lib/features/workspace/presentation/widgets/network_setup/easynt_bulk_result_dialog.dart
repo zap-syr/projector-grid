@@ -149,11 +149,34 @@ class _EasyntBulkResultDialogState
 
   bool get _running => _phase != _Phase.done;
 
+  /// Closing was asked during the check: it ends and the dialog pops with the
+  /// rows as they stand, so a unit not seen yet is Not confirmed and the list
+  /// behind is scanned again.
+  var _closeWhenDone = false;
+
+  /// A SET cannot be recalled and its answer is seconds away, so closing waits
+  /// for it. The check only looks, so closing ends it.
+  bool get _canClose => _phase != _Phase.sending;
+
   void _close() {
-    // A SET cannot be recalled and its answer is seconds away; the check is
-    // stopped with Stop, never by closing.
-    if (_running) return;
+    if (!_canClose) return;
+    if (_phase == _Phase.verifying) {
+      _closeWhenDone = true;
+      setState(() => _stopRequested = true);
+      _endRound();
+      return;
+    }
     Navigator.of(context).pop(easyntBulkResultOf(_rows, touched: _touched));
+  }
+
+  /// Ends the discovery round in progress with what it has seen; no further
+  /// round starts once [_stopRequested] is set.
+  void _endRound() {
+    final round = _round;
+    if (round != null && !round.isCompleted) {
+      round.complete();
+      _roundSub?.cancel();
+    }
   }
 
   /// Escape or a click on the barrier.
@@ -183,11 +206,7 @@ class _EasyntBulkResultDialogState
       }
     });
     // A check in progress ends now with what it has seen.
-    final round = _round;
-    if (_phase == _Phase.verifying && round != null && !round.isCompleted) {
-      round.complete();
-      _roundSub?.cancel();
-    }
+    if (_phase == _Phase.verifying) _endRound();
   }
 
   void _retry() {
@@ -323,6 +342,10 @@ class _EasyntBulkResultDialogState
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _doneFocus.requestFocus();
     });
+    if (_closeWhenDone) {
+      _closeWhenDone = false;
+      Navigator.of(context).pop(easyntBulkResultOf(_rows, touched: _touched));
+    }
     final unexpected = _unexpected;
     if (unexpected != null) {
       final stack = _unexpectedStack!;
@@ -462,7 +485,7 @@ class _EasyntBulkResultDialogState
                   icon: Icons.tune,
                   title: 'Configure projectors',
                   onClose: _close,
-                  closeEnabled: !_running,
+                  closeEnabled: _canClose,
                 ),
                 Expanded(
                   child: Padding(
@@ -647,7 +670,7 @@ class _EasyntBulkResultDialogState
           key: const ValueKey('bulk-done'),
           focusNode: _doneFocus,
           style: _noFade,
-          onPressed: _running ? null : _close,
+          onPressed: _canClose ? _close : null,
           child: const Text('Done'),
         ),
       ],
