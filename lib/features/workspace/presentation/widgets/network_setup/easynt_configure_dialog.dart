@@ -51,16 +51,15 @@ class EasyntConfigureDialog extends ConsumerStatefulWidget {
   /// through it, to the unit's MAC.
   final String interfaceAddress;
 
-  /// Opens the dialog. A click outside does not close it: it holds typed
-  /// credentials and writes to a projector, and the second click of a double
-  /// click on the pencil lands on its barrier.
+  /// Opens the dialog. The barrier stays dismissible: a route whose barrier
+  /// is not drops Escape too once a mouse click moved focus off the dialog.
+  /// The dialog itself ignores a barrier click right after it opened.
   static Future<EasyntConfigureResult?> show(
     BuildContext context, {
     required EasyntDevice device,
     required String interfaceAddress,
   }) => showDialog<EasyntConfigureResult>(
     context: context,
-    barrierDismissible: false,
     builder: (_) => EasyntConfigureDialog(
       device: device,
       interfaceAddress: interfaceAddress,
@@ -132,6 +131,18 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   var _pressLocked = false;
   Timer? _pressLock;
 
+  /// True for the double-click interval after the dialog opened: the second
+  /// click of a double click on the pencil lands on this dialog's barrier,
+  /// and must not close a dialog that is meant to hold typed credentials.
+  var _justOpened = true;
+  Timer? _openLock;
+
+  @override
+  void initState() {
+    super.initState();
+    _openLock = Timer(kDoubleTapTimeout, () => _justOpened = false);
+  }
+
   /// What Close returns once [_phase] is [_Phase.done].
   EasyntConfigureResult? _doneResult;
 
@@ -153,6 +164,7 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
 
   @override
   void dispose() {
+    _openLock?.cancel();
     _pressLock?.cancel();
     _roundSub?.cancel();
     final round = _round;
@@ -179,6 +191,12 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
     _pressLocked = true;
     _pressLock?.cancel();
     _pressLock = Timer(kDoubleTapTimeout, () => _pressLocked = false);
+  }
+
+  /// Escape or a click on the barrier.
+  void _onPopRequest() {
+    if (_justOpened) return;
+    _close();
   }
 
   void _close() {
@@ -371,41 +389,34 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
           key: const ValueKey('easynt-configure-dialog'),
           width: math.min(560, constraints.maxWidth),
           height: math.min(650, constraints.maxHeight),
-          // The barrier does not dismiss this dialog, and a route without a
-          // dismissible barrier drops Escape too, so Escape is taken here.
-          child: Actions(
-            actions: {
-              DismissIntent: CallbackAction<DismissIntent>(
-                onInvoke: (_) {
-                  _close();
-                  return null;
-                },
-              ),
+          // Escape and a click on the barrier end here, whatever has focus
+          // (with a mouse, focus is on the route's scope, above this
+          // widget): every such pop is held back and decided in
+          // [_onPopRequest]. The title bar cross and Cancel call [_close]
+          // directly.
+          child: PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (didPop, _) {
+              // A direct pop (the cross, Cancel, a finished check) reports
+              // too, already done.
+              if (!didPop) _onPopRequest();
             },
-            // Any other pop goes through here; the title bar cross, Cancel
-            // and Escape call [_close] directly.
-            child: PopScope(
-              canPop: _phase == _Phase.idle && !_maybeApplied,
-              onPopInvokedWithResult: (didPop, _) {
-                if (!didPop) _close();
-              },
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  DialogTitleBar(
-                    icon: _setUp ? Icons.tune : Icons.key_outlined,
-                    title: 'Configure projector',
-                    onClose: _close,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DialogTitleBar(
+                  icon: _setUp ? Icons.tune : Icons.key_outlined,
+                  title: 'Configure projector',
+                  onClose: _close,
+                ),
+                Expanded(
+                  child: DialogScrollBody(
+                    padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                    child: _body(context, check),
                   ),
-                  Expanded(
-                    child: DialogScrollBody(
-                      padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-                      child: _body(context, check),
-                    ),
-                  ),
-                  _footer(context, check),
-                ],
-              ),
+                ),
+                _footer(context, check),
+              ],
             ),
           ),
         ),

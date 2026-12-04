@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1060,6 +1061,166 @@ void main() {
       await tester.tap(_key('configure-close'));
       await tester.pumpAndSettle();
       expect(popped.result?.rescan, isTrue);
+    });
+  });
+
+  // A mouse press outside a focused field unfocuses it, so focus sits on the
+  // route's scope and Escape reaches the route, not the dialog: these tests
+  // click like a mouse, as the desktop app does.
+  group('Escape and the barrier with a mouse', () {
+    Future<void> click(WidgetTester tester, Offset at) async {
+      final g = await tester.startGesture(at, kind: PointerDeviceKind.mouse);
+      await g.up();
+      await tester.pump();
+    }
+
+    Future<void> clickOn(WidgetTester tester, Finder finder) =>
+        click(tester, tester.getCenter(finder));
+
+    Future<void> escape(WidgetTester tester) async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Escape closes in idle after a click on the body', (
+      tester,
+    ) async {
+      final popped = await _open(tester, FakeEasyntService(), _notSetUp());
+      await clickOn(tester, find.text('New name'));
+      await escape(tester);
+      expect(popped.done, isTrue);
+      expect(popped.result, isNull);
+    });
+
+    testWidgets('Escape closes after a click on Configure and a refusal', (
+      tester,
+    ) async {
+      final fake = _ScriptedService(
+        setResult: _attempt(EasyntSetStatus.rejected, code: '3'),
+      );
+      final popped = await _open(tester, fake, _notSetUp());
+      await _fillNewAccount(tester);
+      await clickOn(tester, _submit);
+      await tester.pumpAndSettle();
+      expect(_footerMessage(tester), 'The projector refused the change.');
+
+      await escape(tester);
+      expect(popped.done, isTrue);
+      expect(popped.result, isNull);
+    });
+
+    testWidgets('Escape during the check returns a rescan', (tester) async {
+      final fake = FakeEasyntService(devices: [], holdOpen: true);
+      final popped = await _open(tester, fake, _notSetUp());
+      await _fillNewAccount(tester);
+      await clickOn(tester, _submit);
+      await tester.pump();
+      await tester.pump();
+      expect(_footerMessage(tester), 'Applied. Checking the projector');
+
+      await escape(tester);
+      expect(popped.done, isTrue);
+      expect(popped.result?.rescan, isTrue);
+    });
+
+    testWidgets('Escape after no answer returns a rescan', (tester) async {
+      final fake = _ScriptedService(setResult: _attempt(EasyntSetStatus.noAck));
+      final popped = await _open(tester, fake, _notSetUp());
+      await _fillNewAccount(tester);
+      await clickOn(tester, _submit);
+      await tester.pumpAndSettle();
+
+      await escape(tester);
+      expect(popped.done, isTrue);
+      expect(popped.result?.rescan, isTrue);
+    });
+
+    testWidgets('Escape in the done state returns the done result', (
+      tester,
+    ) async {
+      final fresh = easyntFakeDevice();
+      final fake = FakeEasyntService(devices: [fresh]);
+      final popped = await _open(tester, fake, _notSetUp());
+      await _fillNewAccount(tester);
+      await clickOn(tester, _submit);
+      await tester.pumpAndSettle();
+      // Still not set up after the write: only Close is left.
+      expect(_key('configure-close'), findsOneWidget);
+
+      await escape(tester);
+      expect(popped.done, isTrue);
+      expect(popped.result!.device, same(fresh));
+    });
+
+    testWidgets('Escape does nothing while the SET is out', (tester) async {
+      final fake = _ScriptedService(
+        devices: [_setUp()],
+        gate: Completer<void>(),
+      );
+      final popped = await _open(tester, fake, _notSetUp());
+      await _fillNewAccount(tester);
+      await clickOn(tester, _submit);
+      await escape(tester);
+      expect(_dialog, findsOneWidget);
+      expect(popped.done, isFalse);
+
+      fake.gate!.complete();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a click outside after the double-click interval closes it', (
+      tester,
+    ) async {
+      final popped = await _open(tester, FakeEasyntService(), _notSetUp());
+      await click(tester, const Offset(4, 4));
+      await tester.pumpAndSettle();
+      expect(popped.done, isTrue);
+      expect(popped.result, isNull);
+    });
+
+    testWidgets('a click outside within the double-click interval is '
+        'ignored', (tester) async {
+      tester.view.physicalSize = const Size(1600, 1000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final popped = _Popped();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            easyntServiceProvider.overrideWithValue(FakeEasyntService()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () async {
+                    popped.result = await EasyntConfigureDialog.show(
+                      context,
+                      device: _notSetUp(),
+                      interfaceAddress: _iface,
+                    );
+                    popped.done = true;
+                  },
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await click(tester, const Offset(4, 4));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_dialog, findsOneWidget);
+
+      // The interval over, the same click closes it.
+      await tester.pump(const Duration(seconds: 1));
+      await click(tester, const Offset(4, 4));
+      await tester.pumpAndSettle();
+      expect(popped.done, isTrue);
     });
   });
 

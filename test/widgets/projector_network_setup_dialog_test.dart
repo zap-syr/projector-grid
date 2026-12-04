@@ -1778,18 +1778,21 @@ void main() {
       await tester.pumpAndSettle();
 
       // The second click lands on the new dialog's barrier, which must not
-      // dismiss a dialog that holds typed credentials.
+      // dismiss a dialog that holds typed credentials. A real mouse, as on
+      // the desktop.
+      Future<void> click(Offset at) async {
+        final g = await tester.startGesture(at, kind: PointerDeviceKind.mouse);
+        await g.up();
+      }
+
       final at = tester.getCenter(_key('network-edit-B8208E0000F2'));
-      await tester.tapAt(at);
+      await click(at);
       await tester.pump(const Duration(milliseconds: 100));
-      await tester.tapAt(at);
+      await click(at);
       await tester.pumpAndSettle();
       expect(_key('easynt-configure-dialog'), findsOneWidget);
 
-      // A click on the barrier does nothing, Escape still closes.
-      await tester.tapAt(const Offset(4, 4));
-      await tester.pumpAndSettle();
-      expect(_key('easynt-configure-dialog'), findsOneWidget);
+      // Escape still closes, and so does a deliberate click outside.
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(_key('easynt-configure-dialog'), findsNothing);
