@@ -45,6 +45,14 @@ AddRowKind addRowKindOf(EasyntDevice device, Set<String> projectIps) {
   return AddRowKind.addable;
 }
 
+/// How many of the [listed] units the Add dialog would check and add: the
+/// count Network Setup's footer and `Add selected` use, so the two dialogs of
+/// one flow never give two numbers for the same pick.
+int addableUnitCount(Iterable<EasyntDevice> listed, Set<String> projectIps) =>
+    listed
+        .where((d) => addRowKindOf(d, projectIps) == AddRowKind.addable)
+        .length;
+
 /// Where a unit's login comes from.
 enum AddLoginSource {
   /// Set in this Network Setup session and confirmed by the unit.

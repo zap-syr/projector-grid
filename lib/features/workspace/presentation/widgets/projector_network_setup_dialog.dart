@@ -11,8 +11,10 @@ import '../../domain/easynt_add_rules.dart';
 import '../../domain/easynt_device.dart';
 import '../../domain/easynt_packets.dart';
 import '../../domain/easynt_table.dart';
+import '../../domain/projector_node.dart';
 import '../providers/app_settings_provider.dart';
 import '../providers/easynt_service_provider.dart';
+import '../providers/workspace_provider.dart';
 import 'add_projector/discover_tab.dart';
 import 'common/app_dropdown.dart';
 import 'common/dialog_parts.dart';
@@ -23,6 +25,11 @@ import 'network_setup/easynt_bulk_configure_dialog.dart';
 import 'network_setup/easynt_configure_dialog.dart';
 import 'network_setup/network_setup_results.dart';
 import 'network_setup/network_setup_scan_button.dart';
+
+/// The project's IPs as one string, for `select`: a set would never compare
+/// equal and rebuild the dialog on every telemetry tick.
+String _projectIpsKey(List<ProjectorNode> nodes) =>
+    (nodes.map((n) => n.ipAddress).toList()..sort()).join(',');
 
 /// Tools, Projector Network Setup: finds the projectors on a network by their
 /// own broadcast reply, whatever IP they have, and lists them with their
@@ -366,9 +373,21 @@ class _ProjectorNetworkSetupDialogState
     final notice = _phase == NetworkScanPhase.done && address != null
         ? otherSubnetNotice(devices, address)
         : null;
-    final addable = address == null
+    // The units the Add dialog lists, and how many of them it will add: the
+    // project's IPs are watched so the count follows an add or an undo. The
+    // joined string compares by value, so a telemetry tick does not rebuild.
+    ref.watch(workspaceProvider.select(_projectIpsKey));
+    final projectIps = {
+      for (final n in ref.read(workspaceProvider)) n.ipAddress,
+    };
+    final listedMacs = address == null
         ? <String>{}
         : addableMacs(devices, _selected, address);
+    final listed = [
+      for (final d in devices)
+        if (listedMacs.contains(d.mac)) d,
+    ];
+    final addableCount = addableUnitCount(listed, projectIps);
     // Nothing ticked yet: the notice says what to do first. Once units are
     // ticked the footer says how many of them can go into the project.
     final Widget? message = notice != null && _selected.isEmpty
@@ -383,7 +402,7 @@ class _ProjectorNetworkSetupDialogState
                 ),
                 TextSpan(
                   text:
-                      ' selected${selectionTail(_selected.length, addable.length)}',
+                      ' selected${selectionTail(_selected.length, addableCount)}',
                 ),
               ],
             ),
@@ -447,7 +466,7 @@ class _ProjectorNetworkSetupDialogState
                   ),
                   FilledButton.icon(
                     key: const ValueKey('network-add-selected'),
-                    onPressed: addable.isEmpty ? null : _addSelected,
+                    onPressed: addableCount == 0 ? null : _addSelected,
                     icon: const Icon(Icons.add, size: 18),
                     label: const Text('Add selected'),
                   ),

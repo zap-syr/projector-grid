@@ -236,6 +236,83 @@ void main() {
     });
   });
 
+  group('Add selected counts', () {
+    // The footer line of Network Setup: `2 selected, 1 can be added`.
+    String footer(WidgetTester tester) {
+      for (final e in find.byType(RichText).evaluate()) {
+        final text = (e.widget as RichText).text.toPlainText();
+        if (text.contains(' selected')) return text;
+      }
+      return '';
+    }
+
+    bool addSelectedOn(WidgetTester tester) =>
+        tester.widget<FilledButton>(_key('network-add-selected')).onPressed !=
+        null;
+
+    testWidgets('QA-076 a not set up unit is not counted and does not turn '
+        'Add selected on', (tester) async {
+      await _openNetwork(
+        tester,
+        devices: [
+          _unit(1, status: EasyntAccountStatus.notSetUp),
+          _unit(2, status: EasyntAccountStatus.notSetUp),
+        ],
+      );
+      await _tick(tester, [1, 2]);
+      expect(footer(tester), '2 selected, none can be added');
+      expect(addSelectedOn(tester), isFalse);
+    });
+
+    testWidgets('QA-076 a unit already in the project is not counted', (
+      tester,
+    ) async {
+      await _openNetwork(tester, devices: [_unit(1), _unit(2)], inProject: [1]);
+      await _tick(tester, [1, 2]);
+      expect(footer(tester), '2 selected, 1 can be added');
+      expect(addSelectedOn(tester), isTrue);
+    });
+
+    testWidgets('the count is the Add dialog\'s count', (tester) async {
+      await _openNetwork(tester, devices: _board(), inProject: [8]);
+      await tester.tap(_key('network-select-all'));
+      await tester.pump();
+      expect(footer(tester), '8 selected, 6 can be added');
+      await tester.tap(_key('network-add-selected'));
+      await tester.pumpAndSettle();
+      expect(_message(tester), '6 of 8 can be added');
+    });
+
+    testWidgets('UI-R-90 after Done the footer reads the project live', (
+      tester,
+    ) async {
+      final protocol = FakeProtocolService()
+        ..probeResults[_ip(1)] = _answer(1, 'online');
+      await _openNetwork(
+        tester,
+        devices: [_unit(1), _unit(2)],
+        protocol: protocol,
+      );
+      await _openAdd(tester, [1]);
+      await _startAdd(tester);
+      await tester.pumpAndSettle();
+      // The double-click lock of the outcome runs out.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(_primary);
+      await tester.pumpAndSettle();
+      expect(_dlg, findsNothing);
+
+      // The added unit left the selection; ticking it again finds nothing
+      // that can be added, so Add selected stays off.
+      await _tick(tester, [1]);
+      expect(footer(tester), '1 selected, none can be added');
+      expect(addSelectedOn(tester), isFalse);
+      await _tick(tester, [2]);
+      expect(footer(tester), '2 selected, 1 can be added');
+      expect(addSelectedOn(tester), isTrue);
+    });
+  });
+
   group('ready', () {
     testWidgets('lists the picked units with the board counts', (tester) async {
       await _openNetwork(tester, devices: _board(), inProject: [8]);
@@ -272,14 +349,13 @@ void main() {
       );
     });
 
-    testWidgets('nothing addable: the button is off and the count says 0', (
-      tester,
-    ) async {
+    testWidgets('a unit that cannot be added is listed with its reason, not '
+        'counted', (tester) async {
       await _openNetwork(tester, devices: _board());
-      await _openAdd(tester, [7]);
-      expect(_message(tester), '0 of 1 can be added');
-      expect(_primaryEnabled(tester), isFalse);
-      expect(_in(find.text('Add to project')), findsWidgets);
+      await _openAdd(tester, [1, 7]);
+      expect(_message(tester), '1 of 2 can be added');
+      expect(_cellText(7, 'Configure first'), findsOneWidget);
+      expect(_primaryEnabled(tester), isTrue);
     });
 
     testWidgets('the card is prefilled with the last used login', (
@@ -1023,11 +1099,13 @@ void main() {
       }
       // The skipped ones stay ticked.
       expect(tester.widget<Checkbox>(_checkbox(_mac(7))).value, isTrue);
-      // Asking again marks the added units as in the project.
+      // Ticking an added unit again finds nothing to add (it is in the
+      // project now, and the skipped unit is not set up).
       await _tick(tester, [1]);
-      await tester.tap(_key('network-add-selected'));
-      await tester.pumpAndSettle();
-      expect(_cellText(1, 'Already in project'), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(_key('network-add-selected')).onPressed,
+        isNull,
+      );
     });
 
     testWidgets('the card login is remembered only when a unit used it', (

@@ -37,6 +37,30 @@ void main() {
     });
   });
 
+  group('addableUnitCount', () {
+    test('counts the units the Add dialog would check and add', () {
+      final project = {'192.168.0.21'};
+      final units = [
+        easyntFakeDevice(
+          mac: 'B8208E000001',
+          ip: '192.168.0.22',
+          status: EasyntAccountStatus.setUp,
+        ),
+        // Not set up: configure first, not counted.
+        easyntFakeDevice(mac: 'B8208E000002', ip: '192.168.0.23'),
+        // Already in the project: skipped, not counted.
+        easyntFakeDevice(
+          mac: 'B8208E000003',
+          ip: '192.168.0.21',
+          status: EasyntAccountStatus.setUp,
+        ),
+      ];
+      expect(addableUnitCount(units, project), 1);
+      expect(addableUnitCount(units, {}), 2);
+      expect(addableUnitCount(const [], project), 0);
+    });
+  });
+
   group('resolveAddLogin', () {
     const card = (login: 'operator', password: 'card1');
     const setNow = {
