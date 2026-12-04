@@ -5,6 +5,9 @@ import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
 
 import '../helpers/easynt_fake_device.dart';
 
+/// A non-ASCII letter, built from its code so the file stays ASCII.
+final _eAcute = String.fromCharCode(0xe9);
+
 EasyntConfigureCheck _check({
   bool setUp = false,
   String currentName = 'FAKE01',
@@ -55,7 +58,7 @@ void main() {
     });
 
     test('a space, an underscore or a non-ASCII letter is refused', () {
-      for (final n in ['A B', 'A_B', 'AéB', 'A:B', 'A/B']) {
+      for (final n in ['A B', 'A_B', 'A${_eAcute}B', 'A:B', 'A/B']) {
         expect(
           validateEasyntName(n, currentName: 'FAKE01'),
           'Use A-Z, 0-9, - and . only',
@@ -102,7 +105,7 @@ void main() {
     });
 
     test('non-ASCII and control characters are refused', () {
-      expect(validateEasyntLogin('café'), 'Use printable ASCII only');
+      expect(validateEasyntLogin('caf$_eAcute'), 'Use printable ASCII only');
       expect(validateEasyntLogin('a\tb'), 'Use printable ASCII only');
     });
 
@@ -125,7 +128,10 @@ void main() {
     });
 
     test('non-ASCII is refused', () {
-      expect(validateEasyntPassword('päss'), 'Use printable ASCII only');
+      expect(
+        validateEasyntPassword('p${String.fromCharCode(0xe4)}ss'),
+        'Use printable ASCII only',
+      );
     });
   });
 
