@@ -490,6 +490,16 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Scan again'), findsOneWidget);
     expect(find.text('4 projectors found'), findsOneWidget);
     expect(find.text('on 192.168.0.0/24, scan complete'), findsOneWidget);
+    final done = tester.widget<Text>(find.textContaining('scan complete'));
+    final doneSpans = <TextSpan>[];
+    done.textSpan!.visitChildren((s) {
+      if (s is TextSpan) doneSpans.add(s);
+      return true;
+    });
+    expect(
+      doneSpans.firstWhere((s) => s.text == '192.168.0.0/24').style!.fontFamily,
+      AppTheme.monoStyle.fontFamily,
+    );
     expect(find.text('In project'), findsOneWidget);
     expect(find.text('Online'), findsOneWidget);
     expect(find.text('No login'), findsOneWidget);
