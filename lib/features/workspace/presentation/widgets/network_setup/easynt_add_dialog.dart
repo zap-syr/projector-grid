@@ -67,6 +67,7 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
   /// The popover hangs under its row (over it when the footer is in the way),
   /// this far from it and from the footer, flush with the table's right end.
   static const _popoverGap = 6.0;
+  static const _popoverEdge = 8.0;
   static const _popoverWidth = 344.0;
   static const _popoverRight = 24.0;
 
@@ -573,6 +574,7 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
                           width: _popoverWidth,
                           right: _popoverRight,
                           gap: _popoverGap,
+                          edge: _popoverEdge,
                         ),
                         child: AddOwnLoginPopover(
                           unitName: widget.devices
@@ -689,6 +691,7 @@ class _PopoverLayout extends SingleChildLayoutDelegate {
     required this.width,
     required this.right,
     required this.gap,
+    required this.edge,
   });
 
   final GlobalKey stack;
@@ -705,6 +708,10 @@ class _PopoverLayout extends SingleChildLayoutDelegate {
   final double right;
   final double gap;
 
+  /// The least the popover keeps from the dialog's top and bottom edges when
+  /// it has to leave the body.
+  final double edge;
+
   double _topOf(GlobalKey key) {
     final stackBox = stack.currentContext!.findRenderObject()! as RenderBox;
     final box = key.currentContext!.findRenderObject()! as RenderBox;
@@ -716,7 +723,7 @@ class _PopoverLayout extends SingleChildLayoutDelegate {
       BoxConstraints(
         minWidth: width,
         maxWidth: width,
-        maxHeight: _topOf(footer) - _topOf(body),
+        maxHeight: constraints.maxHeight - 2 * edge,
       );
 
   @override
@@ -729,11 +736,27 @@ class _PopoverLayout extends SingleChildLayoutDelegate {
     final lowest = math.max(areaTop, areaBottom - gap - childSize.height);
     final below = rowBottom + gap;
     final above = rowTop - gap - childSize.height;
-    final top = below <= lowest
-        ? below
-        : above >= areaTop
-        ? above
-        : below.clamp(areaTop, lowest).toDouble();
+    final double top;
+    if (below <= lowest) {
+      top = below;
+    } else if (above >= areaTop) {
+      top = above;
+    } else {
+      // The title bar and the footer are inert while the popover is open, so
+      // it may lie over them rather than over its own row: the side of the row
+      // with more room in the whole dialog, if the popover fits there.
+      final roomBelow = size.height - edge - below;
+      final roomAbove = rowTop - gap - edge;
+      final fitsBelow = roomBelow >= childSize.height;
+      final fitsAbove = roomAbove >= childSize.height;
+      if (fitsBelow && (roomBelow >= roomAbove || !fitsAbove)) {
+        top = below;
+      } else if (fitsAbove) {
+        top = above;
+      } else {
+        top = below.clamp(areaTop, lowest).toDouble();
+      }
+    }
     return Offset(size.width - right - width, top);
   }
 

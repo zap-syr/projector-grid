@@ -1262,6 +1262,17 @@ void main() {
       expect(p.right, lessThanOrEqualTo(dlg.right));
     }
 
+    /// Where the body has no room the popover may lie over the inert title bar
+    /// or footer, but never leaves the dialog.
+    void expectInDialog(WidgetTester tester) {
+      final p = popoverRect(tester);
+      final dlg = tester.getRect(_dlg);
+      expect(p.top, greaterThanOrEqualTo(dlg.top));
+      expect(p.bottom, lessThanOrEqualTo(dlg.bottom));
+      expect(p.left, greaterThanOrEqualTo(dlg.left));
+      expect(p.right, lessThanOrEqualTo(dlg.right));
+    }
+
     ScrollPosition tablePosition(WidgetTester tester) => tester
         .state<ScrollableState>(
           find.descendant(
@@ -1308,38 +1319,31 @@ void main() {
       );
       await _openAdd(tester, [for (var i = 1; i <= 12; i++) i]);
       final position = tablePosition(tester);
-      position.jumpTo(position.maxScrollExtent);
-      await tester.pumpAndSettle();
-
       final list = tester.getRect(
         find.descendant(of: _key('add-table'), matching: find.byType(ListView)),
       );
       var above = 0;
-      for (var i = 1; i <= 12; i++) {
-        if (_key('add-row-${_mac(i)}').evaluate().isEmpty) continue;
-        final row = rowRect(tester, i);
-        if (row.top < list.top || row.bottom > list.bottom) continue;
-        await tester.tap(_key('add-edit-${_mac(i)}'));
+      // The first rows and the last rows: no visible row is ever covered.
+      for (final offset in [0.0, position.maxScrollExtent]) {
+        position.jumpTo(offset);
         await tester.pumpAndSettle();
-        final p = popoverRect(tester);
-        final r = rowRect(tester, i);
-        expectInBody(tester);
-        if (p.overlaps(r)) {
-          // Only a row with no room on either side is covered: the body of
-          // this window is not much taller than the popover.
-          final title = tester.getRect(_in(find.byType(DialogTitleBar)));
-          final footer = tester.getRect(_in(find.byType(DialogFooter)));
-          expect(r.top - p.height, lessThan(title.bottom), reason: 'row $i');
-          expect(
-            r.bottom + p.height,
-            greaterThan(footer.top),
-            reason: 'row $i',
-          );
+        for (var i = 1; i <= 12; i++) {
+          if (_key('add-row-${_mac(i)}').evaluate().isEmpty) continue;
+          final row = rowRect(tester, i);
+          if (row.top < list.top || row.bottom > list.bottom) continue;
+          await tester.tap(_key('add-edit-${_mac(i)}'));
+          await tester.pumpAndSettle();
+          final p = popoverRect(tester);
+          final r = rowRect(tester, i);
+          expect(p.overlaps(r), isFalse, reason: 'row $i at $offset');
+          expectInDialog(tester);
+          if (p.bottom <= r.top) above++;
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
         }
-        if (p.bottom <= r.top) above++;
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.pumpAndSettle();
       }
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
       // The last rows have no room below them.
       expect(above, greaterThan(0));
       final last = rowRect(tester, 12);
