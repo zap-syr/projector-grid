@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/ip_input.dart';
+import '../../providers/app_settings_provider.dart';
 import '../../providers/protocol_service_provider.dart';
 import '../common/app_dropdown.dart';
 import '../common/dialog_parts.dart';
@@ -31,7 +32,8 @@ Future<List<NetInterface>> listNetInterfaces() async {
 
 /// Add Projectors, a sweep of the chosen interface's /24. Starts on its own
 /// the first time the tab opens; the login goes with it so each projector
-/// can say whether it takes that login.
+/// can say whether it takes that login. The interface starts on the one
+/// remembered from the last pick (also used by Network Setup), else the first.
 class DiscoverTab extends ConsumerStatefulWidget {
   const DiscoverTab({
     super.key,
@@ -87,9 +89,14 @@ class _DiscoverTabState extends ConsumerState<DiscoverTab> {
   Future<void> _loadInterfaces() async {
     final interfaces = await widget.loadInterfaces();
     if (!mounted) return;
+    // The adapter picked last time (shared with Network Setup), if it is
+    // still there; otherwise the first one, leaving the stored address alone.
+    final remembered = ref.read(appSettingsProvider).networkSetupInterface;
     setState(() {
       _interfaces = interfaces;
-      _address = interfaces.firstOrNull?.address;
+      _address = interfaces.any((i) => i.address == remembered)
+          ? remembered
+          : interfaces.firstOrNull?.address;
     });
   }
 
@@ -262,7 +269,10 @@ class _DiscoverTabState extends ConsumerState<DiscoverTab> {
               detail: i.address,
             ),
         ],
-        onChanged: (a) => setState(() => _address = a),
+        onChanged: (a) {
+          setState(() => _address = a);
+          ref.read(appSettingsProvider.notifier).setNetworkSetupInterface(a);
+        },
       );
     }
     return Row(
