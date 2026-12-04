@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -40,9 +41,12 @@ class _ProjectorNetworkSetupDialogState
     extends ConsumerState<ProjectorNetworkSetupDialog> {
   static const _tick = Duration(milliseconds: 100);
 
-  /// Null while the list loads.
+  /// Null while the list loads, or when it could not be read.
   List<NetInterface>? _interfaces;
   String? _address;
+
+  /// Why the list could not be read; Scan tries again.
+  String? _interfaceError;
 
   /// The address of the running or last scan.
   String? _scannedAddress;
@@ -58,6 +62,12 @@ class _ProjectorNetworkSetupDialogState
 
   var _scannedOnce = false;
 
+  /// True for the double-click interval after the scan button changed its
+  /// label, so a double click does one thing: the second press would
+  /// otherwise land on the button's other action.
+  var _pressLocked = false;
+  Timer? _pressLock;
+
   @override
   void initState() {
     super.initState();
@@ -68,19 +78,47 @@ class _ProjectorNetworkSetupDialogState
   void dispose() {
     _scan?.cancel();
     _ticker?.cancel();
+    _pressLock?.cancel();
     _elapsed.dispose();
     super.dispose();
   }
 
+  void _lockPress() {
+    _pressLocked = true;
+    _pressLock?.cancel();
+    _pressLock = Timer(kDoubleTapTimeout, () => _pressLocked = false);
+  }
+
   Future<void> _loadInterfaces() async {
-    final interfaces = await widget.loadInterfaces();
+    final List<NetInterface> interfaces;
+    try {
+      interfaces = await widget.loadInterfaces();
+    } on Exception catch (e) {
+      if (!mounted) return;
+      setState(() => _interfaceError = _message(e));
+      return;
+    }
     if (!mounted) return;
     setState(() {
       _interfaces = interfaces;
+      _interfaceError = null;
       _address = interfaces.firstOrNull?.address;
     });
     // Discovery only reads, so it starts without a click.
     _startScan();
+  }
+
+  /// Scan, Stop and Scan again are one button.
+  void _onScanPressed() {
+    if (_pressLocked) return;
+    if (_phase == NetworkScanPhase.scanning) {
+      _stopScan();
+    } else if (_interfaceError != null) {
+      setState(() => _interfaceError = null);
+      _loadInterfaces();
+    } else {
+      _startScan();
+    }
   }
 
   void _startScan() {
@@ -88,6 +126,7 @@ class _ProjectorNetworkSetupDialogState
     if (address == null) return;
     _scan?.cancel();
     _ticker?.cancel();
+    _lockPress();
     setState(() {
       _scannedAddress = address;
       _scannedOnce = true;
@@ -123,15 +162,17 @@ class _ProjectorNetworkSetupDialogState
         );
   }
 
-  /// Keeps what was found; the service closes its socket on cancel.
+  /// Keeps what was found; the service closes its socket on cancel. Stopped
+  /// before any reply, the scan cannot say that nothing answered.
   void _stopScan() {
     _scan?.cancel();
-    _end(NetworkScanPhase.done);
+    _end(_found.isEmpty ? NetworkScanPhase.stopped : NetworkScanPhase.done);
   }
 
   void _end(NetworkScanPhase phase, {String? error}) {
     _scan = null;
     _ticker?.cancel();
+    _lockPress();
     setState(() {
       _phase = phase;
       _error = error;
@@ -147,6 +188,8 @@ class _ProjectorNetworkSetupDialogState
   }
 
   void _pickInterface(String address) {
+    // The dropdown reports a pick of the entry already chosen too.
+    if (address == _address) return;
     setState(() => _address = address);
     _startScan();
   }
@@ -267,25 +310,31 @@ class _ProjectorNetworkSetupDialogState
   Widget _networkRow(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final interfaces = _interfaces;
+    final interfaceError = _interfaceError;
+    Widget warning(String text) => SizedBox(
+      height: dialogFieldHeight,
+      child: Row(
+        children: [
+          Icon(Icons.warning_amber_rounded, size: 18, color: cs.error),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: cs.error),
+            ),
+          ),
+        ],
+      ),
+    );
     final Widget network;
-    if (interfaces == null) {
+    if (interfaceError != null) {
+      network = warning('Could not list network interfaces: $interfaceError');
+    } else if (interfaces == null) {
       network = const SizedBox(height: dialogFieldHeight);
     } else if (interfaces.isEmpty) {
-      network = SizedBox(
-        height: dialogFieldHeight,
-        child: Row(
-          children: [
-            Icon(Icons.warning_amber_rounded, size: 18, color: cs.error),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'No active network interfaces found',
-                style: TextStyle(color: cs.error),
-              ),
-            ),
-          ],
-        ),
-      );
+      network = warning('No active network interfaces found');
     } else {
       network = AppDropdown<String>(
         key: const ValueKey('network-setup-network'),
@@ -317,11 +366,9 @@ class _ProjectorNetworkSetupDialogState
               : _scannedOnce
               ? NetworkScanAction.again
               : NetworkScanAction.scan,
-          onPressed: scanning
-              ? _stopScan
-              : _address == null
-              ? null
-              : _startScan,
+          onPressed: scanning || _interfaceError != null || _address != null
+              ? _onScanPressed
+              : null,
         ),
       ],
     );

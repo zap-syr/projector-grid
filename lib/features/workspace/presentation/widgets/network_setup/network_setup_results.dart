@@ -16,8 +16,13 @@ enum NetworkScanPhase {
   idle,
   scanning,
 
-  /// Finished, or stopped by the user: what was found is on show.
+  /// Finished, or stopped by the user after a reply: what was found is on
+  /// show.
   done,
+
+  /// Stopped by the user before any reply, so nothing can be said about the
+  /// network.
+  stopped,
   failed,
 }
 
@@ -77,7 +82,20 @@ class NetworkSetupResults extends StatelessWidget {
         onToggleAll: onToggleAll,
       );
     } else if (phase == NetworkScanPhase.done) {
-      body = const _EmptyState();
+      body = const _EmptyState(
+        title: 'No projectors answered',
+        text:
+            'Check the cable, that the projectors are on, and that the '
+            'chosen network reaches them.',
+      );
+    } else if (phase == NetworkScanPhase.stopped) {
+      body = _EmptyState(
+        icon: Icons.stop_circle_outlined,
+        title: 'No reply before the scan was stopped',
+        text:
+            'Scan again to listen for ${kEasyntDiscoveryWait.inSeconds} '
+            'seconds.',
+      );
     } else {
       body = const SizedBox.shrink();
     }
@@ -160,6 +178,11 @@ class _HeaderLine extends StatelessWidget {
         size: 18,
         color: t.secondary,
       ),
+      NetworkScanPhase.stopped => Icon(
+        Icons.stop,
+        size: 18,
+        color: t.secondary,
+      ),
       NetworkScanPhase.failed => Icon(
         Icons.error_outline,
         size: 18,
@@ -171,6 +194,7 @@ class _HeaderLine extends StatelessWidget {
       NetworkScanPhase.idle => 'Not scanned yet',
       NetworkScanPhase.scanning => 'Scanning',
       NetworkScanPhase.done => answeredSummary(count),
+      NetworkScanPhase.stopped => 'Scan stopped',
       NetworkScanPhase.failed => 'Scan failed',
     };
     final sub = switch (phase) {
@@ -226,7 +250,7 @@ class _HeaderLine extends StatelessWidget {
               icon: const Icon(Icons.tune, size: 16),
               label: StableLabel(
                 'Configure ($selectedCount)',
-                widest: 'Configure (99)',
+                widest: 'Configure (999)',
               ),
             ),
           ],
@@ -360,7 +384,15 @@ class _NoticeStrip extends StatelessWidget {
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState();
+  const _EmptyState({
+    required this.title,
+    required this.text,
+    this.icon = Icons.wifi_off,
+  });
+
+  final String title;
+  final String text;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -371,10 +403,11 @@ class _EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const DialogIconTile(Icons.wifi_off, size: 52, muted: true),
+            DialogIconTile(icon, size: 52, muted: true),
             const SizedBox(height: 12),
             Text(
-              'No projectors answered',
+              title,
+              textAlign: TextAlign.center,
               style: t.body.copyWith(
                 fontWeight: FontWeight.w600,
                 color: t.secondary,
@@ -384,8 +417,7 @@ class _EmptyState extends StatelessWidget {
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 300),
               child: Text(
-                'Check the cable, that the projectors are on, and that the '
-                'chosen network reaches them.',
+                text,
                 textAlign: TextAlign.center,
                 style: t.description,
               ),
