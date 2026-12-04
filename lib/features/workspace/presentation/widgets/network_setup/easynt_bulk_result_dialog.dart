@@ -99,6 +99,10 @@ class _EasyntBulkResultDialogState
   /// Stop, and must not act.
   final _openLock = PressLock(locked: true);
 
+  /// Rows that at any attempt of this dialog may have changed the unit (or
+  /// found it with an account): the last attempt alone can hide it.
+  final _touched = <int>{};
+
   StreamSubscription<EasyntDevice>? _roundSub;
   Completer<void>? _round;
 
@@ -135,7 +139,7 @@ class _EasyntBulkResultDialogState
     // A SET cannot be recalled and its answer is seconds away; the check is
     // stopped with Stop, never by closing.
     if (_running) return;
-    Navigator.of(context).pop(easyntBulkResultOf(_rows));
+    Navigator.of(context).pop(easyntBulkResultOf(_rows, touched: _touched));
   }
 
   /// Escape or a click on the barrier.
@@ -172,6 +176,9 @@ class _EasyntBulkResultDialogState
   }
 
   void _setRow(int i, EasyntRowState row) {
+    if (row.maybeChanged || row.outcome == EasyntRowOutcome.hasAccountNow) {
+      _touched.add(i);
+    }
     setState(() => _rows = [..._rows]..[i] = row);
     if (row.finished) _log(widget.jobs[i], row);
   }
@@ -210,17 +217,34 @@ class _EasyntBulkResultDialogState
   /// Sends the SET of each of [indices] in turn, never two at once (reset
   /// units can share one IP, and an answer is matched by IP), then looks once
   /// for the applied units' fresh replies.
-  Future<void> _run(List<int> indices) async {
+  Future<void> _run(List<int> allIndices) async {
     final service = ref.read(easyntServiceProvider);
+    final checkFirst = [
+      for (final i in allIndices)
+        if (easyntRetryFirst(_rows[i]) == EasyntRetryFirst.check) i,
+    ];
+    final before = {for (final i in checkFirst) i: _rows[i]};
     setState(() {
       _phase = _Phase.sending;
       _stopRequested = false;
-      _runSize = indices.length;
+      _runSize = allIndices.length;
       _position = 0;
       _rows = [..._rows];
-      for (final i in indices) {
+      for (final i in allIndices) {
         _rows[i] = const EasyntRowState.waiting();
       }
+    });
+    // A unit that may already have the change is looked for before anything
+    // is written; only a reply that shows it was not applied lets its SET go.
+    final needSet = await _precheck(checkFirst, before);
+    if (!mounted) return;
+    final indices = [
+      for (final i in allIndices)
+        if (!checkFirst.contains(i) || needSet.contains(i)) i,
+    ];
+    setState(() {
+      _phase = _Phase.sending;
+      _runSize = indices.length;
     });
     final applied = <int>[];
     for (var k = 0; k < indices.length; k++) {
@@ -265,6 +289,9 @@ class _EasyntBulkResultDialogState
     }
     await _verify(applied);
     if (!mounted) return;
+    // The slot that held Stop now holds Retry failed: the second click of a
+    // double click on Stop must not land on it.
+    _pressLock.lock();
     setState(() => _phase = _Phase.done);
     final unexpected = _unexpected;
     if (unexpected != null) {
@@ -273,6 +300,41 @@ class _EasyntBulkResultDialogState
       _unexpectedStack = null;
       Error.throwWithStackTrace(unexpected, stack);
     }
+  }
+
+  /// The check before a retry: each of [checkFirst] is looked for, and its
+  /// row is settled by [easyntRetryVerdict]. Returns the rows whose SET has to
+  /// go out again. A Stop pressed here also keeps the SETs back.
+  Future<Set<int>> _precheck(
+    List<int> checkFirst,
+    Map<int, EasyntRowState> before,
+  ) async {
+    final needSet = <int>{};
+    if (checkFirst.isEmpty) return needSet;
+    setState(() {
+      _phase = _Phase.verifying;
+      _rows = [..._rows];
+      for (final i in checkFirst) {
+        _rows[i] = const EasyntRowState.checking();
+      }
+    });
+    void settle(int i, EasyntDevice? fresh) {
+      final verdict = easyntRetryVerdict(
+        widget.jobs[i],
+        before[i]!,
+        fresh,
+        stopped: _stopRequested,
+      );
+      if (verdict.sendSet) {
+        needSet.add(i);
+        _setRow(i, const EasyntRowState.waiting());
+      } else {
+        _setRow(i, verdict.row!);
+      }
+    }
+
+    await _lookFor(checkFirst, settle);
+    return needSet;
   }
 
   /// One pass of up to [_verifyRounds] discovery rounds: the first reply of
@@ -285,29 +347,43 @@ class _EasyntBulkResultDialogState
       // The next Stop is about the check, not the SETs.
       _stopRequested = false;
     });
+    await _lookFor(
+      applied,
+      (i, fresh) => _setRow(
+        i,
+        easyntRowAfterCheck(widget.jobs[i], fresh, stopped: _stopRequested),
+      ),
+    );
+  }
+
+  /// Rounds of discovery until each of [indices] was seen, the rounds ran
+  /// out or Stop was pressed. [settle] gets each unit with its first reply,
+  /// and once with null for each unit that was never seen.
+  Future<void> _lookFor(
+    List<int> indices,
+    void Function(int i, EasyntDevice? fresh) settle,
+  ) async {
     final service = ref.read(easyntServiceProvider);
     final pending = {
-      for (final i in applied) widget.jobs[i].device.mac.toUpperCase(): i,
+      for (final i in indices) widget.jobs[i].device.mac.toUpperCase(): i,
     };
     for (var round = 0; round < _verifyRounds && pending.isNotEmpty; round++) {
       if (_stopRequested) break;
-      await _findOnce(service, pending);
+      await _findOnce(service, pending, settle);
       if (!mounted) return;
     }
     for (final i in pending.values) {
-      _setRow(
-        i,
-        easyntRowAfterCheck(widget.jobs[i], null, stopped: _stopRequested),
-      );
+      settle(i, null);
     }
   }
 
   /// One discovery round: each unit of [pending] (by upper case MAC) that
-  /// replies before the wait ends, or before Stop, gets its row settled and
-  /// leaves [pending]. Ends at once when [pending] is empty.
+  /// replies before the wait ends, or before Stop, gets [settle]d and leaves
+  /// [pending]. Ends at once when [pending] is empty.
   Future<void> _findOnce(
     EasyntService service,
     Map<String, int> pending,
+    void Function(int i, EasyntDevice? fresh) settle,
   ) async {
     final round = _round = Completer<void>();
     void finish() {
@@ -321,9 +397,7 @@ class _EasyntBulkResultDialogState
           (d) {
             if (!mounted) return;
             final i = pending.remove(d.mac.toUpperCase());
-            if (i != null) {
-              _setRow(i, easyntRowAfterCheck(widget.jobs[i], d));
-            }
+            if (i != null) settle(i, d);
             if (pending.isEmpty) finish();
           },
           onError: (Object _) => finish(),

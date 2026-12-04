@@ -1,6 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
+/// The desktop double-click interval: Windows defaults to 500 ms, longer than
+/// Flutter's touch double-tap timeout (300 ms), so a slow double click would
+/// otherwise get its second click through.
+const Duration kDesktopDoubleClickInterval = Duration(milliseconds: 500);
 
 /// True for the double-click interval after [lock]: a button that changes
 /// what it does on the first click, or a dialog that has just opened under
@@ -20,7 +23,7 @@ class PressLock {
   void lock() {
     _locked = true;
     _timer?.cancel();
-    _timer = Timer(kDoubleTapTimeout, () => _locked = false);
+    _timer = Timer(kDesktopDoubleClickInterval, () => _locked = false);
   }
 
   void dispose() => _timer?.cancel();

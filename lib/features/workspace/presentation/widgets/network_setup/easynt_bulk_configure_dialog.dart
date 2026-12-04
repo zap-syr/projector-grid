@@ -284,15 +284,17 @@ class _EasyntBulkConfigureDialogState extends State<EasyntBulkConfigureDialog> {
           ],
         ),
         const SizedBox(height: 6),
-        // The message replaces the example, so the line never grows.
+        // The message replaces the example, and one line is all it gets: long
+        // names would wrap it and move every field below.
         problem != null
-            ? FieldHelp(problem, tone: FieldHelpTone.error)
+            ? FieldHelp(problem, tone: FieldHelpTone.error, maxLines: 1)
             : FieldHelp(
                 easyntBulkPatternHelp(
                   pattern: _pattern.text,
                   start: _start.text,
                   count: _devices.length,
                 ),
+                maxLines: 1,
               ),
         const SizedBox(height: 16),
         NewAccountFields(

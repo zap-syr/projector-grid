@@ -516,7 +516,7 @@ void main() {
         'it is done', (tester) async {
       final jobs = [_job(1), _job(2), _job(3)];
       final fake = _fakeHearing(jobs);
-      fake.setResultsByMac[_mac(2)] = _attempt(EasyntSetStatus.noAck);
+      fake.setResultsByMac[_mac(2)] = _attempt(EasyntSetStatus.notFound);
       fake.setResultsByMac[_mac(3)] = _attempt(
         EasyntSetStatus.rejected,
         code: '3',
@@ -528,7 +528,7 @@ void main() {
 
       fake.setResultsByMac.clear();
       fake.setDelay = const Duration(seconds: 1);
-      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(_key('bulk-retry'));
       await tester.pump();
       await tester.pump();
@@ -551,11 +551,11 @@ void main() {
     testWidgets('a double click on Retry failed runs it once', (tester) async {
       final jobs = [_job(1), _job(2)];
       final fake = _fakeHearing(jobs);
-      fake.setResultsByMac[_mac(2)] = _attempt(EasyntSetStatus.noAck);
+      fake.setResultsByMac[_mac(2)] = _attempt(EasyntSetStatus.notFound);
       await _open(tester, fake, jobs);
       await _finish(tester);
       fake.setResultsByMac.clear();
-      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 600));
 
       Future<void> click(Offset at) async {
         final g = await tester.startGesture(at, kind: PointerDeviceKind.mouse);
@@ -587,6 +587,262 @@ void main() {
       expect(_badge(tester, 2), 'Has an account now');
       expect(_key('bulk-retry'), findsNothing);
       expect(find.textContaining('retry'), findsNothing);
+    });
+  });
+
+  group('Retry failed checks before it writes', () {
+    Future<void> clickAt(WidgetTester tester, Offset at) async {
+      final g = await tester.startGesture(at, kind: PointerDeviceKind.mouse);
+      await g.up();
+    }
+
+    // Past the double-click lock that follows the end of a run.
+    Future<void> retry(WidgetTester tester) async {
+      await tester.pump(const Duration(milliseconds: 600));
+      await clickAt(tester, tester.getCenter(_key('bulk-retry')));
+      await tester.pump();
+      await _finish(tester);
+    }
+
+    int setsTo(FakeEasyntService fake, int i) =>
+        fake.setCalls.where((c) => c.mac == _mac(i)).length;
+
+    testWidgets('a Not confirmed unit is only checked: no second SET, and it '
+        'stays Not confirmed while it is not seen', (tester) async {
+      final jobs = [_job(1, setUp: true, newName: 'PJ1'), _job(2)];
+      final fake = FakeEasyntService()..devicesForCall = (_) => [];
+      fake.setResultsByMac[_mac(2)] = _attempt(
+        EasyntSetStatus.rejected,
+        code: '3',
+      );
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+      expect(_badge(tester, 1), 'Not confirmed');
+      expect(find.text('Retry failed (2)'), findsOneWidget);
+
+      await retry(tester);
+      expect(setsTo(fake, 1), 1);
+      expect(setsTo(fake, 2), 2);
+      expect(_badge(tester, 1), 'Not confirmed');
+    });
+
+    testWidgets('a Not confirmed unit seen with the change becomes Configured '
+        'without a SET', (tester) async {
+      final jobs = [_job(1, newName: 'PJ1')];
+      // Not seen while the SET is checked, seen on the retry.
+      final fake = FakeEasyntService()
+        ..devicesForCall = (call) => call < 4 ? [] : [_fresh(jobs[0])];
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+      expect(_badge(tester, 1), 'Not confirmed');
+
+      await retry(tester);
+      expect(_badge(tester, 1), 'Configured');
+      expect(fake.setCalls, hasLength(1));
+    });
+
+    testWidgets('a set-up unit whose new account was applied is not sent its '
+        'old login again', (tester) async {
+      final jobs = [_job(1, setUp: true)];
+      final fake = FakeEasyntService()..devicesForCall = (_) => [];
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+      // The unit now answers to the new login; the old one is refused.
+      fake.setResultsByMac[_mac(1)] = _attempt(
+        EasyntSetStatus.rejected,
+        code: '3',
+      );
+      await retry(tester);
+      expect(fake.setCalls, hasLength(1));
+      expect(_badge(tester, 1), 'Not confirmed');
+    });
+
+    testWidgets('a Response timeout whose reply shows the new name is '
+        'Configured, no SET', (tester) async {
+      final jobs = [_job(1, setUp: true, newName: 'PJ1')];
+      final fake = _fakeHearing(jobs);
+      fake.setResultsByMac[_mac(1)] = _attempt(EasyntSetStatus.noAck);
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+      expect(_badge(tester, 1), 'Response timeout');
+
+      await retry(tester);
+      expect(_badge(tester, 1), 'Configured');
+      expect(fake.setCalls, hasLength(1));
+    });
+
+    testWidgets('a Response timeout whose reply shows the old name is written '
+        'again', (tester) async {
+      final jobs = [_job(1, setUp: true, newName: 'PJ1')];
+      final old = _unit(1, setUp: true);
+      // The first round (the retry check) hears the old name, later ones the
+      // new one.
+      final fake = FakeEasyntService()
+        ..devicesForCall = (call) => call == 0 ? [old] : [_fresh(jobs[0])];
+      fake.setResultsByMac[_mac(1)] = _attempt(EasyntSetStatus.noAck);
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+      expect(_badge(tester, 1), 'Response timeout');
+      fake.setResultsByMac.clear();
+
+      await retry(tester);
+      expect(fake.setCalls, hasLength(2));
+      expect(fake.setCalls.last.newName, 'PJ1');
+      expect(_badge(tester, 1), 'Configured');
+    });
+
+    testWidgets('a Response timeout of a reset unit that is still not set up '
+        'is written again', (tester) async {
+      final jobs = [_job(1)];
+      final fake = FakeEasyntService()
+        ..devicesForCall = (call) => call == 0 ? [_unit(1)] : [_fresh(jobs[0])];
+      fake.setResultsByMac[_mac(1)] = _attempt(EasyntSetStatus.noAck);
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+      fake.setResultsByMac.clear();
+
+      await retry(tester);
+      expect(fake.setCalls, hasLength(2));
+      expect(_badge(tester, 1), 'Configured');
+    });
+
+    testWidgets('a Response timeout of a set-up unit sent only an account '
+        'cannot be told: no SET and the tooltip says why', (tester) async {
+      final jobs = [_job(1, setUp: true)];
+      final fake = _fakeHearing(jobs);
+      fake.setResultsByMac[_mac(1)] = _attempt(EasyntSetStatus.noAck);
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+
+      await retry(tester);
+      expect(fake.setCalls, hasLength(1));
+      expect(_badge(tester, 1), 'Response timeout');
+      expect(
+        _tip(tester, 1),
+        'Could not tell whether the new login was applied. Try the new and '
+        'the old login on the projector.',
+      );
+    });
+
+    testWidgets('a Response timeout whose unit is not seen gets no SET', (
+      tester,
+    ) async {
+      final jobs = [_job(1, newName: 'PJ1')];
+      final fake = FakeEasyntService()..devicesForCall = (_) => [];
+      fake.setResultsByMac[_mac(1)] = _attempt(EasyntSetStatus.noAck);
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+
+      await retry(tester);
+      expect(fake.setCalls, hasLength(1));
+      expect(_badge(tester, 1), 'Response timeout');
+    });
+
+    testWidgets('Failed, Not found and Not sent rows get a normal SET, one at '
+        'a time and in order', (tester) async {
+      final jobs = [_job(1), _job(2), _job(3), _job(4)];
+      final fake = _fakeHearing(jobs);
+      fake.setResultsByMac[_mac(1)] = _attempt(
+        EasyntSetStatus.rejected,
+        code: '3',
+      );
+      fake.setResultsByMac[_mac(2)] = _attempt(EasyntSetStatus.notFound);
+      fake.setResultsByMac[_mac(3)] = _attempt(EasyntSetStatus.noAck);
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+      fake.setResultsByMac.clear();
+      // Unit 3 timed out and is heard not applied (the retry check is the
+      // next discovery call).
+      final check = fake.discoverAddresses.length;
+      fake.devicesForCall = (call) =>
+          call == check ? [_unit(3)] : [for (final j in jobs) _fresh(j)];
+
+      await retry(tester);
+      expect(
+        [for (final c in fake.setCalls.skip(4)) c.mac],
+        [_mac(1), _mac(2), _mac(3)],
+      );
+      expect(fake.maxSetsInFlight, 1);
+    });
+
+    testWidgets('a unit that ever answered code 0 keeps the rescan when its '
+        'retry ends in Not found', (tester) async {
+      final jobs = [_job(1)];
+      final fake = FakeEasyntService()..devicesForCall = (_) => [];
+      final popped = await _open(tester, fake, jobs);
+      await _finish(tester);
+      expect(_badge(tester, 1), 'Not confirmed');
+      await retry(tester);
+      await tester.tap(_done);
+      await tester.pumpAndSettle();
+      expect(popped.result!.rescan, isTrue);
+    });
+
+    testWidgets('a Response timeout retried into a refusal keeps the rescan', (
+      tester,
+    ) async {
+      final jobs = [_job(1, setUp: true, newName: 'PJ1')];
+      final fake = FakeEasyntService()
+        ..devicesForCall = (_) => [_unit(1, setUp: true)];
+      fake.setResultsByMac[_mac(1)] = _attempt(EasyntSetStatus.noAck);
+      final popped = await _open(tester, fake, jobs);
+      await _finish(tester);
+      fake.setResultsByMac[_mac(1)] = _attempt(
+        EasyntSetStatus.rejected,
+        code: '3',
+      );
+      await retry(tester);
+      expect(_badge(tester, 1), 'Failed');
+      await tester.tap(_done);
+      await tester.pumpAndSettle();
+      expect(popped.result!.rescan, isTrue);
+    });
+
+    testWidgets('a 400 ms double click on Stop sends nothing more', (
+      tester,
+    ) async {
+      final jobs = [_job(1), _job(2), _job(3), _job(4)];
+      final fake = FakeEasyntService()
+        ..setDelay = const Duration(milliseconds: 200)
+        ..setResult = _attempt(EasyntSetStatus.rejected, code: '3');
+      await _open(tester, fake, jobs);
+      // Past the open lock; unit 2 is in flight.
+      await tester.pump(const Duration(milliseconds: 600));
+      final at = tester.getCenter(_key('bulk-stop'));
+      await clickAt(tester, at);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final sentAtStop = fake.setCalls.length;
+      expect(_doneEnabled(tester), isTrue);
+      expect(_key('bulk-retry'), findsOneWidget);
+      expect(tester.getCenter(_key('bulk-retry')).dx, closeTo(at.dx, 1));
+
+      await clickAt(tester, at);
+      await tester.pump();
+      await _finish(tester);
+      expect(fake.setCalls.length, sentAtStop);
+    });
+
+    testWidgets('Retry failed ignores a press right after the run ended, '
+        'whenever Stop was pressed', (tester) async {
+      final jobs = [_job(1)];
+      final fake = FakeEasyntService()
+        ..setResult = _attempt(EasyntSetStatus.rejected, code: '3');
+      await _open(tester, fake, jobs);
+      // Stop was never pressed: only the change of the slot locks it.
+      await _finish(tester);
+      await tester.pump(const Duration(milliseconds: 300));
+      await clickAt(tester, tester.getCenter(_key('bulk-retry')));
+      await tester.pump();
+      await _finish(tester);
+      expect(fake.setCalls, hasLength(1));
+
+      await tester.pump(const Duration(milliseconds: 300));
+      await clickAt(tester, tester.getCenter(_key('bulk-retry')));
+      await tester.pump();
+      await _finish(tester);
+      expect(fake.setCalls, hasLength(2));
     });
   });
 

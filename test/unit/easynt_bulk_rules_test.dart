@@ -178,6 +178,28 @@ void main() {
       expect(_check([_new(1)], pattern: 'PJ').nameProblem, isNull);
     });
 
+    test('the count is of the units with the first reason only', () {
+      // pjlong99 has lower case; pjlong100 is also too long for a unit whose
+      // own name has lower case.
+      final mixed = _check(
+        [_new(1), _new(2, name: 'abc')],
+        pattern: 'pjlong{n}',
+        start: '99',
+      );
+      expect(mixed.units[0].nameError, 'Use A-Z, 0-9, - and . only');
+      expect(mixed.units[1].nameError, 'Up to 8 characters');
+      expect(mixed.nameProblem, 'Use A-Z, 0-9, - and . only (1 projector)');
+
+      final three = _check(
+        [_new(1), _new(2), _new(3)],
+        pattern: 'PJLONG{n}',
+        start: '99',
+      );
+      // PJLONG99 is 8 characters, PJLONG100 and PJLONG101 are 9.
+      expect(three.invalidUnits, hasLength(2));
+      expect(three.nameProblem, 'Up to 8 characters (2 projectors)');
+    });
+
     test('the start number is checked only with a pattern', () {
       expect(_check([_new(1)], start: 'x').startError, isNull);
       expect(
@@ -599,6 +621,123 @@ void main() {
         easyntRowAfterSet(_job(), _attempt(EasyntSetStatus.accountNowSetUp)),
       ]);
       expect(result.rescan, isTrue);
+    });
+  });
+
+  group('retry decision', () {
+    EasyntDevice fresh(EasyntBulkJob job, {String? name, bool? setUp}) =>
+        easyntFakeDevice(
+          mac: job.device.mac,
+          name: name ?? job.device.name,
+          status: (setUp ?? job.wasSetUp)
+              ? EasyntAccountStatus.setUp
+              : EasyntAccountStatus.notSetUp,
+        );
+
+    final notConfirmed = easyntRowAfterCheck(_job(), null);
+    final timeout = easyntRowAfterSet(_job(), _attempt(EasyntSetStatus.noAck));
+
+    test('only a row that may already have the change is checked first', () {
+      expect(easyntRetryFirst(notConfirmed), EasyntRetryFirst.check);
+      expect(easyntRetryFirst(timeout), EasyntRetryFirst.check);
+      for (final status in [
+        EasyntSetStatus.rejected,
+        EasyntSetStatus.unknownCode,
+        EasyntSetStatus.notFound,
+      ]) {
+        expect(
+          easyntRetryFirst(easyntRowAfterSet(_job(), _attempt(status))),
+          EasyntRetryFirst.set,
+          reason: '$status',
+        );
+      }
+      expect(
+        easyntRetryFirst(const EasyntRowState.notSent()),
+        EasyntRetryFirst.set,
+      );
+    });
+
+    test('Not confirmed is only re-checked, never written', () {
+      final job = _job(newName: 'PJ1');
+      final stillOld = easyntRetryVerdict(job, notConfirmed, fresh(job));
+      expect(stillOld.sendSet, isFalse);
+      expect(stillOld.row!.outcome, EasyntRowOutcome.notConfirmed);
+
+      final unseen = easyntRetryVerdict(job, notConfirmed, null);
+      expect(unseen.sendSet, isFalse);
+      expect(unseen.row!.outcome, EasyntRowOutcome.notConfirmed);
+
+      final done = easyntRetryVerdict(
+        job,
+        notConfirmed,
+        fresh(job, name: 'PJ1'),
+      );
+      expect(done.sendSet, isFalse);
+      expect(done.row!.outcome, EasyntRowOutcome.configured);
+    });
+
+    test('a timeout whose reply shows the new name is Configured', () {
+      final job = _job(newName: 'PJ1');
+      final v = easyntRetryVerdict(job, timeout, fresh(job, name: 'PJ1'));
+      expect(v.sendSet, isFalse);
+      expect(v.row!.outcome, EasyntRowOutcome.configured);
+      expect(v.row!.fresh!.name, 'PJ1');
+    });
+
+    test('a reset unit that now shows an account is Configured', () {
+      final job = _job(newAccount: _account);
+      final v = easyntRetryVerdict(job, timeout, fresh(job, setUp: true));
+      expect(v.row!.outcome, EasyntRowOutcome.configured);
+    });
+
+    test('a timeout whose reply shows the old name is written again', () {
+      final job = _job(newName: 'PJ1');
+      expect(easyntRetryVerdict(job, timeout, fresh(job)).sendSet, isTrue);
+    });
+
+    test('a timeout of a reset unit that is still not set up is written '
+        'again', () {
+      final job = _job(newAccount: _account);
+      expect(easyntRetryVerdict(job, timeout, fresh(job)).sendSet, isTrue);
+    });
+
+    test('a set-up unit sent only an account cannot be told: no SET, the '
+        'row says why', () {
+      final job = _job(device: _set(1), newAccount: _account);
+      final v = easyntRetryVerdict(job, timeout, fresh(job));
+      expect(v.sendSet, isFalse);
+      expect(v.row!.outcome, EasyntRowOutcome.responseTimeout);
+      expect(v.row!.detail, kEasyntRetryUndecidedMessage);
+      expect(
+        kEasyntRetryUndecidedMessage,
+        'Could not tell whether the new login was applied. Try the new and '
+        'the old login on the projector.',
+      );
+    });
+
+    test('a timeout whose unit is not seen stays a timeout, no SET', () {
+      final v = easyntRetryVerdict(_job(newName: 'PJ1'), timeout, null);
+      expect(v.sendSet, isFalse);
+      expect(v.row!.outcome, EasyntRowOutcome.responseTimeout);
+    });
+  });
+
+  group('rescan over every attempt', () {
+    test('a row that ever may have changed keeps the rescan when its last '
+        'attempt was a refusal', () {
+      final refused = easyntRowAfterSet(
+        _job(),
+        _attempt(EasyntSetStatus.rejected, code: '3'),
+      );
+      expect(easyntBulkResultOf([refused]).rescan, isFalse);
+      expect(easyntBulkResultOf([refused], touched: {0}).rescan, isTrue);
+    });
+
+    test('a confirmed row needs no rescan whatever it went through', () {
+      final done = easyntRowAfterCheck(_job(), _new(1));
+      final result = easyntBulkResultOf([done], touched: {0});
+      expect(result.rescan, isFalse);
+      expect(result.devices, hasLength(1));
     });
   });
 

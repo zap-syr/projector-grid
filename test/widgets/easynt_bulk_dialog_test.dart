@@ -7,6 +7,7 @@ import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_bulk_rules.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/easynt_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/easynt_bulk_configure_dialog.dart';
 
@@ -495,6 +496,74 @@ void main() {
       expect(
         tester.widget<TextField>(_key('bulk-start')).controller!.text,
         '9999',
+      );
+    });
+
+    testWidgets('the name message counts only the units with the first '
+        'reason', (tester) async {
+      await _open(tester, [_new(1), _new(2, name: 'abc')]);
+      await _type(tester, 'bulk-pattern', 'pjlong{n}');
+      await _type(tester, 'bulk-start', '99');
+      expect(
+        find.text('Use A-Z, 0-9, - and . only (1 projector)'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('(2 projectors)'), findsNothing);
+    });
+
+    testWidgets('at 800 x 600, 16-character names keep the login fields where '
+        'they were and the help line is cut to one line with a tooltip', (
+      tester,
+    ) async {
+      await _open(tester, [
+        _new(1, name: 'HALLNORTHSTAGE01'),
+        _new(2, name: 'HALLNORTHSTAGE02'),
+        _new(3, name: 'HALLNORTHSTAGE03'),
+      ], window: const Size(800, 600));
+      final login = tester.getRect(_key('configure-login'));
+      final password = tester.getRect(_key('configure-password'));
+      final help = find.byType(FieldHelp).first;
+      final helpHeight = tester.getSize(help).height;
+
+      await _type(tester, 'bulk-pattern', 'HALLSOUTHSTAGE{n}');
+      expect(tester.getRect(_key('configure-login')), login);
+      expect(tester.getRect(_key('configure-password')), password);
+      expect(tester.getSize(help).height, helpHeight);
+      final text = find.descendant(of: help, matching: find.byType(Text));
+      expect(tester.widget<Text>(text).maxLines, 1);
+      expect(tester.widget<Text>(text).overflow, TextOverflow.ellipsis);
+      final tip = find.descendant(
+        of: help,
+        matching: find.byType(CustomTooltip),
+      );
+      expect(tester.widget<CustomTooltip>(tip).enabled, isTrue);
+      expect(
+        tester.widget<CustomTooltip>(tip).message,
+        startsWith('Leave empty to keep current names.'),
+      );
+
+      await _type(tester, 'bulk-pattern', 'A{n}');
+      expect(tester.getRect(_key('configure-login')), login);
+    });
+
+    testWidgets('a one-line FieldHelp has a tooltip only when its text is '
+        'cut', (tester) async {
+      Future<bool> tipEnabled(String text) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: Scaffold(
+              body: SizedBox(width: 200, child: FieldHelp(text, maxLines: 1)),
+            ),
+          ),
+        );
+        return tester.widget<CustomTooltip>(find.byType(CustomTooltip)).enabled;
+      }
+
+      expect(await tipEnabled('Short'), isFalse);
+      expect(
+        await tipEnabled('A text that is far too long to fit in 200 px'),
+        isTrue,
       );
     });
   });

@@ -158,13 +158,16 @@ class EasyntBulkCheck {
       if (u.nameError != null) u,
   ];
 
-  /// The line that says why names do not work, or null: the first reason,
-  /// with how many units it concerns when more than one.
+  /// The line that says why names do not work, or null: the first reason in
+  /// table order, with how many units have exactly that reason when more than
+  /// one unit is refused (the others may have a different reason).
   String? get nameProblem {
     final bad = invalidUnits;
     if (bad.isEmpty) return null;
     final first = bad.first.nameError!;
-    return bad.length == 1 ? first : '$first (${bad.length} projectors)';
+    if (bad.length == 1) return first;
+    final count = bad.where((u) => u.nameError == first).length;
+    return '$first ($count ${count == 1 ? 'projector' : 'projectors'})';
   }
 
   bool get valid =>
@@ -471,6 +474,80 @@ bool easyntRowRetryable(EasyntRowState row) => switch (row.outcome) {
   _ => false,
 };
 
+/// What Retry failed does first with a row.
+enum EasyntRetryFirst {
+  /// Only look for the unit in a discovery: it may already have the change,
+  /// so no SET goes out before it is seen.
+  check,
+
+  /// Send the SET again: nothing was written.
+  set,
+}
+
+/// Said for a Response timeout unit that a check cannot settle.
+const String kEasyntRetryUndecidedMessage =
+    'Could not tell whether the new login was applied. Try the new and the '
+    'old login on the projector.';
+
+/// A unit that answered code 0 (Not confirmed) or did not answer (Response
+/// timeout) may already have the change, so it is checked before anything is
+/// written; every other retryable row never reached the unit.
+EasyntRetryFirst easyntRetryFirst(EasyntRowState row) => switch (row.outcome) {
+  EasyntRowOutcome.notConfirmed ||
+  EasyntRowOutcome.responseTimeout => EasyntRetryFirst.check,
+  _ => EasyntRetryFirst.set,
+};
+
+/// What a retry check decided for one row.
+class EasyntRetryVerdict {
+  const EasyntRetryVerdict.send() : row = null;
+  const EasyntRetryVerdict.settled(EasyntRowState this.row);
+
+  /// The finished row, or null when the SET has to go out again.
+  final EasyntRowState? row;
+
+  bool get sendSet => row == null;
+}
+
+/// What the retry check of a [EasyntRetryFirst.check] row decides, given the
+/// unit's [fresh] reply (null when no round saw it). A Not confirmed row is
+/// only ever re-checked. A Response timeout row is settled when the reply
+/// shows the change; written again only when the reply clearly shows it was
+/// not applied; left as it was when the unit is not seen or the reply cannot
+/// tell (a set-up unit sent only an account looks the same either way).
+EasyntRetryVerdict easyntRetryVerdict(
+  EasyntBulkJob job,
+  EasyntRowState previous,
+  EasyntDevice? fresh, {
+  bool stopped = false,
+}) {
+  if (previous.outcome == EasyntRowOutcome.notConfirmed) {
+    return EasyntRetryVerdict.settled(
+      easyntRowAfterCheck(job, fresh, stopped: stopped),
+    );
+  }
+  if (fresh == null) return EasyntRetryVerdict.settled(previous);
+  final canTell = job.newName != null || (job.accountSent && !job.wasSetUp);
+  if (!canTell) {
+    return const EasyntRetryVerdict.settled(
+      EasyntRowState._(
+        EasyntRowStage.finished,
+        outcome: EasyntRowOutcome.responseTimeout,
+        detail: kEasyntRetryUndecidedMessage,
+        setStatus: EasyntSetStatus.noAck,
+      ),
+    );
+  }
+  final still = easyntStillReports(
+    fresh,
+    requestedName: job.newName,
+    accountSent: job.accountSent,
+    wasSetUp: job.wasSetUp,
+  );
+  if (still != null) return const EasyntRetryVerdict.send();
+  return EasyntRetryVerdict.settled(easyntRowAfterCheck(job, fresh));
+}
+
 /// How many rows Retry failed would run.
 int easyntRetryCount(Iterable<EasyntRowState> rows) =>
     rows.where(easyntRowRetryable).length;
@@ -491,15 +568,24 @@ class EasyntBulkResult {
   final bool rescan;
 }
 
-/// What closing the result dialog hands back for [rows].
-EasyntBulkResult easyntBulkResultOf(Iterable<EasyntRowState> rows) {
+/// What closing the result dialog hands back for [rows]. [touched] holds the
+/// indices of rows that were ever [EasyntRowState.maybeChanged] or had an
+/// account by the time of an attempt: a retry that ends in a refusal does not
+/// undo what an earlier attempt may have written.
+EasyntBulkResult easyntBulkResultOf(
+  Iterable<EasyntRowState> rows, {
+  Set<int> touched = const {},
+}) {
   final devices = <EasyntDevice>[];
   var rescan = false;
+  var i = -1;
   for (final row in rows) {
+    i++;
     if (row.outcome == EasyntRowOutcome.configured) {
       devices.add(row.fresh!);
     } else if (row.maybeChanged ||
-        row.outcome == EasyntRowOutcome.hasAccountNow) {
+        row.outcome == EasyntRowOutcome.hasAccountNow ||
+        touched.contains(i)) {
       rescan = true;
     }
   }
