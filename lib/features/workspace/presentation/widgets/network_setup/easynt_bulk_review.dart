@@ -40,8 +40,10 @@ class _Columns {
 
   static const compact = _Columns(
     marker: 32,
-    model: 80,
-    ip: 234,
+    // 100 shows PT-RQ25KE and PT-RZ34K whole; IP gives up the same 20 so
+    // the Name and MAC columns stay where they were.
+    model: 100,
+    ip: 214,
     mac: 146,
     pad: 12,
     markerPad: 10,
@@ -78,8 +80,9 @@ class EasyntBulkReview extends StatefulWidget {
 class _EasyntBulkReviewState extends State<EasyntBulkReview> {
   final _scroll = ScrollController();
 
-  /// Off on entering: the operator reads the whole list first.
-  bool _onlyProblems = false;
+  /// On entering with a refused name: those rows are what the table shows
+  /// first. Off when nothing is refused (the switch is then disabled).
+  late bool _onlyProblems = widget.check.invalidUnits.isNotEmpty;
 
   @override
   void dispose() {
@@ -96,6 +99,13 @@ class _EasyntBulkReviewState extends State<EasyntBulkReview> {
     final filtering = _onlyProblems && invalid > 0;
     final units = filtering ? check.invalidUnits : check.units;
     final columns = widget.compact ? _Columns.compact : _Columns.regular;
+    // One width for the new-name part of every row, from the whole list (not
+    // the filtered one), so the arrows and the new names stay in straight
+    // columns and nothing moves when the filter is switched.
+    final newNameWidth = _widestNewName(context, [
+      for (final u in check.units)
+        if (u.newName != null) u.newName!,
+    ], _newNameStyle(AppText.of(context)));
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
       child: Column(
@@ -124,8 +134,11 @@ class _EasyntBulkReviewState extends State<EasyntBulkReview> {
                         controller: _scroll,
                         itemExtent: _rowHeight,
                         itemCount: units.length,
-                        itemBuilder: (context, i) =>
-                            _Row(unit: units[i], columns: columns),
+                        itemBuilder: (context, i) => _Row(
+                          unit: units[i],
+                          columns: columns,
+                          newNameWidth: newNameWidth,
+                        ),
                       ),
                     ),
                   ),
@@ -289,10 +302,15 @@ class _Header extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.unit, required this.columns});
+  const _Row({
+    required this.unit,
+    required this.columns,
+    required this.newNameWidth,
+  });
 
   final EasyntBulkUnit unit;
   final _Columns columns;
+  final double newNameWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -330,7 +348,7 @@ class _Row extends StatelessWidget {
         ),
         // The address stays as it is until IP assignment exists.
         ip: _CutText(device.ipAddress ?? '', style: t.mono),
-        name: _NameCell(unit: unit),
+        name: _NameCell(unit: unit, newNameWidth: newNameWidth),
         mac: _CutText(formatMac(device.mac), style: t.monoSmall),
       ),
     );
@@ -363,12 +381,18 @@ class _CutText extends StatelessWidget {
 /// `CURRENT -> NEW`, the arrow an icon; the current name alone when the unit
 /// keeps its name. A refused new name is in the warning colour.
 class _NameCell extends StatelessWidget {
-  const _NameCell({required this.unit});
+  const _NameCell({required this.unit, required this.newNameWidth});
 
   final EasyntBulkUnit unit;
 
+  /// The width of the widest new name of the table, the same in every row.
+  final double newNameWidth;
+
   static const double _arrow = 14;
   static const double _gap = 6;
+
+  /// The room the current name keeps at least, whatever the new names are.
+  static const double _minCurrent = 48;
 
   @override
   Widget build(BuildContext context) {
@@ -378,86 +402,115 @@ class _NameCell extends StatelessWidget {
 
     final next = unit.newName!;
     final oldStyle = t.body.copyWith(color: t.secondary);
-    final newStyle = t.body.copyWith(
-      fontWeight: FontWeight.w600,
+    final newStyle = _newNameStyle(t).copyWith(
       color: unit.nameError == null
           ? t.primary
           : AppStatusColors.of(context).warning,
     );
-    // The new name keeps its full width (it is never longer than the unit's
-    // name limit) and only the current name gives way, so the name the
-    // operator has to check, and the refused one, reads whole.
-    return _CutTip(
-      message: '$current to $next',
-      measured: [(current, oldStyle), (next, newStyle)],
-      extra: _arrow + 2 * _gap,
-      child: LayoutBuilder(
-        builder: (context, box) => Row(
-          children: [
-            Flexible(
-              child: Text(
-                current,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: oldStyle,
+    // The new name part has one width in every row, so the arrows and the new
+    // names line up; only the current name gives way (ellipsis, tooltip). The
+    // refused names read whole too.
+    return LayoutBuilder(
+      builder: (context, box) {
+        const fixed = _arrow + 2 * _gap;
+        final slot = math.min(
+          newNameWidth,
+          math.max(0.0, box.maxWidth - fixed - _minCurrent),
+        );
+        final room = math.max(0.0, box.maxWidth - fixed - slot);
+        final cut =
+            _textWidth(context, current, oldStyle) > room ||
+            _textWidth(context, next, newStyle) > slot;
+        return CustomTooltip(
+          message: '$current to $next',
+          maxWidth: 340,
+          enabled: cut,
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  current,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: oldStyle,
+                ),
               ),
-            ),
-            const SizedBox(width: _gap),
-            Icon(Icons.arrow_forward, size: _arrow, color: t.tertiary),
-            const SizedBox(width: _gap),
-            ConstrainedBox(
-              // Never wider than the cell, whatever the pattern made.
-              constraints: BoxConstraints(
-                maxWidth: math.max(0, box.maxWidth - _arrow - 2 * _gap),
+              const SizedBox(width: _gap),
+              Icon(Icons.arrow_forward, size: _arrow, color: t.tertiary),
+              const SizedBox(width: _gap),
+              SizedBox(
+                width: slot,
+                child: Text(
+                  next,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: newStyle,
+                ),
               ),
-              child: Text(
-                next,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: newStyle,
-              ),
-            ),
-          ],
-        ),
-      ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
 
+/// The new name's text style: heavier than the current name, so it reads as
+/// the result.
+TextStyle _newNameStyle(AppText t) =>
+    t.body.copyWith(fontWeight: FontWeight.w600);
+
+/// The widest of [names] in [style], 0 when there are none.
+double _widestNewName(
+  BuildContext context,
+  List<String> names,
+  TextStyle style,
+) {
+  var widest = 0.0;
+  for (final name in names) {
+    widest = math.max(widest, _textWidth(context, name, style));
+  }
+  // A text can measure a hair under what it paints; round up.
+  return widest.ceilToDouble();
+}
+
+/// One line of [text] in [style], measured with the ambient style first, as
+/// the Text itself gets it: the role alone would measure the fallback font.
+double _textWidth(BuildContext context, String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: DefaultTextStyle.of(context).style.merge(style),
+    ),
+    maxLines: 1,
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}
+
 /// A tooltip with [message] that is on only while the texts in [measured]
-/// (plus [extra] width) do not fit the cell.
+/// do not fit the cell.
 class _CutTip extends StatelessWidget {
   const _CutTip({
     required this.message,
     required this.measured,
     required this.child,
-    this.extra = 0,
   });
 
   final String message;
   final List<(String, TextStyle)> measured;
-  final double extra;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, box) {
-        var width = extra;
+        var width = 0.0;
         for (final (text, style) in measured) {
-          final painter = TextPainter(
-            // The ambient style first, as the Text itself gets it: the role
-            // alone would measure the fallback font.
-            text: TextSpan(
-              text: text,
-              style: DefaultTextStyle.of(context).style.merge(style),
-            ),
-            maxLines: 1,
-            textDirection: Directionality.of(context),
-            textScaler: MediaQuery.textScalerOf(context),
-          )..layout();
-          width += painter.width;
-          painter.dispose();
+          width += _textWidth(context, text, style);
         }
         return CustomTooltip(
           message: message,
