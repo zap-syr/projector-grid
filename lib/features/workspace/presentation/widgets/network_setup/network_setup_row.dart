@@ -113,31 +113,37 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
                     : null,
               ),
             ),
-            model: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  d.model,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.body.copyWith(
-                    fontWeight: FontWeight.w500,
-                    height: 1.25,
-                    color: unsupported ? t.disabled : null,
-                  ),
-                ),
-                if (d.name.isNotEmpty)
+            // The column flexes, so a long model or name can still be cut:
+            // the tooltip has them whole.
+            model: CustomTooltip(
+              message: d.model,
+              detail: d.name.isEmpty ? null : d.name,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    d.name,
+                    d.model,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: t.caption.copyWith(
+                    style: t.body.copyWith(
+                      fontWeight: FontWeight.w500,
                       height: 1.25,
                       color: unsupported ? t.disabled : null,
                     ),
                   ),
-              ],
+                  if (d.name.isNotEmpty)
+                    Text(
+                      d.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.caption.copyWith(
+                        height: 1.25,
+                        color: unsupported ? t.disabled : null,
+                      ),
+                    ),
+                ],
+              ),
             ),
             ip: _ipCell(context, ipColor),
             mac: Text(

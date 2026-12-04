@@ -7,10 +7,12 @@ const double kNetworkRowHeight = 48;
 const double kNetworkHeaderHeight = 34;
 
 const double _checkWidth = 48;
-const double _ipWidth = 230;
-const double _macWidth = 168;
-const double _serialWidth = 130;
-const double _accountWidth = 130;
+// 255.255.255.255 in mono plus the widest pill (`other subnet`).
+const double _ipWidth = 256;
+const double _macWidth = 160;
+// The reply's serial field holds 16 characters.
+const double _serialWidth = 156;
+const double _accountWidth = 124;
 const double _actionWidth = 54;
 
 /// The Model column flexes; this is the least it gets before the table
