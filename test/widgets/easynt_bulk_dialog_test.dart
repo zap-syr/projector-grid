@@ -9,6 +9,7 @@ import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/easynt_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/dialog_title_bar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/easynt_bulk_configure_dialog.dart';
 
 import '../helpers/app_fonts.dart';
@@ -90,13 +91,52 @@ Future<_Popped> _open(
 }
 
 Finder _key(String k) => find.byKey(ValueKey(k));
+
+/// The form's `Review` button.
+Finder get _reviewButton => _key('bulk-review');
+
+/// The review step's `Configure N` button.
 Finder get _submit => _key('bulk-submit');
+Finder get _back => _key('bulk-back');
 Finder get _dialog => _key('easynt-bulk-dialog');
 
-/// The label of the Configure button itself: its widest label is laid out
-/// invisibly beside it, which a plain `find.text` would count too.
+/// The label of the Configure button itself.
 Finder _submitLabel(String text) =>
     find.descendant(of: _submit, matching: find.text(text));
+
+Finder _row(int i) => _key('bulk-review-row-${_mac(i)}');
+
+/// The icon `which` inside a review row.
+Finder _inRow(int i, IconData icon) =>
+    find.descendant(of: _row(i), matching: find.byIcon(icon));
+
+Finder _rowText(int i, String text) =>
+    find.descendant(of: _row(i), matching: find.text(text));
+
+/// Presses Review and lets the double-click lock of that press run out, so a
+/// test can press Configure right after.
+Future<void> _goReview(WidgetTester tester) async {
+  await tester.tap(_reviewButton);
+  await tester.pumpAndSettle();
+  await tester.pump(const Duration(seconds: 1));
+}
+
+Future<void> _goBack(WidgetTester tester) async {
+  await tester.tap(_back);
+  await tester.pumpAndSettle();
+}
+
+bool _canReview(WidgetTester tester) =>
+    tester.widget<FilledButton>(_reviewButton).onPressed != null;
+
+/// Whether the review step is on.
+bool _onReview() => _submit.evaluate().isNotEmpty;
+
+/// The scroll extent of the form's body.
+double _bodyExtent(WidgetTester tester) => tester
+    .state<ScrollableState>(find.byType(Scrollable).first)
+    .position
+    .maxScrollExtent;
 
 /// A real mouse click, as the owner makes it.
 Future<void> _click(WidgetTester tester, Finder at) async {
@@ -114,6 +154,7 @@ bool _hasFocus(WidgetTester tester, String key) =>
 Color? _labelColor(WidgetTester tester, String label) =>
     tester.widget<Text>(find.text(label)).style?.color;
 
+/// Configure N on the review step.
 bool _canSubmit(WidgetTester tester) =>
     tester.widget<FilledButton>(_submit).onPressed != null;
 
@@ -167,14 +208,10 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Cancel'), findsOneWidget);
-      expect(_submitLabel('Configure 3'), findsOneWidget);
-      expect(
-        find.text(
-          'Leave empty to keep current names. {n} counts up: '
-          'PJ1, PJ2, PJ3',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Review'), findsOneWidget);
+      expect(find.byIcon(Icons.chevron_right), findsOneWidget);
+      expect(_submit, findsNothing);
+      expect(find.text('Names stay as they are'), findsOneWidget);
       // The pattern starts empty, with its placeholder, and the start number
       // is greyed.
       expect(
@@ -192,35 +229,23 @@ void main() {
       );
     });
 
-    testWidgets('the preview lists every unit with its model, serial and '
-        'MAC, and no IP', (tester) async {
-      await _open(tester, [_new(1, name: 'ONE'), _new(2, name: 'TWO')]);
+    testWidgets('the form has no preview list and shows the name range', (
+      tester,
+    ) async {
+      await _open(tester, [
+        _new(1, name: 'ONE'),
+        _new(2, name: 'TWO'),
+        _new(3),
+        _new(4),
+      ]);
 
-      expect(find.text('2 projectors'), findsOneWidget);
-      expect(find.text('resulting name'), findsOneWidget);
-      for (final (i, name) in [(1, 'ONE'), (2, 'TWO')]) {
-        final row = _key('bulk-row-${_mac(i)}');
-        expect(
-          find.descendant(of: row, matching: find.text(name)),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: row, matching: find.text('PT-FAKE1')),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: row, matching: find.text('FAKESN00$i')),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: row, matching: find.text('B8:20:8E:00:00:0$i')),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: row, matching: find.text('192.168.0.$i')),
-          findsNothing,
-        );
-      }
+      expect(_key('bulk-preview'), findsNothing);
+      expect(find.text('resulting name'), findsNothing);
+      expect(find.text('ONE'), findsNothing);
+      expect(_row(1), findsNothing);
+
+      await _type(tester, 'bulk-pattern', 'PJ{n}');
+      expect(find.text('Names: PJ1 to PJ4'), findsOneWidget);
     });
 
     testWidgets('all set up: the current login comes first and is required', (
@@ -262,13 +287,10 @@ void main() {
     testWidgets('one unit reads in the singular', (tester) async {
       await _open(tester, [_new(1)]);
       expect(find.text('Configure 1 projector'), findsOneWidget);
-      expect(find.text('1 projector'), findsOneWidget);
-      expect(_submitLabel('Configure 1'), findsOneWidget);
       expect(find.text('Selected, not set up'), findsOneWidget);
-      expect(
-        find.text('Leave empty to keep current names. {n} counts up: PJ1'),
-        findsOneWidget,
-      );
+      expect(find.text('Names stay as they are'), findsOneWidget);
+      await _type(tester, 'bulk-pattern', 'PJ{n}');
+      expect(find.text('Renames to PJ1'), findsOneWidget);
     });
 
     testWidgets('Assign new IP addresses is there but off and disabled', (
@@ -317,16 +339,16 @@ void main() {
       ]) {
         await _open(tester, devices);
         sizes.add(tester.getSize(_dialog));
-        submits.add(tester.getRect(_submit));
+        submits.add(tester.getRect(_reviewButton));
         // A message in the help line, an invalid name and typed values change
         // nothing about the frame.
         await _type(tester, 'bulk-pattern', 'a b');
         expect(tester.getSize(_dialog), sizes.last);
-        expect(tester.getRect(_submit), submits.last);
+        expect(tester.getRect(_reviewButton), submits.last);
         await _type(tester, 'bulk-pattern', 'PJ{n}');
         await _type(tester, 'bulk-start', '');
         expect(tester.getSize(_dialog), sizes.last);
-        expect(tester.getRect(_submit), submits.last);
+        expect(tester.getRect(_reviewButton), submits.last);
         await tester.pumpWidget(const SizedBox());
       }
       expect(sizes.toSet().length, 1);
@@ -337,13 +359,52 @@ void main() {
         'message replaces the example', (tester) async {
       await _open(tester, [_new(1), _new(2)]);
       final fieldTop = tester.getTopLeft(_key('configure-login')).dy;
-      final previewTop = tester.getTopLeft(_key('bulk-preview')).dy;
+      final networkTop = tester.getTopLeft(_key('bulk-network-switch')).dy;
 
       await _type(tester, 'bulk-pattern', 'STAGE');
       await _click(tester, _key('configure-login'));
       expect(find.text('Add {n} so each name is different'), findsOneWidget);
       expect(tester.getTopLeft(_key('configure-login')).dy, fieldTop);
-      expect(tester.getTopLeft(_key('bulk-preview')).dy, previewTop);
+      expect(tester.getTopLeft(_key('bulk-network-switch')).dy, networkTop);
+    });
+
+    testWidgets('invalid generated names: the help slot shows the error, '
+        'nothing moves and Review stays on', (tester) async {
+      await _open(tester, [_new(1), _new(2)]);
+      await _fillNewAccount(tester);
+      await _type(tester, 'bulk-pattern', 'PJ{n}');
+      final patternTop = tester.getTopLeft(_key('bulk-pattern')).dy;
+      final loginTop = tester.getTopLeft(_key('configure-login')).dy;
+      final reviewRect = tester.getRect(_reviewButton);
+      final help = find.byType(FieldHelp).first;
+      final helpRect = tester.getRect(help);
+      expect(find.text('Names: PJ1 to PJ2'), findsOneWidget);
+
+      await _type(tester, 'bulk-pattern', 'ABCDEFGH{n}');
+      expect(find.text('Up to 8 characters (2 projectors)'), findsOneWidget);
+      expect(find.text('Names: ABCDEFGH1 to ABCDEFGH2'), findsNothing);
+      expect(tester.getRect(help), helpRect);
+      expect(tester.getTopLeft(_key('bulk-pattern')).dy, patternTop);
+      expect(tester.getTopLeft(_key('configure-login')).dy, loginTop);
+      expect(tester.getRect(_reviewButton), reviewRect);
+      expect(_canReview(tester), isTrue);
+      // The info icon stays with the label.
+      expect(_key('bulk-pattern-info'), findsOneWidget);
+      final error = Theme.of(tester.element(_dialog)).colorScheme.error;
+      expect(_labelColor(tester, 'Name pattern'), error);
+    });
+
+    testWidgets('at 800 x 600 an all-not-set-up form needs no scrolling', (
+      tester,
+    ) async {
+      await _open(tester, [
+        _new(1),
+        _new(2),
+        _new(3),
+      ], window: const Size(800, 600));
+      expect(_bodyExtent(tester), 0);
+      await _type(tester, 'bulk-pattern', 'ABCDEFGH{n}');
+      expect(_bodyExtent(tester), 0);
     });
   });
 
@@ -353,22 +414,13 @@ void main() {
     ) async {
       await _open(tester, [_new(1), _new(2), _new(3), _new(4)]);
 
+      expect(find.text('Names stay as they are'), findsOneWidget);
       await _type(tester, 'bulk-pattern', 'ST{n}');
-      expect(
-        find.text(
-          'Leave empty to keep current names. {n} counts up: '
-          'ST1, ST2, ST3',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Names: ST1 to ST4'), findsOneWidget);
       await _type(tester, 'bulk-start', '7');
-      expect(
-        find.text(
-          'Leave empty to keep current names. {n} counts up: '
-          'ST7, ST8, ST9',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Names: ST7 to ST10'), findsOneWidget);
+      await _type(tester, 'bulk-pattern', '');
+      expect(find.text('Names stay as they are'), findsOneWidget);
     });
 
     testWidgets('the info icon explains it', (tester) async {
@@ -399,117 +451,108 @@ void main() {
       expect(startEnabled(), isFalse);
     });
 
-    testWidgets('the preview shows the names the pattern makes', (
-      tester,
-    ) async {
-      await _open(tester, [_new(1), _new(2), _new(3)]);
+    testWidgets('the review shows the names the pattern makes', (tester) async {
+      await _open(tester, [
+        _new(1, name: 'ONE'),
+        _new(2, name: 'TWO'),
+        _new(3, name: 'SIX'),
+      ]);
+      await _fillNewAccount(tester);
 
       await _type(tester, 'bulk-pattern', 'ST{n}');
-      for (final (i, name) in [(1, 'ST1'), (2, 'ST2'), (3, 'ST3')]) {
-        expect(
-          find.descendant(
-            of: _key('bulk-row-${_mac(i)}'),
-            matching: find.text(name),
-          ),
-          findsOneWidget,
-        );
-      }
       await _type(tester, 'bulk-start', '10');
-      expect(
-        find.descendant(
-          of: _key('bulk-row-${_mac(1)}'),
-          matching: find.text('ST10'),
-        ),
-        findsOneWidget,
-      );
-
-      // Emptied again: each unit shows its own name.
-      await _type(tester, 'bulk-pattern', '');
-      expect(
-        find.descendant(
-          of: _key('bulk-row-${_mac(2)}'),
-          matching: find.text('FAKE01'),
-        ),
-        findsOneWidget,
-      );
+      await _goReview(tester);
+      for (final (i, cur, name) in [
+        (1, 'ONE', 'ST10'),
+        (2, 'TWO', 'ST11'),
+        (3, 'SIX', 'ST12'),
+      ]) {
+        expect(_rowText(i, cur), findsOneWidget);
+        expect(_rowText(i, name), findsOneWidget);
+        expect(_inRow(i, Icons.arrow_forward), findsOneWidget);
+      }
     });
 
-    testWidgets('a pattern without {n} for several units holds Configure back '
-        'at once and says so once the field was left', (tester) async {
+    testWidgets('a pattern without {n} for several units holds Review back at '
+        'once and says so once the field was left', (tester) async {
       await _open(tester, [_new(1), _new(2)]);
       await _fillNewAccount(tester);
-      expect(_canSubmit(tester), isTrue);
+      expect(_canReview(tester), isTrue);
 
       await _type(tester, 'bulk-pattern', 'STAGE');
-      expect(_canSubmit(tester), isFalse);
+      expect(_canReview(tester), isFalse);
       await _click(tester, _key('configure-login'));
       expect(find.text('Add {n} so each name is different'), findsOneWidget);
-      expect(_canSubmit(tester), isFalse);
+      expect(_canReview(tester), isFalse);
 
       await _type(tester, 'bulk-pattern', 'STAGE{n}');
       expect(find.text('Add {n} so each name is different'), findsNothing);
-      expect(_canSubmit(tester), isTrue);
+      expect(_canReview(tester), isTrue);
     });
 
     testWidgets('one unit needs no {n}', (tester) async {
       await _open(tester, [_new(1)]);
       await _fillNewAccount(tester);
       await _type(tester, 'bulk-pattern', 'STAGE');
-      expect(_canSubmit(tester), isTrue);
+      expect(_canReview(tester), isTrue);
     });
 
-    testWidgets('a name the projector would not take marks its row, says why '
-        'in a tooltip and holds Configure back', (tester) async {
+    testWidgets('a name the projector would not take is said on the form, '
+        'marks its row on the review and holds Configure back', (tester) async {
       // The second unit's own name has lower case, so lower case is fine
       // there and nowhere else.
       await _open(tester, [_new(1), _new(2, name: 'Stage2')]);
       await _fillNewAccount(tester);
 
       await _type(tester, 'bulk-pattern', 'pj{n}');
+      // The reason is on the help line, so it is seen without hovering.
+      expect(find.text('Use A-Z, 0-9, - and . only'), findsOneWidget);
+      // The form lets the operator see the names: Review is on.
+      expect(_canReview(tester), isTrue);
 
-      final bad = _key('bulk-row-${_mac(1)}');
-      final good = _key('bulk-row-${_mac(2)}');
-      final error = Theme.of(tester.element(bad)).colorScheme.error;
-      Color? nameColor(Finder row, String name) => tester
-          .widget<Text>(find.descendant(of: row, matching: find.text(name)))
-          .style
-          ?.color;
-      expect(nameColor(bad, 'pj1'), error);
-      expect(nameColor(good, 'pj2'), isNot(error));
+      await _goReview(tester);
+      final warning = AppStatusColors.of(tester.element(_dialog)).warning;
+      Color? nameColor(int i, String name) =>
+          tester.widget<Text>(_rowText(i, name)).style?.color;
+      expect(nameColor(1, 'pj1'), warning);
+      expect(nameColor(2, 'pj2'), isNot(warning));
 
+      final marker = _key('bulk-review-marker-${_mac(1)}');
+      expect(marker, findsOneWidget);
+      expect(_key('bulk-review-marker-${_mac(2)}'), findsNothing);
       final tooltip = tester.widget<CustomTooltip>(
-        find.ancestor(of: bad, matching: find.byType(CustomTooltip)),
+        find.ancestor(of: marker, matching: find.byType(CustomTooltip)),
       );
       expect(tooltip.message, 'Use A-Z, 0-9, - and . only');
-      expect(
-        find.ancestor(of: good, matching: find.byType(CustomTooltip)),
-        findsNothing,
-      );
       expect(_canSubmit(tester), isFalse);
-      // The reason is on the help line too, so it is seen without hovering.
-      expect(find.text('Use A-Z, 0-9, - and . only'), findsOneWidget);
 
+      await _goBack(tester);
       await _type(tester, 'bulk-pattern', 'PJ{n}');
+      expect(_canReview(tester), isTrue);
+      await _goReview(tester);
       expect(_canSubmit(tester), isTrue);
     });
 
-    testWidgets('a name over eight characters is refused', (tester) async {
+    testWidgets('a name over eight characters is refused on Configure, not '
+        'on Review', (tester) async {
       await _open(tester, [_new(1), _new(2)]);
       await _fillNewAccount(tester);
       await _type(tester, 'bulk-pattern', 'ABCDEFGH{n}');
       expect(find.text('Up to 8 characters (2 projectors)'), findsOneWidget);
+      expect(_canReview(tester), isTrue);
+      await _goReview(tester);
       expect(_canSubmit(tester), isFalse);
     });
 
-    testWidgets('a bad start number holds Configure back', (tester) async {
+    testWidgets('a bad start number holds Review back', (tester) async {
       await _open(tester, [_new(1), _new(2)]);
       await _fillNewAccount(tester);
       await _type(tester, 'bulk-pattern', 'PJ{n}');
-      expect(_canSubmit(tester), isTrue);
+      expect(_canReview(tester), isTrue);
 
       await _type(tester, 'bulk-start', '');
       expect(find.text('Enter a number from 0 to 9999'), findsOneWidget);
-      expect(_canSubmit(tester), isFalse);
+      expect(_canReview(tester), isFalse);
 
       // Letters never get in.
       await _type(tester, 'bulk-start', '4a');
@@ -517,7 +560,7 @@ void main() {
         tester.widget<TextField>(_key('bulk-start')).controller!.text,
         '4',
       );
-      expect(_canSubmit(tester), isTrue);
+      expect(_canReview(tester), isTrue);
       await _type(tester, 'bulk-start', '99999');
       expect(
         tester.widget<TextField>(_key('bulk-start')).controller!.text,
@@ -538,9 +581,7 @@ void main() {
     });
 
     testWidgets('at 800 x 600, 16-character names keep the login fields where '
-        'they were and the help line is cut to one line with a tooltip', (
-      tester,
-    ) async {
+        'they were and the help line stays one line', (tester) async {
       await _open(tester, [
         _new(1, name: 'HALLNORTHSTAGE01'),
         _new(2, name: 'HALLNORTHSTAGE02'),
@@ -558,14 +599,9 @@ void main() {
       final text = find.descendant(of: help, matching: find.byType(Text));
       expect(tester.widget<Text>(text).maxLines, 1);
       expect(tester.widget<Text>(text).overflow, TextOverflow.ellipsis);
-      final tip = find.descendant(
-        of: help,
-        matching: find.byType(CustomTooltip),
-      );
-      expect(tester.widget<CustomTooltip>(tip).enabled, isTrue);
       expect(
-        tester.widget<CustomTooltip>(tip).message,
-        startsWith('Leave empty to keep current names.'),
+        find.text('Names: HALLSOUTHSTAGE1 to HALLSOUTHSTAGE3'),
+        findsOneWidget,
       );
 
       await _type(tester, 'bulk-pattern', 'A{n}');
@@ -611,14 +647,14 @@ void main() {
     });
   });
 
-  group('Configure waits', () {
+  group('Review waits', () {
     testWidgets('all not set up: for a login and a password', (tester) async {
       await _open(tester, [_new(1), _new(2)]);
-      expect(_canSubmit(tester), isFalse);
+      expect(_canReview(tester), isFalse);
       await _type(tester, 'configure-login', _login);
-      expect(_canSubmit(tester), isFalse);
+      expect(_canReview(tester), isFalse);
       await _type(tester, 'configure-password', _password);
-      expect(_canSubmit(tester), isTrue);
+      expect(_canReview(tester), isTrue);
     });
 
     testWidgets('all set up: for something to change and the current login', (
@@ -627,13 +663,13 @@ void main() {
       await _open(tester, [_set(1), _set(2)]);
       // Nothing would change: names kept, no new account.
       await _type(tester, 'configure-current-login', _currentLogin);
-      expect(_canSubmit(tester), isFalse);
+      expect(_canReview(tester), isFalse);
 
       await _type(tester, 'bulk-pattern', 'PJ{n}');
-      expect(_canSubmit(tester), isTrue);
+      expect(_canReview(tester), isTrue);
 
       await _type(tester, 'configure-current-login', '');
-      expect(_canSubmit(tester), isFalse);
+      expect(_canReview(tester), isFalse);
     });
 
     testWidgets('all set up: a new account is both fields or none', (
@@ -641,12 +677,12 @@ void main() {
     ) async {
       await _open(tester, [_set(1), _set(2)]);
       await _fillCurrentAccount(tester);
-      expect(_canSubmit(tester), isFalse);
+      expect(_canReview(tester), isFalse);
 
       await _type(tester, 'configure-login', _login);
-      expect(_canSubmit(tester), isFalse);
+      expect(_canReview(tester), isFalse);
       await _type(tester, 'configure-password', _password);
-      expect(_canSubmit(tester), isTrue);
+      expect(_canReview(tester), isTrue);
     });
 
     testWidgets('mixed: both the new and the current login are needed', (
@@ -654,9 +690,9 @@ void main() {
     ) async {
       await _open(tester, [_new(1), _set(2)]);
       await _fillNewAccount(tester);
-      expect(_canSubmit(tester), isFalse);
+      expect(_canReview(tester), isFalse);
       await _fillCurrentAccount(tester);
-      expect(_canSubmit(tester), isTrue);
+      expect(_canReview(tester), isTrue);
     });
 
     testWidgets('a message about an empty field shows after the field was '
@@ -763,6 +799,7 @@ void main() {
       await _type(tester, 'bulk-start', '5');
       await _fillNewAccount(tester);
       await _fillCurrentAccount(tester);
+      await _goReview(tester);
       await tester.tap(_submit);
       await tester.pump();
       await _finishRun(tester);
@@ -793,6 +830,7 @@ void main() {
       final fake = FakeEasyntService();
       await _open(tester, [_new(1), _new(2)], fake: fake);
       await _fillNewAccount(tester);
+      await _goReview(tester);
       await tester.tap(_submit);
       await tester.pump();
       await _finishRun(tester);
@@ -806,6 +844,7 @@ void main() {
       await _open(tester, [_set(1, name: 'PJ1'), _set(2)], fake: fake);
       await _fillCurrentAccount(tester);
       await _type(tester, 'bulk-pattern', 'PJ{n}');
+      await _goReview(tester);
       await tester.tap(_submit);
       await tester.pump();
       await _finishRun(tester);
@@ -813,19 +852,50 @@ void main() {
       expect([for (final c in fake.setCalls) c.mac], [_mac(2)]);
     });
 
-    testWidgets('Enter in a field presses Configure when it can go', (
-      tester,
-    ) async {
+    testWidgets('Enter in a field presses Review when it can go, and Enter '
+        'on the review presses Configure', (tester) async {
       final fake = FakeEasyntService();
       await _open(tester, [_new(1)], fake: fake);
       await _fillNewAccount(tester);
 
       await tester.tap(_key('configure-password'));
       await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(_onReview(), isTrue);
+      expect(fake.setCalls, isEmpty);
+
+      // A held Enter repeating would otherwise send at once: the lock of the
+      // Review press has to run out first.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(fake.setCalls, isEmpty);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
       await _finishRun(tester);
 
       expect(fake.setCalls.length, 1);
+    });
+
+    testWidgets('a double click on Review does not reach Configure', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService();
+      await _open(tester, [_new(1), _new(2)], fake: fake);
+      await _fillNewAccount(tester);
+
+      Future<void> click(Offset at) async {
+        final g = await tester.startGesture(at, kind: PointerDeviceKind.mouse);
+        await g.up();
+      }
+
+      final at = tester.getCenter(_reviewButton);
+      await click(at);
+      await tester.pump(const Duration(milliseconds: 100));
+      await click(tester.getCenter(_submit));
+      await tester.pump();
+      expect(_onReview(), isTrue);
+      expect(fake.setCalls, isEmpty);
     });
 
     testWidgets('a double click sends each SET once and leaves the result '
@@ -833,6 +903,9 @@ void main() {
       final fake = FakeEasyntService();
       await _open(tester, [_new(1), _new(2)], fake: fake);
       await _fillNewAccount(tester);
+      await _goReview(tester);
+      // Let the lock of the Review press run out.
+      await tester.pump(const Duration(seconds: 1));
 
       Future<void> click(Offset at) async {
         final g = await tester.startGesture(at, kind: PointerDeviceKind.mouse);
@@ -878,15 +951,15 @@ void main() {
 
       await _type(tester, 'bulk-pattern', 'PJ');
       expect(find.text('Add {n} so each name is different'), findsNothing);
-      expect(find.textContaining('{n} counts up'), findsOneWidget);
+      expect(find.text('Add {n} to number the names'), findsOneWidget);
       final error = Theme.of(tester.element(_dialog)).colorScheme.error;
       expect(_labelColor(tester, 'Name pattern'), isNot(error));
-      // Configure stays held back all along.
-      expect(_canSubmit(tester), isFalse);
+      // Review stays held back all along.
+      expect(_canReview(tester), isFalse);
 
       await _click(tester, _key('configure-login'));
       expect(find.text('Add {n} so each name is different'), findsOneWidget);
-      expect(find.textContaining('{n} counts up'), findsNothing);
+      expect(find.text('Add {n} to number the names'), findsNothing);
       expect(_labelColor(tester, 'Name pattern'), error);
     });
 
@@ -972,19 +1045,12 @@ void main() {
         'off', (tester) async {
       await _open(tester, [_new(1)]);
       await _type(tester, 'bulk-pattern', 'STAGE-L');
-      expect(
-        find.text('Leave empty to keep current names. Renames to STAGE-L'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('{n} counts up'), findsNothing);
+      expect(find.text('Renames to STAGE-L'), findsOneWidget);
       expect(tester.widget<TextField>(_key('bulk-start')).enabled, isFalse);
 
       await _type(tester, 'bulk-pattern', 'ST{n}');
       expect(tester.widget<TextField>(_key('bulk-start')).enabled, isTrue);
-      expect(
-        find.text('Leave empty to keep current names. {n} counts up: ST1'),
-        findsOneWidget,
-      );
+      expect(find.text('Renames to ST1'), findsOneWidget);
     });
 
     testWidgets('a start number nobody uses blocks nothing', (tester) async {
@@ -993,11 +1059,11 @@ void main() {
       await _type(tester, 'bulk-pattern', 'ST{n}');
       await _type(tester, 'bulk-start', '');
       expect(find.text('Enter a number from 0 to 9999'), findsOneWidget);
-      expect(_canSubmit(tester), isFalse);
+      expect(_canReview(tester), isFalse);
 
       await _type(tester, 'bulk-pattern', 'STAGE-L');
       expect(find.text('Enter a number from 0 to 9999'), findsNothing);
-      expect(_canSubmit(tester), isTrue);
+      expect(_canReview(tester), isTrue);
     });
   });
 
@@ -1008,34 +1074,47 @@ void main() {
       await _fillCurrentAccount(tester);
 
       await _type(tester, 'bulk-pattern', 'PJ{n}');
+      expect(_canReview(tester), isTrue);
+      await _goReview(tester);
       expect(_submitLabel('Configure 2'), findsOneWidget);
       expect(_canSubmit(tester), isTrue);
 
-      // Start at 1 for units that are already PJ1, PJ2, PJ3: nothing changes.
+      // Start at 1 for units that are already PJ1, PJ2: nothing changes, so
+      // there is nothing to review.
       await tester.pumpWidget(const SizedBox());
       await _open(tester, [_set(1, name: 'PJ1'), _set(2, name: 'PJ2')]);
       await _fillCurrentAccount(tester);
       await _type(tester, 'bulk-pattern', 'PJ{n}');
-      expect(_submitLabel('Configure 0'), findsOneWidget);
-      expect(_canSubmit(tester), isFalse);
+      expect(_canReview(tester), isFalse);
     });
 
-    testWidgets('the button keeps its rect as its number changes', (
+    testWidgets('the form buttons keep their rects as the fields change', (
       tester,
     ) async {
       await _open(tester, [_set(1, name: 'PJ1'), _set(2), _set(3)]);
       await _fillCurrentAccount(tester);
-      final submit = tester.getRect(_submit);
+      final review = tester.getRect(_reviewButton);
       final cancel = tester.getRect(_key('bulk-cancel'));
 
       await _type(tester, 'bulk-pattern', 'PJ{n}');
-      expect(_submitLabel('Configure 2'), findsOneWidget);
-      expect(tester.getRect(_submit), submit);
+      expect(tester.getRect(_reviewButton), review);
       expect(tester.getRect(_key('bulk-cancel')), cancel);
 
       await _type(tester, 'bulk-pattern', '');
-      expect(_submitLabel('Configure 0'), findsOneWidget);
-      expect(tester.getRect(_submit), submit);
+      expect(tester.getRect(_reviewButton), review);
+    });
+
+    testWidgets('a unit that already has its name shows it with no arrow, no '
+        'marker', (tester) async {
+      await _open(tester, [_set(1, name: 'PJ1'), _set(2)]);
+      await _fillCurrentAccount(tester);
+      await _type(tester, 'bulk-pattern', 'PJ{n}');
+      await _goReview(tester);
+
+      expect(_rowText(1, 'PJ1'), findsOneWidget);
+      expect(_inRow(1, Icons.arrow_forward), findsNothing);
+      expect(_inRow(2, Icons.arrow_forward), findsOneWidget);
+      expect(_submitLabel('Configure 1'), findsOneWidget);
     });
 
     testWidgets('the result lists every ticked unit, sends nothing to the '
@@ -1051,6 +1130,7 @@ void main() {
       await _open(tester, [_set(1, name: 'PJ1'), _set(2)], fake: fake);
       await _fillCurrentAccount(tester);
       await _type(tester, 'bulk-pattern', 'PJ{n}');
+      await _goReview(tester);
       expect(_submitLabel('Configure 1'), findsOneWidget);
       await tester.tap(_submit);
       await tester.pump();
@@ -1067,6 +1147,415 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('1 of 1 succeeded'), findsOneWidget);
+    });
+  });
+
+  _reviewTests();
+}
+
+/// Fills every field a mixed selection needs, with a pattern that is valid.
+Future<void> _fillMixed(WidgetTester tester) async {
+  await _fillCurrentAccount(tester);
+  await _type(tester, 'bulk-pattern', 'PJ{n}');
+  await _type(tester, 'bulk-start', '5');
+  await _fillNewAccount(tester);
+}
+
+String _fieldText(WidgetTester tester, String key) =>
+    tester.widget<TextField>(_key(key)).controller!.text;
+
+void _reviewTests() {
+  group('UI-R-67: the review step', () {
+    testWidgets('the columns run Model, IP address, Name, MAC, with a header '
+        'and a bar', (tester) async {
+      await _open(tester, [_new(1, name: 'ONE'), _set(2, name: 'TWO')]);
+      await _fillMixed(tester);
+      await _goReview(tester);
+
+      expect(
+        find.text('Review: nothing is sent until you press Configure'),
+        findsOneWidget,
+      );
+      expect(find.text('Configure 2 projectors'), findsOneWidget);
+      expect(find.text('Selected, 1 not set up, 1 set up'), findsNothing);
+      expect(find.text('2 projectors'), findsOneWidget);
+      expect(find.text('1 not set up, 1 set up'), findsOneWidget);
+
+      final header = _key('bulk-review-header');
+      double left(String text) => tester
+          .getTopLeft(find.descendant(of: header, matching: find.text(text)))
+          .dx;
+      expect(left('Model'), lessThan(left('IP address')));
+      expect(left('IP address'), lessThan(left('Name')));
+      expect(left('Name'), lessThan(left('MAC')));
+
+      // The row's cells line up under the header.
+      expect(tester.getTopLeft(_rowText(1, 'PT-FAKE1')).dx, left('Model'));
+      expect(
+        tester.getTopLeft(_rowText(1, '192.168.0.1')).dx,
+        left('IP address'),
+      );
+      expect(tester.getTopLeft(_rowText(1, 'ONE')).dx, left('Name'));
+      expect(
+        tester.getTopLeft(_rowText(1, 'B8:20:8E:00:00:01')).dx,
+        left('MAC'),
+      );
+      // One line per row, the table's row height, no summary card.
+      expect(tester.getSize(_row(1)).height, 36);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the column widths are the board widths at both sizes', (
+      tester,
+    ) async {
+      for (final (window, widths) in [
+        (const Size(1280, 720), [40.0, 112.0, 256.0, 168.0]),
+        (const Size(800, 600), [32.0, 80.0, 234.0, 146.0]),
+      ]) {
+        await _open(tester, [_new(1), _new(2)], window: window);
+        await _fillNewAccount(tester);
+        await _goReview(tester);
+        final row = tester.getRect(_row(1));
+        // The Name column takes what is left; the MAC column ends the row.
+        final mac = tester.getRect(_key('bulk-review-cell-mac-${_mac(1)}'));
+        final marker = tester.getRect(_key('bulk-review-cell-mark-${_mac(1)}'));
+        final model = tester.getRect(_key('bulk-review-cell-model-${_mac(1)}'));
+        final ip = tester.getRect(_key('bulk-review-cell-ip-${_mac(1)}'));
+        expect(marker.width, widths[0]);
+        expect(model.width, widths[1]);
+        expect(ip.width, widths[2]);
+        expect(mac.width, widths[3]);
+        expect(mac.right, row.right);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('the bar and the footer: Back and Configure N', (tester) async {
+      await _open(tester, [_new(1), _new(2)]);
+      await _fillNewAccount(tester);
+      await _goReview(tester);
+
+      expect(
+        find.text('Written to each projector over the network'),
+        findsOneWidget,
+      );
+      expect(find.text('Back'), findsOneWidget);
+      expect(_submitLabel('Configure 2'), findsOneWidget);
+      expect(_canSubmit(tester), isTrue);
+      // The form is gone.
+      expect(_key('bulk-pattern'), findsNothing);
+      expect(_reviewButton, findsNothing);
+      expect(find.text('Cancel'), findsNothing);
+    });
+
+    testWidgets('names unchanged: the current name only, no arrow', (
+      tester,
+    ) async {
+      await _open(tester, [_new(1, name: 'ONE'), _new(2, name: 'TWO')]);
+      await _fillNewAccount(tester);
+      await _goReview(tester);
+
+      expect(_rowText(1, 'ONE'), findsOneWidget);
+      expect(_rowText(2, 'TWO'), findsOneWidget);
+      expect(find.byIcon(Icons.arrow_forward), findsNothing);
+      expect(find.byIcon(Icons.warning_amber_rounded), findsNothing);
+    });
+
+    testWidgets('a rename shows current, an arrow icon and the new name', (
+      tester,
+    ) async {
+      await _open(tester, [_new(1, name: 'ONE'), _new(2, name: 'TWO')]);
+      await _fillNewAccount(tester);
+      await _type(tester, 'bulk-pattern', 'PJ{n}');
+      await _goReview(tester);
+
+      for (final (i, cur, name) in [(1, 'ONE', 'PJ1'), (2, 'TWO', 'PJ2')]) {
+        expect(_rowText(i, cur), findsOneWidget);
+        expect(_rowText(i, name), findsOneWidget);
+        expect(_inRow(i, Icons.arrow_forward), findsOneWidget);
+        // The old name left of the arrow, the new one right of it.
+        final arrow = tester.getCenter(_inRow(i, Icons.arrow_forward)).dx;
+        expect(tester.getCenter(_rowText(i, cur)).dx, lessThan(arrow));
+        expect(tester.getCenter(_rowText(i, name)).dx, greaterThan(arrow));
+      }
+      // The IP column keeps the current address: no change in this stage.
+      expect(_rowText(1, '192.168.0.1'), findsOneWidget);
+    });
+
+    group('problems', () {
+      Future<void> openProblems(WidgetTester tester, {Size? window}) async {
+        await _open(tester, [
+          _new(1),
+          _new(2, name: 'Stage2'),
+          _new(3),
+        ], window: window ?? const Size(1600, 1000));
+        await _fillNewAccount(tester);
+        await _type(tester, 'bulk-pattern', 'pj{n}');
+        await _goReview(tester);
+      }
+
+      testWidgets('the chip counts the invalid units and Configure is off', (
+        tester,
+      ) async {
+        await openProblems(tester);
+        expect(find.text('2 invalid'), findsOneWidget);
+        expect(find.text('all not set up'), findsOneWidget);
+        expect(_inRow(1, Icons.warning_amber_rounded), findsOneWidget);
+        expect(_inRow(2, Icons.warning_amber_rounded), findsNothing);
+        expect(_inRow(3, Icons.warning_amber_rounded), findsOneWidget);
+        expect(_canSubmit(tester), isFalse);
+        // Back stays on.
+        expect(tester.widget<TextButton>(_back).onPressed, isNotNull);
+      });
+
+      testWidgets('Show only problems filters to the invalid rows', (
+        tester,
+      ) async {
+        await openProblems(tester);
+        final sw = _key('bulk-problems-switch');
+        expect(tester.widget<Switch>(sw).value, isFalse);
+        expect(tester.widget<Switch>(sw).onChanged, isNotNull);
+        expect(_row(2), findsOneWidget);
+
+        await tester.tap(sw);
+        await tester.pumpAndSettle();
+        expect(tester.widget<Switch>(sw).value, isTrue);
+        expect(_row(1), findsOneWidget);
+        expect(_row(2), findsNothing);
+        expect(_row(3), findsOneWidget);
+        expect(find.text('all not set up, showing 2'), findsOneWidget);
+
+        await tester.tap(sw);
+        await tester.pumpAndSettle();
+        expect(_row(2), findsOneWidget);
+        expect(find.text('all not set up'), findsOneWidget);
+      });
+
+      testWidgets('the switch is off and disabled when nothing is invalid', (
+        tester,
+      ) async {
+        await _open(tester, [_new(1), _new(2)]);
+        await _fillNewAccount(tester);
+        await _goReview(tester);
+        final sw = tester.widget<Switch>(_key('bulk-problems-switch'));
+        expect(sw.value, isFalse);
+        expect(sw.onChanged, isNull);
+        expect(find.textContaining('invalid'), findsNothing);
+      });
+
+      testWidgets('the marker tooltip says why', (tester) async {
+        await openProblems(tester);
+        final tooltip = tester.widget<CustomTooltip>(
+          find.ancestor(
+            of: _key('bulk-review-marker-${_mac(1)}'),
+            matching: find.byType(CustomTooltip),
+          ),
+        );
+        expect(tooltip.message, 'Use A-Z, 0-9, - and . only');
+      });
+    });
+
+    testWidgets('the header stays at the top while the table scrolls', (
+      tester,
+    ) async {
+      await _open(tester, [
+        for (var i = 1; i <= 24; i++) _new(i),
+      ], window: const Size(1280, 720));
+      await _fillNewAccount(tester);
+      await _goReview(tester);
+
+      final header = _key('bulk-review-header');
+      final headerTop = tester.getTopLeft(header).dy;
+      expect(_row(1), findsOneWidget);
+      expect(_row(24), findsNothing);
+
+      await tester.drag(_key('bulk-review-table'), const Offset(0, -2000));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(header).dy, headerTop);
+      expect(_row(1), findsNothing);
+      expect(_row(24), findsOneWidget);
+      // The body does not scroll: only the table does.
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('long cells are cut to one line', (tester) async {
+      await _open(tester, [
+        _new(1, name: 'HALLNORTHSTAGE01'),
+        _new(2, name: 'HALLNORTHSTAGE02'),
+      ], window: const Size(800, 600));
+      await _fillNewAccount(tester);
+      await _type(tester, 'bulk-pattern', 'HALLSOUTHSTAGE{n}');
+      await _goReview(tester);
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(_row(1)).height, 36);
+      final name = find.descendant(
+        of: _key('bulk-review-cell-name-${_mac(1)}'),
+        matching: find.byType(Text),
+      );
+      for (final e in name.evaluate()) {
+        expect((e.widget as Text).maxLines, 1);
+      }
+    });
+
+    group('Back and Escape', () {
+      testWidgets('Back returns to the form with every value kept and the '
+          'focus on Review', (tester) async {
+        await _open(tester, [_new(1), _set(2), _new(3)]);
+        await _fillMixed(tester);
+        await _goReview(tester);
+        await _goBack(tester);
+
+        expect(_onReview(), isFalse);
+        expect(_fieldText(tester, 'bulk-pattern'), 'PJ{n}');
+        expect(_fieldText(tester, 'bulk-start'), '5');
+        expect(_fieldText(tester, 'configure-login'), _login);
+        expect(_fieldText(tester, 'configure-password'), _password);
+        expect(_fieldText(tester, 'configure-current-login'), _currentLogin);
+        expect(
+          _fieldText(tester, 'configure-current-password'),
+          _currentPassword,
+        );
+        expect(_canReview(tester), isTrue);
+        expect(
+          tester.widget<FilledButton>(_reviewButton).focusNode!.hasFocus,
+          isTrue,
+        );
+        // No message came out of the round trip.
+        expect(find.text('Enter a login'), findsNothing);
+        expect(find.text('Enter the current login'), findsNothing);
+      });
+
+      testWidgets('Escape on the review goes back and keeps the dialog', (
+        tester,
+      ) async {
+        final popped = await _open(tester, [_new(1), _new(2)]);
+        await _fillNewAccount(tester);
+        await _type(tester, 'bulk-pattern', 'PJ{n}');
+        await _goReview(tester);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(_dialog, findsOneWidget);
+        expect(_onReview(), isFalse);
+        expect(popped.done, isFalse);
+        expect(_fieldText(tester, 'configure-login'), _login);
+        expect(_fieldText(tester, 'bulk-pattern'), 'PJ{n}');
+
+        // On the form it still closes.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(_dialog, findsNothing);
+        expect(popped.result, isNull);
+      });
+
+      testWidgets('the title bar cross closes it from the review', (
+        tester,
+      ) async {
+        final popped = await _open(tester, [_new(1)]);
+        await _fillNewAccount(tester);
+        await _goReview(tester);
+        await tester.tap(find.byIcon(Icons.close));
+        await tester.pumpAndSettle();
+        expect(_dialog, findsNothing);
+        expect(popped.done, isTrue);
+        expect(popped.result, isNull);
+      });
+    });
+
+    group('focus', () {
+      testWidgets('entering the review focuses Configure N', (tester) async {
+        await _open(tester, [_new(1), _new(2)]);
+        await _fillNewAccount(tester);
+        await _goReview(tester);
+        expect(
+          tester.widget<FilledButton>(_submit).focusNode!.hasFocus,
+          isTrue,
+        );
+      });
+
+      testWidgets('with Configure off, Back has the focus', (tester) async {
+        await _open(tester, [_new(1), _new(2)]);
+        await _fillNewAccount(tester);
+        await _type(tester, 'bulk-pattern', 'ABCDEFGH{n}');
+        await _goReview(tester);
+        expect(_canSubmit(tester), isFalse);
+        expect(tester.widget<TextButton>(_back).focusNode!.hasFocus, isTrue);
+      });
+    });
+
+    group('the frame', () {
+      for (final window in [const Size(1280, 720), const Size(800, 600)]) {
+        testWidgets('the title bar and the footer keep their rects at '
+            '${window.width.toInt()} x ${window.height.toInt()}', (
+          tester,
+        ) async {
+          await _open(tester, [_new(1), _set(2), _new(3)], window: window);
+          await _fillMixed(tester);
+          final title = find.byType(DialogTitleBar);
+          final footer = find.byType(DialogFooter);
+          final formTitle = tester.getRect(title);
+          final formFooter = tester.getRect(footer);
+          final formSize = tester.getSize(_dialog);
+          expect(formTitle.height, 61);
+          expect(formFooter.height, 61);
+
+          await _goReview(tester);
+          final reviewTitle = tester.getRect(title);
+          final reviewFooter = tester.getRect(footer);
+          final reviewSize = tester.getSize(_dialog);
+          // Same heights and tops, the dialog only gets wider.
+          expect(reviewSize.height, formSize.height);
+          expect(reviewTitle.top, formTitle.top);
+          expect(reviewTitle.height, formTitle.height);
+          expect(reviewFooter.top, formFooter.top);
+          expect(reviewFooter.height, formFooter.height);
+          expect(reviewSize.width, window.width > 900 ? 960 : 720);
+          expect(formSize.width, 680);
+
+          await _goBack(tester);
+          expect(tester.getRect(title), formTitle);
+          expect(tester.getRect(footer), formFooter);
+          expect(tester.getSize(_dialog), formSize);
+        });
+      }
+
+      testWidgets('both themes build the review at both sizes', (tester) async {
+        for (final theme in [AppTheme.darkTheme, AppTheme.lightTheme]) {
+          for (final window in [const Size(1280, 720), const Size(800, 600)]) {
+            await _open(
+              tester,
+              [_new(1), _new(2, name: 'Stage2'), _set(3)],
+              theme: theme,
+              window: window,
+            );
+            await _fillMixed(tester);
+            await _type(tester, 'bulk-pattern', 'pj{n}');
+            await _goReview(tester);
+            expect(tester.takeException(), isNull);
+            expect(
+              tester.getSize(_dialog).height,
+              lessThanOrEqualTo(window.height),
+            );
+            await tester.pumpWidget(const SizedBox());
+          }
+        }
+      });
+    });
+
+    testWidgets('Configure N on the review hands over the same jobs as '
+        'before', (tester) async {
+      final fake = FakeEasyntService();
+      await _open(tester, [_new(1), _set(2)], fake: fake);
+      await _fillMixed(tester);
+      await _goReview(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(_submit);
+      await tester.pump();
+      await _finishRun(tester);
+
+      expect([for (final c in fake.setCalls) c.mac], [_mac(1), _mac(2)]);
+      expect([for (final c in fake.setCalls) c.newName], ['PJ5', 'PJ6']);
+      expect(fake.setCalls[1].currentAccount!.id, _currentLogin);
     });
   });
 }

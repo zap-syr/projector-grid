@@ -1865,11 +1865,17 @@ void main() {
       expect(_key('easynt-bulk-dialog'), findsOneWidget);
       expect(find.text('Configure 2 projectors'), findsOneWidget);
       expect(find.text('Selected, all not set up'), findsOneWidget);
+      // The review lists them in table order.
+      await tester.enterText(_key('configure-login'), 'admin1');
+      await tester.enterText(_key('configure-password'), 'secret1');
+      await tester.pump();
+      await tester.tap(_key('bulk-review'));
+      await tester.pumpAndSettle();
       expect(
-        tester.getTopLeft(_key('bulk-row-B8208E0000F2')).dy,
-        lessThan(tester.getTopLeft(_key('bulk-row-B8208E0000F3')).dy),
+        tester.getTopLeft(_key('bulk-review-row-B8208E0000F2')).dy,
+        lessThan(tester.getTopLeft(_key('bulk-review-row-B8208E0000F3')).dy),
       );
-      expect(_key('bulk-row-B8208E0000F4'), findsNothing);
+      expect(_key('bulk-review-row-B8208E0000F4'), findsNothing);
       expect(fake.setCalls, isEmpty);
       // The main dialog is still behind it.
       expect(_key('network-setup-dialog'), findsOneWidget);
@@ -1908,6 +1914,10 @@ void main() {
       fake.devicesForCall = (call) => call == 0
           ? _units()
           : [fresh('B8208E0000F2', 'PJ1'), fresh('B8208E0000F3', 'PJ2')];
+      await tester.tap(_key('bulk-review'));
+      await tester.pumpAndSettle();
+      // The double-click lock of the Review press runs out.
+      await tester.pump(const Duration(seconds: 1));
       await tester.tap(_key('bulk-submit'));
       await tester.pump();
       await finishRun(tester);
@@ -1951,6 +1961,9 @@ void main() {
 
       // The unit never answers the checking scans.
       fake.devicesForCall = (call) => call == 0 ? _units() : [];
+      await tester.tap(_key('bulk-review'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
       await tester.tap(_key('bulk-submit'));
       await tester.pump();
       await finishRun(tester);

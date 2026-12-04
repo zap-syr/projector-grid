@@ -224,35 +224,150 @@ void main() {
   });
 
   group('help line', () {
-    test('shows the first three names of the real pattern', () {
+    test('names the range the pattern makes for several units', () {
       expect(
         easyntBulkPatternHelp(pattern: 'ST{n}', start: '4', count: 5),
-        'Leave empty to keep current names. {n} counts up: ST4, ST5, ST6',
+        'Names: ST4 to ST8',
       );
-    });
-
-    test('shows as many names as there are units, up to three', () {
+      expect(
+        easyntBulkPatternHelp(pattern: 'SCREEN{n}', start: '1', count: 24),
+        'Names: SCREEN1 to SCREEN24',
+      );
       expect(
         easyntBulkPatternHelp(pattern: 'ST{n}', start: '1', count: 2),
-        'Leave empty to keep current names. {n} counts up: ST1, ST2',
-      );
-      expect(
-        easyntBulkPatternHelp(pattern: 'ST{n}', start: '1', count: 1),
-        'Leave empty to keep current names. {n} counts up: ST1',
+        'Names: ST1 to ST2',
       );
     });
 
-    test('an empty pattern shows PJ{n}', () {
+    test('one unit gets its single name, not a range', () {
+      expect(
+        easyntBulkPatternHelp(pattern: 'ST{n}', start: '1', count: 1),
+        'Renames to ST1',
+      );
+    });
+
+    test('an empty pattern keeps the names, for any number of units', () {
       expect(
         easyntBulkPatternHelp(pattern: '', start: '1', count: 4),
-        'Leave empty to keep current names. {n} counts up: PJ1, PJ2, PJ3',
+        'Names stay as they are',
+      );
+      expect(
+        easyntBulkPatternHelp(pattern: '', start: '1', count: 1),
+        'Names stay as they are',
       );
     });
 
     test('a bad start number falls back to 1', () {
       expect(
         easyntBulkPatternHelp(pattern: 'ST{n}', start: '', count: 2),
-        'Leave empty to keep current names. {n} counts up: ST1, ST2',
+        'Names: ST1 to ST2',
+      );
+    });
+
+    test('a pattern without {n} for several units asks for it', () {
+      expect(
+        easyntBulkPatternHelp(pattern: 'STAGE', start: '1', count: 3),
+        'Add {n} to number the names',
+      );
+    });
+  });
+
+  group('canReview (UI-R-67)', () {
+    test('invalid generated names do not hold Review back, Configure is', () {
+      final check = _check(
+        [_new(1), _new(2)],
+        pattern: 'ABCDEFGH{n}',
+        login: 'zq7login',
+        password: 'zq7secret',
+      );
+      expect(check.invalidUnits, hasLength(2));
+      expect(check.canReview, isTrue);
+      expect(check.canConfigure, isFalse);
+    });
+
+    test('valid fields: Review and Configure agree', () {
+      final check = _check(
+        [_new(1), _new(2)],
+        pattern: 'PJ{n}',
+        login: 'zq7login',
+        password: 'zq7secret',
+      );
+      expect(check.canReview, isTrue);
+      expect(check.canConfigure, isTrue);
+    });
+
+    test('a missing required login holds it back', () {
+      final check = _check([_new(1), _new(2)], pattern: 'PJ{n}');
+      expect(check.canReview, isFalse);
+      final noPassword = _check([_new(1)], login: 'zq7login');
+      expect(noPassword.canReview, isFalse);
+    });
+
+    test('a missing current login holds it back', () {
+      final check = _check(
+        [_new(1), _set(2)],
+        login: 'zq7login',
+        password: 'zq7secret',
+      );
+      expect(check.canReview, isFalse);
+      final ok = _check(
+        [_new(1), _set(2)],
+        login: 'zq7login',
+        password: 'zq7secret',
+        currentLogin: 'zq7current',
+        currentPassword: 'zq7oldpass',
+      );
+      expect(ok.canReview, isTrue);
+    });
+
+    test('a pattern format error and a bad start number hold it back', () {
+      final noN = _check(
+        [_new(1), _new(2)],
+        pattern: 'STAGE',
+        login: 'zq7login',
+        password: 'zq7secret',
+      );
+      expect(noN.canReview, isFalse);
+      final badStart = _check(
+        [_new(1), _new(2)],
+        pattern: 'PJ{n}',
+        start: '',
+        login: 'zq7login',
+        password: 'zq7secret',
+      );
+      expect(badStart.canReview, isFalse);
+    });
+
+    test('nothing to change holds it back', () {
+      final check = _check(
+        [_set(1), _set(2)],
+        currentLogin: 'zq7current',
+        currentPassword: 'zq7oldpass',
+      );
+      expect(check.canReview, isFalse);
+    });
+  });
+
+  group('review wording (UI-R-67)', () {
+    test('the selection under the bar', () {
+      expect(easyntBulkReviewDescription([_new(1), _new(2)]), 'all not set up');
+      expect(easyntBulkReviewDescription([_set(1), _set(2)]), 'all set up');
+      expect(easyntBulkReviewDescription([_new(1)]), 'not set up');
+      expect(easyntBulkReviewDescription([_set(1)]), 'set up');
+      expect(
+        easyntBulkReviewDescription([_new(1), _new(2), _set(3)]),
+        '2 not set up, 1 set up',
+      );
+      expect(
+        easyntBulkReviewDescription([_new(1), _new(2)], showing: 1),
+        'all not set up, showing 1',
+      );
+    });
+
+    test('the subtitle on the review step', () {
+      expect(
+        kEasyntBulkReviewSubtitle,
+        'Review: nothing is sent until you press Configure',
       );
     });
   });
@@ -897,11 +1012,11 @@ void main() {
         'the start number is not used', () {
       expect(
         easyntBulkPatternHelp(pattern: 'STAGE-L', start: '1', count: 1),
-        'Leave empty to keep current names. Renames to STAGE-L',
+        'Renames to STAGE-L',
       );
       expect(
         easyntBulkPatternHelp(pattern: 'PJ{n}', start: '4', count: 1),
-        'Leave empty to keep current names. {n} counts up: PJ4',
+        'Renames to PJ4',
       );
       expect(easyntPatternUsesStart('STAGE-L'), isFalse);
       expect(easyntPatternUsesStart(''), isFalse);
