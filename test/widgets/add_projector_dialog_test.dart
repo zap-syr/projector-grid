@@ -6,6 +6,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/app_set
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/add_projector/add_tab_shared.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/add_projector/discover_results.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/add_projector/discover_tab.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/add_projector/range_preview.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/add_projector_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
@@ -21,6 +22,9 @@ Future<(List<List<Map<String, dynamic>>>, ProviderContainer)> _open(
   List<String> existingIps = const [],
   Size window = const Size(1600, 1000),
   void Function(ProviderContainer)? seed,
+  List<NetInterface> interfaces = const [
+    (name: 'Ethernet', address: '192.168.0.5'),
+  ],
 }) async {
   tester.view.physicalSize = window;
   tester.view.devicePixelRatio = 1.0;
@@ -46,9 +50,7 @@ Future<(List<List<Map<String, dynamic>>>, ProviderContainer)> _open(
                 builder: (_) => AddProjectorDialog(
                   existingIps: existingIps,
                   onAddProjectors: added.add,
-                  loadInterfaces: () async => [
-                    (name: 'Ethernet', address: '192.168.0.5'),
-                  ],
+                  loadInterfaces: () async => interfaces,
                 ),
               ),
               child: const Text('open'),
@@ -516,6 +518,77 @@ void main() {
       ('192.168.0.14', 'unprotected'),
       ('192.168.0.15', 'auth_error'),
     ]);
+  });
+
+  group('Discover remembered interface', () {
+    const ethernet = (name: 'Ethernet', address: '192.168.0.5');
+    const wifi = (name: 'Wi-Fi', address: '10.0.4.9');
+
+    Future<ProviderContainer> openDiscover(
+      WidgetTester tester,
+      FakeProtocolService fake, {
+      String? remembered,
+    }) async {
+      final (_, container) = await _open(
+        tester,
+        fake: fake,
+        interfaces: [ethernet, wifi],
+        seed: remembered == null
+            ? null
+            : (c) => c
+                  .read(appSettingsProvider.notifier)
+                  .setNetworkSetupInterface(remembered),
+      );
+      await tester.tap(find.text('Discover'));
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    testWidgets('starts on the remembered interface and scans its /24', (
+      tester,
+    ) async {
+      final fake = FakeProtocolService();
+      await openDiscover(tester, fake, remembered: wifi.address);
+      expect(find.text('Press Scan to look on 10.0.4.0/24'), findsOneWidget);
+      expect(find.text('Wi-Fi (10.0.4.9)'), findsWidgets);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Scan'));
+      await tester.pumpAndSettle();
+      expect(fake.scans.single.$1, '10.0.4');
+    });
+
+    testWidgets('a remembered interface that is gone falls back to the first '
+        'and stays remembered', (tester) async {
+      final container = await openDiscover(
+        tester,
+        FakeProtocolService(),
+        remembered: '172.16.0.3',
+      );
+      expect(find.text('Press Scan to look on 192.168.0.0/24'), findsOneWidget);
+      expect(
+        container.read(appSettingsProvider).networkSetupInterface,
+        '172.16.0.3',
+      );
+    });
+
+    testWidgets('a pick is stored', (tester) async {
+      final container = await openDiscover(tester, FakeProtocolService());
+      await tester.tap(find.byKey(const ValueKey('discover-network')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Wi-Fi').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Press Scan to look on 10.0.4.0/24'), findsOneWidget);
+      expect(
+        container.read(appSettingsProvider).networkSetupInterface,
+        '10.0.4.9',
+      );
+    });
+
+    testWidgets('opening stores nothing', (tester) async {
+      final container = await openDiscover(tester, FakeProtocolService());
+      expect(find.byType(DiscoverTab), findsOneWidget);
+      expect(container.read(appSettingsProvider).networkSetupInterface, isNull);
+    });
   });
 
   group('800x600 window', () {
