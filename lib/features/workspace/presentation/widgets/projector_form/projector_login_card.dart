@@ -200,6 +200,8 @@ class CompactProjectorLogin extends StatelessWidget {
     this.subtitle,
     this.subtitleIcon,
     this.fixedLabels = false,
+    this.loginWidth = 180,
+    this.passwordWidth = 200,
     this.height,
     this.autofocusLogin = false,
     this.onSubmitted,
@@ -218,6 +220,10 @@ class CompactProjectorLogin extends StatelessWidget {
   /// tertiary colour, instead of a hint that goes once the field is filled
   /// or focused.
   final bool fixedLabels;
+
+  /// The fields' widths: the names in front of the values take room.
+  final double loginWidth;
+  final double passwordWidth;
 
   /// The card's own height, with the row centred in it. Null: the row's own
   /// 40 px plus the padding.
@@ -244,7 +250,7 @@ class CompactProjectorLogin extends StatelessWidget {
           // Flexible fields left their unused share empty at the right, so
           // Password stopped short of the card's padding.
           SizedBox(
-            width: 180,
+            width: loginWidth,
             child: LoginField(
               controller: login,
               hintText: fixedLabels ? null : 'Login',
@@ -255,7 +261,7 @@ class CompactProjectorLogin extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           SizedBox(
-            width: 200,
+            width: passwordWidth,
             child: PasswordField(
               controller: password,
               hintText: fixedLabels ? null : 'Password',
@@ -318,18 +324,20 @@ class _LoginFieldState extends State<LoginField> with _FocusHint {
       autofocus: widget.autofocus,
       style: plainFieldStyle,
       onSubmitted: (_) => widget.onSubmitted?.call(),
-      decoration: dialogFieldDecoration(
-        context,
-        hintText: hintFor(widget.hintText),
-        prefix: _FixedLabel.of(widget.fixedLabel),
-        suffixIcon: _FieldActions(
-          children: [
-            _ClearButton(
-              key: const ValueKey('clear-login'),
-              controller: widget.controller,
-              tooltip: 'Clear login',
-            ),
-          ],
+      decoration: _FixedLabel.apply(
+        widget.fixedLabel,
+        dialogFieldDecoration(
+          context,
+          hintText: hintFor(widget.hintText),
+          suffixIcon: _FieldActions(
+            children: [
+              _ClearButton(
+                key: const ValueKey('clear-login'),
+                controller: widget.controller,
+                tooltip: 'Clear login',
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -369,26 +377,28 @@ class _PasswordFieldState extends State<PasswordField> with _FocusHint {
       obscureText: !_visible,
       style: plainFieldStyle,
       onSubmitted: (_) => widget.onSubmitted?.call(),
-      decoration: dialogFieldDecoration(
-        context,
-        hintText: hintFor(widget.hintText),
-        prefix: _FixedLabel.of(widget.fixedLabel),
-        suffixIcon: _FieldActions(
-          children: [
-            _ClearButton(
-              key: const ValueKey('clear-password'),
-              controller: widget.controller,
-              tooltip: 'Clear password',
-            ),
-            _SmallIconButton(
-              tooltip: _visible ? 'Hide password' : 'Show password',
-              icon: _visible
-                  ? Icons.visibility_off_outlined
-                  : Icons.visibility_outlined,
-              color: cs.onSurfaceVariant,
-              onPressed: () => setState(() => _visible = !_visible),
-            ),
-          ],
+      decoration: _FixedLabel.apply(
+        widget.fixedLabel,
+        dialogFieldDecoration(
+          context,
+          hintText: hintFor(widget.hintText),
+          suffixIcon: _FieldActions(
+            children: [
+              _ClearButton(
+                key: const ValueKey('clear-password'),
+                controller: widget.controller,
+                tooltip: 'Clear password',
+              ),
+              _SmallIconButton(
+                tooltip: _visible ? 'Hide password' : 'Show password',
+                icon: _visible
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                color: cs.onSurfaceVariant,
+                onPressed: () => setState(() => _visible = !_visible),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -400,8 +410,17 @@ class _PasswordFieldState extends State<PasswordField> with _FocusHint {
 class _FixedLabel extends StatelessWidget {
   const _FixedLabel(this.label);
 
-  /// Null for a field with no fixed name, so it gets no prefix at all.
-  static Widget? of(String? label) => label == null ? null : _FixedLabel(label);
+  /// Draws [label] as the field's leading icon: a `prefix` is shown only
+  /// while the field is focused or filled, so an empty field lost its name.
+  /// The 12 px of the field's own padding are in the label, so the value
+  /// starts where it did behind a prefix. Null: the decoration as it is.
+  static InputDecoration apply(String? label, InputDecoration decoration) =>
+      label == null
+      ? decoration
+      : decoration.copyWith(
+          prefixIcon: _FixedLabel(label),
+          prefixIconConstraints: const BoxConstraints(),
+        );
 
   final String label;
 
@@ -409,7 +428,7 @@ class _FixedLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppText.of(context);
     return Padding(
-      padding: const EdgeInsets.only(right: 8),
+      padding: const EdgeInsets.only(left: 12, right: 8),
       child: Text(label, style: t.description.copyWith(color: t.tertiary)),
     );
   }

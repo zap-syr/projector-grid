@@ -134,6 +134,10 @@ class AddLoginCard extends StatelessWidget {
                 subtitle: lastUsed ? 'Last used' : 'Optional',
                 subtitleIcon: lastUsed ? Icons.history : null,
                 fixedLabels: true,
+                // Room for the names and an 8-character password, at both
+                // window sizes alike.
+                loginWidth: 195,
+                passwordWidth: 250,
                 height: kAddCardHeight,
                 autofocusLogin: true,
                 onSubmitted: onSubmitted,

@@ -495,6 +495,122 @@ void main() {
       expect(inCard(find.text('Login')), findsOneWidget);
     });
 
+    /// The field's input, where the value is drawn.
+    Finder input(String fieldKey) => find.descendant(
+      of: _key(fieldKey),
+      matching: find.byType(EditableText),
+    );
+
+    /// A label is painted when it has a size inside its field and nothing
+    /// between it and the field fades it out: being in the tree is not enough.
+    void expectPainted(WidgetTester tester, String fieldKey, String label) {
+      final field = tester.getRect(_key(fieldKey));
+      final text = find.descendant(
+        of: _key(fieldKey),
+        matching: find.text(label),
+      );
+      expect(text, findsOneWidget, reason: label);
+      final rect = tester.getRect(text);
+      expect(rect.width, greaterThan(0), reason: label);
+      expect(field.contains(rect.topLeft), isTrue, reason: label);
+      expect(field.contains(rect.bottomRight), isTrue, reason: label);
+      final fieldObject = tester.renderObject(_key(fieldKey));
+      for (
+        RenderObject? o = tester.renderObject(text);
+        o != null && o != fieldObject;
+        o = o.parent
+      ) {
+        if (o is RenderAnimatedOpacity) {
+          expect(o.opacity.value, 1.0, reason: '$label is faded');
+        }
+        if (o is RenderOpacity) {
+          expect(o.opacity, 1.0, reason: '$label is faded');
+        }
+      }
+    }
+
+    testWidgets('UI-R-98 the fixed labels show on empty unfocused fields', (
+      tester,
+    ) async {
+      await _openNetwork(tester, devices: [_unit(1)]);
+      await _openAdd(tester, [1]);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(_key('projector-login')).controller!.text,
+        isEmpty,
+      );
+      expect(
+        tester.widget<TextField>(_key('projector-password')).controller!.text,
+        isEmpty,
+      );
+      expectPainted(tester, 'projector-login', 'Login');
+      expectPainted(tester, 'projector-password', 'Password');
+
+      // The value starts at the same x empty, focused and filled.
+      final loginX = tester.getTopLeft(input('projector-login')).dx;
+      final passwordX = tester.getTopLeft(input('projector-password')).dx;
+      final labelX = tester
+          .getTopLeft(
+            find.descendant(
+              of: _key('projector-password'),
+              matching: find.text('Password'),
+            ),
+          )
+          .dx;
+      await tester.tap(_key('projector-login'));
+      await tester.tap(_key('projector-password'));
+      await tester.pump();
+      expect(tester.getTopLeft(input('projector-password')).dx, passwordX);
+      expectPainted(tester, 'projector-password', 'Password');
+      await tester.enterText(_key('projector-login'), 'operator');
+      await tester.enterText(_key('projector-password'), 'secret');
+      await tester.pump();
+      expect(tester.getTopLeft(input('projector-login')).dx, loginX);
+      expect(tester.getTopLeft(input('projector-password')).dx, passwordX);
+      expect(
+        tester
+            .getTopLeft(
+              find.descendant(
+                of: _key('projector-password'),
+                matching: find.text('Password'),
+              ),
+            )
+            .dx,
+        labelX,
+      );
+      expectPainted(tester, 'projector-login', 'Login');
+    });
+
+    for (final window in [const Size(1280, 720), const Size(800, 600)]) {
+      testWidgets('UI-R-99 the add card shows an 8-character password and a '
+          '12-character login whole at ${window.width.toInt()} x '
+          '${window.height.toInt()}', (tester) async {
+        await _openNetwork(tester, devices: [_unit(1)], window: window);
+        await _openAdd(tester, [1]);
+        await tester.enterText(_key('projector-login'), 'operator1234');
+        await tester.enterText(_key('projector-password'), 'pass1234');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        for (final key in ['projector-login', 'projector-password']) {
+          // No horizontal scroll: the whole value fits the room it has.
+          final scrollable = tester.state<ScrollableState>(
+            find.descendant(of: input(key), matching: find.byType(Scrollable)),
+          );
+          expect(
+            scrollable.position.maxScrollExtent,
+            lessThanOrEqualTo(0.5),
+            reason: key,
+          );
+        }
+        expect(
+          tester.getRect(_key('projector-password')).right,
+          lessThanOrEqualTo(tester.getRect(_key('add-login-card')).right),
+        );
+      });
+    }
+
     testWidgets('the card says what the login is, in the slot the summary '
         'takes', (tester) async {
       await _openNetwork(tester, devices: [_unit(1)]);
