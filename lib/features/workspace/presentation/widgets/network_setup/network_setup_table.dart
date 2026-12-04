@@ -21,6 +21,7 @@ class NetworkSetupTable extends StatefulWidget {
     required this.selected,
     required this.onToggle,
     required this.onToggleAll,
+    required this.onConfigure,
   });
 
   final List<EasyntDevice> devices;
@@ -30,6 +31,9 @@ class NetworkSetupTable extends StatefulWidget {
   final Set<String> selected;
   final void Function(String mac, bool on) onToggle;
   final ValueChanged<bool> onToggleAll;
+
+  /// A row's pencil.
+  final ValueChanged<EasyntDevice> onConfigure;
 
   @override
   State<NetworkSetupTable> createState() => _NetworkSetupTableState();
@@ -107,6 +111,7 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
                                     selected: widget.selected.contains(d.mac),
                                     onToggle: (on) =>
                                         widget.onToggle(d.mac, on),
+                                    onConfigure: () => widget.onConfigure(d),
                                   );
                                 },
                               ),

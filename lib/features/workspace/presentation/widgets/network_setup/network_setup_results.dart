@@ -50,6 +50,7 @@ class NetworkSetupResults extends StatelessWidget {
     required this.onToggle,
     required this.onToggleAll,
     required this.onSelectNotSetUp,
+    required this.onConfigure,
   });
 
   final NetworkScanPhase phase;
@@ -67,6 +68,9 @@ class NetworkSetupResults extends StatelessWidget {
   final void Function(String mac, bool on) onToggle;
   final ValueChanged<bool> onToggleAll;
   final VoidCallback onSelectNotSetUp;
+
+  /// A row's pencil.
+  final ValueChanged<EasyntDevice> onConfigure;
 
   @override
   Widget build(BuildContext context) {
@@ -91,6 +95,7 @@ class NetworkSetupResults extends StatelessWidget {
         selected: selected,
         onToggle: onToggle,
         onToggleAll: onToggleAll,
+        onConfigure: onConfigure,
       );
     } else if (address == null) {
       body = const SizedBox.shrink();

@@ -16,12 +16,13 @@ import 'common/app_dropdown.dart';
 import 'common/dialog_parts.dart';
 import 'common/skeleton.dart';
 import 'dialog_title_bar.dart';
+import 'network_setup/easynt_configure_dialog.dart';
 import 'network_setup/network_setup_results.dart';
 import 'network_setup/network_setup_scan_button.dart';
 
 /// Tools, Projector Network Setup: finds the projectors on a network by their
 /// own broadcast reply, whatever IP they have, and lists them with their
-/// network and account state. This step only reads.
+/// network and account state. A row's pencil opens Configure projector.
 ///
 /// A scan starts on its own when the dialog opens, on the interface picked
 /// last time or else the first; the scan state lives here, like Discover's.
@@ -230,6 +231,31 @@ class _ProjectorNetworkSetupDialogState
 
   List<EasyntDevice> get _devices => _found.values.toList();
 
+  /// A running scan goes on behind the sub-dialog. A verified SET brings the
+  /// unit's fresh reply, which replaces its row where it is (the selection is
+  /// by MAC, so it stays); a SET that applied but was not seen again starts a
+  /// new scan.
+  Future<void> _configure(EasyntDevice device) async {
+    final address = _scannedAddress;
+    if (address == null) return;
+    final result = await showDialog<EasyntConfigureResult>(
+      context: context,
+      builder: (_) =>
+          EasyntConfigureDialog(device: device, interfaceAddress: address),
+    );
+    if (!mounted || result == null) return;
+    final fresh = result.device;
+    if (fresh != null) {
+      final key = _found.keys.firstWhere(
+        (mac) => mac.toUpperCase() == fresh.mac.toUpperCase(),
+        orElse: () => '',
+      );
+      if (key.isNotEmpty) setState(() => _found[key] = fresh);
+    } else if (result.rescan) {
+      _startScan();
+    }
+  }
+
   void _toggle(String mac, bool on) =>
       setState(() => on ? _selected.add(mac) : _selected.remove(mac));
 
@@ -324,6 +350,7 @@ class _ProjectorNetworkSetupDialogState
                           onToggle: _toggle,
                           onToggleAll: _toggleAll,
                           onSelectNotSetUp: _selectNotSetUp,
+                          onConfigure: _configure,
                         ),
                       ),
                     ],
