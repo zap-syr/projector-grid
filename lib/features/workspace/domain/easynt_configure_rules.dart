@@ -240,6 +240,15 @@ String? easyntStillReports(
   return parts.isEmpty ? null : parts.join(' and ');
 }
 
+/// Why a unit seen again does not match what was asked for.
+String easyntMismatchMessage(String still) =>
+    'The projector answered OK but still reports $still.';
+
+/// Said for a unit that answered OK and has not answered a scan since.
+const String kEasyntNotSeenMessage =
+    'Applied, but the projector has not answered a scan yet. Scan again in a '
+    'few seconds.';
+
 /// The event log line of one SET: which unit, what was asked for (never a
 /// login or password) and how it ended.
 String easyntConfigureLogText({
