@@ -16,7 +16,10 @@ import 'network_projector_cell.dart';
 /// card after it, so the table under it never moves.
 const double kAddCardHeight = 72;
 
-const double _rowHeight = 44;
+/// The height of a table row; the dialog finds a row's place from it, so the
+/// own login popover can sit by the row without a first frame at a guess.
+const double kAddRowHeight = 44;
+const double _rowHeight = kAddRowHeight;
 const double _headerHeight = 32;
 
 /// The widths the board gives the columns at the full window and at 800 x 600
@@ -210,6 +213,7 @@ class AddTable extends StatelessWidget {
     required this.outcome,
     required this.compact,
     required this.scroll,
+    required this.listKey,
     required this.editing,
     required this.pencilFocus,
     required this.guard,
@@ -228,6 +232,9 @@ class AddTable extends StatelessWidget {
 
   /// The list's controller, which the scrollbar needs for its thumb.
   final ScrollController scroll;
+
+  /// On the rows' viewport: the dialog reads its place to anchor the popover.
+  final GlobalKey listKey;
 
   /// The upper case MAC whose popover is open.
   final String? editing;
@@ -257,17 +264,20 @@ class AddTable extends StatelessWidget {
             // counts (`6 of 8 can be added`), and half a line of text is the
             // only other sign of them. The automatic bar, which shows on
             // hover or scroll only, is off.
-            child: ScrollConfiguration(
-              behavior: ScrollConfiguration.of(context)
-                  .copyWith(scrollbars: false),
-              child: Scrollbar(
-                controller: scroll,
-                thumbVisibility: true,
-                child: ListView.builder(
+            child: KeyedSubtree(
+              key: listKey,
+              child: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context)
+                    .copyWith(scrollbars: false),
+                child: Scrollbar(
                   controller: scroll,
-                  itemExtent: _rowHeight,
-                  itemCount: rows.length,
-                  itemBuilder: (context, i) => _row(context, rows[i], cols),
+                  thumbVisibility: true,
+                  child: ListView.builder(
+                    controller: scroll,
+                    itemExtent: _rowHeight,
+                    itemCount: rows.length,
+                    itemBuilder: (context, i) => _row(context, rows[i], cols),
+                  ),
                 ),
               ),
             ),

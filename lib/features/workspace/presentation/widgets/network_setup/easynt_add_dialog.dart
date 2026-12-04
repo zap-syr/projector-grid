@@ -64,9 +64,11 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
   static const _width = 760.0;
   static const _height = 640.0;
 
-  /// The popover sits where the board puts it, over the card's right end.
-  static const _popoverTop = 146.0;
+  /// The popover hangs under its row (over it when the footer is in the way),
+  /// this far from it and from the footer, flush with the table's right end.
+  static const _popoverGap = 6.0;
   static const _popoverWidth = 344.0;
+  static const _popoverRight = 24.0;
 
   late final _login = TextEditingController(
     text: ref.read(appSettingsProvider).lastProjectorLogin,
@@ -87,6 +89,13 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
 
   /// The table's list, so its scrollbar can show a thumb.
   final _tableScroll = ScrollController();
+
+  /// What the popover is placed against: the dialog's stack, the body between
+  /// the title bar and the footer, and the table's rows.
+  final _stackKey = GlobalKey();
+  final _bodyKey = GlobalKey();
+  final _footerKey = GlobalKey();
+  final _listKey = GlobalKey();
 
   /// Keeps a key held from Add to project from pressing the Done that takes
   /// its place.
@@ -223,12 +232,31 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
     // The Enter that pressed the pencil may still be down when the popover's
     // login takes the focus: its repeats must not use the login unseen.
     _keyGuard.record();
+    // A row cut by the table's edge shows whole before the popover is placed
+    // against it, and the jump is the same frame's: nothing paints in between.
+    _showRow(key);
     setState(() => _editing = key);
     // The card's login field already has the focus, so the popover's own
     // autofocus would not take it.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _editing == key) _ownLoginFocus.requestFocus();
     });
+  }
+
+  int _rowIndex(String key) =>
+      widget.devices.indexWhere((d) => addMacKey(d.mac) == key);
+
+  /// Scrolls the row of [key] fully into the table's viewport, no animation.
+  void _showRow(String key) {
+    if (!_tableScroll.hasClients) return;
+    final position = _tableScroll.position;
+    final top = _rowIndex(key) * kAddRowHeight;
+    final bottom = top + kAddRowHeight;
+    if (top < position.pixels) {
+      position.jumpTo(top);
+    } else if (bottom > position.pixels + position.viewportDimension) {
+      position.jumpTo(bottom - position.viewportDimension);
+    }
   }
 
   void _closeEditor() {
@@ -461,6 +489,7 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
                 if (!didPop) _onPopRequest();
               },
               child: Stack(
+                key: _stackKey,
                 children: [
                   // The popover holds the focus and the clicks while it is
                   // open: Tab cycles inside it, and nothing behind it (a
@@ -484,6 +513,7 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
                           ),
                           Expanded(
                             child: Padding(
+                              key: _bodyKey,
                               padding: const EdgeInsets.fromLTRB(
                                 24,
                                 20,
@@ -511,6 +541,7 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
                                       outcome: outcome,
                                       compact: compact,
                                       scroll: _tableScroll,
+                                      listKey: _listKey,
                                       editing: _editing,
                                       pencilFocus: _pencilFocus,
                                       guard: _keyGuard,
@@ -527,25 +558,38 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
                     ),
                   ),
                   if (_editing != null)
-                    Positioned(
-                      top: _popoverTop,
-                      right: 24,
-                      width: _popoverWidth,
-                      child: AddOwnLoginPopover(
-                        unitName: widget.devices
-                            .firstWhere((d) => addMacKey(d.mac) == _editing)
-                            .name,
-                        revertsToSetJustNow: widget.setJustNow.containsKey(
-                          _editing,
+                    // The layout reads the row's place while the stack lays
+                    // out, so the first paint is already at its place and a
+                    // resize puts it right again.
+                    Positioned.fill(
+                      child: CustomSingleChildLayout(
+                        delegate: _PopoverLayout(
+                          stack: _stackKey,
+                          body: _bodyKey,
+                          footer: _footerKey,
+                          list: _listKey,
+                          scroll: _tableScroll,
+                          rowIndex: _rowIndex(_editing!),
+                          width: _popoverWidth,
+                          right: _popoverRight,
+                          gap: _popoverGap,
                         ),
-                        login: _ownLogin,
-                        password: _ownPassword,
-                        loginFocus: _ownLoginFocus,
-                        passwordFocus: _ownPasswordFocus,
-                        guard: _keyGuard,
-                        onUse: _useOwn,
-                        onCancel: _closeEditor,
-                        onRevert: _revertOwn,
+                        child: AddOwnLoginPopover(
+                          unitName: widget.devices
+                              .firstWhere((d) => addMacKey(d.mac) == _editing)
+                              .name,
+                          revertsToSetJustNow: widget.setJustNow.containsKey(
+                            _editing,
+                          ),
+                          login: _ownLogin,
+                          password: _ownPassword,
+                          loginFocus: _ownLoginFocus,
+                          passwordFocus: _ownPasswordFocus,
+                          guard: _keyGuard,
+                          onUse: _useOwn,
+                          onCancel: _closeEditor,
+                          onRevert: _revertOwn,
+                        ),
                       ),
                     ),
                 ],
@@ -565,6 +609,7 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
     // a flash.
     const noFade = ButtonStyle(animationDuration: Duration.zero);
     return DialogFooter(
+      key: _footerKey,
       minHeight: DialogFooter.heightWithButton,
       message: Row(
         children: [
@@ -628,4 +673,72 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
   }
 
   bool get _hasAddable => _addableCount > 0;
+}
+
+/// Puts the own login popover under its row, or over it when the footer is in
+/// the way, inside the body between the title bar and the footer. It reads the
+/// boxes the stack has laid out before it, so the row's place is this frame's.
+class _PopoverLayout extends SingleChildLayoutDelegate {
+  _PopoverLayout({
+    required this.stack,
+    required this.body,
+    required this.footer,
+    required this.list,
+    required this.scroll,
+    required this.rowIndex,
+    required this.width,
+    required this.right,
+    required this.gap,
+  });
+
+  final GlobalKey stack;
+
+  /// The body's top is the title bar's bottom; the footer's top is the body's
+  /// bottom. Only offsets are read: a box's size is its parent's to read while
+  /// the stack lays out.
+  final GlobalKey body;
+  final GlobalKey footer;
+  final GlobalKey list;
+  final ScrollController scroll;
+  final int rowIndex;
+  final double width;
+  final double right;
+  final double gap;
+
+  double _topOf(GlobalKey key) {
+    final stackBox = stack.currentContext!.findRenderObject()! as RenderBox;
+    final box = key.currentContext!.findRenderObject()! as RenderBox;
+    return box.localToGlobal(Offset.zero, ancestor: stackBox).dy;
+  }
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints(
+        minWidth: width,
+        maxWidth: width,
+        maxHeight: _topOf(footer) - _topOf(body),
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final areaTop = _topOf(body);
+    final areaBottom = _topOf(footer);
+    final rowTop =
+        _topOf(list) + rowIndex * kAddRowHeight - scroll.position.pixels;
+    final rowBottom = rowTop + kAddRowHeight;
+    final lowest = math.max(areaTop, areaBottom - gap - childSize.height);
+    final below = rowBottom + gap;
+    final above = rowTop - gap - childSize.height;
+    final top = below <= lowest
+        ? below
+        : above >= areaTop
+        ? above
+        : below.clamp(areaTop, lowest).toDouble();
+    return Offset(size.width - right - width, top);
+  }
+
+  // The delegate is rebuilt with the dialog and the geometry it reads lives in
+  // render objects, so there is nothing cheaper to compare.
+  @override
+  bool shouldRelayout(_PopoverLayout oldDelegate) => true;
 }

@@ -17,6 +17,8 @@ import 'package:projector_grid/features/workspace/presentation/providers/easynt_
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart'
+    show DialogFooter;
 import 'package:projector_grid/features/workspace/presentation/widgets/dialog_title_bar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/projector_form/projector_login_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/projector_network_setup_dialog.dart';
@@ -1123,15 +1125,6 @@ void main() {
       await tester.enterText(_key('add-own-login'), 'typed1');
       await tester.pump();
 
-      // A pencil still in view, the card's field and the footer's Cancel.
-      await tester.tap(_key('add-edit-${_mac(6)}'), warnIfMissed: false);
-      await tester.pump();
-      await tester.tap(_key('projector-login'), warnIfMissed: false);
-      await tester.pump();
-      await tester.tap(_key('add-cancel'), warnIfMissed: false);
-      await tester.pumpAndSettle();
-
-      expect(_dlg, findsOneWidget);
       expect(
         find.text('For SCREEN1 only, in place of the login above'),
         findsOneWidget,
@@ -1158,6 +1151,13 @@ void main() {
         });
         expect(excluded, isTrue, reason: key);
       }
+
+      // The popover no longer covers them, so a click on one is the barrier's:
+      // it closes the popover and presses nothing behind it.
+      await tester.tap(_key('add-edit-${_mac(6)}'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(_dlg, findsOneWidget);
+      expect(_key('add-own'), findsNothing);
     });
 
     testWidgets('QA-079 Escape closes the popover and the pencil it came from '
@@ -1243,6 +1243,217 @@ void main() {
         );
       });
     }
+
+    // Where the popover sits against its row (QA-077).
+
+    Rect rowRect(WidgetTester tester, int i) =>
+        tester.getRect(_key('add-row-${_mac(i)}'));
+    Rect popoverRect(WidgetTester tester) => tester.getRect(_key('add-own'));
+
+    /// The popover is between the title bar and the footer of the dialog.
+    void expectInBody(WidgetTester tester) {
+      final p = popoverRect(tester);
+      final title = tester.getRect(_in(find.byType(DialogTitleBar)));
+      final footer = tester.getRect(_in(find.byType(DialogFooter)));
+      final dlg = tester.getRect(_dlg);
+      expect(p.top, greaterThanOrEqualTo(title.bottom));
+      expect(p.bottom, lessThanOrEqualTo(footer.top));
+      expect(p.left, greaterThanOrEqualTo(dlg.left));
+      expect(p.right, lessThanOrEqualTo(dlg.right));
+    }
+
+    ScrollPosition tablePosition(WidgetTester tester) => tester
+        .state<ScrollableState>(
+          find.descendant(
+            of: _key('add-table'),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .position;
+
+    List<EasyntDevice> units(int n) => [for (var i = 1; i <= n; i++) _unit(i)];
+
+    testWidgets('QA-077 the popover opens below row N and does not cover it', (
+      tester,
+    ) async {
+      await _openNetwork(tester, devices: _board());
+      await _openAdd(tester, [1, 2, 3, 4, 5, 6]);
+      for (final i in [1, 2, 3, 4, 5]) {
+        await tester.tap(_key('add-edit-${_mac(i)}'));
+        // The very first frame of the popover is already at its place.
+        await tester.pump();
+        final row = rowRect(tester, i);
+        final p = popoverRect(tester);
+        // The popover is 227 high: under row 4 it would pass the footer, so
+        // rows 4 and 5 get it over them instead.
+        if (i <= 3) {
+          expect(p.top, greaterThanOrEqualTo(row.bottom), reason: 'row $i');
+        } else {
+          expect(p.bottom, lessThanOrEqualTo(row.top), reason: 'row $i');
+        }
+        expect(p.overlaps(row), isFalse, reason: 'row $i');
+        expectInBody(tester);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+    });
+
+    testWidgets('QA-077 the popover opens above the last rows at 800 x 600', (
+      tester,
+    ) async {
+      await _openNetwork(
+        tester,
+        devices: units(12),
+        window: const Size(800, 600),
+      );
+      await _openAdd(tester, [for (var i = 1; i <= 12; i++) i]);
+      final position = tablePosition(tester);
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+
+      final list = tester.getRect(
+        find.descendant(of: _key('add-table'), matching: find.byType(ListView)),
+      );
+      var above = 0;
+      for (var i = 1; i <= 12; i++) {
+        if (_key('add-row-${_mac(i)}').evaluate().isEmpty) continue;
+        final row = rowRect(tester, i);
+        if (row.top < list.top || row.bottom > list.bottom) continue;
+        await tester.tap(_key('add-edit-${_mac(i)}'));
+        await tester.pumpAndSettle();
+        final p = popoverRect(tester);
+        final r = rowRect(tester, i);
+        expectInBody(tester);
+        if (p.overlaps(r)) {
+          // Only a row with no room on either side is covered: the body of
+          // this window is not much taller than the popover.
+          final title = tester.getRect(_in(find.byType(DialogTitleBar)));
+          final footer = tester.getRect(_in(find.byType(DialogFooter)));
+          expect(r.top - p.height, lessThan(title.bottom), reason: 'row $i');
+          expect(
+            r.bottom + p.height,
+            greaterThan(footer.top),
+            reason: 'row $i',
+          );
+        }
+        if (p.bottom <= r.top) above++;
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+      // The last rows have no room below them.
+      expect(above, greaterThan(0));
+      final last = rowRect(tester, 12);
+      await tester.tap(_key('add-edit-${_mac(12)}'));
+      await tester.pumpAndSettle();
+      expect(popoverRect(tester).bottom, lessThanOrEqualTo(last.top));
+    });
+
+    testWidgets('QA-077 the table does not move when the popover opens', (
+      tester,
+    ) async {
+      await _openNetwork(
+        tester,
+        devices: units(12),
+        window: const Size(800, 600),
+      );
+      await _openAdd(tester, [for (var i = 1; i <= 12; i++) i]);
+      tablePosition(tester).jumpTo(88);
+      await tester.pumpAndSettle();
+
+      List<Rect> snapshot() => [
+        tester.getRect(_dlg),
+        tester.getRect(_key('add-table')),
+        tester.getRect(
+          find.descendant(of: _key('add-table'), matching: find.text('MAC')),
+        ),
+        tester.getRect(_key('add-login-card')),
+      ];
+      final before = snapshot();
+      final offset = tablePosition(tester).pixels;
+
+      await tester.tap(_key('add-edit-${_mac(4)}'));
+      await tester.pumpAndSettle();
+      expect(snapshot(), before);
+      expect(tablePosition(tester).pixels, offset);
+
+      // The wheel over the table does nothing while the popover is open.
+      final wheel = TestPointer(1, PointerDeviceKind.mouse);
+      await tester.sendEventToBinding(
+        wheel.hover(tester.getCenter(_key('add-table'))),
+      );
+      await tester.sendEventToBinding(wheel.scroll(const Offset(0, 120)));
+      await tester.pump();
+      expect(tablePosition(tester).pixels, offset);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(snapshot(), before);
+      expect(tablePosition(tester).pixels, offset);
+    });
+
+    testWidgets('QA-077 a row cut at the bottom edge is scrolled into view '
+        'before the popover opens', (tester) async {
+      await _openNetwork(
+        tester,
+        devices: units(12),
+        window: const Size(800, 600),
+      );
+      await _openAdd(tester, [for (var i = 1; i <= 12; i++) i]);
+      final list = tester.getRect(
+        find.descendant(of: _key('add-table'), matching: find.byType(ListView)),
+      );
+      int? cut;
+      for (var i = 1; i <= 12; i++) {
+        if (_key('add-row-${_mac(i)}').evaluate().isEmpty) continue;
+        final row = rowRect(tester, i);
+        if (row.top < list.bottom && row.bottom > list.bottom + 0.5) cut = i;
+      }
+      expect(cut, isNotNull, reason: 'a row is cut at the bottom edge');
+
+      // A key press or a click on the cut part: the pencil's action.
+      tester.widget<IconButton>(_key('add-edit-${_mac(cut!)}')).onPressed!();
+      await tester.pumpAndSettle();
+      final row = rowRect(tester, cut);
+      expect(row.top, greaterThanOrEqualTo(list.top));
+      expect(row.bottom, lessThanOrEqualTo(list.bottom));
+      expect(popoverRect(tester).overlaps(row), isFalse);
+      expectInBody(tester);
+    });
+
+    testWidgets('QA-077 the popover follows its row after a window resize', (
+      tester,
+    ) async {
+      await _openNetwork(
+        tester,
+        devices: units(12),
+        window: const Size(1280, 720),
+      );
+      await _openAdd(tester, [for (var i = 1; i <= 12; i++) i]);
+      // Row 4 has no room below it in either window, so it is the popover
+      // over it that has to follow the row to its new place.
+      await tester.tap(_key('add-edit-${_mac(4)}'));
+      await tester.pumpAndSettle();
+      final first = popoverRect(tester);
+      expect(first.bottom, lessThanOrEqualTo(rowRect(tester, 4).top));
+      expectInBody(tester);
+
+      tester.view.physicalSize = const Size(800, 600);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(_key('add-own'), findsOneWidget);
+      expect(popoverRect(tester), isNot(first));
+      expect(
+        popoverRect(tester).bottom,
+        lessThanOrEqualTo(rowRect(tester, 4).top),
+      );
+      expectInBody(tester);
+
+      tester.view.physicalSize = const Size(1280, 720);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(popoverRect(tester), first);
+      expectInBody(tester);
+    });
 
     testWidgets('the pencil says what it does', (tester) async {
       await _openNetwork(tester, devices: _board());
