@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
@@ -168,31 +170,37 @@ class _Bar extends StatelessWidget {
       height: _barHeight,
       child: Row(
         children: [
-          Text(
-            count == 1 ? '1 projector' : '$count projectors',
-            style: t.cardTitle,
-          ),
-          const SizedBox(width: 10),
-          Flexible(
-            child: Text(
-              easyntBulkReviewDescription([
-                for (final u in check.units) u.device,
-              ], showing: showing),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: t.description,
+          // The left group takes the room the switch leaves and gives way to
+          // it: the split is cut (tooltip with all of it), the switch never
+          // moves with the text before it.
+          Expanded(
+            child: Row(
+              children: [
+                Text(
+                  count == 1 ? '1 projector' : '$count projectors',
+                  style: t.cardTitle,
+                ),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: _CutText(
+                    easyntBulkReviewDescription([
+                      for (final u in check.units) u.device,
+                    ], showing: showing),
+                    style: t.description,
+                  ),
+                ),
+                if (invalid > 0) ...[
+                  const SizedBox(width: 10),
+                  StatusPill(
+                    key: const ValueKey('bulk-review-invalid'),
+                    label: '$invalid invalid',
+                    color: AppStatusColors.of(context).warning,
+                    icon: Icons.warning_amber_rounded,
+                  ),
+                ],
+              ],
             ),
           ),
-          if (invalid > 0) ...[
-            const SizedBox(width: 10),
-            StatusPill(
-              key: const ValueKey('bulk-review-invalid'),
-              label: '$invalid invalid',
-              color: AppStatusColors.of(context).warning,
-              icon: Icons.warning_amber_rounded,
-            ),
-          ],
-          const Spacer(),
           // No ink: the label toggles too, as a label does.
           MouseRegion(
             cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
@@ -316,7 +324,10 @@ class _Row extends StatelessWidget {
                   color: warning,
                 ),
               ),
-        model: _CutText(device.model, style: t.body),
+        model: _CutText(
+          device.model,
+          style: t.body.copyWith(color: t.secondary),
+        ),
         // The address stays as it is until IP assignment exists.
         ip: _CutText(device.ipAddress ?? '', style: t.mono),
         name: _NameCell(unit: unit),
@@ -373,32 +384,41 @@ class _NameCell extends StatelessWidget {
           ? t.primary
           : AppStatusColors.of(context).warning,
     );
+    // The new name keeps its full width (it is never longer than the unit's
+    // name limit) and only the current name gives way, so the name the
+    // operator has to check, and the refused one, reads whole.
     return _CutTip(
       message: '$current to $next',
       measured: [(current, oldStyle), (next, newStyle)],
       extra: _arrow + 2 * _gap,
-      child: Row(
-        children: [
-          Flexible(
-            child: Text(
-              current,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: oldStyle,
+      child: LayoutBuilder(
+        builder: (context, box) => Row(
+          children: [
+            Flexible(
+              child: Text(
+                current,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: oldStyle,
+              ),
             ),
-          ),
-          const SizedBox(width: _gap),
-          Icon(Icons.arrow_forward, size: _arrow, color: t.tertiary),
-          const SizedBox(width: _gap),
-          Flexible(
-            child: Text(
-              next,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: newStyle,
+            const SizedBox(width: _gap),
+            Icon(Icons.arrow_forward, size: _arrow, color: t.tertiary),
+            const SizedBox(width: _gap),
+            ConstrainedBox(
+              // Never wider than the cell, whatever the pattern made.
+              constraints: BoxConstraints(
+                maxWidth: math.max(0, box.maxWidth - _arrow - 2 * _gap),
+              ),
+              child: Text(
+                next,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: newStyle,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

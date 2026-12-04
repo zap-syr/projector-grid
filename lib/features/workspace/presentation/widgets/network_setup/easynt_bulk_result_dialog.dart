@@ -468,8 +468,11 @@ class _EasyntBulkResultDialogState
       child: LayoutBuilder(
         builder: (context, constraints) => SizedBox(
           key: const ValueKey('easynt-bulk-result-dialog'),
-          width: math.min(760, constraints.maxWidth),
-          height: math.min(600, constraints.maxHeight),
+          // The frame of the review it follows (960 wide, the form's height),
+          // so Configure N does not shrink or move the window; the Projector
+          // column takes the extra width.
+          width: math.min(960, constraints.maxWidth),
+          height: math.min(780, constraints.maxHeight),
           // Escape and a click on the barrier end here, whatever has focus:
           // every such pop is held back and decided in [_onPopRequest]. The
           // title bar cross calls [_close] directly.

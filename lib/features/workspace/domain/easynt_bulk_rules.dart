@@ -50,11 +50,20 @@ String _selectionSplit(Iterable<EasyntDevice> devices) {
   return '${total - setUp} not set up, $setUp set up';
 }
 
-/// The Current login card's line: it names the units it is for, since the
-/// selection may hold units that are not set up and need no current login.
-String easyntBulkLoginSubtitle(int setUpCount) => setUpCount == 1
-    ? 'The login the set-up projector uses now'
-    : 'The login the set-up projectors use now';
+/// The Current login card's line: when the selection holds units that are not
+/// set up it names the [setUp] units the card is for (they are the only ones
+/// that need a current login); when every unit is set up the card is for all
+/// of them.
+String easyntBulkLoginSubtitle({required int setUp, required int total}) {
+  if (setUp == total) {
+    return total == 1
+        ? 'The login this projector uses now'
+        : 'The login these projectors use now';
+  }
+  return setUp == 1
+      ? 'The login the set up projector uses now'
+      : 'The login the $setUp set up projectors use now';
+}
 
 /// The name rules for the whole selection, for the pattern's info tooltip:
 /// the shortest limit of its units, and lower case only when every unit
