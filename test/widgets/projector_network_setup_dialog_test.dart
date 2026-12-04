@@ -1703,7 +1703,7 @@ void main() {
       await tester.tap(_key('network-edit-B8208E0000F2'));
       await tester.pumpAndSettle();
       await tester.enterText(_key('configure-name'), 'STAGE');
-      await tester.enterText(_key('configure-login'), 'admin1');
+      await tester.enterText(_key('configure-login'), 'operator');
       await tester.enterText(_key('configure-password'), 'secret1');
       await tester.pump();
 
@@ -1748,7 +1748,7 @@ void main() {
 
       await tester.tap(_key('network-edit-B8208E0000F2'));
       await tester.pumpAndSettle();
-      await tester.enterText(_key('configure-login'), 'admin1');
+      await tester.enterText(_key('configure-login'), 'operator');
       await tester.enterText(_key('configure-password'), 'secret1');
       await tester.pump();
 
@@ -1866,7 +1866,7 @@ void main() {
       expect(find.text('Configure 2 projectors'), findsOneWidget);
       expect(find.text('Selected, all not set up'), findsOneWidget);
       // The review lists them in table order.
-      await tester.enterText(_key('configure-login'), 'admin1');
+      await tester.enterText(_key('configure-login'), 'operator');
       await tester.enterText(_key('configure-password'), 'secret1');
       await tester.pump();
       await tester.tap(_key('bulk-review'));
@@ -1906,7 +1906,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.enterText(_key('bulk-pattern'), 'PJ{n}');
-      await tester.enterText(_key('configure-login'), 'admin1');
+      await tester.enterText(_key('configure-login'), 'operator');
       await tester.enterText(_key('configure-password'), 'secret1');
       await tester.pump();
       // The first scan is call 0; what the checking scan hears is the units
@@ -1955,7 +1955,7 @@ void main() {
       await tick(tester, ['B8208E0000F2']);
       await tester.tap(_key('network-configure'));
       await tester.pumpAndSettle();
-      await tester.enterText(_key('configure-login'), 'admin1');
+      await tester.enterText(_key('configure-login'), 'operator');
       await tester.enterText(_key('configure-password'), 'secret1');
       await tester.pump();
 
