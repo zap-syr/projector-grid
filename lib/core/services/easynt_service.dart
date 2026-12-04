@@ -1,0 +1,220 @@
+// UDP client for the projector network-setup protocol (port 10000): one
+// broadcast probe to find units, and a SET sent to one unit.
+//
+// Runs in-process like `scanNetwork`, NOT through IsolateProtocolService:
+// discovery is one broadcast plus a collect window while a modal dialog is
+// open, and a SET is one packet plus one reply on a button press, so there is
+// nothing here that could stall the UI.
+//
+// Transport only: no state, no UI and no logging. Callers log outcomes, and
+// the new password must never reach any log.
+
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import '../../features/workspace/domain/easynt_device.dart';
+import '../../features/workspace/domain/easynt_packets.dart';
+
+/// How long [EasyntService.discover] collects replies by default.
+const Duration kEasyntDiscoveryWait = Duration(seconds: 5);
+
+/// How long [EasyntService.set] waits for its unit to answer the fresh probe.
+const Duration kEasyntFindWait = Duration(seconds: 3);
+
+/// How long [EasyntService.set] waits for the `Z05IPACK` answer.
+const Duration kEasyntAckWait = Duration(seconds: 5);
+
+/// How a SET ended.
+enum EasyntSetStatus {
+  /// The unit answered code "0".
+  applied,
+
+  /// The unit answered code "3".
+  rejected,
+
+  /// The unit answered another code; see [EasyntSetAttempt.code].
+  unknownCode,
+
+  /// The SET went out and nothing answered in time. It may or may not have
+  /// been applied.
+  noAck,
+
+  /// The unit did not answer the fresh probe; no SET was sent.
+  notFound,
+}
+
+/// The result of one [EasyntService.set].
+class EasyntSetAttempt {
+  const EasyntSetAttempt({required this.status, this.code, this.device});
+
+  final EasyntSetStatus status;
+
+  /// The raw `Z05IPACK` result character, when one came back.
+  final String? code;
+
+  /// The fresh device the SET was built from; null for [EasyntSetStatus.notFound].
+  final EasyntDevice? device;
+}
+
+/// Maps a `Z05IPACK` result code to a status.
+EasyntSetStatus easyntSetStatusForCode(String code) => switch (code) {
+  '0' => EasyntSetStatus.applied,
+  '3' => EasyntSetStatus.rejected,
+  _ => EasyntSetStatus.unknownCode,
+};
+
+class EasyntService {
+  /// [broadcastAddress] and [port] exist so tests can aim at a loopback fake
+  /// unit; the app always uses the defaults.
+  EasyntService({
+    String broadcastAddress = '255.255.255.255',
+    int port = kEasyntPort,
+  }) : _broadcastAddress = InternetAddress(broadcastAddress),
+       // The field is private so a fake can implement the class without it.
+       // ignore: prefer_initializing_formals
+       _port = port;
+
+  final InternetAddress _broadcastAddress;
+  final int _port;
+
+  /// Binds to the interface's own address so the probe leaves through it and
+  /// the projectors' broadcast replies come back to this socket.
+  Future<RawDatagramSocket> _bind(String interfaceAddress) async {
+    final socket = await RawDatagramSocket.bind(
+      InternetAddress(interfaceAddress),
+      0,
+    );
+    socket.broadcastEnabled = true;
+    return socket;
+  }
+
+  void _probe(RawDatagramSocket socket) {
+    socket.send(buildSearchPacket(), _broadcastAddress, _port);
+  }
+
+  /// Sends one probe and emits each unit that answers once (first reply wins,
+  /// by MAC) until [wait] ends. Cancelling the subscription stops everything
+  /// at once.
+  Stream<EasyntDevice> discover({
+    required String interfaceAddress,
+    Duration wait = kEasyntDiscoveryWait,
+  }) {
+    late final StreamController<EasyntDevice> controller;
+    RawDatagramSocket? socket;
+    StreamSubscription<RawSocketEvent>? sub;
+    Timer? timer;
+    var stopped = false;
+
+    void stop() {
+      stopped = true;
+      timer?.cancel();
+      sub?.cancel();
+      socket?.close();
+    }
+
+    Future<void> start() async {
+      final seen = <String>{};
+      try {
+        final bound = await _bind(interfaceAddress);
+        if (stopped) {
+          bound.close();
+          return;
+        }
+        socket = bound;
+        sub = bound.listen((event) {
+          if (event != RawSocketEvent.read) return;
+          final dg = bound.receive();
+          if (dg == null) return;
+          final device = EasyntDevice.fromBytes(Uint8List.fromList(dg.data));
+          if (device != null && seen.add(device.mac)) controller.add(device);
+        });
+        _probe(bound);
+        timer = Timer(wait, () {
+          stop();
+          controller.close();
+        });
+      } on SocketException catch (e, st) {
+        stop();
+        controller.addError(e, st);
+        controller.close();
+      }
+    }
+
+    controller = StreamController<EasyntDevice>(
+      onListen: start,
+      onCancel: stop,
+    );
+    return controller.stream;
+  }
+
+  /// Sets the unit with [mac]: a fresh probe first (the reply's nonce feeds
+  /// the auth hash, so an old reply is useless), then one SET packet, then a
+  /// wait for the unit's answer. Never retries, and never reports success
+  /// without the unit's own answer.
+  ///
+  /// Throws [UnsupportedError] or [ArgumentError] from [buildSetPacket] when
+  /// the unit cannot be set this way; callers gate on [EasyntDevice.canSet].
+  Future<EasyntSetAttempt> set({
+    required String interfaceAddress,
+    required String mac,
+    EasyntAccount? currentAccount,
+    EasyntAccount? newAccount,
+    String? newName,
+    Duration findWait = kEasyntFindWait,
+    Duration ackWait = kEasyntAckWait,
+  }) async {
+    final socket = await _bind(interfaceAddress);
+    StreamSubscription<RawSocketEvent>? sub;
+    try {
+      final found = Completer<EasyntDevice>();
+      final ack = Completer<EasyntSetResult>();
+      sub = socket.listen((event) {
+        if (event != RawSocketEvent.read) return;
+        final dg = socket.receive();
+        if (dg == null) return;
+        final data = Uint8List.fromList(dg.data);
+        if (!found.isCompleted) {
+          final device = EasyntDevice.fromBytes(data);
+          if (device != null && device.mac.toUpperCase() == mac.toUpperCase()) {
+            found.complete(device);
+          }
+        } else if (!ack.isCompleted) {
+          final result = EasyntSetResult.parse(data);
+          if (result != null) ack.complete(result);
+        }
+      });
+
+      _probe(socket);
+      final device = await found.future
+          .then<EasyntDevice?>((d) => d)
+          .timeout(findWait, onTimeout: () => null);
+      if (device == null) {
+        return const EasyntSetAttempt(status: EasyntSetStatus.notFound);
+      }
+
+      final packet = buildSetPacket(
+        reply: device.reply,
+        currentAccount: currentAccount,
+        newAccount: newAccount,
+        newName: newName,
+      );
+      socket.send(packet, _broadcastAddress, _port);
+
+      final result = await ack.future
+          .then<EasyntSetResult?>((r) => r)
+          .timeout(ackWait, onTimeout: () => null);
+      if (result == null) {
+        return EasyntSetAttempt(status: EasyntSetStatus.noAck, device: device);
+      }
+      return EasyntSetAttempt(
+        status: easyntSetStatusForCode(result.code),
+        code: result.code,
+        device: device,
+      );
+    } finally {
+      await sub?.cancel();
+      socket.close();
+    }
+  }
+}
