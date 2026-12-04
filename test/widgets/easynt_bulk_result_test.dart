@@ -1248,7 +1248,7 @@ void main() {
       expect(find.text('New IP'), findsNothing);
     });
 
-    testWidgets('columns: New name 130, MAC 168, Result 180, rows 44', (
+    testWidgets('columns: New name 130, MAC 160, Result 188, rows 44', (
       tester,
     ) async {
       final jobs = [_job(1, newName: 'PJ1')];
@@ -1259,9 +1259,12 @@ void main() {
       final macX = tester.getTopLeft(find.text('MAC')).dx;
       final resultX = tester.getTopLeft(find.text('Result')).dx;
       expect(macX - nameX, 130);
-      expect(resultX - macX, 168);
+      expect(resultX - macX, 160);
       final card = tester.getRect(_key('bulk-result-card'));
-      expect(card.right - resultX, closeTo(180 - 16, 2));
+      expect(card.right - resultX, closeTo(188 - 16, 2));
+      // A full MAC in mono fits its cell (160 less the 16 px inset).
+      final macWidth = tester.getSize(find.text('B8:20:8E:00:00:01')).width;
+      expect(macWidth, lessThanOrEqualTo(160 - 16));
       expect(tester.getSize(_key('bulk-result-row-${_mac(1)}')).height, 44);
     });
 
@@ -1423,6 +1426,21 @@ void main() {
       expect(_badge(tester, 2), 'Response timeout');
       expect(_badge(tester, 4), 'Not confirmed');
       expect(tester.takeException(), isNull);
+
+      // Unscaled: no FittedBox in the cell, and the icon ends inside the card.
+      final card = tester.getRect(_key('bulk-result-card'));
+      for (final i in [1, 2, 3, 4]) {
+        final badge = _key('bulk-result-badge-${_mac(i)}');
+        expect(
+          find.descendant(of: badge, matching: find.byType(FittedBox)),
+          findsNothing,
+        );
+        final icon = find.descendant(
+          of: badge,
+          matching: find.byIcon(Icons.info_outline),
+        );
+        expect(tester.getRect(icon).right, lessThan(card.right));
+      }
     });
   });
 

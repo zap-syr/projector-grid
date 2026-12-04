@@ -685,8 +685,8 @@ class _EasyntBulkResultDialogState
 const double _rowHeight = 44;
 const double _headerRowHeight = 32;
 const double _nameWidth = 130;
-const double _macWidth = 168;
-const double _resultWidth = 180;
+const double _macWidth = 160;
+const double _resultWidth = 188;
 
 /// The unit as the form's preview rows show it: its current name over its
 /// model and IP in mono, so a run of one model still tells its rows apart.
@@ -860,23 +860,18 @@ class _Badge extends StatelessWidget {
     final detail = row.detail;
     if (detail == null) return pill;
     // A small icon tells there is a reason to read; the tooltip is the same
-    // over the pill and over the icon. The longest badge (Has an account now)
-    // and the icon are a few pixels wider than the 164 px the column leaves,
-    // so the pair shrinks to fit instead of running over the card's edge.
+    // over the pill and over the icon. The Result column is wide enough for
+    // the longest badge (Has an account now) with the icon, unscaled.
     return CustomTooltip(
       message: detail,
       maxWidth: 340,
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.centerLeft,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            pill,
-            const SizedBox(width: 6),
-            Icon(Icons.info_outline, size: 14, color: t.secondary),
-          ],
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          pill,
+          const SizedBox(width: 6),
+          Icon(Icons.info_outline, size: 14, color: t.secondary),
+        ],
       ),
     );
   }
