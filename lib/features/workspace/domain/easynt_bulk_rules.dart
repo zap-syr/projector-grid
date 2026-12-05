@@ -7,8 +7,10 @@ library;
 import 'dart:math' as math;
 
 import '../../../core/services/easynt_service.dart';
+import 'easynt_bulk_network_rules.dart';
 import 'easynt_configure_rules.dart';
 import 'easynt_device.dart';
+import 'easynt_network_rules.dart';
 import 'easynt_packets.dart';
 
 /// The start number runs from 0 to this.
@@ -117,6 +119,10 @@ class EasyntBulkUnit {
     required this.resultingName,
     required this.newName,
     required this.nameError,
+    this.newIp,
+    this.addressIssues = const [],
+    this.networkChange,
+    this.gatewayKept = false,
   });
 
   final EasyntDevice device;
@@ -131,7 +137,34 @@ class EasyntBulkUnit {
   /// Why the projector would not take [resultingName], or null.
   final String? nameError;
 
+  /// The address the unit gets from `Assign new IP addresses`, which may be
+  /// the one it has; null when addresses are not assigned (or none was made).
+  final String? newIp;
+
+  /// What the new address runs into, errors first.
+  final List<EasyntRowIssue> addressIssues;
+
+  /// What the unit's SET carries for the network; null when nothing about its
+  /// address, mask or gateway changes.
+  final EasyntNetworkChange? networkChange;
+
+  /// The unit keeps the gateway it has (none was typed).
+  final bool gatewayKept;
+
   bool get setUp => device.accountStatus == EasyntAccountStatus.setUp;
+
+  /// Everything wrong with the unit's row in Review: a refused name first (it
+  /// is an error), then the address problems.
+  List<EasyntRowIssue> get problems => [
+    if (nameError != null) EasyntRowIssue(EasyntIssueTone.error, nameError!),
+    ...addressIssues,
+  ];
+
+  /// The row cannot be sent as it is.
+  bool get blocks => problems.any((p) => p.tone == EasyntIssueTone.error);
+
+  /// The new address is the one the unit has: nothing to show but the address.
+  bool get keepsIp => newIp != null && newIp == device.ipAddress;
 }
 
 /// How many of [jobs] get a SET: the rest have nothing to change.
@@ -145,6 +178,8 @@ class EasyntBulkJob {
     this.newName,
     this.newAccount,
     this.currentAccount,
+    this.network,
+    this.gatewayKept = false,
   });
 
   final EasyntDevice device;
@@ -159,12 +194,27 @@ class EasyntBulkJob {
   /// not set up.
   final EasyntAccount? currentAccount;
 
+  /// The static address, mask and gateway the unit is set to; null when the
+  /// network stays. DNS 1 and 2 are the unit's own, sent back as they are.
+  final EasyntNetworkChange? network;
+
+  /// [network]'s gateway is the unit's own (none was typed): the SET leaves
+  /// the field to the unit's reply.
+  final bool gatewayKept;
+
   bool get wasSetUp => device.accountStatus == EasyntAccountStatus.setUp;
   bool get accountSent => newAccount != null;
 
-  /// A set-up unit that keeps its name and gets no account: nothing is sent
-  /// to it, but the result still lists it.
-  bool get noChange => wasSetUp && newName == null && newAccount == null;
+  /// The gateway the SET carries: null keeps the unit's own.
+  String? get sentGateway => gatewayKept ? null : network?.gateway;
+
+  /// Whether the SET moves the unit to another address.
+  bool get movesIp => network != null && network!.ip != device.ipAddress;
+
+  /// A set-up unit that keeps its name and gets no account or network change:
+  /// nothing is sent to it, but the result still lists it.
+  bool get noChange =>
+      wasSetUp && newName == null && newAccount == null && network == null;
 }
 
 /// What the dialog's fields add up to for the selected units.
@@ -182,9 +232,14 @@ class EasyntBulkCheck {
     required this.anySetUp,
     required this.anyNotSetUp,
     required this.hasChange,
+    this.network,
   });
 
   final List<EasyntBulkUnit> units;
+
+  /// What `Assign new IP addresses` makes of the selection; null while it is
+  /// off (nothing about the network is checked or sent).
+  final EasyntBulkNetworkCheck? network;
 
   final String? patternError;
   final String? startError;
@@ -227,20 +282,38 @@ class EasyntBulkCheck {
     return '$first ($count ${count == 1 ? 'projector' : 'projectors'})';
   }
 
-  /// Every field is usable. The names the pattern makes may still be refused
-  /// by some unit: the review step shows which.
+  /// The units whose row blocks Configure: a refused name, or a new address
+  /// that a found unit that is not selected has.
+  List<EasyntBulkUnit> get blockedUnits => [
+    for (final u in units)
+      if (u.blocks) u,
+  ];
+
+  /// The units whose row has any problem, an error or only a warning.
+  List<EasyntBulkUnit> get problemUnits => [
+    for (final u in units)
+      if (u.problems.isNotEmpty) u,
+  ];
+
+  /// How many rows only warn.
+  int get warningCount => problemUnits.length - blockedUnits.length;
+
+  /// Every field is usable. The names the pattern makes, and the addresses the
+  /// range makes, may still be refused or taken: the review step shows which.
   bool get fieldsValid =>
       patternError == null &&
       startError == null &&
       loginError == null &&
       passwordError == null &&
       currentLoginError == null &&
-      currentPasswordError == null;
+      currentPasswordError == null &&
+      (network?.valid ?? true);
 
-  bool get valid => fieldsValid && invalidUnits.isEmpty;
+  bool get valid => fieldsValid && blockedUnits.isEmpty;
 
-  /// Whether the form can go on to the review: invalid generated names do not
-  /// hold it back, the review is where they are listed.
+  /// Whether the form can go on to the review: invalid generated names and
+  /// addresses that are taken do not hold it back, the review is where they
+  /// are listed.
   bool get canReview => fieldsValid && hasChange;
 
   bool get canConfigure => valid && hasChange;
@@ -259,6 +332,8 @@ class EasyntBulkCheck {
         newName: u.newName,
         newAccount: newAccount,
         currentAccount: u.setUp ? currentAccount : null,
+        network: u.networkChange,
+        gatewayKept: u.gatewayKept,
       ),
   ];
 
@@ -280,6 +355,8 @@ EasyntBulkCheck checkEasyntBulk({
   required String password,
   required String currentLogin,
   required String currentPassword,
+  EasyntBulkNetworkInput? network,
+  EasyntBulkNetworkContext? networkContext,
 }) {
   final keep = pattern.isEmpty;
   final first = parseEasyntStartNumber(start);
@@ -292,9 +369,22 @@ EasyntBulkCheck checkEasyntBulk({
       ? 'Add {n} so each name is different'
       : null;
 
+  // The addresses are made in the units' order, the Review table's.
+  final networkCheck = network == null
+      ? null
+      : checkEasyntBulkNetwork(
+          input: network,
+          devices: devices,
+          context: networkContext!,
+        );
+
   final units = <EasyntBulkUnit>[];
   for (var i = 0; i < devices.length; i++) {
     final device = devices[i];
+    final newIp = networkCheck?.assigned[i];
+    final addressIssues = networkCheck?.issues[i] ?? const <EasyntRowIssue>[];
+    final change = networkCheck?.changes[i];
+    final gatewayKept = network != null && network.gateway.isEmpty;
     // With no usable start number the names cannot be worked out: the start
     // message says so, and no unit is blamed for it.
     if (keep || (usesStart && first == null)) {
@@ -304,6 +394,10 @@ EasyntBulkCheck checkEasyntBulk({
           resultingName: device.name,
           newName: null,
           nameError: null,
+          newIp: newIp,
+          addressIssues: addressIssues,
+          networkChange: change,
+          gatewayKept: gatewayKept,
         ),
       );
       continue;
@@ -315,6 +409,10 @@ EasyntBulkCheck checkEasyntBulk({
         resultingName: name,
         newName: name == device.name ? null : name,
         nameError: validateEasyntName(name, currentName: device.name),
+        newIp: newIp,
+        addressIssues: addressIssues,
+        networkChange: change,
+        gatewayKept: gatewayKept,
       ),
     );
   }
@@ -367,8 +465,9 @@ EasyntBulkCheck checkEasyntBulk({
     anyNotSetUp: anyNotSetUp,
     hasChange:
         anyNotSetUp ||
-        units.any((u) => u.newName != null) ||
+        units.any((u) => u.newName != null || u.networkChange != null) ||
         newAccount != null,
+    network: networkCheck,
   );
 }
 
@@ -494,19 +593,47 @@ EasyntRowState easyntRowAfterThrow(Object error) => EasyntRowState._(
 const String kEasyntCheckStoppedMessage =
     'Applied, but checking was stopped before the projector answered a scan.';
 
-/// The finished row of a unit whose SET was applied: [fresh] is its reply
-/// from the verification pass, null when no round saw it. [stopped] says the
-/// pass was cut short by the user.
+/// Said when a unit is at its new address but its gateway or a DNS reads other
+/// than what was sent (a model that keeps or normalises them). The move
+/// counts, the row does not say it is fully as asked.
+const String kEasyntBulkOtherNotShownMessage =
+    'At the new address. Gateway or DNS not shown as set.';
+
+/// The finished row of a unit whose SET was applied: [fresh] is its latest
+/// reply from the verification pass, null when no round saw it. [stopped] says
+/// the pass was cut short by the user.
+///
+/// A network change is judged as [easyntNetworkSeen] does for the single
+/// dialog: a reply that is not at the new address (or still shows the old
+/// settings) is not a confirmation, and one at the new IP and mask counts as
+/// the move even when the gateway or a DNS reads differently (the row then
+/// says so, and keeps the reply so the project card can follow).
 EasyntRowState easyntRowAfterCheck(
   EasyntBulkJob job,
   EasyntDevice? fresh, {
   bool stopped = false,
 }) {
+  final net = job.network;
   if (fresh == null) {
     return EasyntRowState._(
       EasyntRowStage.finished,
       outcome: EasyntRowOutcome.notConfirmed,
-      detail: stopped ? kEasyntCheckStoppedMessage : kEasyntNotSeenMessage,
+      detail: stopped
+          ? kEasyntCheckStoppedMessage
+          : net != null
+          ? easyntNetworkNotShownMessage(net, null)
+          : kEasyntNotSeenMessage,
+      setStatus: EasyntSetStatus.applied,
+    );
+  }
+  final seen = net == null
+      ? EasyntNetworkSeen.confirmed
+      : easyntNetworkSeen(fresh, net, job.device);
+  if (seen == EasyntNetworkSeen.notYet) {
+    return EasyntRowState._(
+      EasyntRowStage.finished,
+      outcome: EasyntRowOutcome.notConfirmed,
+      detail: easyntNetworkNotShownMessage(net!, fresh),
       setStatus: EasyntSetStatus.applied,
     );
   }
@@ -516,20 +643,49 @@ EasyntRowState easyntRowAfterCheck(
     accountSent: job.accountSent,
     wasSetUp: job.wasSetUp,
   );
-  if (still == null) {
+  if (still != null) {
     return EasyntRowState._(
       EasyntRowStage.finished,
-      outcome: EasyntRowOutcome.configured,
+      outcome: EasyntRowOutcome.notConfirmed,
+      detail: easyntMismatchMessage(still),
+      setStatus: EasyntSetStatus.applied,
+      // At its new address all the same: the card may follow it.
+      fresh: net != null ? fresh : null,
+    );
+  }
+  if (seen == EasyntNetworkSeen.confirmedOtherSettings) {
+    return EasyntRowState._(
+      EasyntRowStage.finished,
+      outcome: EasyntRowOutcome.notConfirmed,
+      detail: kEasyntBulkOtherNotShownMessage,
       setStatus: EasyntSetStatus.applied,
       fresh: fresh,
     );
   }
   return EasyntRowState._(
     EasyntRowStage.finished,
-    outcome: EasyntRowOutcome.notConfirmed,
-    detail: easyntMismatchMessage(still),
+    outcome: EasyntRowOutcome.configured,
     setStatus: EasyntSetStatus.applied,
+    fresh: fresh,
   );
+}
+
+/// Whether the unit's reply [fresh] is not at the state [job] asked for:
+/// the name or account it still reports, or the network settings it was not
+/// seen with. The row then keeps what a write may still fix.
+bool _showsOldState(EasyntBulkJob job, EasyntDevice fresh) {
+  if (easyntStillReports(
+        fresh,
+        requestedName: job.newName,
+        accountSent: job.accountSent,
+        wasSetUp: job.wasSetUp,
+      ) !=
+      null) {
+    return true;
+  }
+  final net = job.network;
+  return net != null &&
+      easyntNetworkSeen(fresh, net, job.device) == EasyntNetworkSeen.notYet;
 }
 
 /// The badge text of a finished row.
@@ -603,14 +759,7 @@ EasyntRetryVerdict easyntRetryVerdict(
   bool stopped = false,
 }) {
   if (previous.outcome == EasyntRowOutcome.notConfirmed) {
-    if (fresh != null &&
-        easyntStillReports(
-              fresh,
-              requestedName: job.newName,
-              accountSent: job.accountSent,
-              wasSetUp: job.wasSetUp,
-            ) !=
-            null) {
+    if (fresh != null && _showsOldState(job, fresh)) {
       return const EasyntRetryVerdict.send();
     }
     return EasyntRetryVerdict.settled(
@@ -618,7 +767,10 @@ EasyntRetryVerdict easyntRetryVerdict(
     );
   }
   if (fresh == null) return EasyntRetryVerdict.settled(previous);
-  final canTell = job.newName != null || (job.accountSent && !job.wasSetUp);
+  final canTell =
+      job.newName != null ||
+      job.network != null ||
+      (job.accountSent && !job.wasSetUp);
   if (!canTell) {
     return const EasyntRetryVerdict.settled(
       EasyntRowState._(
@@ -629,13 +781,7 @@ EasyntRetryVerdict easyntRetryVerdict(
       ),
     );
   }
-  final still = easyntStillReports(
-    fresh,
-    requestedName: job.newName,
-    accountSent: job.accountSent,
-    wasSetUp: job.wasSetUp,
-  );
-  if (still != null) return const EasyntRetryVerdict.send();
+  if (_showsOldState(job, fresh)) return const EasyntRetryVerdict.send();
   return EasyntRetryVerdict.settled(easyntRowAfterCheck(job, fresh));
 }
 

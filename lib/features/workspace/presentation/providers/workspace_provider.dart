@@ -1520,13 +1520,18 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   /// it follow it. Like [updateNode], each moved card starts as a projector
   /// never seen (a new address is, as far as its serial and last seen go) and
   /// is checked right away on the new address.
-  int retargetIp(String oldIp, String newIp) {
+  ///
+  /// [joinLastStep] puts the move into the undo step the caller's previous
+  /// call (one that returned more than 0) opened, instead of a new one: a run
+  /// that moves the cards of many units one by one is then one undo step.
+  /// The caller owns that: nothing else may change the project in between.
+  int retargetIp(String oldIp, String newIp, {bool joinLastStep = false}) {
     final ids = {
       for (final n in state)
         if (n.ipAddress == oldIp) n.id,
     };
     if (ids.isEmpty) return 0;
-    _saveSnapshot();
+    if (!joinLastStep) _saveSnapshot();
     state = [
       for (final n in state)
         if (ids.contains(n.id))
