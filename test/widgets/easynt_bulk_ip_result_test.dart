@@ -1,6 +1,10 @@
+import 'dart:io';
+
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:projector_grid/core/services/easynt_service.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_bulk_network_rules.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_bulk_rules.dart';
@@ -397,7 +401,7 @@ void main() {
       expect(
         _cardText(tester),
         '2 project cards updated. 1 card not updated: several projectors used '
-        '192.168.0.8',
+        'the old address',
       );
       expect(find.text('7 of 8 succeeded'), findsOneWidget);
       await _end(tester);
@@ -454,8 +458,22 @@ void main() {
         ),
         hasLength(5),
       );
-      // A unit not seen at its address moves no card and logs no IP change.
-      expect(lines.any((l) => l.contains('to 192.168.0.126')), isFalse);
+      // A unit not seen at its address moves no card and logs no IP change,
+      // only that its change was not confirmed and its card stayed (QA-114).
+      expect(lines.any((l) => l.contains('changed from')), isTrue);
+      expect(
+        lines.any(
+          (l) => l.contains('IP changed from 192.168.0.8 to 192.168.0.126'),
+        ),
+        isFalse,
+      );
+      expect(
+        lines,
+        contains(
+          'Projector Network Setup: PT-RZ34K IP change to 192.168.0.126 not '
+          'confirmed, project card not updated',
+        ),
+      );
       await _end(tester);
     });
 
@@ -534,7 +552,7 @@ void main() {
       ]);
       expect(
         _cardText(tester),
-        '1 card not updated: 192.168.0.51 is already in the project',
+        '1 card not updated: the new address is already in the project',
       );
       expect(
         _log(c).map((e) => e.message),
@@ -657,8 +675,16 @@ void main() {
       // It asked for the 12 s window, not for a count of replies.
       expect(fake.discoverAddresses.length, greaterThan(4));
       final lines = _log(c).map((e) => e.message).toList();
-      expect(lines.single, contains('Not confirmed'));
-      expect(_log(c).single.severity, LogSeverity.warning);
+      // The unit's own line, and that its card stayed (QA-114).
+      expect(lines, hasLength(2));
+      expect(lines.any((l) => l.contains('Not confirmed')), isTrue);
+      expect(
+        lines.any(
+          (l) => l.contains('IP change to 192.168.0.121 not confirmed'),
+        ),
+        isTrue,
+      );
+      expect(_log(c).every((e) => e.severity == LogSeverity.warning), isTrue);
       expect(lines.any((l) => l.contains('IP changed')), isFalse);
       await _end(tester);
     });
@@ -820,4 +846,775 @@ void main() {
       }
     });
   });
+
+  group('E9 fix round 1: the cards of a run move together', () {
+    Map<String, String> ips(ProviderContainer c) => {
+      for (final n in c.read(workspaceProvider)) n.id: n.ipAddress,
+    };
+
+    FakeEasyntService hears(
+      List<EasyntBulkJob> jobs, {
+      bool reversed = false,
+    }) => FakeEasyntService()
+      ..devicesForCall = (_) => [
+        for (final j in (reversed ? jobs.reversed : jobs)) _fresh(j),
+      ];
+
+    // A on .10 gets .11, B on .11 gets .12 (Review order A, B).
+    List<EasyntBulkJob> chain() => _jobs([
+      _unit(1, ip: '192.168.0.10'),
+      _unit(2, ip: '192.168.0.11'),
+    ], start: '192.168.0.11');
+
+    for (final reversed in [false, true]) {
+      final order = reversed ? 'B first' : 'A first';
+
+      testWidgets('QA-108 only A has a card ($order): it ends at A\'s new '
+          '.11, not moved on to B\'s .12', (tester) async {
+        final jobs = chain();
+        final c = await _open(
+          tester,
+          hears(jobs, reversed: reversed),
+          jobs,
+          cards: [node('a', ip: '192.168.0.10')],
+        );
+        await _finish(tester);
+        expect(ips(c), {'a': '192.168.0.11'});
+        expect(_cardText(tester), '1 project card updated');
+        await _end(tester);
+      });
+
+      testWidgets('QA-109 both have a card ($order): each follows its own '
+          'unit', (tester) async {
+        final jobs = chain();
+        final c = await _open(
+          tester,
+          hears(jobs, reversed: reversed),
+          jobs,
+          cards: [
+            node('a', ip: '192.168.0.10'),
+            node('b', ip: '192.168.0.11'),
+          ],
+        );
+        await _finish(tester);
+        expect(ips(c), {'a': '192.168.0.11', 'b': '192.168.0.12'});
+        expect(_cardText(tester), '2 project cards updated');
+        await _end(tester);
+      });
+
+      testWidgets('QA-109 a swap ($order): each card follows its own unit', (
+        tester,
+      ) async {
+        // Review order B, A from .10: B (.11) gets .10 and A (.10) gets .11.
+        final jobs = _jobs([
+          _unit(2, ip: '192.168.0.11'),
+          _unit(1, ip: '192.168.0.10'),
+        ], start: '192.168.0.10');
+        expect(jobs.map((j) => j.network!.ip), [
+          '192.168.0.10',
+          '192.168.0.11',
+        ]);
+        final c = await _open(
+          tester,
+          hears(jobs, reversed: reversed),
+          jobs,
+          cards: [
+            node('a', ip: '192.168.0.10'),
+            node('b', ip: '192.168.0.11'),
+          ],
+        );
+        await _finish(tester);
+        expect(ips(c), {'a': '192.168.0.11', 'b': '192.168.0.10'});
+        expect(_cardText(tester), '2 project cards updated');
+        await _end(tester);
+      });
+    }
+
+    testWidgets('QA-109 a shift by one over 45 units: every card follows, '
+        'one undo step, a short line', (tester) async {
+      final devices = [
+        for (var i = 1; i <= 45; i++) _unit(i, ip: '192.168.0.${100 + i}'),
+      ];
+      final jobs = _jobs(devices, start: '192.168.0.102');
+      final c = await _open(
+        tester,
+        hears(jobs),
+        jobs,
+        cards: [
+          for (var i = 1; i <= 45; i++) node('c$i', ip: '192.168.0.${100 + i}'),
+        ],
+      );
+      await _finish(tester);
+      expect(ips(c), {
+        for (var i = 1; i <= 45; i++) 'c$i': '192.168.0.${101 + i}',
+      });
+      expect(_cardText(tester), '45 project cards updated');
+      final ws = c.read(workspaceProvider.notifier);
+      ws.undo();
+      expect(ips(c), {
+        for (var i = 1; i <= 45; i++) 'c$i': '192.168.0.${100 + i}',
+      });
+      expect(ws.canUndo, isFalse);
+      ws.redo();
+      expect(ips(c)['c45'], '192.168.0.146');
+      await _end(tester);
+    });
+
+    testWidgets('QA-109 a shift where the last unit is not seen: its card and '
+        'the one that would take its address stay', (tester) async {
+      final devices = [
+        for (var i = 1; i <= 3; i++) _unit(i, ip: '192.168.0.${100 + i}'),
+      ];
+      final jobs = _jobs(devices, start: '192.168.0.102');
+      // Unit 3 never answers from its new address.
+      final fake = FakeEasyntService()
+        ..devicesForCall = (_) => [
+          for (final j in jobs)
+            if (j.device.mac != _mac(3)) _fresh(j),
+        ];
+      final c = await _open(
+        tester,
+        fake,
+        jobs,
+        cards: [
+          for (var i = 1; i <= 3; i++) node('c$i', ip: '192.168.0.${100 + i}'),
+        ],
+      );
+      await _finish(tester);
+      // Unit 3 stays on .103 with its card, so unit 2's card cannot go there,
+      // and then unit 1's cannot go to .102, which unit 2's still has.
+      expect(ips(c), {
+        'c1': '192.168.0.101',
+        'c2': '192.168.0.102',
+        'c3': '192.168.0.103',
+      });
+      expect(c.read(workspaceProvider.notifier).canUndo, isFalse);
+      expect(
+        _cardText(tester),
+        '2 cards not updated: the new address is already in the project',
+      );
+      await _end(tester);
+    });
+
+    testWidgets('QA-108 a card at a new address that is not moving: the '
+        'card of the unit stays and the line says why', (tester) async {
+      final jobs = _jobs([_unit(1, ip: '192.168.0.50')], start: '192.168.0.51');
+      final c = await _open(
+        tester,
+        hears(jobs),
+        jobs,
+        cards: [
+          node('a', ip: '192.168.0.50'),
+          node('b', ip: '192.168.0.51'),
+        ],
+      );
+      await _finish(tester);
+      expect(ips(c), {'a': '192.168.0.50', 'b': '192.168.0.51'});
+      expect(
+        _cardText(tester),
+        '1 card not updated: the new address is already in the project',
+      );
+      expect(c.read(workspaceProvider.notifier).canUndo, isFalse);
+      await _end(tester);
+    });
+
+    testWidgets('QA-108 A confirmed in the first run and B only on Retry '
+        'failed: A\'s card is not moved on to B\'s address', (tester) async {
+      final jobs = chain();
+      var call = 0;
+      final fake = FakeEasyntService()
+        ..devicesForCall = (_) {
+          call++;
+          // The first pass never hears unit 2.
+          return [
+            for (final j in jobs)
+              if (call >= 5 || j.device.mac != _mac(2)) _fresh(j),
+          ];
+        };
+      final c = await _open(
+        tester,
+        fake,
+        jobs,
+        cards: [node('a', ip: '192.168.0.10')],
+      );
+      await _finish(tester);
+      expect(ips(c), {'a': '192.168.0.11'});
+      await _retry(tester);
+      expect(_badge(tester, 2), 'Configured');
+      expect(ips(c), {'a': '192.168.0.11'});
+      // The retry moved nothing, so the run stays one undo step.
+      final ws = c.read(workspaceProvider.notifier);
+      ws.undo();
+      expect(ips(c), {'a': '192.168.0.10'});
+      expect(ws.canUndo, isFalse);
+      await _end(tester);
+    });
+
+    testWidgets('QA-108 a unit confirmed on the retry moves its card in a '
+        'step of its own', (tester) async {
+      final jobs = chain();
+      var call = 0;
+      final fake = FakeEasyntService()
+        ..devicesForCall = (_) {
+          call++;
+          return [
+            for (final j in jobs)
+              if (call >= 5 || j.device.mac != _mac(2)) _fresh(j),
+          ];
+        };
+      final c = await _open(
+        tester,
+        fake,
+        jobs,
+        cards: [
+          node('a', ip: '192.168.0.10'),
+          node('b', ip: '192.168.0.11'),
+        ],
+      );
+      await _finish(tester);
+      // B is not confirmed: its card holds .11, so A's cannot take it.
+      expect(ips(c), {'a': '192.168.0.10', 'b': '192.168.0.11'});
+      expect(
+        _cardText(tester),
+        '1 card not updated: the new address is already in the project',
+      );
+      await _retry(tester);
+      // Now B is confirmed, and A's card, held back for B's, follows too.
+      expect(ips(c), {'a': '192.168.0.11', 'b': '192.168.0.12'});
+      expect(_cardText(tester), '2 project cards updated');
+      final ws = c.read(workspaceProvider.notifier);
+      ws.undo();
+      expect(ips(c), {'a': '192.168.0.10', 'b': '192.168.0.11'});
+      expect(ws.canUndo, isFalse);
+      await _end(tester);
+    });
+
+    testWidgets('QA-110 nothing moves while the run goes, and the moves are '
+        'one undo step at its end', (tester) async {
+      final devices = [
+        for (var i = 1; i <= 3; i++) _unit(i, ip: '192.168.0.${10 + i}'),
+      ];
+      final jobs = _jobs(devices, start: '192.168.0.21');
+      final fake = hears(jobs)
+        ..setDelay = const Duration(milliseconds: 100)
+        ..discoverDelay = const Duration(seconds: 1);
+      final c = await _open(
+        tester,
+        fake,
+        jobs,
+        cards: [
+          for (var i = 1; i <= 3; i++) node('c$i', ip: '192.168.0.${10 + i}'),
+        ],
+      );
+      await tester.pump(const Duration(milliseconds: 1800));
+      expect(_badge(tester, 1), 'Configured');
+      expect(_badge(tester, 3), 'Checking');
+      expect(ips(c), {
+        'c1': '192.168.0.11',
+        'c2': '192.168.0.12',
+        'c3': '192.168.0.13',
+      });
+      expect(c.read(workspaceProvider.notifier).canUndo, isFalse);
+      await _finish(tester);
+      expect(ips(c), {
+        'c1': '192.168.0.21',
+        'c2': '192.168.0.22',
+        'c3': '192.168.0.23',
+      });
+      await _end(tester);
+    });
+
+    testWidgets('QA-110 an Undo in the middle of the run (macOS Cmd+Z) does '
+        'not break the run\'s own step', (tester) async {
+      final devices = [
+        for (var i = 1; i <= 2; i++) _unit(i, ip: '192.168.0.${10 + i}'),
+      ];
+      final jobs = _jobs(devices, start: '192.168.0.21');
+      final fake = hears(jobs)
+        ..setDelay = const Duration(milliseconds: 100)
+        ..discoverDelay = const Duration(seconds: 1);
+      final c = await _open(
+        tester,
+        fake,
+        jobs,
+        cards: [
+          node('z', ip: '192.168.0.99'),
+          node('c1', ip: '192.168.0.11'),
+          node('c2', ip: '192.168.0.12'),
+        ],
+      );
+      final ws = c.read(workspaceProvider.notifier);
+      // A step that was there before the run, popped by an Undo during it.
+      ws.deleteNode('z');
+      await tester.pump(const Duration(milliseconds: 1500));
+      ws.undo();
+      expect(ips(c).containsKey('z'), isTrue);
+      await _finish(tester);
+      expect(ips(c)['c1'], '192.168.0.21');
+      expect(ips(c)['c2'], '192.168.0.22');
+      // The moves are a step of their own: one Undo puts both back.
+      expect(ws.canUndo, isTrue);
+      ws.undo();
+      expect(ips(c)['c1'], '192.168.0.11');
+      expect(ips(c)['c2'], '192.168.0.12');
+      expect(ws.canUndo, isFalse);
+      ws.redo();
+      expect(ips(c)['c1'], '192.168.0.21');
+      expect(ips(c)['c2'], '192.168.0.22');
+      await _end(tester);
+    });
+
+    testWidgets('QA-108 Stop ends the run and the cards of the units that '
+        'were confirmed move', (tester) async {
+      final jobs = chain();
+      final fake = hears(jobs)..setDelay = const Duration(seconds: 1);
+      final c = await _open(
+        tester,
+        fake,
+        jobs,
+        cards: [
+          node('a', ip: '192.168.0.10'),
+          node('b', ip: '192.168.0.11'),
+        ],
+      );
+      // Past the double-click lock the dialog opens with.
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(_key('bulk-stop'));
+      await _finish(tester);
+      // Unit 1 was sent and confirmed, unit 2 was not sent: B's card holds
+      // .11 so A's stays too.
+      expect(_badge(tester, 2), 'Not sent');
+      expect(ips(c), {'a': '192.168.0.10', 'b': '192.168.0.11'});
+      await _end(tester);
+    });
+
+    testWidgets('QA-108 the result line, the tooltip and the log say which '
+        'cards moved from what to what', (tester) async {
+      final jobs = chain();
+      final c = await _open(
+        tester,
+        hears(jobs),
+        jobs,
+        cards: [
+          node('a', ip: '192.168.0.10'),
+          node('b', ip: '192.168.0.11'),
+        ],
+      );
+      await _finish(tester);
+      final lines = _log(c).map((e) => e.message).toList();
+      expect(
+        lines,
+        contains(
+          'Projector Network Setup: PT-FAKE1 IP changed from 192.168.0.10 to '
+          '192.168.0.11, project card updated',
+        ),
+      );
+      expect(
+        lines,
+        contains(
+          'Projector Network Setup: PT-FAKE1 IP changed from 192.168.0.11 to '
+          '192.168.0.12, project card updated',
+        ),
+      );
+      final tip = tester.widget<CustomTooltip>(
+        find.descendant(of: _cardLine, matching: find.byType(CustomTooltip)),
+      );
+      expect(tip.enabled, isTrue);
+      expect(
+        tip.detail,
+        contains('192.168.0.10 to 192.168.0.11: 1 card updated'),
+      );
+      expect(
+        tip.detail,
+        contains('192.168.0.11 to 192.168.0.12: 1 card updated'),
+      );
+      await _end(tester);
+    });
+  });
+
+  group('E9 fix round 1: the card line groups the reasons', () {
+    testWidgets('QA-112 44 cards that stay for their own taken address are '
+        'one short reason with a count, the addresses in the tooltip', (
+      tester,
+    ) async {
+      final devices = [
+        for (var i = 1; i <= 45; i++) _unit(i, ip: '192.168.0.${100 + i}'),
+      ];
+      final jobs = _jobs(devices, start: '192.168.0.102');
+      // The last unit is not seen, so its card holds .145 and the one of
+      // unit 44 cannot move there, nor can the others in front of it.
+      final fake = FakeEasyntService()
+        ..devicesForCall = (_) => [
+          for (final j in jobs)
+            if (j.device.mac != _mac(45)) _fresh(j),
+        ];
+      await _open(
+        tester,
+        fake,
+        jobs,
+        cards: [
+          for (var i = 1; i <= 45; i++) node('c$i', ip: '192.168.0.${100 + i}'),
+        ],
+      );
+      await _finish(tester);
+      // Unit 44's card cannot go to .145, which unit 45's card holds, and
+      // that holds back every card in front of it.
+      final text = _cardText(tester);
+      expect(
+        text,
+        '44 cards not updated: the new address is already in the project',
+      );
+      final tip = tester.widget<CustomTooltip>(
+        find.descendant(of: _cardLine, matching: find.byType(CustomTooltip)),
+      );
+      expect(tip.detail, contains('192.168.0.101 to 192.168.0.102'));
+      // The tooltip is a few lines, not 44 sentences.
+      expect('\n'.allMatches(tip.detail!).length, lessThan(14));
+      expect(tip.detail, contains('and 36 more, see the event log'));
+      await _end(tester);
+    });
+
+    testWidgets('QA-112 two kinds are counted and joined with a semicolon, no '
+        'address in the line', (tester) async {
+      // Reset units 1 and 2 share .8 (one card); unit 3 moves from .107 to
+      // .123 where a foreign card sits.
+      final devices = [_unit(1), _unit(2), _unit(3, ip: '192.168.0.107')];
+      final jobs = _jobs(devices, start: '192.168.0.121');
+      final c = await _open(
+        tester,
+        FakeEasyntService()
+          ..devicesForCall = (_) => [for (final j in jobs) _fresh(j)],
+        jobs,
+        cards: [
+          node('a', ip: '192.168.0.8'),
+          node('b', ip: '192.168.0.107'),
+          node('x', ip: '192.168.0.123'),
+        ],
+      );
+      await _finish(tester);
+      expect(
+        _cardText(tester),
+        '2 cards not updated: several projectors used the old address (1); '
+        'the new address is already in the project (1)',
+      );
+      expect(c.read(workspaceProvider).map((n) => n.ipAddress), [
+        '192.168.0.8',
+        '192.168.0.107',
+        '192.168.0.123',
+      ]);
+      // The addresses are where they were always: the tooltip and the log.
+      final tip = tester.widget<CustomTooltip>(
+        find.descendant(of: _cardLine, matching: find.byType(CustomTooltip)),
+      );
+      expect(tip.detail, contains('192.168.0.8'));
+      expect(tip.detail, contains('192.168.0.123'));
+      await _end(tester);
+    });
+
+    testWidgets('UI-R-115 the line is one line, cut with a tooltip at 800 x '
+        '600', (tester) async {
+      final devices = [
+        _unit(1),
+        _unit(2),
+        _unit(3, ip: '192.168.0.107'),
+        _unit(4, ip: '192.168.0.108'),
+      ];
+      final jobs = _jobs(devices, start: '192.168.0.121');
+      await _open(
+        tester,
+        FakeEasyntService()
+          ..devicesForCall = (_) => [for (final j in jobs) _fresh(j)],
+        jobs,
+        cards: [
+          node('a', ip: '192.168.0.8'),
+          node('b', ip: '192.168.0.107'),
+          node('x', ip: '192.168.0.123'),
+        ],
+        window: const Size(800, 600),
+      );
+      await _finish(tester);
+      final text = find.byKey(const ValueKey('bulk-result-card-text'));
+      expect(tester.getSize(_cardLine).height, 18);
+      expect(tester.getSize(text).height, lessThanOrEqualTo(18));
+      await _end(tester);
+    });
+  });
+
+  group('E9 fix round 1: the result table at 800 x 600', () {
+    List<EasyntBulkJob> worst(int n) => _jobs(
+      [
+        for (var i = 1; i <= n; i++)
+          _unit(
+            i,
+            ip: '192.168.100.${200 + i}',
+            model: 'PT-RQ25KE',
+            name: 'StageLeftUpper$i',
+          ),
+      ],
+      start: '192.168.100.101',
+      pattern: 'PJ{n}',
+    );
+
+    FakeEasyntService hearsAll(List<EasyntBulkJob> jobs) =>
+        FakeEasyntService()
+          ..devicesForCall = (_) => [for (final j in jobs) _fresh(j)];
+
+    testWidgets('UI-R-113 a rename and new addresses: no MAC column, the '
+        'Projector cell shows the old address whole', (tester) async {
+      final jobs = worst(8);
+      await _open(tester, hearsAll(jobs), jobs, window: const Size(800, 600));
+      await _finish(tester);
+      expect(find.text('MAC'), findsNothing);
+      final cell = _key('bulk-result-projector-${_mac(1)}');
+      final detail = find.descendant(
+        of: cell,
+        matching: find.textContaining('PT-RQ25KE  192.168.100.201'),
+      );
+      final name = find.descendant(
+        of: cell,
+        matching: find.text('StageLeftUpper1'),
+      );
+      expect(
+        tester.renderObject<RenderParagraph>(detail).didExceedMaxLines,
+        isFalse,
+      );
+      expect(
+        tester.renderObject<RenderParagraph>(name).didExceedMaxLines,
+        isFalse,
+      );
+      debugPrint(
+        'UI-R-113 result at 800 x 600: Projector cell '
+        '${tester.getSize(cell).width} px, detail line '
+        '${tester.getSize(detail).width} px',
+      );
+      expect(tester.getSize(cell).width, greaterThanOrEqualTo(187));
+      // The MAC is in the cell's tooltip.
+      final tip = tester.widget<CustomTooltip>(
+        find.descendant(of: cell, matching: find.byType(CustomTooltip)),
+      );
+      expect(tip.enabled, isTrue);
+      expect(tip.detail, contains('B8:20:8E:00:00:01'));
+      await _end(tester);
+    });
+
+    testWidgets('UI-R-113 without a rename the MAC column stays', (
+      tester,
+    ) async {
+      final jobs = _jobs([
+        for (var i = 1; i <= 3; i++) _unit(i),
+      ], start: '192.168.0.121');
+      await _open(tester, hearsAll(jobs), jobs, window: const Size(800, 600));
+      await _finish(tester);
+      expect(find.text('MAC'), findsOneWidget);
+      await _end(tester);
+    });
+
+    testWidgets('UI-R-113 at 1280 x 720 the MAC column stays with a rename', (
+      tester,
+    ) async {
+      final jobs = worst(3);
+      await _open(tester, hearsAll(jobs), jobs);
+      await _finish(tester);
+      expect(find.text('MAC'), findsOneWidget);
+      await _end(tester);
+    });
+
+    testWidgets('UI-R-114 twelve rows at 800 x 600: the list has its own '
+        'scrollbar with the thumb visible, clear of the last column', (
+      tester,
+    ) async {
+      final jobs = worst(12);
+      await _open(tester, hearsAll(jobs), jobs, window: const Size(800, 600));
+      await _finish(tester);
+      final bar = tester.widget<Scrollbar>(
+        find.descendant(
+          of: _key('bulk-result-card'),
+          matching: find.byType(Scrollbar),
+        ),
+      );
+      expect(bar.thumbVisibility, isTrue);
+      final list = tester.widget<ListView>(
+        find.descendant(
+          of: _key('bulk-result-card'),
+          matching: find.byType(ListView),
+        ),
+      );
+      expect(bar.controller, isNotNull);
+      expect(identical(bar.controller, list.controller), isTrue);
+      // The thumb is on its own strip: the badge ends clear of the card edge.
+      final card = tester.getRect(_key('bulk-result-card'));
+      final badge = tester.getRect(_key('bulk-result-badge-${_mac(1)}'));
+      expect(card.right - badge.right, greaterThanOrEqualTo(12));
+      // The header and the rows keep the same columns.
+      final head = tester.getRect(find.text('Result'));
+      expect(
+        head.left,
+        tester.getRect(_key('bulk-result-badge-${_mac(1)}')).left,
+      );
+      await _end(tester);
+    });
+
+    testWidgets('UI-R-114 three rows that fit: no thumb, no strip', (
+      tester,
+    ) async {
+      final jobs = worst(3);
+      await _open(tester, hearsAll(jobs), jobs, window: const Size(800, 600));
+      await _finish(tester);
+      final bar = tester.widget<Scrollbar>(
+        find.descendant(
+          of: _key('bulk-result-card'),
+          matching: find.byType(Scrollbar),
+        ),
+      );
+      expect(bar.thumbVisibility, isNot(isTrue));
+      await _end(tester);
+    });
+  });
+
+  group('E9 fix round 1: what a run that does not confirm says', () {
+    testWidgets('QA-111 a discovery that fails at once ends the confirm '
+        'window: a bounded number of asks, the row not confirmed', (
+      tester,
+    ) async {
+      final jobs = _jobs([_unit(1, ip: '192.168.0.10')]);
+      final fake = _DyingDiscovery([_old(jobs.single)], withError: true);
+      final c = await _open(
+        tester,
+        fake,
+        jobs,
+        cards: [node('a', ip: '192.168.0.10')],
+      );
+      await _finish(tester);
+      expect(fake.calls, lessThanOrEqualTo(8));
+      expect(_badge(tester, 1), 'Not confirmed');
+      expect(
+        _reason(tester, 1),
+        'Not found at 192.168.0.121 after the change.',
+      );
+      expect(c.read(workspaceProvider).single.ipAddress, '192.168.0.10');
+      await _end(tester);
+    });
+
+    testWidgets('QA-111 a discovery that returns at once is asked at the '
+        'pace of the window, not in a loop', (tester) async {
+      final jobs = _jobs([_unit(1, ip: '192.168.0.10')]);
+      final fake = _DyingDiscovery([_old(jobs.single)], withError: false);
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+      expect(fake.calls, lessThanOrEqualTo(8));
+      expect(_badge(tester, 1), 'Not confirmed');
+      await _end(tester);
+    });
+
+    testWidgets('QA-111 a discovery that fails from the first ask is asked '
+        'at the pace of the check, and the row is not confirmed', (
+      tester,
+    ) async {
+      final jobs = _jobs([_unit(1, ip: '192.168.0.10')]);
+      final fake = _DyingDiscovery(const [], withError: true);
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+      expect(fake.calls, lessThanOrEqualTo(8));
+      expect(_badge(tester, 1), 'Not confirmed');
+      await _end(tester);
+    });
+
+    testWidgets('QA-113 a unit at its new address with another gateway is '
+        'not offered Retry failed, and is not counted for it', (tester) async {
+      final jobs = _jobs([
+        _unit(1, ip: '192.168.0.10'),
+      ], gateway: '192.168.0.254');
+      final fake = FakeEasyntService()
+        ..devicesForCall = (_) => [_fresh(jobs.single, gateway: '192.168.0.1')];
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+      expect(_badge(tester, 1), 'Not confirmed');
+      expect(_key('bulk-retry'), findsNothing);
+      expect(find.textContaining('needs a retry'), findsNothing);
+      expect(find.textContaining('need a retry'), findsNothing);
+      await _end(tester);
+    });
+
+    testWidgets('QA-113 a unit that is not seen is still counted for Retry '
+        'failed beside one that shows another gateway', (tester) async {
+      final jobs = _jobs([
+        _unit(1, ip: '192.168.0.10'),
+        _unit(2, ip: '192.168.0.11'),
+      ], gateway: '192.168.0.254');
+      final fake = FakeEasyntService()
+        ..devicesForCall = (_) => [_fresh(jobs.first, gateway: '192.168.0.1')];
+      await _open(tester, fake, jobs);
+      await _finish(tester);
+      expect(find.text('Retry failed (1)'), findsOneWidget);
+      expect(find.text('1 needs a retry'), findsOneWidget);
+      await _end(tester);
+    });
+
+    testWidgets('QA-114 a unit that is not confirmed and has a card logs that '
+        'the card stayed', (tester) async {
+      final jobs = _jobs([_unit(1, ip: '192.168.0.10')]);
+      final fake = FakeEasyntService()..devicesForCall = (_) => [];
+      final c = await _open(
+        tester,
+        fake,
+        jobs,
+        cards: [node('a', ip: '192.168.0.10')],
+      );
+      await _finish(tester);
+      final lines = _log(c).map((e) => e.message).toList();
+      expect(
+        lines,
+        contains(
+          'Projector Network Setup: PT-FAKE1 IP change to 192.168.0.121 not '
+          'confirmed, project card not updated',
+        ),
+      );
+      final line = _log(c)
+          .firstWhere((e) => e.message.contains('not confirmed'));
+      expect(line.severity, LogSeverity.warning);
+      expect(c.read(workspaceProvider).single.ipAddress, '192.168.0.10');
+      await _end(tester);
+    });
+
+    testWidgets('QA-114 a unit that is not confirmed and has no card logs '
+        'nothing about a card', (tester) async {
+      final jobs = _jobs([_unit(1, ip: '192.168.0.10')]);
+      final fake = FakeEasyntService()..devicesForCall = (_) => [];
+      final c = await _open(tester, fake, jobs);
+      await _finish(tester);
+      expect(_log(c).where((e) => e.message.contains('project card')), isEmpty);
+      await _end(tester);
+    });
+  });
+}
+
+/// Discovery whose first call hears [first] and whose later calls end at once
+/// (with an error as a lost interface gives, or empty). Past [cap] calls it
+/// slows to one a second, so a loop that never waits cannot hang the test.
+class _DyingDiscovery extends FakeEasyntService {
+  _DyingDiscovery(this.first, {required this.withError});
+
+  final List<EasyntDevice> first;
+  final bool withError;
+  static const cap = 60;
+  int calls = 0;
+
+  @override
+  Stream<EasyntDevice> discover({
+    required String interfaceAddress,
+    Duration wait = kEasyntDiscoveryWait,
+  }) {
+    final call = calls++;
+    if (call == 0 && first.isNotEmpty) return Stream.fromIterable(first);
+    if (call > cap) {
+      return Stream<EasyntDevice>.fromFuture(
+        Future<EasyntDevice>.delayed(const Duration(seconds: 1), () {
+          throw const SocketException('no interface');
+        }),
+      );
+    }
+    return withError
+        ? Stream<EasyntDevice>.error(const SocketException('no interface'))
+        : const Stream<EasyntDevice>.empty();
+  }
 }

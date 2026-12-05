@@ -8,6 +8,7 @@
 /// is about a whole range of units is here.
 library;
 
+import 'easynt_card_moves.dart';
 import 'easynt_device.dart';
 import 'easynt_network_rules.dart';
 import 'easynt_table.dart';
@@ -282,7 +283,24 @@ EasyntBulkNetworkCheck checkEasyntBulkNetwork({
     final rowIssues = <EasyntRowIssue>[];
     EasyntNetworkChange? change;
     if (ip != null) {
-      if (ip != unit.ipAddress) {
+      if (ip == unit.ipAddress) {
+        // The unit keeps its address, which is no conflict with the units
+        // that move (they leave theirs), but found units that are not
+        // selected may still have it: amber, never a block, since nothing
+        // this run does makes it worse; the duplicate stays until they are
+        // configured too.
+        final held = easyntAddressInUse(
+          ip,
+          EasyntNetworkContext(
+            device: unit,
+            interfaceAddress: context.interfaceAddress,
+            foundUnits: others,
+          ),
+        );
+        if (held != null) {
+          rowIssues.add(EasyntRowIssue(EasyntIssueTone.warning, held));
+        }
+      } else {
         final held = easyntAddressInUse(
           ip,
           EasyntNetworkContext(
@@ -405,25 +423,77 @@ String _unsetAsNone(String? address) =>
     address == null || address == '0.0.0.0' ? 'none' : address;
 
 /// The project card line of the result: how many cards followed their unit,
-/// and why the others did not. Null when there is nothing to say (no card was
-/// at any address that changed). [notMoved] holds one reason per card that
-/// stayed; equal reasons are said once.
-String? easyntBulkCardLine({
-  required int moved,
-  required List<String> notMoved,
-}) {
-  final updated = switch (moved) {
+/// and why the others did not, the reasons grouped by kind with a count each
+/// and no address (the addresses are in [easyntBulkCardDetail] and the event
+/// log, a line per unit). Null when there is nothing to say (no card was at
+/// any address that changed). A card that several units shared is one card.
+///
+/// One kind reads `2 cards not updated: reason`, several `3 cards not
+/// updated: reason (2); other reason (1)`.
+String? easyntBulkCardLine(List<EasyntCardOutcome> outcomes) {
+  final movedCards = {
+    for (final o in outcomes)
+      if (o.moved) ...o.cardIds,
+  };
+  final stayed = <EasyntCardStay, Set<String>>{};
+  for (final o in outcomes) {
+    final stay = o.stay;
+    if (stay != null) stayed.putIfAbsent(stay, () => {}).addAll(o.cardIds);
+  }
+  final updated = switch (movedCards.length) {
     0 => null,
     1 => '1 project card updated',
     final n => '$n project cards updated',
   };
-  if (notMoved.isEmpty) return updated;
-  // A set keeps the order the reasons first came in.
-  final reasons = {...notMoved}.toList();
-  final stayed = notMoved.length == 1
-      ? '1 card not updated: ${reasons.single}'
-      : '${notMoved.length} cards not updated: ${reasons.join(', ')}';
-  return updated == null ? stayed : '$updated. $stayed';
+  if (stayed.isEmpty) return updated;
+  final total = stayed.values.fold(0, (sum, ids) => sum + ids.length);
+  final count = total == 1 ? '1 card' : '$total cards';
+  final reasons = stayed.length == 1
+      ? easyntCardStayKindText(stayed.keys.single)
+      : [
+          for (final e in stayed.entries)
+            '${easyntCardStayKindText(e.key)} (${e.value.length})',
+        ].join('; ');
+  final line = '$count not updated: $reasons';
+  return updated == null ? line : '$updated. $line';
+}
+
+/// The per-unit lines behind [easyntBulkCardLine], for its tooltip: where each
+/// unit's cards went, or why they stayed, with the addresses. At most [limit]
+/// lines, then how many more the event log holds; null when there is nothing
+/// to say.
+String? easyntBulkCardDetail(
+  List<EasyntCardOutcome> outcomes, {
+  int limit = 8,
+}) {
+  String cards(int n) => n == 1 ? '1 card' : '$n cards';
+  final lines = <String>[];
+  final shared = <String>{};
+  for (final o in outcomes) {
+    switch (o.stay) {
+      case null:
+        lines.add(
+          '${o.oldIp} to ${o.newIp}: ${cards(o.cardIds.length)} updated',
+        );
+      case EasyntCardStay.shared:
+        // Several units left one address: it is one line, one card count.
+        if (shared.add(o.oldIp)) {
+          lines.add(
+            '${o.oldIp}: ${cards(o.cardIds.length)} not updated, '
+            '${easyntCardStayReason(o.stay!, oldIp: o.oldIp, newIp: o.newIp)}',
+          );
+        }
+      case EasyntCardStay.taken:
+        lines.add(
+          '${o.oldIp} to ${o.newIp}: ${cards(o.cardIds.length)} not updated, '
+          '${easyntCardStayReason(o.stay!, oldIp: o.oldIp, newIp: o.newIp)}',
+        );
+    }
+  }
+  if (lines.isEmpty) return null;
+  if (lines.length <= limit) return lines.join('\n');
+  final more = lines.length - limit;
+  return [...lines.take(limit), 'and $more more, see the event log'].join('\n');
 }
 
 /// What the card line says while the run is going.

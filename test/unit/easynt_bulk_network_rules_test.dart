@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/easynt_service.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_bulk_network_rules.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_bulk_rules.dart';
+import 'package:projector_grid/features/workspace/domain/easynt_card_moves.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_network_rules.dart';
 
@@ -416,6 +417,43 @@ void main() {
       expect(check.issues.first, [
         const EasyntRowIssue(EasyntIssueTone.warning, kEasyntPcAddressWarning),
       ]);
+    });
+
+    test('QA-115 a kept address that other found units share warns, in the '
+        'single dialog\'s words, and never blocks', () {
+      // Six reset units on .8, the first three selected, start .8: unit 1
+      // keeps it, units 4 to 6 still have it.
+      final all = _units(6);
+      final check = _check(
+        all.take(3).toList(),
+        start: '192.168.0.8',
+        found: all,
+      );
+      expect(check.assigned.first, '192.168.0.8');
+      expect(check.issues.first, [
+        const EasyntRowIssue(
+          EasyntIssueTone.warning,
+          'Also used by PT-FAKE1 (192.168.0.8) and 2 more',
+        ),
+      ]);
+      expect(check.issues.skip(1), everyElement(isEmpty));
+      expect(check.valid, isTrue);
+      // It is not one of the new addresses that are in use.
+      expect(check.inUse, 0);
+      expect(check.changes.first, isNull);
+    });
+
+    test('QA-115 a kept address that only selected units had is fine', () {
+      final devices = _units(3);
+      final check = _check(devices, start: '192.168.0.8');
+      expect(check.issues.first, isEmpty);
+    });
+
+    test('QA-115 a unit that moves off a shared address has no issue for the '
+        'address it leaves', () {
+      final all = _units(4);
+      final check = _check(all.take(2).toList(), found: all);
+      expect(check.issues, everyElement(isEmpty));
     });
 
     test('rows are in the units\' order', () {
@@ -855,46 +893,110 @@ void main() {
       );
     });
 
-    test('the card line counts what moved and says why the rest did not', () {
-      expect(easyntBulkCardLine(moved: 0, notMoved: const []), isNull);
+    EasyntCardOutcome out(
+      int unit,
+      List<String> ids, {
+      EasyntCardStay? stay,
+      String oldIp = '192.168.0.8',
+      String newIp = '192.168.0.121',
+    }) => EasyntCardOutcome(
+      unit: unit,
+      oldIp: oldIp,
+      newIp: newIp,
+      cardIds: ids,
+      stay: stay,
+    );
+
+    test('QA-112 the card line counts what moved and says why the rest did '
+        'not, with no address', () {
+      expect(easyntBulkCardLine(const []), isNull);
       expect(
-        easyntBulkCardLine(moved: 1, notMoved: const []),
+        easyntBulkCardLine([
+          out(0, ['a']),
+        ]),
         '1 project card updated',
       );
       expect(
-        easyntBulkCardLine(moved: 2, notMoved: const []),
+        easyntBulkCardLine([
+          out(0, ['a']),
+          out(1, ['b']),
+        ]),
         '2 project cards updated',
       );
       expect(
-        easyntBulkCardLine(
-          moved: 2,
-          notMoved: const ['several projectors used 192.168.0.8'],
-        ),
+        easyntBulkCardLine([
+          out(0, ['a']),
+          out(1, ['b']),
+          out(2, ['c'], stay: EasyntCardStay.shared),
+        ]),
         '2 project cards updated. 1 card not updated: several projectors '
-        'used 192.168.0.8',
+        'used the old address',
       );
       expect(
-        easyntBulkCardLine(
-          moved: 0,
-          notMoved: const ['several projectors used 192.168.0.8'],
-        ),
-        '1 card not updated: several projectors used 192.168.0.8',
+        easyntBulkCardLine([
+          out(2, ['c'], stay: EasyntCardStay.taken),
+        ]),
+        '1 card not updated: the new address is already in the project',
       );
     });
 
-    test('equal reasons are said once, with the count of cards', () {
+    test('QA-112 one kind is counted once, whatever the addresses', () {
+      final line = easyntBulkCardLine([
+        for (var i = 0; i < 44; i++)
+          out(
+            i,
+            ['c$i'],
+            stay: EasyntCardStay.taken,
+            oldIp: '192.168.0.${101 + i}',
+            newIp: '192.168.0.${102 + i}',
+          ),
+      ]);
       expect(
-        easyntBulkCardLine(
-          moved: 0,
-          notMoved: const [
-            'several projectors used 192.168.0.8',
-            'several projectors used 192.168.0.8',
-            '192.168.0.9 is already in the project',
-          ],
-        ),
-        '3 cards not updated: several projectors used 192.168.0.8, '
-        '192.168.0.9 is already in the project',
+        line,
+        '44 cards not updated: the new address is already in the project',
       );
+    });
+
+    test('QA-112 two kinds are counted each and joined with a semicolon', () {
+      expect(
+        easyntBulkCardLine([
+          out(0, ['a'], stay: EasyntCardStay.shared),
+          out(1, ['a'], stay: EasyntCardStay.shared),
+          out(2, ['b', 'c'], stay: EasyntCardStay.taken),
+        ]),
+        // A card that several units shared is one card.
+        '3 cards not updated: several projectors used the old address (1); '
+        'the new address is already in the project (2)',
+      );
+    });
+
+    test('QA-112 the tooltip lists the cards per unit with their addresses, '
+        'at most eight lines', () {
+      expect(easyntBulkCardDetail(const []), isNull);
+      expect(
+        easyntBulkCardDetail([
+          out(0, ['a'], oldIp: '192.168.0.10', newIp: '192.168.0.11'),
+          out(
+            1,
+            ['b', 'c'],
+            stay: EasyntCardStay.taken,
+            oldIp: '192.168.0.12',
+            newIp: '192.168.0.13',
+          ),
+          out(2, ['d'], stay: EasyntCardStay.shared),
+          out(3, ['d'], stay: EasyntCardStay.shared),
+        ]),
+        '192.168.0.10 to 192.168.0.11: 1 card updated\n'
+        '192.168.0.12 to 192.168.0.13: 2 cards not updated, 192.168.0.13 is '
+        'already in the project\n'
+        '192.168.0.8: 1 card not updated, several projectors used '
+        '192.168.0.8',
+      );
+      final many = easyntBulkCardDetail([
+        for (var i = 0; i < 20; i++) out(i, ['c$i']),
+      ])!;
+      expect(many.split('\n'), hasLength(9));
+      expect(many, endsWith('and 12 more, see the event log'));
     });
   });
 }

@@ -1520,18 +1520,13 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   /// it follow it. Like [updateNode], each moved card starts as a projector
   /// never seen (a new address is, as far as its serial and last seen go) and
   /// is checked right away on the new address.
-  ///
-  /// [joinLastStep] puts the move into the undo step the caller's previous
-  /// call (one that returned more than 0) opened, instead of a new one: a run
-  /// that moves the cards of many units one by one is then one undo step.
-  /// The caller owns that: nothing else may change the project in between.
-  int retargetIp(String oldIp, String newIp, {bool joinLastStep = false}) {
+  int retargetIp(String oldIp, String newIp) {
     final ids = {
       for (final n in state)
         if (n.ipAddress == oldIp) n.id,
     };
     if (ids.isEmpty) return 0;
-    if (!joinLastStep) _saveSnapshot();
+    _saveSnapshot();
     state = [
       for (final n in state)
         if (ids.contains(n.id))
@@ -1551,6 +1546,42 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
       _checkAndSetNodeStatus(n.id, newIp, n.port);
     }
     return ids.length;
+  }
+
+  /// Moves each card in [newIpById] to its address, all in ONE undo step, and
+  /// returns how many moved; none: no snapshot is taken. The cards are named by
+  /// id, so the addresses may be exchanged between them (a swap, a shift by
+  /// one): the whole set is applied at once, never one card after another.
+  /// Projector Network Setup calls it once at the end of a bulk run for the
+  /// units that were seen at their new address. A card that is not in the
+  /// project or already has its address is left alone. Each moved card starts
+  /// as in [retargetIp].
+  int retargetCards(Map<String, String> newIpById) {
+    final moves = {
+      for (final n in state)
+        if (newIpById[n.id] case final ip? when ip != n.ipAddress) n.id: ip,
+    };
+    if (moves.isEmpty) return 0;
+    _saveSnapshot();
+    state = [
+      for (final n in state)
+        if (moves[n.id] case final ip?)
+          n.copyWith(
+            ipAddress: ip,
+            connectionStatus: ConnectionStatus.offline,
+            polled: false,
+            lastSeen: null,
+            serialNumber: '-',
+          )
+        else
+          n,
+    ];
+    moves.keys.forEach(_lastAnswer.remove);
+    _notifyStateChanged();
+    for (final n in state.where((n) => moves.containsKey(n.id))) {
+      _checkAndSetNodeStatus(n.id, n.ipAddress, n.port);
+    }
+    return moves.length;
   }
 
   // Drops every id-keyed tracking entry a deleted node leaves behind —

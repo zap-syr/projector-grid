@@ -543,6 +543,11 @@ class EasyntRowState {
 
   bool get finished => stage == EasyntRowStage.finished;
 
+  /// The unit is at its new address but its gateway or a DNS reads other than
+  /// what was sent: a model that keeps or normalises them, which a resend
+  /// would not change.
+  bool get otherNotShown => detail == kEasyntBulkOtherNotShownMessage;
+
   /// The unit may have changed without the row being settled: the SET was
   /// applied, was answered with a code nobody knows, or was not answered. A
   /// plain refusal changed nothing, and nothing was sent when it was not
@@ -701,13 +706,15 @@ String easyntRowLabel(EasyntRowOutcome outcome) => switch (outcome) {
 };
 
 /// Whether Retry failed runs this row again: everything that is neither done,
-/// nor in need of a login the dialog does not have, nor without a change.
+/// nor in need of a login the dialog does not have, nor without a change, nor
+/// a unit already at its new address that shows another gateway or DNS (a
+/// resend cannot change what it reports).
 bool easyntRowRetryable(EasyntRowState row) => switch (row.outcome) {
   EasyntRowOutcome.failed ||
   EasyntRowOutcome.responseTimeout ||
   EasyntRowOutcome.notFound ||
-  EasyntRowOutcome.notConfirmed ||
   EasyntRowOutcome.notSent => true,
+  EasyntRowOutcome.notConfirmed => !row.otherNotShown,
   _ => false,
 };
 
