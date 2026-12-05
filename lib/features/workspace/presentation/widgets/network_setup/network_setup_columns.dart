@@ -11,14 +11,15 @@ const double kNetworkHeaderHeight = 34;
 /// covering the last row.
 const double kNetworkScrollbarTrack = 12;
 
-const double _checkWidth = 48;
+// Room for the header's checkbox and menu arrow in one hover shape.
+const double _checkWidth = 56;
 // 255.255.255.255 in mono plus the widest pill (`other subnet`).
 const double _ipWidth = 256;
 const double _macWidth = 160;
 // The reply's serial field holds 16 characters.
 const double _serialWidth = 156;
 const double _accountWidth = 124;
-const double _actionWidth = 54;
+const double _actionWidth = 46;
 
 /// The Model column flexes; this is the least it gets before the table
 /// scrolls sideways.
@@ -70,9 +71,11 @@ class NetworkSetupRowLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
+        // The cell places its own content: a row checkbox 6 px in, the
+        // header's control 4 px in, so the marks line up in one column.
         SizedBox(
           width: _checkWidth,
-          child: Center(child: check),
+          child: Align(alignment: Alignment.centerLeft, child: check),
         ),
         _cell(null, model),
         _cell(_ipWidth, ip),

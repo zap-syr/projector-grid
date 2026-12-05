@@ -284,7 +284,8 @@ void main() {
       expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
     });
 
-    for (final placement in TooltipPlacement.values) {
+    // The side placement has no arrow; it has its own test below.
+    for (final placement in [TooltipPlacement.top, TooltipPlacement.bottom]) {
       testWidgets('arrow follows the placement: ${placement.name}', (
         tester,
       ) async {
@@ -319,5 +320,29 @@ void main() {
         expect(arrow.center.dx, closeTo(anchor.center.dx, 0.5));
       });
     }
+
+    testWidgets('the right placement sits beside the anchor with no arrow', (
+      tester,
+    ) async {
+      await hover(
+        tester,
+        const CustomTooltip(
+          message: 'Tip',
+          placement: TooltipPlacement.right,
+          child: Text('anchor'),
+        ),
+      );
+      final anchor = tester.getRect(find.text('anchor'));
+      final bubble = tester.getRect(find.byType(TooltipBubble));
+      expect(bubble.left, greaterThanOrEqualTo(anchor.right));
+      final arrows = find
+          .descendant(
+            of: find.byType(CustomMultiChildLayout),
+            matching: find.byType(CustomPaint),
+          )
+          .evaluate()
+          .where((e) => tester.getSize(find.byWidget(e.widget)) != Size.zero);
+      expect(arrows, isEmpty);
+    });
   });
 }

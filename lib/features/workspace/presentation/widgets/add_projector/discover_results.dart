@@ -1,9 +1,15 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
+import '../../../domain/discover_selection.dart';
+import '../../../domain/list_selection.dart';
 import '../../../domain/projector_node.dart';
 import '../common/dialog_parts.dart';
 import '../common/scroll_fade.dart';
+import '../common/selection_checkbox.dart';
+import '../common/selection_header_control.dart';
+import '../common/selection_list_scope.dart';
 import '../common/status_pill.dart';
 
 /// One answer of `PanasonicProtocolService.scanNetwork`.
@@ -45,7 +51,8 @@ extension DiscoveredStatus on ConnectionStatus {
   };
 }
 
-const _checkCol = 44.0;
+// Room for the header's checkbox and menu arrow in one hover shape.
+const _checkCol = 56.0;
 const _ipCol = 150.0;
 const _statusCol = 130.0;
 
@@ -59,8 +66,12 @@ class DiscoverResults extends StatelessWidget {
     required this.found,
     required this.existingIps,
     required this.selected,
-    required this.onToggle,
+    required this.filterSets,
+    required this.onTap,
     required this.onToggleAll,
+    required this.onPickFilter,
+    required this.onClear,
+    required this.onSelectAll,
     required this.targetSubnet,
     required this.action,
   });
@@ -79,18 +90,34 @@ class DiscoverResults extends StatelessWidget {
   final List<DiscoveredProjector> found;
   final Set<String> existingIps;
   final Set<String> selected;
-  final void Function(String ip, bool on) onToggle;
-  final ValueChanged<bool> onToggleAll;
+
+  /// What each header menu line ticks (`discoverFilterSets`): its count, its
+  /// check and, for `all`, the projectors that can be ticked at all.
+  final Map<DiscoverSelectFilter, Set<String>> filterSets;
+
+  /// A click or Space on a row; the flag is Shift held.
+  final void Function(String ip, bool range, {bool byKey}) onTap;
+  final VoidCallback onToggleAll;
+  final ValueChanged<DiscoverSelectFilter> onPickFilter;
+  final VoidCallback onClear;
+
+  /// Ctrl+A (Cmd+A) in the list.
+  final VoidCallback onSelectAll;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final newIps = [
-      for (final p in found)
-        if (!existingIps.contains(p.ip)) p.ip,
-    ];
-    final allSelected = newIps.isNotEmpty && selected.length == newIps.length;
     final t = AppText.of(context);
+    final current = currentFilter(filterSets, selected);
+    SelectionMenuEntry<DiscoverSelectFilter> entry(
+      DiscoverSelectFilter f,
+      String label,
+    ) => SelectionMenuEntry(
+      value: f,
+      label: label,
+      count: filterSets[f]!.length,
+      current: current == f,
+    );
     final count = found.length;
     final headline = switch ((scanning, count)) {
       _ when subnet == null => 'Not scanned yet',
@@ -169,18 +196,41 @@ class DiscoverResults extends StatelessWidget {
                 ? const LinearProgressIndicator(minHeight: 2)
                 : Divider(height: 2, color: cs.outlineVariant),
           ),
-          _HeaderRow(
-            allSelected: allSelected,
-            someSelected: selected.isNotEmpty,
-            enabled: newIps.isNotEmpty,
-            onToggleAll: onToggleAll,
-          ),
           Expanded(
-            child: _ResultList(
-              found: found,
-              existingIps: existingIps,
-              selected: selected,
-              onToggle: onToggle,
+            child: SelectionListScope(
+              onSelectAll: onSelectAll,
+              // Tab goes by widget order, not by where a scrolled row is.
+              child: FocusTraversalGroup(
+                policy: SelectionTraversalPolicy(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _HeaderRow(
+                      level: selectionLevel(
+                        tickable: filterSets[DiscoverSelectFilter.all]!,
+                        selected: selected,
+                      ),
+                      all: entry(DiscoverSelectFilter.all, 'Select all'),
+                      filters: [
+                        entry(DiscoverSelectFilter.online, 'Online'),
+                        entry(DiscoverSelectFilter.noLogin, 'No login'),
+                        entry(DiscoverSelectFilter.wrongLogin, 'Wrong login'),
+                      ],
+                      onToggleAll: onToggleAll,
+                      onPickFilter: onPickFilter,
+                      onClear: onClear,
+                    ),
+                    Expanded(
+                      child: _ResultList(
+                        found: found,
+                        existingIps: existingIps,
+                        selected: selected,
+                        onTap: onTap,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ],
@@ -196,13 +246,13 @@ class _ResultList extends StatefulWidget {
     required this.found,
     required this.existingIps,
     required this.selected,
-    required this.onToggle,
+    required this.onTap,
   });
 
   final List<DiscoveredProjector> found;
   final Set<String> existingIps;
   final Set<String> selected;
-  final void Function(String ip, bool on) onToggle;
+  final void Function(String ip, bool range, {bool byKey}) onTap;
 
   @override
   State<_ResultList> createState() => _ResultListState();
@@ -236,7 +286,11 @@ class _ResultListState extends State<_ResultList> {
                 projector: p,
                 inProject: inProject,
                 selected: widget.selected.contains(p.ip),
-                onToggle: inProject ? null : (on) => widget.onToggle(p.ip, on),
+                order: kSelectionRowOrderStart + i,
+                onTap: inProject
+                    ? null
+                    : (range, {byKey = false}) =>
+                          widget.onTap(p.ip, range, byKey: byKey),
               );
             },
           ),
@@ -248,16 +302,20 @@ class _ResultListState extends State<_ResultList> {
 
 class _HeaderRow extends StatelessWidget {
   const _HeaderRow({
-    required this.allSelected,
-    required this.someSelected,
-    required this.enabled,
+    required this.level,
+    required this.all,
+    required this.filters,
     required this.onToggleAll,
+    required this.onPickFilter,
+    required this.onClear,
   });
 
-  final bool allSelected;
-  final bool someSelected;
-  final bool enabled;
-  final ValueChanged<bool> onToggleAll;
+  final SelectionLevel level;
+  final SelectionMenuEntry<DiscoverSelectFilter> all;
+  final List<SelectionMenuEntry<DiscoverSelectFilter>> filters;
+  final VoidCallback onToggleAll;
+  final ValueChanged<DiscoverSelectFilter> onPickFilter;
+  final VoidCallback onClear;
 
   @override
   Widget build(BuildContext context) {
@@ -275,11 +333,20 @@ class _HeaderRow extends StatelessWidget {
         children: [
           SizedBox(
             width: _checkCol,
-            child: Checkbox(
-              tristate: true,
-              visualDensity: VisualDensity.compact,
-              value: allSelected ? true : (someSelected ? null : false),
-              onChanged: enabled ? (_) => onToggleAll(!allSelected) : null,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: SelectionHeaderControl<DiscoverSelectFilter>(
+                  checkboxKey: const ValueKey('discover-select-all'),
+                  level: level,
+                  all: all,
+                  filters: filters,
+                  onToggle: onToggleAll,
+                  onPick: onPickFilter,
+                  onClear: onClear,
+                ),
+              ),
             ),
           ),
           Expanded(child: Text('Projector', style: style)),
@@ -302,15 +369,20 @@ class _ResultRow extends StatelessWidget {
     required this.projector,
     required this.inProject,
     required this.selected,
-    required this.onToggle,
+    required this.order,
+    required this.onTap,
   });
 
   final DiscoveredProjector projector;
   final bool inProject;
   final bool selected;
 
-  /// Null for a projector already in the project.
-  final ValueChanged<bool>? onToggle;
+  /// A click or Space; the flag is Shift held. Null for a projector already
+  /// in the project.
+  final RowTapCallback? onTap;
+
+  /// Where the row's checkbox comes in the list's Tab order.
+  final double order;
 
   @override
   Widget build(BuildContext context) {
@@ -320,7 +392,14 @@ class _ResultRow extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
-        onTap: onToggle == null ? null : () => onToggle!(!selected),
+        onTap: onTap == null
+            ? null
+            : () => onTap!(HardwareKeyboard.instance.isShiftPressed),
+        // The checkbox is the row's one Tab stop, as in Network Setup.
+        canRequestFocus: false,
+        // The hover lights the row; a click leaves no ink and no flash.
+        splashFactory: NoSplash.splashFactory,
+        highlightColor: Colors.transparent,
         child: Container(
           height: 40,
           decoration: BoxDecoration(
@@ -334,12 +413,18 @@ class _ResultRow extends StatelessWidget {
             children: [
               SizedBox(
                 width: _checkCol,
-                child: Checkbox(
-                  visualDensity: VisualDensity.compact,
-                  value: !inProject && selected,
-                  onChanged: onToggle == null
-                      ? null
-                      : (v) => onToggle!(v ?? false),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: FocusTraversalOrder(
+                      order: NumericFocusOrder(order),
+                      child: SelectionCheckbox(
+                        value: !inProject && selected,
+                        onTap: onTap,
+                      ),
+                    ),
+                  ),
                 ),
               ),
               Expanded(

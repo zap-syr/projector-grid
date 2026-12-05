@@ -4,11 +4,13 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../domain/discover_selection.dart';
 import '../../../domain/ip_input.dart';
 import '../../providers/app_settings_provider.dart';
 import '../../providers/protocol_service_provider.dart';
 import '../common/app_dropdown.dart';
 import '../common/dialog_parts.dart';
+import '../common/list_selection_controller.dart';
 import '../projector_form/port_field.dart';
 import '../projector_form/projector_login_card.dart';
 import 'add_tab_shared.dart';
@@ -68,7 +70,10 @@ class _DiscoverTabState extends ConsumerState<DiscoverTab> {
   /// The login the scan probed with: its statuses only hold for that login.
   ({String login, String password})? _scannedLogin;
   final List<DiscoveredProjector> _found = [];
-  final Set<String> _selected = {};
+
+  /// The ticked projectors (by IP) and the Shift anchor.
+  final _sel = ListSelectionController();
+  Set<String> get _selected => _sel.selected;
 
   bool get _scanning => _scan != null;
 
@@ -82,6 +87,7 @@ class _DiscoverTabState extends ConsumerState<DiscoverTab> {
   @override
   void dispose() {
     _scan?.cancel();
+    _sel.dispose();
     _port.dispose();
     super.dispose();
   }
@@ -115,7 +121,7 @@ class _DiscoverTabState extends ConsumerState<DiscoverTab> {
       _scannedPort = port;
       _scannedLogin = login;
       _found.clear();
-      _selected.clear();
+      _sel.reset();
     });
     _scan = ref
         .read(protocolServiceProvider)
@@ -126,7 +132,8 @@ class _DiscoverTabState extends ConsumerState<DiscoverTab> {
             final p = DiscoveredProjector.fromScan(result);
             setState(() {
               _found.add(p);
-              if (!widget.existingIps.contains(p.ip)) _selected.add(p.ip);
+              // Every new projector starts ticked, as the scan finds it.
+              if (!widget.existingIps.contains(p.ip)) _sel.add(p.ip);
             });
           },
           onDone: () {
@@ -144,6 +151,30 @@ class _DiscoverTabState extends ConsumerState<DiscoverTab> {
     for (final p in _found)
       if (!widget.existingIps.contains(p.ip)) p,
   ];
+
+  List<FoundUnit> get _foundUnits => [
+    for (final p in _found) (ip: p.ip, status: p.status),
+  ];
+
+  Set<String> get _tickable => discoverFilterIps(
+    DiscoverSelectFilter.all,
+    _foundUnits,
+    widget.existingIps,
+  );
+
+  void _onRowTap(String ip, bool range, {bool byKey = false}) => setState(
+    () => _sel.tap(
+      order: [for (final p in _found) p.ip],
+      tickable: _tickable,
+      id: ip,
+      range: range,
+      byKey: byKey,
+    ),
+  );
+
+  void _pickFilter(DiscoverSelectFilter filter) => setState(
+    () => _sel.pick(discoverFilterIps(filter, _foundUnits, widget.existingIps)),
+  );
 
   void _submit() {
     final picked = [
@@ -196,13 +227,17 @@ class _DiscoverTabState extends ConsumerState<DiscoverTab> {
                     found: _found,
                     existingIps: widget.existingIps,
                     selected: _selected,
-                    onToggle: (ip, on) => setState(() {
-                      on ? _selected.add(ip) : _selected.remove(ip);
-                    }),
-                    onToggleAll: (on) => setState(() {
-                      _selected.clear();
-                      if (on) _selected.addAll(_newFound.map((p) => p.ip));
-                    }),
+                    filterSets: discoverFilterSets(
+                      _foundUnits,
+                      widget.existingIps,
+                    ),
+                    onTap: _onRowTap,
+                    onToggleAll: () =>
+                        setState(() => _sel.toggleHeader(_tickable)),
+                    onPickFilter: _pickFilter,
+                    onClear: () => setState(_sel.clear),
+                    onSelectAll: () =>
+                        setState(() => _sel.selectAll(_tickable)),
                     targetSubnet: _subnetOf(_address),
                     action: _scanButton(),
                   ),
