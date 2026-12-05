@@ -236,9 +236,7 @@ class _ResultListState extends State<_ResultList> {
                 projector: p,
                 inProject: inProject,
                 selected: widget.selected.contains(p.ip),
-                onToggle: inProject
-                    ? null
-                    : (on) => widget.onToggle(p.ip, on),
+                onToggle: inProject ? null : (on) => widget.onToggle(p.ip, on),
               );
             },
           ),

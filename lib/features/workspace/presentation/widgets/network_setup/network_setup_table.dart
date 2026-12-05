@@ -74,9 +74,7 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
     // Shift + wheel is a sideways wheel; a plain vertical wheel does nothing
     // over the header, as before.
     _scrollBodyBy(
-      d.dx != 0
-          ? d.dx
-          : (HardwareKeyboard.instance.isShiftPressed ? d.dy : 0),
+      d.dx != 0 ? d.dx : (HardwareKeyboard.instance.isShiftPressed ? d.dy : 0),
     );
   }
 
@@ -97,7 +95,10 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
         _headerHorizontal.offset != _horizontal.offset) {
       // The focus traversal already scrolled the header on its own.
       _horizontal.jumpTo(
-        _headerHorizontal.offset.clamp(0.0, _horizontal.position.maxScrollExtent),
+        _headerHorizontal.offset.clamp(
+          0.0,
+          _horizontal.position.maxScrollExtent,
+        ),
       );
     }
   }
