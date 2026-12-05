@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -90,11 +92,17 @@ class _SelectionListScopeState extends State<SelectionListScope> {
   Widget build(BuildContext context) {
     return Listener(
       behavior: HitTestBehavior.translucent,
-      // A pointer-down that lands on a control with its own focus (a
-      // checkbox, the pencil) lets that win; anything else puts the focus
-      // here, after the control's own request.
+      // A press in the list takes the focus off whatever control had it (a
+      // row checkbox reached by Tab: Space would toggle that row, not the one
+      // just clicked, and its ring would stay), unless the press lands on a
+      // control that takes the focus itself, which then keeps it.
       onPointerDown: (_) {
-        if (!_focus.hasFocus) _focus.requestFocus();
+        final before = FocusManager.instance.primaryFocus;
+        scheduleMicrotask(() {
+          if (mounted && FocusManager.instance.primaryFocus == before) {
+            _focus.requestFocus();
+          }
+        });
       },
       child: _ListFocusNode(
         node: _focus,

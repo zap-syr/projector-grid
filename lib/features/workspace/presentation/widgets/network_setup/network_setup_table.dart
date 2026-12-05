@@ -136,6 +136,15 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
       ..ensureVisualUpdate();
   }
 
+  /// The window x of the table's visible left edge, where the header menu's
+  /// panel may start at the furthest left.
+  double? _visibleLeft() {
+    final view = _headerKey.currentContext?.findRenderObject();
+    return view is RenderBox && view.attached
+        ? view.localToGlobal(Offset.zero).dx
+        : null;
+  }
+
   static bool _isInside(BuildContext? inner, BuildContext? outer) {
     if (inner == null || outer == null) return false;
     if (inner == outer) return true;
@@ -288,6 +297,7 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
                             onClear: widget.onClear,
                             menuController: _selectMenu,
                             onReveal: _revealFocus,
+                            menuLeftLimit: _visibleLeft,
                             controlKey: _controlKey,
                           ),
                         ),
@@ -399,11 +409,13 @@ class _HeaderRow extends StatelessWidget {
     required this.onClear,
     required this.menuController,
     required this.onReveal,
+    required this.menuLeftLimit,
     required this.controlKey,
   });
 
   final MenuController menuController;
   final VoidCallback onReveal;
+  final double? Function() menuLeftLimit;
   final GlobalKey controlKey;
 
   final SelectionLevel level;
@@ -437,6 +449,7 @@ class _HeaderRow extends StatelessWidget {
             onClear: onClear,
             menuController: menuController,
             onReveal: onReveal,
+            menuLeftLimit: menuLeftLimit,
           ),
         ),
         model: text('Model'),

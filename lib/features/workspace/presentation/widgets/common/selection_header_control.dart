@@ -55,6 +55,7 @@ class SelectionHeaderControl<T> extends StatefulWidget {
     required this.onClear,
     this.menuController,
     this.onReveal,
+    this.menuLeftLimit,
   });
 
   final Key checkboxKey;
@@ -76,6 +77,10 @@ class SelectionHeaderControl<T> extends StatefulWidget {
   /// before the keyboard opens the menu, which opens on the next frame so it
   /// is anchored where the control now is.
   final VoidCallback? onReveal;
+
+  /// The window x the menu panel may not start left of: the visible left
+  /// edge of a list that scrolls sideways under the control.
+  final double? Function()? menuLeftLimit;
 
   /// Traversal order of the checkbox and the arrow inside a list's ordered
   /// group; the rows start at [kSelectionRowOrderStart].
@@ -150,11 +155,27 @@ class _SelectionHeaderControlState<T> extends State<SelectionHeaderControl<T>> {
       reveal();
       WidgetsBinding.instance
         ..addPostFrameCallback((_) {
-          if (mounted && !_menu.isOpen) _menu.open();
+          if (mounted && !_menu.isOpen) _openMenu();
         })
         // A callback alone waits for a frame that nothing may ask for.
         ..ensureVisualUpdate();
       return;
+    }
+    _openMenu();
+  }
+
+  /// Opens the menu under the control, or, when the control is scrolled
+  /// partly out of view, at the visible edge: the panel never starts left of
+  /// the list (or past the dialog).
+  void _openMenu() {
+    final limit = widget.menuLeftLimit?.call();
+    final box = context.findRenderObject();
+    if (limit != null && box is RenderBox && box.attached) {
+      final dx = limit - box.localToGlobal(Offset.zero).dx;
+      if (dx > 0) {
+        _menu.open(position: Offset(dx, _height));
+        return;
+      }
     }
     _menu.open();
   }

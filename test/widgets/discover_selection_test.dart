@@ -680,6 +680,35 @@ void main() {
       expect(ringOf(_ips[1]).border, isNull);
     });
 
+    testWidgets('UI-R-131 a mouse click on another row takes the focus and '
+        'the ring off the row Tab had reached, so Space does not toggle it', (
+      tester,
+    ) async {
+      await _open(tester, mouseOpen: true);
+      await _click(tester, _headerBox);
+      await _pastDoubleClick(tester);
+      await _tabTo(tester, _checkbox(_ips[0]));
+      await _click(tester, _row(_ips[2]));
+      expect(_ticked(tester), {_ips[2]});
+      expect(_focusIn(_checkbox(_ips[0])), isFalse);
+      final ring =
+          tester
+                  .widget<DecoratedBox>(
+                    find
+                        .ancestor(
+                          of: _checkbox(_ips[0]),
+                          matching: find.byType(DecoratedBox),
+                        )
+                        .first,
+                  )
+                  .decoration
+              as BoxDecoration;
+      expect(ring.border, isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(_ticked(tester), {_ips[2]});
+    });
+
     testWidgets('F1 F4 after a mouse pick Ctrl+A selects all and one Escape '
         'closes the dialog', (tester) async {
       await _open(tester, mouseOpen: true);

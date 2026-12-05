@@ -170,6 +170,21 @@ Future<void> _pick(WidgetTester tester, String label) async {
   await _pastDoubleClick(tester);
 }
 
+/// Scrolls the table sideways by a jump (a drag would press in the list and
+/// take the focus off the control a test has just reached).
+Future<void> _jumpTable(WidgetTester tester, double offset) async {
+  final state = tester.state<ScrollableState>(
+    find
+        .descendant(
+          of: _key('network-setup-table-scroll'),
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
+  state.position.jumpTo(offset.clamp(0.0, state.position.maxScrollExtent));
+  await tester.pumpAndSettle();
+}
+
 /// The focus ring of a part of the header control: null while it draws none.
 BoxDecoration? _ring(WidgetTester tester, String part) {
   final d =
@@ -925,7 +940,7 @@ void main() {
         'and opens the menu under it, inside the dialog', (tester) async {
       await _open(tester, window: const Size(800, 600));
       await _tabTo(tester, _arrow);
-      await sideways(tester, 300);
+      await _jumpTable(tester, 300);
       expect(
         tester.getRect(_arrow).right,
         lessThan(card(tester).left),
@@ -992,7 +1007,7 @@ void main() {
         'scrolled out of view sideways, and shows it', (tester) async {
       await _open(tester, window: const Size(800, 600));
       await _tabTo(tester, _arrow);
-      await sideways(tester, 400);
+      await _jumpTable(tester, 400);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
       expect(_focusIn(_checkbox(_n1)), isTrue);
@@ -1156,13 +1171,6 @@ void main() {
     Rect card(WidgetTester tester) =>
         tester.getRect(_key('network-setup-card'));
 
-    /// A sideways swipe over the rows, as a trackpad or a touch drag does.
-    Future<void> sideways(WidgetTester tester, double dx) async {
-      final c = card(tester);
-      await tester.dragFrom(Offset(c.right - 60, c.center.dy), Offset(-dx, 0));
-      await tester.pumpAndSettle();
-    }
-
     /// Puts the table at a sideways offset, as a scroll does.
     void scrollTo(WidgetTester tester, double offset) {
       final state = tester.state<ScrollableState>(
@@ -1211,7 +1219,7 @@ void main() {
         'control', (tester) async {
       await _open(tester, window: const Size(800, 600));
       await _tabTo(tester, _arrow);
-      await sideways(tester, 1000);
+      await _jumpTable(tester, 1000);
       expect(offset(tester), greaterThan(100));
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
@@ -1265,6 +1273,55 @@ void main() {
       );
       expect(ringOf(_n2).border, isNull);
     });
+
+    testWidgets('UI-R-131 a mouse click on another row takes the focus and '
+        'the ring off the row Tab had reached, so Space does not toggle it', (
+      tester,
+    ) async {
+      await _open(tester, mouseOpen: true);
+      await _tabTo(tester, _checkbox(_n1));
+      await _click(tester, _row(_n3));
+      expect(_ticked(tester), {_n3});
+      expect(_focusIn(_checkbox(_n1)), isFalse);
+      final ring =
+          tester
+                  .widget<DecoratedBox>(
+                    find
+                        .ancestor(
+                          of: _checkbox(_n1),
+                          matching: find.byType(DecoratedBox),
+                        )
+                        .first,
+                  )
+                  .decoration
+              as BoxDecoration;
+      expect(ring.border, isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(_ticked(tester), {_n3});
+    });
+
+    for (final h in [24.0, 36.0]) {
+      testWidgets('UI-R-132 a menu opened by mouse with the table scrolled '
+          'sideways by ${h.toInt()} starts no further left than the card', (
+        tester,
+      ) async {
+        await _open(tester, window: const Size(800, 600));
+        scrollTo(tester, h);
+        await tester.pumpAndSettle();
+        await tester.tap(_arrow, kind: PointerDeviceKind.mouse);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(_menuItem('Select all'), findsOneWidget);
+        final panel = tester.getRect(_menuItem('Select all')).left - 6;
+        expect(panel, greaterThanOrEqualTo(card(tester).left));
+        expect(
+          tester.getRect(_menuItem('Select all')).width,
+          228,
+          reason: 'the panel keeps its width',
+        );
+      });
+    }
 
     testWidgets('F1 F4 after a mouse pick Ctrl+A selects all and one Escape '
         'closes the dialog', (tester) async {
