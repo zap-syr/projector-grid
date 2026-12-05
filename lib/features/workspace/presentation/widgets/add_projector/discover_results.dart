@@ -176,23 +176,71 @@ class DiscoverResults extends StatelessWidget {
             onToggleAll: onToggleAll,
           ),
           Expanded(
-            child: ScrollFade(
-              child: ListView.builder(
-                itemCount: found.length,
-                itemBuilder: (context, i) {
-                  final p = found[i];
-                  final inProject = existingIps.contains(p.ip);
-                  return _ResultRow(
-                    projector: p,
-                    inProject: inProject,
-                    selected: selected.contains(p.ip),
-                    onToggle: inProject ? null : (on) => onToggle(p.ip, on),
-                  );
-                },
-              ),
+            child: _ResultList(
+              found: found,
+              existingIps: existingIps,
+              selected: selected,
+              onToggle: onToggle,
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The rows, with the scrollbar outside the fade so the thumb is never
+/// dimmed at its ends.
+class _ResultList extends StatefulWidget {
+  const _ResultList({
+    required this.found,
+    required this.existingIps,
+    required this.selected,
+    required this.onToggle,
+  });
+
+  final List<DiscoveredProjector> found;
+  final Set<String> existingIps;
+  final Set<String> selected;
+  final void Function(String ip, bool on) onToggle;
+
+  @override
+  State<_ResultList> createState() => _ResultListState();
+}
+
+class _ResultListState extends State<_ResultList> {
+  final _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ScrollConfiguration(
+      // The bar below replaces the automatic one, which would sit inside
+      // the fade.
+      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+      child: Scrollbar(
+        controller: _controller,
+        child: ScrollFade(
+          child: ListView.builder(
+            controller: _controller,
+            itemCount: widget.found.length,
+            itemBuilder: (context, i) {
+              final p = widget.found[i];
+              final inProject = widget.existingIps.contains(p.ip);
+              return _ResultRow(
+                projector: p,
+                inProject: inProject,
+                selected: widget.selected.contains(p.ip),
+                onToggle: inProject ? null : (on) => widget.onToggle(p.ip, on),
+              );
+            },
+          ),
+        ),
       ),
     );
   }

@@ -250,6 +250,12 @@ mode or a state.
 - **States don't move things.** Loading, empty, error and filled states of a card have
   the same height. A help line under a field is always there (an empty `FieldHelp('')`
   holds the line), and an error replaces it instead of being added under it.
+- **Every scrolling area (list, table body, dialog body, panel) shows soft top and
+  bottom fades, only on a side that has more content,** through the shared `ScrollFade`
+  (`common/scroll_fade.dart`; `DialogScrollBody` uses it). Never a new fade. Its
+  scrollbar spans exactly the scrolling viewport: from the first row under a header to
+  the bottom edge, no gap, so a header sits outside the scrollbar's box (the Network
+  Setup table's header scrolls sideways in step with the body).
 
 ### Across dialogs
 - **One frame, one order:** title bar (`DialogTitleBar`), then tabs or mode tiles, then
