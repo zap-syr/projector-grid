@@ -222,11 +222,19 @@ class FieldMessageController extends ChangeNotifier {
 
   /// Closes the open popover and says whether there was one: the first Esc
   /// does this, the next one closes the dialog.
+  ///
+  /// It also ends the hover that may be open behind a focused field's
+  /// popover: left alone, the hovered field's popover would take the place of
+  /// the closed one and Esc would look as if it only moved the box. A hover
+  /// comes back only when the pointer enters a field again.
   bool dismissOpen() {
     final id = _shown;
     if (id == null) return false;
     _dismissed[id] = _shownSignature!;
     _shown = null;
+    _hoverOpen = null;
+    _openTimer?.cancel();
+    _closeTimer?.cancel();
     _changed();
     return true;
   }

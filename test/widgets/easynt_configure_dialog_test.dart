@@ -4422,21 +4422,211 @@ void main() {
         await tester.pump();
         final summaryRect = tester.getRect(summary());
         expect(summaryRect.top, greaterThanOrEqualTo(body.top));
-        expect(summaryRect.bottom, lessThanOrEqualTo(body.bottom + 0.5));
+        // UI-R-109: clear of the body's 24 px edge fade, which would wash
+        // out the line that says what is wrong.
+        expect(summaryRect.bottom, lessThanOrEqualTo(body.bottom - 24 + 0.5));
+        expect(
+          scroll(tester).pixels,
+          closeTo(scroll(tester).maxScrollExtent, 0.5),
+        );
         expect(summaryLines(tester), [
           '1 error: fix it to configure',
           'IP address: enter a valid IPv4 address',
         ]);
-        // No animation, no focus move (the click leaves the field for the
-        // route, as any click on the body does), no new footer text, nothing
-        // sent.
+        // No animation, no focus move (UI-R-110: Configure is not a tap
+        // outside the field), no new footer text, nothing sent.
         expect(scroll(tester).isScrollingNotifier.value, isFalse);
-        expect(
-          FocusManager.instance.primaryFocus,
-          anyOf(isNull, same(focus), isA<FocusScopeNode>()),
-        );
+        expect(FocusManager.instance.primaryFocus, same(focus));
+        expect(focus!.hasFocus, isTrue);
         expect(_footerMessage(tester), footer);
         expect(fake.setCalls, isEmpty);
+      });
+
+      /// What shows of the network messages now: an icon in a field, a
+      /// popover, or a problem in the summary (more than its help line).
+      String shownNow(WidgetTester tester) {
+        final parts = <String>[];
+        for (final f in fields) {
+          if (anchorOf(f).evaluate().isEmpty) continue;
+          if (find
+              .descendant(of: anchorOf(f), matching: find.byType(Icon))
+              .evaluate()
+              .isNotEmpty) {
+            parts.add('$f icon');
+          }
+        }
+        if (popover().evaluate().isNotEmpty) parts.add('popover');
+        if (summary().evaluate().isNotEmpty &&
+            summaryLines(tester).length > 1) {
+          parts.add('summary');
+        }
+        return parts.join(', ');
+      }
+
+      testWidgets('QA-102 a barrier press with a half-typed IP paints no '
+          'message until the dialog is gone', (tester) async {
+        final popped = await open(tester, FakeEasyntService(devices: [unit()]));
+        final pointer = await mouse(tester);
+        await switchOn(tester);
+        await clickField(tester, 'ip');
+        await typeNet(tester, 'ip', '192.168.');
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(shownNow(tester), '');
+
+        final seen = <String>[];
+        const barrier = Offset(20, 20);
+        await pointer.moveTo(barrier);
+        // A hand takes longer than the 100 ms hover close to get there.
+        await tester.pump(const Duration(milliseconds: 200));
+        await pointer.down(barrier);
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          if (shownNow(tester).isNotEmpty) seen.add('down+$i');
+        }
+        // Held about 80 ms, as a hand does.
+        await tester.pump(const Duration(milliseconds: 40));
+        await pointer.up();
+        var frames = 0;
+        for (var i = 0; i < 40 && _dialog.evaluate().isNotEmpty; i++) {
+          if (shownNow(tester).isNotEmpty) seen.add('frame $i');
+          frames++;
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await tester.pumpAndSettle();
+        expect(popped.done, isTrue);
+        expect(frames, greaterThan(3));
+        expect(seen, isEmpty, reason: seen.toString());
+      });
+
+      testWidgets('QA-102 a barrier press while the focused field shows its '
+          'popover still closes the dialog in one click', (tester) async {
+        final popped = await open(
+          tester,
+          FakeEasyntService(devices: [unit()]),
+          found: [other],
+        );
+        final pointer = await mouse(tester);
+        await switchOn(tester);
+        await typeNet(tester, 'ip', '10.0.0.50');
+        await clickField(tester, 'ip');
+        await tester.pump();
+        expect(popover(), findsOneWidget);
+        await pointer.moveTo(const Offset(20, 20));
+        await tester.pump(const Duration(milliseconds: 200));
+        await pointer.down(const Offset(20, 20));
+        await tester.pump(const Duration(milliseconds: 80));
+        await pointer.up();
+        await tester.pumpAndSettle();
+        expect(popped.done, isTrue);
+      });
+
+      testWidgets('QA-103 Esc closes a hover popover with the focused one, '
+          'in one press', (tester) async {
+        await open(
+          tester,
+          FakeEasyntService(devices: [unit()]),
+          found: [other],
+        );
+        final pointer = await mouse(tester);
+        await switchOn(tester);
+        await typeNet(tester, 'ip', '10.0.0.50');
+        await clickField(tester, 'ip');
+        await pointer.moveTo(tester.getCenter(_key('configure-net-gateway')));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(inPopover(kEasyntOtherSubnetWarning), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        await tester.pump();
+        expect(_dialog, findsOneWidget);
+        expect(popover(), findsNothing);
+
+        // The hover comes back only when the pointer enters a field again.
+        await pointer.moveTo(tester.getCenter(_key('configure-net-mask')));
+        await tester.pump(const Duration(milliseconds: 50));
+        await pointer.moveTo(tester.getCenter(_key('configure-net-gateway')));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(popover(), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(popover(), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(_dialog, findsNothing);
+      });
+
+      testWidgets('QA-104 a held Esc closes the popover and its repeats do '
+          'not close the dialog', (tester) async {
+        final popped = await open(
+          tester,
+          FakeEasyntService(devices: [unit()]),
+          found: [other],
+        );
+        await mouse(tester);
+        await switchOn(tester);
+        await typeNet(tester, 'ip', '10.0.0.50');
+        await clickField(tester, 'ip');
+        expect(popover(), findsOneWidget);
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(popover(), findsNothing);
+        for (var i = 0; i < 15; i++) {
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+          await tester.pump(const Duration(milliseconds: 33));
+        }
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(popped.done, isFalse);
+        expect(_dialog, findsOneWidget);
+
+        // A fresh press after the release closes it.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(popped.done, isTrue);
+      });
+
+      testWidgets('UI-R-110 a click on the disabled Configure keeps the caret '
+          'in the field and its popover open', (tester) async {
+        final fake = FakeEasyntService(devices: [unit()]);
+        await open(tester, fake, window: const Size(800, 600));
+        await mouse(tester);
+        await switchOn(tester);
+        await clickField(tester, 'ip');
+        await typeNet(tester, 'ip', '192.168.0.');
+        final focus = tester
+            .widget<TextField>(_key('configure-net-ip'))
+            .focusNode!;
+        expect(focus.hasFocus, isTrue);
+        expect(popover(), findsNothing);
+
+        await click(tester, _submit);
+        await tester.pump();
+        expect(FocusManager.instance.primaryFocus, same(focus));
+        // An attempt: every message shows, with the field's own popover.
+        expect(iconIn('ip', Icons.error_outline), findsOneWidget);
+        expect(popover(), findsOneWidget);
+        expect(inPopover(kEasyntAddressError), findsOneWidget);
+        expect(fake.setCalls, isEmpty);
+      });
+
+      testWidgets('UI-R-111 the switch row text is centred on its tile', (
+        tester,
+      ) async {
+        await open(tester, FakeEasyntService(devices: [unit()]));
+        final card = _key('configure-network-card');
+        final tile = tester.getRect(
+          find
+              .descendant(of: card, matching: find.byType(DialogIconTile))
+              .first,
+        );
+        final title = tester.getRect(find.text('Network settings'));
+        final subtitle = tester.getRect(
+          find.text('IP address, subnet, gateway, DNS'),
+        );
+        final block = title.expandToInclude(subtitle);
+        expect(block.center.dy, closeTo(tile.center.dy, 1));
       });
 
       testWidgets('UI-R-106 semantics carry the message', (tester) async {
@@ -4604,6 +4794,42 @@ void main() {
           hasLength(1),
         );
         expect(logLines(tester), isNot(contains(contains('not confirmed'))));
+      });
+
+      testWidgets('QA-106 a confirmed change whose gateway or DNS did not show '
+          'is logged as a warning that says so', (tester) async {
+        // The reply shows the new mask and the DNS 1 the unit had.
+        final fake = FakeEasyntService(
+          devices: [
+            easyntFakeDevice(
+              status: EasyntAccountStatus.setUp,
+              ip: '192.168.0.8',
+              mask: '255.255.0.0',
+              gateway: '192.168.0.1',
+              dns1: '192.168.0.1',
+            ),
+          ],
+        );
+        await open(tester, fake);
+        await switchOn(tester);
+        await typeNet(tester, 'mask', '255.255.0.0');
+        await typeNet(tester, 'dns1', '192.168.0.53');
+        await _press(tester);
+        expect(
+          _footerMessage(tester),
+          'Network settings applied. Gateway or DNS not shown as set',
+        );
+        final lines = _container(tester)
+            .read(eventLogProvider)
+            .where((e) => e.message.contains('network settings confirmed'))
+            .toList();
+        expect(lines, hasLength(1));
+        expect(
+          lines.single.message,
+          'Projector Network Setup: PT-FAKE1 network settings confirmed, '
+          'gateway or DNS not shown as set',
+        );
+        expect(lines.single.severity, LogSeverity.warning);
       });
 
       testWidgets('QA-099 an IP move writes its own line, not that one, and '

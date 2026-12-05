@@ -183,6 +183,9 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   /// click on the disabled Configure shows what is wrong.
   final _summaryKey = GlobalKey();
 
+  /// The dialog's own box, to tell a press on the barrier from one inside.
+  final _boxKey = GlobalKey();
+
   /// Which field's message popover is open (Esc closes it first).
   final _popovers = FieldMessageController();
 
@@ -376,8 +379,30 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   /// first: the next Escape closes the dialog.
   void _onPopRequest() {
     if (_openLock.locked) return;
-    if (_popovers.dismissOpen()) return;
+    // The Escape that closed a popover is still down: its repeats are not a
+    // second request to close the dialog.
+    if (_keyGuard.escapeHeld) return;
+    if (_popovers.dismissOpen()) {
+      _keyGuard.recordEscape();
+      return;
+    }
     _close();
+  }
+
+  /// A press outside every field while one has the focus. One on the modal
+  /// barrier closes the dialog: the focus stays, so a half-typed address is
+  /// not judged as left for the frames the dialog takes to go (the focus
+  /// loss of the close is no visit, like Cancel and the cross), and an open
+  /// popover goes at once so the release closes the dialog in one click.
+  /// Returns true when the press was on the barrier.
+  bool _barrierPress(PointerDownEvent event) {
+    final box = _boxKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached) return false;
+    if (box.paintBounds.contains(box.globalToLocal(event.position))) {
+      return false;
+    }
+    _popovers.dismissOpen();
+    return true;
   }
 
   void _close() {
@@ -608,12 +633,11 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
               (f) => _netShown(f, net.errors[f]) != null,
             ));
     if (summaryContext == null || !summaryShows) return;
-    // Only as far as the summary needs to show whole.
-    Scrollable.ensureVisible(
-      summaryContext,
-      duration: Duration.zero,
-      alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-    );
+    // To the end of the body: the network card is its last part, and the
+    // summary then clears the 24 px fade at the body's edge, which would
+    // wash out the line that says what is wrong.
+    final position = Scrollable.maybeOf(summaryContext)?.position;
+    position?.jumpTo(position.maxScrollExtent);
   }
 
   void _thrown(
@@ -901,10 +925,13 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
           .read(eventLogProvider.notifier)
           .log(
             LogEvent(
-              severity: LogSeverity.success,
+              severity: otherNotShown
+                  ? LogSeverity.warning
+                  : LogSeverity.success,
               type: LogEventType.command,
               message: easyntNetworkSettingsConfirmedLogText(
                 model: _device.model,
+                otherNotShown: otherNotShown,
               ),
               projectorIp: newIp,
               projectorName: _device.model,
@@ -969,54 +996,60 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
           // widget): every such pop is held back and decided in
           // [_onPopRequest]. The title bar cross and Cancel call [_close]
           // directly.
-          child: PopScope(
-            canPop: false,
-            onPopInvokedWithResult: (didPop, _) {
-              // A direct pop (the cross, Cancel, a finished check) reports
-              // too, already done.
-              if (!didPop) _onPopRequest();
-            },
-            // Tab goes the title bar's cross, the body top to bottom, then
-            // the footer. The default reads the screen, where a control
-            // scrolled below the fold sorts after Cancel (and one scrolled
-            // above the top before the cross), so Tab, Space meant for
-            // Network settings would press Cancel. Inside the body the
-            // screen order is right (the scroll shifts every control alike),
-            // and the three parts are ordered here. Not the widget-order
-            // policy: it follows the order focus nodes were attached in, and
-            // the section opens after the footer was built.
-            child: FocusTraversalGroup(
-              policy: OrderedTraversalPolicy(),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  FocusTraversalOrder(
-                    order: const NumericFocusOrder(0),
-                    // A click on the cross is not a tap outside the field: it
-                    // must not unfocus a half-typed address, whose message
-                    // would show for the frames the dialog takes to go.
-                    child: TextFieldTapRegion(
-                      child: DialogTitleBar(
-                        icon: _setUp ? Icons.tune : Icons.key_outlined,
-                        title: 'Configure projector',
-                        onClose: _close,
+          child: FieldTapOutsidePolicy(
+            handler: _barrierPress,
+            child: KeyedSubtree(
+              key: _boxKey,
+              child: PopScope(
+                canPop: false,
+                onPopInvokedWithResult: (didPop, _) {
+                  // A direct pop (the cross, Cancel, a finished check) reports
+                  // too, already done.
+                  if (!didPop) _onPopRequest();
+                },
+                // Tab goes the title bar's cross, the body top to bottom, then
+                // the footer. The default reads the screen, where a control
+                // scrolled below the fold sorts after Cancel (and one scrolled
+                // above the top before the cross), so Tab, Space meant for
+                // Network settings would press Cancel. Inside the body the
+                // screen order is right (the scroll shifts every control alike),
+                // and the three parts are ordered here. Not the widget-order
+                // policy: it follows the order focus nodes were attached in, and
+                // the section opens after the footer was built.
+                child: FocusTraversalGroup(
+                  policy: OrderedTraversalPolicy(),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FocusTraversalOrder(
+                        order: const NumericFocusOrder(0),
+                        // A click on the cross is not a tap outside the field: it
+                        // must not unfocus a half-typed address, whose message
+                        // would show for the frames the dialog takes to go.
+                        child: TextFieldTapRegion(
+                          child: DialogTitleBar(
+                            icon: _setUp ? Icons.tune : Icons.key_outlined,
+                            title: 'Configure projector',
+                            onClose: _close,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                  Expanded(
-                    child: FocusTraversalOrder(
-                      order: const NumericFocusOrder(1),
-                      child: DialogScrollBody(
-                        padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-                        child: _body(context, check),
+                      Expanded(
+                        child: FocusTraversalOrder(
+                          order: const NumericFocusOrder(1),
+                          child: DialogScrollBody(
+                            padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                            child: _body(context, check),
+                          ),
+                        ),
                       ),
-                    ),
+                      FocusTraversalOrder(
+                        order: const NumericFocusOrder(2),
+                        child: _footer(context, check),
+                      ),
+                    ],
                   ),
-                  FocusTraversalOrder(
-                    order: const NumericFocusOrder(2),
-                    child: _footer(context, check),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -1178,18 +1211,23 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
               // A click on Configure while it cannot send counts as an
               // attempt: every message shows, so the user who finishes with
               // the mouse sees why it is grey. Nothing is sent.
-              : GestureDetector(
-                  onTap: _phase == _Phase.idle && !_canSend(check)
-                      ? _configure
-                      : null,
-                  child: FilledButton(
-                    key: const ValueKey('configure-submit'),
-                    style: _noFade,
-                    onPressed: _phase == _Phase.idle && _canSend(check)
+              //
+              // Not a tap outside the field, like Cancel: the caret stays
+              // in the field and its popover stays open.
+              : TextFieldTapRegion(
+                  child: GestureDetector(
+                    onTap: _phase == _Phase.idle && !_canSend(check)
                         ? _configure
                         : null,
-                    child: Text(
-                      _phase == _Phase.idle ? 'Configure' : 'Configuring',
+                    child: FilledButton(
+                      key: const ValueKey('configure-submit'),
+                      style: _noFade,
+                      onPressed: _phase == _Phase.idle && _canSend(check)
+                          ? _configure
+                          : null,
+                      child: Text(
+                        _phase == _Phase.idle ? 'Configure' : 'Configuring',
+                      ),
                     ),
                   ),
                 ),

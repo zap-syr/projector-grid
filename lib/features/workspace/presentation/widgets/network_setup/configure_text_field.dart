@@ -5,6 +5,28 @@ import 'package:material_ui/material_ui.dart';
 import '../common/dialog_parts.dart';
 import 'field_message_popover.dart';
 
+/// Lets a dialog decide that a press outside its fields is not meant to take
+/// the focus off the field that has it: [handler] gets the press and returns
+/// true to keep the focus. Configure projector uses it for a press on the
+/// modal barrier, which closes the dialog, so a half-typed address must not
+/// be judged as left for the frames the dialog takes to go.
+class FieldTapOutsidePolicy extends InheritedWidget {
+  const FieldTapOutsidePolicy({
+    super.key,
+    required this.handler,
+    required super.child,
+  });
+
+  final bool Function(PointerDownEvent event) handler;
+
+  static FieldTapOutsidePolicy? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<FieldTapOutsidePolicy>();
+
+  @override
+  bool updateShouldNotify(FieldTapOutsidePolicy oldWidget) =>
+      handler != oldWidget.handler;
+}
+
 /// A field of Configure projector: the dialog's usual outlined field, which
 /// can go disabled while a SET is out, show an error border, and hide its
 /// text behind an eye button.
@@ -143,6 +165,12 @@ class _ConfigureTextFieldState extends State<ConfigureTextField> {
       obscureText: widget.secret && !_visible,
       style: widget.mono ? monoFieldStyle : plainFieldStyle,
       inputFormatters: widget.inputFormatters,
+      onTapOutside: (event) {
+        final policy = FieldTapOutsidePolicy.maybeOf(context);
+        if (policy != null && policy.handler(event)) return;
+        // What a text field does on desktop without this callback.
+        widget.focusNode.unfocus();
+      },
       onChanged: (_) => widget.onChanged(),
       onSubmitted: (_) => widget.onSubmitted(),
       decoration: decoration.copyWith(
