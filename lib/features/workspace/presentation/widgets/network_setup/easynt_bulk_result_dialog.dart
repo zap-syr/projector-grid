@@ -19,6 +19,7 @@ import '../common/status_pill.dart';
 import '../custom_tooltip.dart';
 import '../dialog_title_bar.dart';
 import 'activation_key_guard.dart';
+import 'network_projector_cell.dart';
 import 'press_lock.dart';
 import 'stable_size.dart';
 
@@ -174,8 +175,11 @@ class _EasyntBulkResultDialogState
       _endRound();
       return;
     }
-    Navigator.of(context).pop(easyntBulkResultOf(_rows, touched: _touched));
+    Navigator.of(context).pop(_result());
   }
+
+  EasyntBulkResult _result() =>
+      easyntBulkResultOf(_rows, touched: _touched, jobs: widget.jobs);
 
   /// Ends the discovery round in progress with what it has seen; no further
   /// round starts once [_stopRequested] is set.
@@ -356,7 +360,7 @@ class _EasyntBulkResultDialogState
     });
     if (_closeWhenDone) {
       _closeWhenDone = false;
-      Navigator.of(context).pop(easyntBulkResultOf(_rows, touched: _touched));
+      Navigator.of(context).pop(_result());
     }
     final unexpected = _unexpected;
     if (unexpected != null) {
@@ -621,9 +625,11 @@ class _EasyntBulkResultDialogState
     return _TableRow(
       key: ValueKey('bulk-result-row-${job.device.mac}'),
       showName: showName,
-      projector: _ProjectorCell(
+      projector: NetworkProjectorCell(
         key: ValueKey('bulk-result-projector-${job.device.mac}'),
-        device: job.device,
+        name: job.device.name,
+        model: job.device.model,
+        ip: job.device.ipAddress,
       ),
       // What the unit will be called, dim until its own reply says so.
       name: Text(
@@ -705,67 +711,6 @@ const double _headerRowHeight = 32;
 const double _nameWidth = 130;
 const double _macWidth = 160;
 const double _resultWidth = 188;
-
-/// The unit as the form's preview rows show it: its current name over its
-/// model and IP in mono, so a run of one model still tells its rows apart.
-/// The two lines go in a tooltip when the column cuts either.
-class _ProjectorCell extends StatelessWidget {
-  const _ProjectorCell({super.key, required this.device});
-
-  final EasyntDevice device;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppText.of(context);
-    final nameStyle = t.body.copyWith(fontWeight: FontWeight.w600);
-    final ip = device.ipAddress;
-    final detail = ip == null ? device.model : '${device.model}  $ip';
-    return LayoutBuilder(
-      builder: (context, box) {
-        bool cut(String text, TextStyle style) {
-          final painter = TextPainter(
-            // The ambient style first, as the Text below gets it.
-            text: TextSpan(
-              text: text,
-              style: DefaultTextStyle.of(context).style.merge(style),
-            ),
-            maxLines: 1,
-            textDirection: Directionality.of(context),
-            textScaler: MediaQuery.textScalerOf(context),
-          )..layout(maxWidth: box.maxWidth);
-          final exceeded = painter.didExceedMaxLines;
-          painter.dispose();
-          return exceeded;
-        }
-
-        return CustomTooltip(
-          message: device.name,
-          detail: detail,
-          maxWidth: 340,
-          enabled: cut(device.name, nameStyle) || cut(detail, t.monoSmall),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                device.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: nameStyle,
-              ),
-              Text(
-                detail,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.monoSmall,
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
 
 /// One line of the result table, the same four columns for the header and a
 /// unit. The New name column is there only when a rename was asked for.

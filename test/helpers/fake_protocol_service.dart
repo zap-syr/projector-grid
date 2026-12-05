@@ -182,6 +182,41 @@ class FakeProtocolService extends PanasonicProtocolService {
   /// `(ip, withSerial)` of every `pollProjectorTelemetry` call.
   final List<(String ip, bool withSerial)> polls = [];
 
+  /// What `probeProjector` answers per IP (`{ip, name, status}`); an unset IP
+  /// does not answer (null).
+  final Map<String, Map<String, dynamic>?> probeResults = {};
+
+  /// `probeProjector` to these IPs doesn't answer until the completer does.
+  final Map<String, Completer<void>> holdProbes = {};
+
+  /// `(ip, login, password)` of every `probeProjector` call, in start order.
+  final List<(String ip, String login, String password)> probes = [];
+
+  /// The most `probeProjector` calls that were in flight at once.
+  int maxProbesInFlight = 0;
+  int _probesInFlight = 0;
+
+  @override
+  Future<Map<String, dynamic>?> probeProjector(
+    String ip,
+    int port,
+    String login,
+    String password,
+  ) async {
+    probes.add((ip, login, password));
+    _probesInFlight++;
+    if (_probesInFlight > maxProbesInFlight) {
+      maxProbesInFlight = _probesInFlight;
+    }
+    try {
+      final hold = holdProbes[ip];
+      if (hold != null) await hold.future;
+      return probeResults[ip];
+    } finally {
+      _probesInFlight--;
+    }
+  }
+
   /// What `scanNetwork` yields, in order (`{ip, name, status}`).
   final List<Map<String, dynamic>> scanResults = [];
 

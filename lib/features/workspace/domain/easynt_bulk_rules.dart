@@ -649,7 +649,12 @@ int easyntConfiguredCount(Iterable<EasyntRowState> rows) =>
 
 /// What a closed result dialog hands back.
 class EasyntBulkResult {
-  const EasyntBulkResult({required this.devices, required this.rescan});
+  const EasyntBulkResult({
+    required this.devices,
+    required this.rescan,
+    this.accounts = const {},
+    this.uncertain = const {},
+  });
 
   /// The fresh reply of every confirmed unit: its row is replaced by it.
   final List<EasyntDevice> devices;
@@ -657,30 +662,54 @@ class EasyntBulkResult {
   /// Some unit may have changed without being confirmed, or no longer
   /// matches the list: scan again.
   final bool rescan;
+
+  /// The new login of every confirmed unit that was given one, by upper case
+  /// MAC. Projector Network Setup keeps these in memory for Add selected.
+  final Map<String, EasyntAccount> accounts;
+
+  /// The upper case MACs of units that were sent a new login and did not
+  /// confirm it: a login remembered for them may no longer be right.
+  final Set<String> uncertain;
 }
 
 /// What closing the result dialog hands back for [rows]. [touched] holds the
 /// indices of rows that were ever [EasyntRowState.maybeChanged] or had an
 /// account by the time of an attempt: a retry that ends in a refusal does not
-/// undo what an earlier attempt may have written.
+/// undo what an earlier attempt may have written. [jobs] (the rows' jobs, in
+/// the same order) say which unit was given which login.
 EasyntBulkResult easyntBulkResultOf(
   Iterable<EasyntRowState> rows, {
   Set<int> touched = const {},
+  List<EasyntBulkJob> jobs = const [],
 }) {
   final devices = <EasyntDevice>[];
+  final accounts = <String, EasyntAccount>{};
+  final uncertain = <String>{};
   var rescan = false;
   var i = -1;
   for (final row in rows) {
     i++;
+    final job = i < jobs.length ? jobs[i] : null;
+    final account = job?.newAccount;
+    final mac = job?.device.mac.toUpperCase();
     if (row.outcome == EasyntRowOutcome.configured) {
       devices.add(row.fresh!);
+      if (account != null) accounts[mac!] = account;
     } else if (row.maybeChanged ||
         row.outcome == EasyntRowOutcome.hasAccountNow ||
         touched.contains(i)) {
       rescan = true;
+      if (account != null && (row.maybeChanged || touched.contains(i))) {
+        uncertain.add(mac!);
+      }
     }
   }
-  return EasyntBulkResult(devices: devices, rescan: rescan);
+  return EasyntBulkResult(
+    devices: devices,
+    rescan: rescan,
+    accounts: accounts,
+    uncertain: uncertain,
+  );
 }
 
 /// The event log line and severity text of a finished row: never a login or

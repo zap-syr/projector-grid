@@ -7,19 +7,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/services/easynt_service.dart';
+import '../../domain/easynt_add_rules.dart';
 import '../../domain/easynt_device.dart';
+import '../../domain/easynt_packets.dart';
 import '../../domain/easynt_table.dart';
+import '../../domain/projector_node.dart';
 import '../providers/app_settings_provider.dart';
 import '../providers/easynt_service_provider.dart';
+import '../providers/workspace_provider.dart';
 import 'add_projector/discover_tab.dart';
 import 'common/app_dropdown.dart';
 import 'common/dialog_parts.dart';
 import 'common/skeleton.dart';
 import 'dialog_title_bar.dart';
+import 'network_setup/easynt_add_dialog.dart';
 import 'network_setup/easynt_bulk_configure_dialog.dart';
 import 'network_setup/easynt_configure_dialog.dart';
 import 'network_setup/network_setup_results.dart';
 import 'network_setup/network_setup_scan_button.dart';
+
+/// The project's IPs as one string, for `select`: a set would never compare
+/// equal and rebuild the dialog on every telemetry tick.
+String _projectIpsKey(List<ProjectorNode> nodes) =>
+    (nodes.map((n) => n.ipAddress).toList()..sort()).join(',');
 
 /// Tools, Projector Network Setup: finds the projectors on a network by their
 /// own broadcast reply, whatever IP they have, and lists them with their
@@ -63,6 +73,11 @@ class _ProjectorNetworkSetupDialogState
   /// What answered, by MAC (a unit answers once per scan).
   final Map<String, EasyntDevice> _found = {};
   final Set<String> _selected = {};
+
+  /// The logins this session set on units and the unit confirmed, by upper
+  /// case MAC: what Add selected uses for them. In memory only, dropped with
+  /// the dialog, never logged and never saved except as an added node's login.
+  final Map<String, EasyntAccount> _setJustNow = {};
 
   var _scannedOnce = false;
 
@@ -245,6 +260,12 @@ class _ProjectorNetworkSetupDialogState
       interfaceAddress: address,
     );
     if (!mounted || result == null) return;
+    _rememberLogins(
+      confirmed: {
+        if (result.account != null) addMacKey(device.mac): result.account!,
+      },
+      uncertain: {if (result.accountUncertain) addMacKey(device.mac)},
+    );
     final fresh = result.device;
     if (fresh != null) {
       setState(() => _replace(fresh));
@@ -281,11 +302,45 @@ class _ProjectorNetworkSetupDialogState
       interfaceAddress: address,
     );
     if (!mounted || result == null) return;
+    _rememberLogins(confirmed: result.accounts, uncertain: result.uncertain);
     if (result.rescan) {
       _startScan();
     } else {
       setState(() => result.devices.forEach(_replace));
     }
+  }
+
+  /// Keeps the logins units confirmed this session, and forgets one for a
+  /// unit that was sent a new login and did not confirm it: what is kept for
+  /// it may no longer be its login.
+  void _rememberLogins({
+    required Map<String, EasyntAccount> confirmed,
+    required Set<String> uncertain,
+  }) {
+    _setJustNow.removeWhere((mac, _) => uncertain.contains(mac));
+    _setJustNow.addAll(confirmed);
+  }
+
+  /// `Add selected`: the ticked units that can be added go through the Add
+  /// dialog. The units it put into the project leave the selection.
+  Future<void> _addSelected() async {
+    final address = _scannedAddress;
+    if (address == null) return;
+    final macs = addableMacs(_devices, _selected, address);
+    final units = sortEasyntDevices([
+      for (final d in _devices)
+        if (macs.contains(d.mac)) d,
+    ], address);
+    if (units.isEmpty) return;
+    final added = await EasyntAddDialog.show(
+      context,
+      devices: units,
+      setJustNow: Map.of(_setJustNow),
+    );
+    if (!mounted || added == null || added.isEmpty) return;
+    setState(
+      () => _selected.removeWhere((mac) => added.contains(addMacKey(mac))),
+    );
   }
 
   void _toggle(String mac, bool on) =>
@@ -318,9 +373,21 @@ class _ProjectorNetworkSetupDialogState
     final notice = _phase == NetworkScanPhase.done && address != null
         ? otherSubnetNotice(devices, address)
         : null;
-    final addable = address == null
+    // The units the Add dialog lists, and how many of them it will add: the
+    // project's IPs are watched so the count follows an add or an undo. The
+    // joined string compares by value, so a telemetry tick does not rebuild.
+    ref.watch(workspaceProvider.select(_projectIpsKey));
+    final projectIps = {
+      for (final n in ref.read(workspaceProvider)) n.ipAddress,
+    };
+    final listedMacs = address == null
         ? <String>{}
         : addableMacs(devices, _selected, address);
+    final listed = [
+      for (final d in devices)
+        if (listedMacs.contains(d.mac)) d,
+    ];
+    final addableCount = addableUnitCount(listed, projectIps);
     // Nothing ticked yet: the notice says what to do first. Once units are
     // ticked the footer says how many of them can go into the project.
     final Widget? message = notice != null && _selected.isEmpty
@@ -335,7 +402,7 @@ class _ProjectorNetworkSetupDialogState
                 ),
                 TextSpan(
                   text:
-                      ' selected${selectionTail(_selected.length, addable.length)}',
+                      ' selected${selectionTail(_selected.length, addableCount)}',
                 ),
               ],
             ),
@@ -397,11 +464,9 @@ class _ProjectorNetworkSetupDialogState
                     onPressed: () => Navigator.of(context).pop(),
                     child: const Text('Close'),
                   ),
-                  // Wired up with the Configure dialog; shown now so nothing
-                  // moves when it is.
                   FilledButton.icon(
                     key: const ValueKey('network-add-selected'),
-                    onPressed: null,
+                    onPressed: addableCount == 0 ? null : _addSelected,
                     icon: const Icon(Icons.add, size: 18),
                     label: const Text('Add selected'),
                   ),

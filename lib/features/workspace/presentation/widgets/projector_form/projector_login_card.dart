@@ -15,9 +15,12 @@ const _loginHint = 'Sent only if the projector is in protected mode';
 const _headingPadding = EdgeInsets.fromLTRB(16, 12, 16, 12);
 
 class _LoginHeading extends StatelessWidget {
-  const _LoginHeading({required this.subtitle});
+  const _LoginHeading({required this.subtitle, this.subtitleIcon});
 
   final String subtitle;
+
+  /// A small icon before [subtitle].
+  final IconData? subtitleIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -37,12 +40,28 @@ class _LoginHeading extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: t.cardTitle,
               ),
-              Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.description,
-              ),
+              if (subtitleIcon == null)
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.description,
+                )
+              else
+                Row(
+                  children: [
+                    Icon(subtitleIcon, size: 14, color: t.secondary),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.description,
+                      ),
+                    ),
+                  ],
+                ),
             ],
           ),
         ),
@@ -165,53 +184,104 @@ class ProjectorLoginCard extends StatelessWidget {
   }
 }
 
-/// Discover's one-row variant: the label goes inside each narrow field.
+/// The one-row variant (Discover, and Projector Network Setup's Add dialog):
+/// the label goes inside each narrow field.
+///
+/// The defaults are Discover's. The options are for the Add dialog: its
+/// subtitle (`Last used` with an icon), a card of a fixed [height] that
+/// centres the row, the names of the fields kept in front of the value, the
+/// login field focused on open, and Enter in either field.
 class CompactProjectorLogin extends StatelessWidget {
   const CompactProjectorLogin({
     super.key,
     required this.login,
     required this.password,
     this.lastUsed = false,
+    this.subtitle,
+    this.subtitleIcon,
+    this.fixedLabels = false,
+    this.loginWidth = 180,
+    this.passwordWidth = 200,
+    this.height,
+    this.autofocusLogin = false,
+    this.onSubmitted,
   });
 
   final TextEditingController login;
   final TextEditingController password;
   final bool lastUsed;
 
+  /// Replaces the words under the title (`Last used, optional` or
+  /// `Optional`).
+  final String? subtitle;
+  final IconData? subtitleIcon;
+
+  /// The names `Login` and `Password` stay in front of the value, in the
+  /// tertiary colour, instead of a hint that goes once the field is filled
+  /// or focused.
+  final bool fixedLabels;
+
+  /// The fields' widths: the names in front of the values take room.
+  final double loginWidth;
+  final double passwordWidth;
+
+  /// The card's own height, with the row centred in it. Null: the row's own
+  /// 40 px plus the padding.
+  final double? height;
+  final bool autofocusLogin;
+  final VoidCallback? onSubmitted;
+
   @override
   Widget build(BuildContext context) {
-    return DialogCard(
-      child: Padding(
-        padding: _headingPadding,
-        child: SizedBox(
-          height: dialogFieldHeight,
-          child: Row(
-            children: [
-              Expanded(
-                child: _LoginHeading(
-                  subtitle: lastUsed ? 'Last used, optional' : 'Optional',
-                ),
-              ),
-              const SizedBox(width: 12),
-              // No labels in these narrow fields: a hint names each one
-              // until it takes focus. Fixed widths, the heading takes the
-              // rest: Flexible fields left their unused share empty at the
-              // right, so Password stopped short of the card's padding.
-              SizedBox(
-                width: 180,
-                child: LoginField(controller: login, hintText: 'Login'),
-              ),
-              const SizedBox(width: 10),
-              SizedBox(
-                width: 200,
-                child: PasswordField(
-                  controller: password,
-                  hintText: 'Password',
-                ),
-              ),
-            ],
+    final row = SizedBox(
+      height: dialogFieldHeight,
+      child: Row(
+        children: [
+          Expanded(
+            child: _LoginHeading(
+              subtitle:
+                  subtitle ?? (lastUsed ? 'Last used, optional' : 'Optional'),
+              subtitleIcon: subtitleIcon,
+            ),
           ),
-        ),
+          const SizedBox(width: 12),
+          // No labels in these narrow fields: a hint (or the fixed label)
+          // names each one. Fixed widths, the heading takes the rest:
+          // Flexible fields left their unused share empty at the right, so
+          // Password stopped short of the card's padding.
+          SizedBox(
+            width: loginWidth,
+            child: LoginField(
+              controller: login,
+              hintText: fixedLabels ? null : 'Login',
+              fixedLabel: fixedLabels ? 'Login' : null,
+              autofocus: autofocusLogin,
+              onSubmitted: onSubmitted,
+            ),
+          ),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: passwordWidth,
+            child: PasswordField(
+              controller: password,
+              hintText: fixedLabels ? null : 'Password',
+              fixedLabel: fixedLabels ? 'Password' : null,
+              onSubmitted: onSubmitted,
+            ),
+          ),
+        ],
+      ),
+    );
+    final fixedHeight = height;
+    return SizedBox(
+      height: fixedHeight,
+      child: DialogCard(
+        child: fixedHeight == null
+            ? Padding(padding: _headingPadding, child: row)
+            : Padding(
+                padding: _headingPadding.copyWith(top: 0, bottom: 0),
+                child: Center(child: row),
+              ),
       ),
     );
   }
@@ -224,6 +294,7 @@ class LoginField extends StatefulWidget {
     super.key,
     required this.controller,
     this.hintText,
+    this.fixedLabel,
     this.autofocus = false,
     this.onSubmitted,
   });
@@ -233,6 +304,9 @@ class LoginField extends StatefulWidget {
   /// Names the field while it is empty and not focused (Discover, where
   /// the fields have no label above them).
   final String? hintText;
+
+  /// Names the field for good, in front of the value (see [_FixedLabel]).
+  final String? fixedLabel;
   final bool autofocus;
   final VoidCallback? onSubmitted;
 
@@ -250,17 +324,20 @@ class _LoginFieldState extends State<LoginField> with _FocusHint {
       autofocus: widget.autofocus,
       style: plainFieldStyle,
       onSubmitted: (_) => widget.onSubmitted?.call(),
-      decoration: dialogFieldDecoration(
-        context,
-        hintText: hintFor(widget.hintText),
-        suffixIcon: _FieldActions(
-          children: [
-            _ClearButton(
-              key: const ValueKey('clear-login'),
-              controller: widget.controller,
-              tooltip: 'Clear login',
-            ),
-          ],
+      decoration: _FixedLabel.apply(
+        widget.fixedLabel,
+        dialogFieldDecoration(
+          context,
+          hintText: hintFor(widget.hintText),
+          suffixIcon: _FieldActions(
+            children: [
+              _ClearButton(
+                key: const ValueKey('clear-login'),
+                controller: widget.controller,
+                tooltip: 'Clear login',
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -274,11 +351,13 @@ class PasswordField extends StatefulWidget {
     super.key,
     required this.controller,
     this.hintText,
+    this.fixedLabel,
     this.onSubmitted,
   });
 
   final TextEditingController controller;
   final String? hintText;
+  final String? fixedLabel;
   final VoidCallback? onSubmitted;
 
   @override
@@ -298,27 +377,59 @@ class _PasswordFieldState extends State<PasswordField> with _FocusHint {
       obscureText: !_visible,
       style: plainFieldStyle,
       onSubmitted: (_) => widget.onSubmitted?.call(),
-      decoration: dialogFieldDecoration(
-        context,
-        hintText: hintFor(widget.hintText),
-        suffixIcon: _FieldActions(
-          children: [
-            _ClearButton(
-              key: const ValueKey('clear-password'),
-              controller: widget.controller,
-              tooltip: 'Clear password',
-            ),
-            _SmallIconButton(
-              tooltip: _visible ? 'Hide password' : 'Show password',
-              icon: _visible
-                  ? Icons.visibility_off_outlined
-                  : Icons.visibility_outlined,
-              color: cs.onSurfaceVariant,
-              onPressed: () => setState(() => _visible = !_visible),
-            ),
-          ],
+      decoration: _FixedLabel.apply(
+        widget.fixedLabel,
+        dialogFieldDecoration(
+          context,
+          hintText: hintFor(widget.hintText),
+          suffixIcon: _FieldActions(
+            children: [
+              _ClearButton(
+                key: const ValueKey('clear-password'),
+                controller: widget.controller,
+                tooltip: 'Clear password',
+              ),
+              _SmallIconButton(
+                tooltip: _visible ? 'Hide password' : 'Show password',
+                icon: _visible
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                color: cs.onSurfaceVariant,
+                onPressed: () => setState(() => _visible = !_visible),
+              ),
+            ],
+          ),
         ),
       ),
+    );
+  }
+}
+
+/// A field's name kept in front of its value (the Add dialog's card, where the
+/// board draws `Login operator`): tertiary like a hint, but always there.
+class _FixedLabel extends StatelessWidget {
+  const _FixedLabel(this.label);
+
+  /// Draws [label] as the field's leading icon: a `prefix` is shown only
+  /// while the field is focused or filled, so an empty field lost its name.
+  /// The 12 px of the field's own padding are in the label, so the value
+  /// starts where it did behind a prefix. Null: the decoration as it is.
+  static InputDecoration apply(String? label, InputDecoration decoration) =>
+      label == null
+      ? decoration
+      : decoration.copyWith(
+          prefixIcon: _FixedLabel(label),
+          prefixIconConstraints: const BoxConstraints(),
+        );
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppText.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(left: 12, right: 8),
+      child: Text(label, style: t.description.copyWith(color: t.tertiary)),
     );
   }
 }

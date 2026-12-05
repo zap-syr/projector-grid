@@ -9,6 +9,7 @@ import '../../../../../core/services/easynt_service.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/easynt_configure_rules.dart';
 import '../../../domain/easynt_device.dart';
+import '../../../domain/easynt_packets.dart';
 import '../../../domain/easynt_table.dart';
 import '../../../domain/log_event.dart';
 import '../../providers/easynt_service_provider.dart';
@@ -29,15 +30,31 @@ import 'stable_size.dart';
 /// A dialog closed without one returns null: nothing changed.
 class EasyntConfigureResult {
   /// The SET was applied and the unit's fresh reply was seen: its row is
-  /// replaced by [device].
-  const EasyntConfigureResult.updated(EasyntDevice this.device)
-    : rescan = false;
+  /// replaced by [device]. [account] is the new login when the unit confirmed
+  /// one (kept in memory by Projector Network Setup for Add selected);
+  /// [accountUncertain] when one was sent and not confirmed.
+  const EasyntConfigureResult.updated(
+    EasyntDevice this.device, {
+    this.account,
+    this.accountUncertain = false,
+  }) : rescan = false;
 
   /// The SET was applied but the unit was not seen again: scan again.
-  const EasyntConfigureResult.rescan() : device = null, rescan = true;
+  const EasyntConfigureResult.rescan({this.accountUncertain = false})
+    : device = null,
+      account = null,
+      rescan = true;
 
   final EasyntDevice? device;
   final bool rescan;
+
+  /// The login the unit now has, set by this dialog and confirmed by the
+  /// unit's own reply; null when none was sent or it was not confirmed.
+  final EasyntAccount? account;
+
+  /// A new login went out and the unit did not confirm it: whatever login was
+  /// remembered for the unit may no longer be right.
+  final bool accountUncertain;
 }
 
 /// Tools, Projector Network Setup, a row's pencil: renames one unit and sets
@@ -136,6 +153,10 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   /// to scan again.
   var _maybeApplied = false;
 
+  /// The SET that went out carried a new login. Only said to the list behind,
+  /// which keeps a confirmed login in memory for Add selected.
+  var _accountSent = false;
+
   /// Locked for the double-click interval after a press and after its
   /// outcome: a refusal can arrive within milliseconds, and a second click of
   /// the same double click must not send again.
@@ -201,9 +222,14 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
 
   /// What Close hands back right now.
   EasyntConfigureResult? get _closeResult => switch (_phase) {
-    _Phase.verifying => const EasyntConfigureResult.rescan(),
+    _Phase.verifying => EasyntConfigureResult.rescan(
+      accountUncertain: _accountSent,
+    ),
     _Phase.done => _doneResult,
-    _Phase.idle => _maybeApplied ? const EasyntConfigureResult.rescan() : null,
+    _Phase.idle =>
+      _maybeApplied
+          ? EasyntConfigureResult.rescan(accountUncertain: _accountSent)
+          : null,
     _Phase.sending => null,
   };
 
@@ -233,6 +259,7 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
     }
     _pressLock.lock();
     _focusBeforeSend = _visits.focused;
+    _accountSent = check.newAccount != null;
     setState(() {
       _phase = _Phase.sending;
       _notice = const _Notice(
@@ -393,19 +420,26 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
         wasSetUp: _setUp,
       );
       if (still == null) {
-        Navigator.of(context).pop(EasyntConfigureResult.updated(fresh));
+        Navigator.of(
+          context,
+        ).pop(EasyntConfigureResult.updated(fresh, account: check.newAccount));
         return;
       }
       setState(() {
         _phase = _Phase.done;
-        _doneResult = EasyntConfigureResult.updated(fresh);
+        _doneResult = EasyntConfigureResult.updated(
+          fresh,
+          accountUncertain: check.newAccount != null,
+        );
         _notice = _Notice(easyntMismatchMessage(still), _Tone.error);
       });
       return;
     }
     setState(() {
       _phase = _Phase.done;
-      _doneResult = const EasyntConfigureResult.rescan();
+      _doneResult = EasyntConfigureResult.rescan(
+        accountUncertain: check.newAccount != null,
+      );
       _notice = const _Notice(kEasyntNotSeenMessage, _Tone.warning);
     });
   }

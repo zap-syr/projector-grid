@@ -92,6 +92,40 @@ void main() {
     );
   });
 
+  test('probeProjector goes through the worker with its login', () async {
+    projector.greeting = 'NTCONTROL 1 1a2b3c4d';
+    projector.responses['QID'] = 'PT-RQ25K';
+    final ok = await service.probeProjector(
+      projector.host,
+      projector.port,
+      'operator',
+      'stage2',
+    );
+    expect(ok, {'ip': projector.host, 'name': 'PT-RQ25K', 'status': 'online'});
+    // Typed as a caller of the base class expects.
+    expect(ok, isA<Map<String, dynamic>>());
+    expect(
+      projector.received.single,
+      '${FakeProjectorServer.md5Prefix('operator', 'stage2', '1a2b3c4d')}00QID',
+    );
+
+    projector.responses['QID'] = 'ERRA';
+    final refused = await service.probeProjector(
+      projector.host,
+      projector.port,
+      'operator',
+      'wrong',
+    );
+    expect(refused!['status'], 'auth_error');
+  });
+
+  test('probeProjector answers null when nothing listens', () async {
+    final s = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = s.port;
+    await s.close();
+    expect(await service.probeProjector(projector.host, port, '', ''), isNull);
+  });
+
   test('sendCommand and checkConnection', () async {
     expect(
       await service.sendCommand(

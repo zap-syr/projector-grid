@@ -740,6 +740,62 @@ void main() {
       ]);
       expect(result.rescan, isTrue);
     });
+
+    group('the logins the result hands on', () {
+      final given = _job(device: _new(1), newAccount: _account);
+      final nameOnly = _job(device: _set(2), newName: 'PJ2');
+
+      test('a confirmed unit that was given a login hands it on', () {
+        final result = easyntBulkResultOf(
+          [easyntRowAfterCheck(given, _set(1))],
+          jobs: [given],
+        );
+        expect(result.accounts.keys, [_new(1).mac.toUpperCase()]);
+        expect(result.accounts.values.single.id, 'zq7login');
+        expect(result.accounts.values.single.password, 'zq7secret');
+        expect(result.uncertain, isEmpty);
+      });
+
+      test('a confirmed rename alone hands on no login', () {
+        final result = easyntBulkResultOf(
+          [easyntRowAfterCheck(nameOnly, _set(2, name: 'PJ2'))],
+          jobs: [nameOnly],
+        );
+        expect(result.accounts, isEmpty);
+        expect(result.uncertain, isEmpty);
+      });
+
+      test('a unit that was not seen again is uncertain, not confirmed', () {
+        final result = easyntBulkResultOf(
+          [easyntRowAfterCheck(given, null)],
+          jobs: [given],
+        );
+        expect(result.accounts, isEmpty);
+        expect(result.uncertain, {_new(1).mac.toUpperCase()});
+      });
+
+      test('a refused SET changed nothing: nothing is uncertain', () {
+        final result = easyntBulkResultOf(
+          [
+            easyntRowAfterSet(
+              given,
+              _attempt(EasyntSetStatus.rejected, code: '3'),
+            ),
+          ],
+          jobs: [given],
+        );
+        expect(result.accounts, isEmpty);
+        expect(result.uncertain, isEmpty);
+      });
+
+      test('without the jobs nothing is handed on', () {
+        final result = easyntBulkResultOf([
+          easyntRowAfterCheck(given, _set(1)),
+        ]);
+        expect(result.accounts, isEmpty);
+        expect(result.uncertain, isEmpty);
+      });
+    });
   });
 
   group('retry decision', () {

@@ -311,7 +311,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(_checkbox('B8208E0000F2'));
       await tester.pump();
-      expect(_footerText('1 selected, 1 can be added'), findsOneWidget);
+      // Not set up: counted as selected, not as one that can be added.
+      expect(_footerText('1 selected, none can be added'), findsOneWidget);
 
       fake.devices = [_units().last];
       await tester.tap(_key('network-setup-scan'));
@@ -711,7 +712,11 @@ void main() {
             ip: '10.1.2.3',
             mask: '0.0.0.0',
           ),
-          easyntFakeDevice(mac: 'B8208E0000F6', ip: '192.168.0.20'),
+          easyntFakeDevice(
+            mac: 'B8208E0000F6',
+            ip: '192.168.0.20',
+            status: EasyntAccountStatus.setUp,
+          ),
         ],
       );
       await _open(tester, fake);
@@ -833,7 +838,8 @@ void main() {
       expect(_checked(tester, 'B8208E0000F4'), isFalse);
       expect(_checked(tester, 'B8208E0000F5'), isTrue);
       expect(_checked(tester, 'B8208E0000F7'), isFalse);
-      expect(_footerText('3 selected, 2 can be added'), findsOneWidget);
+      // All three have no login yet, so none can go into the project.
+      expect(_footerText('3 selected, none can be added'), findsOneWidget);
       expect(find.text('Configure (3)'), findsWidgets);
     });
 
@@ -873,7 +879,8 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('network-select-all')));
       await tester.pump();
-      expect(_footerText('4 selected, 3 can be added'), findsOneWidget);
+      // Three are on this network; one of those has a login.
+      expect(_footerText('4 selected, 1 can be added'), findsOneWidget);
       expect(_checked(tester, 'B8208E0000F5'), isTrue);
       expect(_checked(tester, 'B8208E0000F7'), isFalse);
 
@@ -886,9 +893,21 @@ void main() {
         'cannot be', (tester) async {
       final fake = FakeEasyntService(
         devices: [
-          easyntFakeDevice(mac: 'B8208E0000F2', ip: '192.168.0.8'),
-          easyntFakeDevice(mac: 'B8208E0000F3', ip: '192.168.0.8'),
-          easyntFakeDevice(mac: 'B8208E0000F4', ip: '192.168.0.9'),
+          easyntFakeDevice(
+            mac: 'B8208E0000F2',
+            ip: '192.168.0.8',
+            status: EasyntAccountStatus.setUp,
+          ),
+          easyntFakeDevice(
+            mac: 'B8208E0000F3',
+            ip: '192.168.0.8',
+            status: EasyntAccountStatus.setUp,
+          ),
+          easyntFakeDevice(
+            mac: 'B8208E0000F4',
+            ip: '192.168.0.9',
+            status: EasyntAccountStatus.setUp,
+          ),
         ],
       );
       await _open(tester, fake);
@@ -1001,13 +1020,17 @@ void main() {
   });
 
   group('read only', () {
-    testWidgets('Configure (N) waits for a ticked unit; Add selected is off', (
+    testWidgets('Configure (N) and Add selected wait for a ticked unit', (
       tester,
     ) async {
       await _open(tester, FakeEasyntService(devices: _units()));
       await tester.pumpAndSettle();
       expect(
         tester.widget<FilledButton>(_key('network-configure')).onPressed,
+        isNull,
+      );
+      expect(
+        tester.widget<FilledButton>(_key('network-add-selected')).onPressed,
         isNull,
       );
 
@@ -1019,9 +1042,19 @@ void main() {
         tester.widget<FilledButton>(_key('network-configure')).onPressed,
         isNotNull,
       );
+      // A unit with no login yet cannot go into the project.
       expect(
         tester.widget<FilledButton>(_key('network-add-selected')).onPressed,
         isNull,
+      );
+
+      await tester.tap(_checkbox('B8208E0000F2'));
+      await tester.tap(_checkbox('B8208E0000F4'));
+      await tester.pump();
+      // A set up unit on this network without a shared IP can.
+      expect(
+        tester.widget<FilledButton>(_key('network-add-selected')).onPressed,
+        isNotNull,
       );
       expect(find.text('Close'), findsWidgets);
     });
@@ -1244,10 +1277,10 @@ void main() {
     testWidgets('picking the network that is already chosen changes nothing', (
       tester,
     ) async {
-      final fake = FakeEasyntService(devices: [_units().first]);
+      final fake = FakeEasyntService(devices: [_units().last]);
       await _open(tester, fake, loader: () async => [_ethernet, _wifi]);
       await tester.pumpAndSettle();
-      await tester.tap(_checkbox('B8208E0000F3'));
+      await tester.tap(_checkbox('B8208E0000F4'));
       await tester.pump();
       expect(_footerText('1 selected, 1 can be added'), findsOneWidget);
 
@@ -1279,7 +1312,8 @@ void main() {
 
       await tester.tap(_key('network-select-all'));
       await tester.pump();
-      expect(_footerText('120 selected, 120 can be added'), findsOneWidget);
+      // None has a login yet.
+      expect(_footerText('120 selected, none can be added'), findsOneWidget);
       expect(tester.getRect(_key('network-configure')), before);
       expect(tester.getRect(_key('network-not-set-up-chip')), chipBefore);
     });
