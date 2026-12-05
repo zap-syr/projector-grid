@@ -60,6 +60,15 @@ class ActivationKeyGuard {
     }
     return KeyEventResult.ignored;
   }
+
+  /// Drops the repeats of an activation key and nothing else: for a control
+  /// that is pressed with the key while it has the focus (a switch), where a
+  /// held key must act once per press, not with every repeat. No state, so no
+  /// [attach] is needed; put it on a `Focus` around the control.
+  static KeyEventResult dropRepeats(FocusNode node, KeyEvent event) =>
+      event is KeyRepeatEvent && _activationKeys.contains(event.logicalKey)
+      ? KeyEventResult.handled
+      : KeyEventResult.ignored;
 }
 
 /// [child] (a button) behind [guard]. Takes no focus itself.

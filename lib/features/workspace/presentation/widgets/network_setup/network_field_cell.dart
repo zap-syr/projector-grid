@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../common/dialog_parts.dart';
+import 'activation_key_guard.dart';
 import 'configure_text_field.dart';
 import 'field_message_popover.dart';
 
@@ -16,7 +17,12 @@ List<FieldMessage> fieldMessagesOf(String? error, List<String> warnings) {
 /// card's switch, 68 px high as the boards draw it whatever the switch's own
 /// tap target is. Shared by the single dialog's `Network settings` and the bulk
 /// dialog's `Assign new IP addresses`.
-class NetworkSwitchHeader extends StatelessWidget {
+///
+/// A held Space or Enter on the switch toggles it once per press, never with
+/// every key repeat, and a click on it gives it the focus (a click on a switch
+/// does not, so the focus would fall to the dialog and the next Tab would
+/// start again from its top).
+class NetworkSwitchHeader extends StatefulWidget {
   const NetworkSwitchHeader({
     super.key,
     required this.title,
@@ -38,10 +44,25 @@ class NetworkSwitchHeader extends StatelessWidget {
   final ValueChanged<bool>? onChanged;
 
   @override
+  State<NetworkSwitchHeader> createState() => _NetworkSwitchHeaderState();
+}
+
+class _NetworkSwitchHeaderState extends State<NetworkSwitchHeader> {
+  final _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
+    final title = widget.title;
+    final subtitle = widget.subtitle;
     return Container(
-      height: height,
+      height: NetworkSwitchHeader.height,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       alignment: Alignment.center,
       child: Row(
@@ -60,7 +81,24 @@ class NetworkSwitchHeader extends StatelessWidget {
               ],
             ),
           ),
-          Switch(key: switchKey, value: value, onChanged: onChanged),
+          Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onKeyEvent: ActivationKeyGuard.dropRepeats,
+            child: Listener(
+              // On release, after the press that took the focus off a field
+              // (a press outside a field unfocuses it) has been handled.
+              onPointerUp: (_) {
+                if (widget.onChanged != null) _focus.requestFocus();
+              },
+              child: Switch(
+                key: widget.switchKey,
+                focusNode: _focus,
+                value: widget.value,
+                onChanged: widget.onChanged,
+              ),
+            ),
+          ),
         ],
       ),
     );

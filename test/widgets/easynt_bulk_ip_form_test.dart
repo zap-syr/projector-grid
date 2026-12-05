@@ -1110,4 +1110,84 @@ void main() {
       expect(_key('easynt-bulk-result-dialog'), findsNothing);
     });
   });
+
+  group('QA-116 / UI-R-117 the Assign new IP addresses switch', () {
+    bool on(WidgetTester tester) =>
+        tester.widget<Switch>(_key('bulk-network-switch')).value;
+
+    /// Shift+Tab from Starting IP puts the focus on the switch.
+    Future<void> focusSwitch(WidgetTester tester) async {
+      await _switchOn(tester);
+      await tester.tap(_key(_ip));
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+      await tester.pump();
+      expect(_focusIn(_key('bulk-network-switch')), isTrue);
+    }
+
+    testWidgets('QA-116 a held Space toggles the switch once, not with every '
+        'key repeat', (tester) async {
+      await _open(tester, _units(2));
+      await focusSwitch(tester);
+      expect(on(tester), isTrue);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      final seen = <bool>[on(tester)];
+      for (var i = 0; i < 15; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.space);
+        await tester.pump(const Duration(milliseconds: 33));
+        seen.add(on(tester));
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(seen.toSet(), {false}, reason: 'the value after each repeat');
+      expect(on(tester), isFalse);
+    });
+
+    testWidgets('QA-116 a new press after the key was let go toggles again', (
+      tester,
+    ) async {
+      await _open(tester, _units(2));
+      await focusSwitch(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(on(tester), isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(on(tester), isTrue);
+    });
+
+    testWidgets('UI-R-117 a mouse click on the switch gives it the focus', (
+      tester,
+    ) async {
+      await _open(tester, _units(2));
+      await tester.ensureVisible(_key('bulk-network-switch'));
+      await tester.pump();
+      await _click(tester, _key('bulk-network-switch'));
+      await tester.pumpAndSettle();
+      expect(on(tester), isTrue);
+      expect(_focusIn(_key('bulk-network-switch')), isTrue);
+      // Space then works from there, and the focus stays on the switch.
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(on(tester), isFalse);
+      expect(_focusIn(_key('bulk-network-switch')), isTrue);
+    });
+
+    testWidgets('UI-R-117 a click while a field has the focus moves it to the '
+        'switch', (tester) async {
+      await _open(tester, _units(2));
+      await tester.tap(_key('configure-login'));
+      await tester.pump();
+      expect(_hasFocus(tester, 'configure-login'), isTrue);
+      await tester.ensureVisible(_key('bulk-network-switch'));
+      await tester.pump();
+      await _click(tester, _key('bulk-network-switch'));
+      await tester.pumpAndSettle();
+      expect(_hasFocus(tester, 'configure-login'), isFalse);
+      expect(_focusIn(_key('bulk-network-switch')), isTrue);
+    });
+  });
 }
