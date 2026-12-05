@@ -658,7 +658,9 @@ class _PopoverBubble extends StatelessWidget {
         border: Border.all(color: sc.tooltipBorder, width: _border),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(
+            // The theme's shadow colour, as the add dialog's popover uses
+            // (UI-R-97): no fixed black.
+            color: theme.colorScheme.shadow.withValues(
               alpha: theme.brightness == Brightness.light ? 0.14 : 0.35,
             ),
             blurRadius: 24,
