@@ -987,10 +987,11 @@ void main() {
           out(3, ['d'], stay: EasyntCardStay.shared),
         ]),
         '192.168.0.10 to 192.168.0.11: 1 card updated\n'
-        '192.168.0.12 to 192.168.0.13: 2 cards not updated, 192.168.0.13 is '
-        'already in the project\n'
-        '192.168.0.8: 1 card not updated, several projectors used '
-        '192.168.0.8',
+        // UI-R-118: each address once; the reason is the line's own wording.
+        '192.168.0.12 to 192.168.0.13: 2 cards not updated, the new address '
+        'is already in the project\n'
+        '192.168.0.8: 1 card not updated, several projectors used the old '
+        'address',
       );
       final many = easyntBulkCardDetail([
         for (var i = 0; i < 20; i++) out(i, ['c$i']),

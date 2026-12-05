@@ -475,18 +475,20 @@ String? easyntBulkCardDetail(
         lines.add(
           '${o.oldIp} to ${o.newIp}: ${cards(o.cardIds.length)} updated',
         );
+      // The addresses lead the line, so the reason is the line's own wording
+      // without them: each address shows once.
       case EasyntCardStay.shared:
         // Several units left one address: it is one line, one card count.
         if (shared.add(o.oldIp)) {
           lines.add(
             '${o.oldIp}: ${cards(o.cardIds.length)} not updated, '
-            '${easyntCardStayReason(o.stay!, oldIp: o.oldIp, newIp: o.newIp)}',
+            '${easyntCardStayKindText(o.stay!)}',
           );
         }
       case EasyntCardStay.taken:
         lines.add(
           '${o.oldIp} to ${o.newIp}: ${cards(o.cardIds.length)} not updated, '
-          '${easyntCardStayReason(o.stay!, oldIp: o.oldIp, newIp: o.newIp)}',
+          '${easyntCardStayKindText(o.stay!)}',
         );
     }
   }
