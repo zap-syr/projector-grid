@@ -128,10 +128,14 @@ class _Notice {
 }
 
 class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
-  /// The unit misses discovery for a few seconds after a write, so the check
-  /// asks again a few times before giving up.
-  static const _verifyRounds = 4;
+  /// The unit misses discovery for a few seconds after a write, and may answer
+  /// from its old state for a moment, so the check asks again every
+  /// [_verifyWait] until [_verifyWindow] has passed (the unit gets one last
+  /// look at the deadline). Time bounds it, not the number of replies: a
+  /// unit that answers at once with its old state would otherwise use every
+  /// round up in a fraction of a second.
   static const _verifyWait = Duration(seconds: 3);
+  static const _verifyWindow = Duration(seconds: 12);
 
   /// The footer holds two lines of message (the footer is then as tall as
   /// any other), so a long one is cut and never changes the dialog's height.
@@ -198,6 +202,22 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   /// The SET that went out carried a new login. Only said to the list behind,
   /// which keeps a confirmed login in memory for Add selected.
   var _accountSent = false;
+
+  /// The network change the unit answered OK to, until the check has seen it
+  /// or its outcome is in the event log.
+  EasyntNetworkChange? _pendingNet;
+
+  /// The dialog was closed (or is closing): the check must not touch
+  /// anything any more.
+  var _closed = false;
+
+  /// What the check waits on (its deadline and the pause between asks); all
+  /// cancelled when the dialog goes.
+  final _timers = <Timer>{};
+
+  /// Close takes the focus once a result stays open, so Enter closes and Tab
+  /// starts from there.
+  final _closeFocus = FocusNode();
 
   /// Locked for the double-click interval after a press and after its
   /// outcome: a refusal can arrive within milliseconds, and a second click of
@@ -287,6 +307,8 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   @override
   void dispose() {
     _visits.dispose();
+    _closeFocus.dispose();
+    _cancelTimers();
     _openLock.dispose();
     _pressLock.dispose();
     _roundSub?.cancel();
@@ -341,7 +363,68 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   void _close() {
     // The packet cannot be recalled and its answer is a few seconds away.
     if (_phase == _Phase.sending) return;
+    // Closed in the middle of the check: whether the unit moved is not known
+    // here, and the cards stay where they are; the log says so.
+    if (_phase == _Phase.verifying) _logUnconfirmed();
+    _closed = true;
+    _cancelTimers();
     Navigator.of(context).pop(_closeResult);
+  }
+
+  /// A timer that completes the returned future after [duration]; cancelled
+  /// with the dialog, which leaves the future unfinished (nothing awaits it
+  /// then).
+  Future<void> _after(Duration duration) {
+    final done = Completer<void>();
+    late final Timer timer;
+    timer = Timer(duration, () {
+      _timers.remove(timer);
+      done.complete();
+    });
+    _timers.add(timer);
+    return done.future;
+  }
+
+  void _cancelTimers() {
+    for (final timer in _timers) {
+      timer.cancel();
+    }
+    _timers.clear();
+  }
+
+  /// One warning line for an IP change the unit answered OK to and that was
+  /// never seen at the new address: the success line of the SET alone would
+  /// read as done. Once only.
+  void _logUnconfirmed() {
+    final net = _pendingNet;
+    _pendingNet = null;
+    if (net == null || net.dhcp || net.ip == _device.ipAddress) return;
+    ref
+        .read(eventLogProvider.notifier)
+        .log(
+          LogEvent(
+            severity: LogSeverity.warning,
+            type: LogEventType.command,
+            message: easyntIpUnconfirmedLogText(
+              model: _device.model,
+              newIp: net.ip!,
+            ),
+            projectorIp: _device.ipAddress,
+            projectorName: _device.model,
+          ),
+        );
+  }
+
+  /// A network field's error as it shows now. Messages show only while the
+  /// fields can be edited: after Configure was pressed the fields are
+  /// disabled, and what the project looks like then (the unit's own card
+  /// moving, say) is no news about the typed address. A message that only
+  /// says the address is not finished waits for the field to be left; one
+  /// about a complete address shows at once.
+  String? _netShown(EasyntNetworkField field, String? error) {
+    if (error == null || !_enabled) return null;
+    if (!isEasyntFormatError(error)) return error;
+    return _visits.messageShowsAfterLeave(field.name, error) ? error : null;
   }
 
   Future<void> _configure() async {
@@ -404,6 +487,7 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
 
     if (attempt.status == EasyntSetStatus.applied) {
       _log(LogSeverity.success, check, net, 'applied');
+      _pendingNet = net;
       unawaited(_verify(check, net));
       return;
     }
@@ -458,17 +542,27 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
     final net = _netCheck;
     final fields = [
       if (_setUp) ...[
-        ('currentLogin', check.currentLoginError, _currentLogin),
-        ('currentPassword', check.currentPasswordError, _currentPassword),
+        (
+          'currentLogin',
+          _visits.shown('currentLogin', check.currentLoginError, _currentLogin),
+        ),
+        (
+          'currentPassword',
+          _visits.shown(
+            'currentPassword',
+            check.currentPasswordError,
+            _currentPassword,
+          ),
+        ),
       ],
-      ('name', check.nameError, _name),
-      ('login', check.loginError, _login),
-      ('password', check.passwordError, _password),
+      ('name', _visits.shown('name', check.nameError, _name)),
+      ('login', _visits.shown('login', check.loginError, _login)),
+      ('password', _visits.shown('password', check.passwordError, _password)),
       for (final f in EasyntNetworkField.values)
-        (f.name, net.errors[f], _net[f]!),
+        (f.name, _netShown(f, net.errors[f])),
     ];
-    for (final (field, error, controller) in fields) {
-      if (!_visits.messageShows(field, error, controller)) continue;
+    for (final (field, message) in fields) {
+      if (message == null) continue;
       _visits.scrollIntoView(field);
       return;
     }
@@ -524,10 +618,13 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   /// now shows. The reply is what the row gets, so nothing is claimed beyond
   /// it.
   ///
-  /// A network change is confirmed the same way: a reply that shows the new
-  /// address (or DHCP) counts, one that still shows the old one is asked
-  /// again, since the unit may answer from its old address for a moment. The
-  /// project cards follow the unit only once it was seen at the new address.
+  /// A network change is confirmed the same way, but only a reply that shows
+  /// it (the new addresses, or DHCP with an address a server gave) counts.
+  /// One that still shows the old state, name and account included, is not
+  /// held against the unit: it may answer from its old state for a moment
+  /// after the SET, so it is ignored and the unit is asked again until the
+  /// window has passed. The project cards follow the unit only once it was
+  /// seen at the new address.
   Future<void> _verify(
     EasyntConfigureCheck check,
     EasyntNetworkChange? net,
@@ -541,42 +638,62 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
       );
     });
     final service = ref.read(easyntServiceProvider);
+    var expired = false;
+    unawaited(_after(_verifyWindow).then((_) => expired = true));
     // The latest reply that did not show the network change yet.
     EasyntDevice? lastSeen;
-    for (var round = 0; round < _verifyRounds; round++) {
+    var lastLook = false;
+    while (true) {
+      // A round lasts at least [_verifyWait], however fast the replies come.
+      final roundOver = _after(_verifyWait);
       final fresh = await _findOnce(service);
-      if (!mounted) return;
-      if (fresh == null) continue;
-      final still = easyntStillReports(
-        fresh,
-        requestedName: check.newName,
-        accountSent: check.newAccount != null,
-        wasSetUp: _setUp,
-      );
-      if (still != null) {
-        setState(() {
-          _phase = _Phase.done;
-          _doneResult = EasyntConfigureResult.updated(
-            fresh,
-            accountUncertain: check.newAccount != null,
-          );
-          _notice = _Notice(easyntMismatchMessage(still), _Tone.error);
-        });
-        return;
-      }
-      if (net == null) {
-        Navigator.of(
-          context,
-        ).pop(EasyntConfigureResult.updated(fresh, account: check.newAccount));
-        return;
-      }
-      if (!easyntNetworkShown(fresh, net)) {
+      if (!mounted || _closed) return;
+      if (fresh != null) {
+        final still = easyntStillReports(
+          fresh,
+          requestedName: check.newName,
+          accountSent: check.newAccount != null,
+          wasSetUp: _setUp,
+        );
+        final shown = net == null || easyntNetworkShown(fresh, net);
+        if (shown && still != null) {
+          _cancelTimers();
+          setState(() {
+            _phase = _Phase.done;
+            _doneResult = EasyntConfigureResult.updated(
+              fresh,
+              accountUncertain: check.newAccount != null,
+            );
+            _notice = _Notice(easyntMismatchMessage(still), _Tone.error);
+          });
+          _focusClose();
+          return;
+        }
+        if (shown) {
+          _cancelTimers();
+          if (net == null) {
+            Navigator.of(context).pop(
+              EasyntConfigureResult.updated(fresh, account: check.newAccount),
+            );
+          } else {
+            _networkConfirmed(check, net, fresh);
+          }
+          return;
+        }
         lastSeen = fresh;
-        continue;
       }
-      _networkConfirmed(check, net, fresh);
-      return;
+      if (lastLook) break;
+      await roundOver;
+      if (!mounted || _closed) return;
+      if (expired) {
+        // The deadline: a unit that was heard gets one last look, a silent
+        // one has had its time.
+        if (lastSeen == null) break;
+        lastLook = true;
+      }
     }
+    _cancelTimers();
+    _logUnconfirmed();
     final seen = lastSeen;
     setState(() {
       _phase = _Phase.done;
@@ -594,34 +711,66 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
           ? const _Notice(kEasyntNotSeenMessage, _Tone.warning)
           : _Notice(easyntNetworkNotShownMessage(net, seen), _Tone.warning);
     });
+    _focusClose();
+  }
+
+  /// Puts the focus on Close once it is on screen: the field that had it is
+  /// disabled for the whole check, so nothing else would have it.
+  void _focusClose() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_closed && _phase == _Phase.done) {
+        _closeFocus.requestFocus();
+      }
+    });
   }
 
   /// The unit was seen as asked: the result says where it is now, and when
   /// its address changed the project cards that pointed at the old address
-  /// follow it (one undo step) and the event log says so once.
+  /// follow it (one undo step) and the event log says so once. A card does
+  /// not follow on a guess: not when another unit had the old address too
+  /// (which of them the card meant is unknown), and not when another card
+  /// already has the new one (two cards would poll one projector); the result
+  /// and the log say so.
   void _networkConfirmed(
     EasyntConfigureCheck check,
     EasyntNetworkChange net,
     EasyntDevice fresh,
   ) {
+    _pendingNet = null;
     final oldIp = _device.ipAddress;
     final newIp = fresh.ipAddress!;
     final moved = oldIp != null && oldIp != newIp;
-    final cards = moved
-        ? ref.read(workspaceProvider.notifier).retargetIp(oldIp, newIp)
+    final decision = moved
+        ? easyntCardMove(
+            device: _device,
+            newIp: newIp,
+            foundUnits: widget.foundUnits,
+            projectIps: [
+              for (final n in ref.read(workspaceProvider)) n.ipAddress,
+            ],
+          )
+        : EasyntCardMove.none;
+    final cards = decision == EasyntCardMove.move
+        ? ref.read(workspaceProvider.notifier).retargetIp(oldIp!, newIp)
         : 0;
+    final notMoved = moved
+        ? easyntCardNotMovedReason(decision, oldIp: oldIp, newIp: newIp)
+        : null;
     if (moved) {
       ref
           .read(eventLogProvider.notifier)
           .log(
             LogEvent(
-              severity: LogSeverity.success,
+              severity: notMoved == null
+                  ? LogSeverity.success
+                  : LogSeverity.warning,
               type: LogEventType.command,
               message: easyntIpChangedLogText(
                 model: _device.model,
                 oldIp: oldIp,
                 newIp: newIp,
                 cardsUpdated: cards,
+                cardNotMovedReason: notMoved,
               ),
               projectorIp: newIp,
               projectorName: _device.model,
@@ -640,10 +789,12 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
           newIp: newIp,
           moved: moved,
           cardsUpdated: cards,
+          cardNotMovedReason: notMoved,
         ),
-        _Tone.success,
+        notMoved == null ? _Tone.success : _Tone.warning,
       );
     });
+    _focusClose();
   }
 
   /// One discovery round: the first reply with the unit's MAC, or null when
@@ -690,22 +841,43 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
               // too, already done.
               if (!didPop) _onPopRequest();
             },
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DialogTitleBar(
-                  icon: _setUp ? Icons.tune : Icons.key_outlined,
-                  title: 'Configure projector',
-                  onClose: _close,
-                ),
-                Expanded(
-                  child: DialogScrollBody(
-                    padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-                    child: _body(context, check),
+            // Tab goes the title bar's cross, the body top to bottom, then
+            // the footer. The default reads the screen, where a control
+            // scrolled below the fold sorts after Cancel (and one scrolled
+            // above the top before the cross), so Tab, Space meant for
+            // Network settings would press Cancel. Inside the body the
+            // screen order is right (the scroll shifts every control alike),
+            // and the three parts are ordered here. Not the widget-order
+            // policy: it follows the order focus nodes were attached in, and
+            // the section opens after the footer was built.
+            child: FocusTraversalGroup(
+              policy: OrderedTraversalPolicy(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FocusTraversalOrder(
+                    order: const NumericFocusOrder(0),
+                    child: DialogTitleBar(
+                      icon: _setUp ? Icons.tune : Icons.key_outlined,
+                      title: 'Configure projector',
+                      onClose: _close,
+                    ),
                   ),
-                ),
-                _footer(context, check),
-              ],
+                  Expanded(
+                    child: FocusTraversalOrder(
+                      order: const NumericFocusOrder(1),
+                      child: DialogScrollBody(
+                        padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                        child: _body(context, check),
+                      ),
+                    ),
+                  ),
+                  FocusTraversalOrder(
+                    order: const NumericFocusOrder(2),
+                    child: _footer(context, check),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -802,9 +974,9 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
             },
             errors: {
               for (final f in EasyntNetworkField.values)
-                f: _visits.shown(f.name, netCheck.errors[f], _net[f]!),
+                f: _netShown(f, netCheck.errors[f]),
             },
-            warnings: netCheck.warnings,
+            warnings: _enabled ? netCheck.warnings : const {},
             enabled: _enabled,
             onToggle: _toggleNetwork,
             onDhcp: (on) => setState(() => _dhcp = on),
@@ -846,6 +1018,7 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
           child: done
               ? FilledButton(
                   key: const ValueKey('configure-close'),
+                  focusNode: _closeFocus,
                   style: _noFade,
                   onPressed: _close,
                   child: const Text('Close'),
