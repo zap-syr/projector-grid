@@ -1151,4 +1151,134 @@ void main() {
       );
     });
   });
+
+  group('fix round 2', () {
+    Rect card(WidgetTester tester) =>
+        tester.getRect(_key('network-setup-card'));
+
+    /// A sideways swipe over the rows, as a trackpad or a touch drag does.
+    Future<void> sideways(WidgetTester tester, double dx) async {
+      final c = card(tester);
+      await tester.dragFrom(Offset(c.right - 60, c.center.dy), Offset(-dx, 0));
+      await tester.pumpAndSettle();
+    }
+
+    /// Puts the table at a sideways offset, as a scroll does.
+    void scrollTo(WidgetTester tester, double offset) {
+      final state = tester.state<ScrollableState>(
+        find
+            .descendant(
+              of: _key('network-setup-table-scroll'),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      state.position.jumpTo(offset);
+    }
+
+    double offset(WidgetTester tester) => tester
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: _key('network-setup-table-scroll'),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
+        .position
+        .pixels;
+
+    for (final h in [10.0, 24.0]) {
+      testWidgets('UI-R-129 one mouse click on the arrow at h ${h.toInt()} '
+          'opens the menu, it stays open and the table stays put', (
+        tester,
+      ) async {
+        await _open(tester, window: const Size(800, 600));
+        scrollTo(tester, h);
+        await tester.pumpAndSettle();
+        final arrow = tester.getRect(_arrow);
+        expect(arrow.left, greaterThan(card(tester).left - 20));
+        await tester.tap(_arrow, kind: PointerDeviceKind.mouse);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(_menuItem('Select all'), findsOneWidget);
+        expect(offset(tester), h);
+        expect(tester.getRect(_arrow), arrow);
+      });
+    }
+
+    testWidgets('UI-R-129 Enter on the arrow from the far end shows the whole '
+        'control', (tester) async {
+      await _open(tester, window: const Size(800, 600));
+      await _tabTo(tester, _arrow);
+      await sideways(tester, 1000);
+      expect(offset(tester), greaterThan(100));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(_menuItem('Select all'), findsOneWidget);
+      expect(offset(tester), 0);
+    });
+
+    testWidgets('UI-R-125 Tab through the rows after a pencil scrolled the '
+        'table keeps every focused control inside the card', (tester) async {
+      await _open(tester, window: const Size(800, 600));
+      await _tabTo(tester, _key('network-edit-$_n1'));
+      await tester.pumpAndSettle();
+      expect(offset(tester), greaterThan(50));
+      final c = card(tester);
+      for (var i = 0; i < 6; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        final focus = FocusManager.instance.primaryFocus!.context!;
+        final box = focus.findRenderObject()! as RenderBox;
+        final rect = box.localToGlobal(Offset.zero) & box.size;
+        expect(
+          rect.left,
+          greaterThanOrEqualTo(c.left),
+          reason: 'Tab $i: $rect, card $c',
+        );
+        expect(rect.right, lessThanOrEqualTo(c.right), reason: 'Tab $i');
+      }
+    });
+
+    testWidgets('UI-R-130 a row checkbox shows the same ring as the header, '
+        'no Material disc', (tester) async {
+      await _open(tester);
+      BoxDecoration ringOf(String mac) {
+        final box = find
+            .ancestor(of: _checkbox(mac), matching: find.byType(DecoratedBox))
+            .first;
+        return tester.widget<DecoratedBox>(box).decoration as BoxDecoration;
+      }
+
+      expect(ringOf(_n1).border, isNull);
+      await _tabTo(tester, _checkbox(_n1));
+      final ring = ringOf(_n1);
+      expect(ring.border, isNotNull);
+      expect(ring.borderRadius, BorderRadius.circular(8));
+      final header = _ring(tester, 'selection-part-check');
+      expect(header, isNull);
+      final box = tester.widget<Checkbox>(_checkbox(_n1));
+      expect(
+        box.overlayColor?.resolve({WidgetState.focused}),
+        Colors.transparent,
+      );
+      expect(ringOf(_n2).border, isNull);
+    });
+
+    testWidgets('F1 F4 after a mouse pick Ctrl+A selects all and one Escape '
+        'closes the dialog', (tester) async {
+      await _open(tester, mouseOpen: true);
+      await _pick(tester, 'Set up');
+      expect(_focusIn(_arrow), isFalse);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(_ticked(tester).length, 7);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(ProjectorNetworkSetupDialog), findsNothing);
+    });
+  });
 }

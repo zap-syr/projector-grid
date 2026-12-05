@@ -654,4 +654,45 @@ void main() {
       expect(arrow!.border, check!.border);
     });
   });
+
+  group('fix round 2', () {
+    testWidgets('UI-R-130 a row checkbox shows the same ring as the header, '
+        'no Material disc', (tester) async {
+      await _open(tester);
+      BoxDecoration ringOf(String ip) {
+        final box = find
+            .ancestor(of: _checkbox(ip), matching: find.byType(DecoratedBox))
+            .first;
+        return tester.widget<DecoratedBox>(box).decoration as BoxDecoration;
+      }
+
+      expect(ringOf(_ips[0]).border, isNull);
+      await _tabTo(tester, _checkbox(_ips[0]));
+      final ring = ringOf(_ips[0]);
+      expect(ring.border, isNotNull);
+      expect(ring.borderRadius, BorderRadius.circular(8));
+      expect(
+        tester.widget<Checkbox>(_checkbox(_ips[0])).overlayColor?.resolve({
+          WidgetState.focused,
+        }),
+        Colors.transparent,
+      );
+      expect(ringOf(_ips[1]).border, isNull);
+    });
+
+    testWidgets('F1 F4 after a mouse pick Ctrl+A selects all and one Escape '
+        'closes the dialog', (tester) async {
+      await _open(tester, mouseOpen: true);
+      await _pick(tester, 'Online');
+      expect(_focusIn(_arrow), isFalse);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(_ticked(tester), newOnes);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(AddProjectorDialog), findsNothing);
+    });
+  });
 }
