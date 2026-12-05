@@ -11,6 +11,12 @@ class ScrollFade extends StatefulWidget {
   /// Height of each fade.
   final double extent;
 
+  /// Each fade's share of a viewport [height]: [extent], but at most a sixth
+  /// of the viewport, so a short list keeps rows that are not dimmed.
+  @visibleForTesting
+  static double fadeFraction(double extent, double height) =>
+      (extent / (height == 0 ? 1.0 : height)).clamp(0.0, 1 / 6);
+
   @override
   State<ScrollFade> createState() => ScrollFadeState();
 }
@@ -45,8 +51,7 @@ class ScrollFadeState extends State<ScrollFade> {
         child: ShaderMask(
           blendMode: BlendMode.dstIn,
           shaderCallback: (rect) {
-            final h = rect.height == 0 ? 1.0 : rect.height;
-            final f = (widget.extent / h).clamp(0.0, 0.5);
+            final f = ScrollFade.fadeFraction(widget.extent, rect.height);
             return LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,

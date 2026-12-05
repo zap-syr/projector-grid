@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -268,5 +269,98 @@ void main() {
       await _openDiscover(tester, const Size(1280, 720), 2);
       expect(_faded(tester, results), (top: false, bottom: false));
     }, variant: desktop);
+  });
+
+  group('fix round 1', () {
+    final scroll = find.byKey(const ValueKey('network-setup-table-scroll'));
+    final selectAll = find.byKey(const ValueKey('network-select-all'));
+    ScrollPosition sideways(WidgetTester tester) => tester
+        .state<ScrollableState>(
+          // The first is the sideways one; the list's is inside it.
+          find.descendant(of: scroll, matching: find.byType(Scrollable)).first,
+        )
+        .position;
+
+    testWidgets('QA-117 Tab to the select-all box reveals it while the body '
+        'is scrolled sideways', (tester) async {
+      await _openNetwork(tester, const Size(800, 600), 14);
+      final position = sideways(tester);
+      expect(position.maxScrollExtent, greaterThan(0));
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+      expect(tester.getRect(selectAll).left, lessThan(0));
+      for (var i = 0; i < 12; i++) {
+        final focus = FocusManager.instance.primaryFocus?.context;
+        final onBox =
+            focus != null &&
+            (find
+                    .descendant(
+                      of: selectAll,
+                      matching: find.byElementPredicate((e) => e == focus),
+                    )
+                    .evaluate()
+                    .isNotEmpty ||
+                focus == tester.element(selectAll));
+        if (onBox) break;
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        await tester.pump();
+      }
+      final box = tester.getRect(selectAll);
+      final view = tester.getRect(scroll);
+      expect(box.left, greaterThanOrEqualTo(view.left - 0.5));
+      expect(box.right, lessThanOrEqualTo(view.right + 0.5));
+    });
+
+    testWidgets('UI-R-119 a sideways wheel over the header scrolls the '
+        'table', (tester) async {
+      await _openNetwork(tester, const Size(800, 600), 14);
+      final position = sideways(tester);
+      expect(position.pixels, 0);
+      final mouse = TestPointer(1, PointerDeviceKind.mouse);
+      final at = tester.getCenter(selectAll) + const Offset(200, 0);
+      await tester.sendEventToBinding(mouse.hover(at));
+      await tester.sendEventToBinding(mouse.scroll(const Offset(60, 0)));
+      await tester.pump();
+      expect(position.pixels, 60);
+      // The header follows the body.
+      expect(
+        tester.getRect(selectAll).left,
+        lessThan(tester.getRect(scroll).left),
+      );
+      // A plain vertical wheel does nothing there; Shift + wheel is sideways.
+      await tester.sendEventToBinding(mouse.scroll(const Offset(0, 40)));
+      await tester.pump();
+      expect(position.pixels, 60);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendEventToBinding(mouse.scroll(const Offset(0, 40)));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(position.pixels, 100);
+    });
+
+    testWidgets('UI-R-121 the discover thumb is outside the fade', (
+      tester,
+    ) async {
+      await _openDiscover(tester, const Size(1280, 720), 40);
+      final results = find.byType(DiscoverResults);
+      final thumbPaint = find.descendant(
+        of: results,
+        matching: find.byWidgetPredicate(
+          (w) => w is CustomPaint && w.foregroundPainter is ScrollbarPainter,
+        ),
+      );
+      expect(thumbPaint, findsWidgets);
+      final masks = find.descendant(
+        of: results,
+        matching: find.byType(ShaderMask),
+      );
+      expect(masks, findsOneWidget);
+      expect(
+        find.descendant(of: masks, matching: thumbPaint),
+        findsNothing,
+        reason: 'the bar must not sit inside the faded subtree',
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
   });
 }

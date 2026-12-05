@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
@@ -44,6 +46,7 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
   final _horizontal = ScrollController();
   final _headerHorizontal = ScrollController();
   final _vertical = ScrollController();
+  final _headerKey = GlobalKey();
 
   @override
   void initState() {
@@ -57,6 +60,46 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
     if (!_headerHorizontal.hasClients) return;
     final max = _headerHorizontal.position.maxScrollExtent;
     _headerHorizontal.jumpTo(_horizontal.offset.clamp(0.0, max));
+  }
+
+  void _scrollBodyBy(double dx) {
+    if (dx == 0 || !_horizontal.hasClients) return;
+    final p = _horizontal.position;
+    _horizontal.jumpTo((p.pixels + dx).clamp(0.0, p.maxScrollExtent));
+  }
+
+  void _headerSignal(PointerSignalEvent e) {
+    if (e is! PointerScrollEvent) return;
+    final d = e.scrollDelta;
+    // Shift + wheel is a sideways wheel; a plain vertical wheel does nothing
+    // over the header, as before.
+    _scrollBodyBy(
+      d.dx != 0
+          ? d.dx
+          : (HardwareKeyboard.instance.isShiftPressed ? d.dy : 0),
+    );
+  }
+
+  /// A header control that took focus (Tab) is brought into view by moving
+  /// the body, which the header follows: one source of truth.
+  void _revealHeaderFocus() {
+    if (!mounted || !_horizontal.hasClients) return;
+    final box = FocusManager.instance.primaryFocus?.context?.findRenderObject();
+    final view = _headerKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || view is! RenderBox || !box.attached) return;
+    final rect = box.localToGlobal(Offset.zero) & box.size;
+    final port = view.localToGlobal(Offset.zero) & view.size;
+    if (rect.left < port.left) {
+      _scrollBodyBy(rect.left - port.left);
+    } else if (rect.right > port.right) {
+      _scrollBodyBy(rect.right - port.right);
+    } else if (_headerHorizontal.hasClients &&
+        _headerHorizontal.offset != _horizontal.offset) {
+      // The focus traversal already scrolled the header on its own.
+      _horizontal.jumpTo(
+        _headerHorizontal.offset.clamp(0.0, _horizontal.position.maxScrollExtent),
+      );
+    }
   }
 
   @override
@@ -89,19 +132,37 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
           behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
           child: Column(
             children: [
-              SizedBox(
-                height: kNetworkHeaderHeight,
-                child: SingleChildScrollView(
-                  controller: _headerHorizontal,
-                  scrollDirection: Axis.horizontal,
-                  physics: const NeverScrollableScrollPhysics(),
+              // A sideways wheel or pan over the header moves the body, as
+              // it did when the header was inside the body's scroll view.
+              Listener(
+                onPointerSignal: _headerSignal,
+                onPointerPanZoomUpdate: (e) => _scrollBodyBy(-e.panDelta.dx),
+                child: Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onFocusChange: (focused) {
+                    if (focused) {
+                      WidgetsBinding.instance.addPostFrameCallback(
+                        (_) => _revealHeaderFocus(),
+                      );
+                    }
+                  },
                   child: SizedBox(
-                    width: width,
-                    child: _HeaderRow(
-                      allSelected: allSelected,
-                      someSelected: someSelected,
-                      enabled: selectable.isNotEmpty,
-                      onToggleAll: widget.onToggleAll,
+                    key: _headerKey,
+                    height: kNetworkHeaderHeight,
+                    child: SingleChildScrollView(
+                      controller: _headerHorizontal,
+                      scrollDirection: Axis.horizontal,
+                      physics: const NeverScrollableScrollPhysics(),
+                      child: SizedBox(
+                        width: width,
+                        child: _HeaderRow(
+                          allSelected: allSelected,
+                          someSelected: someSelected,
+                          enabled: selectable.isNotEmpty,
+                          onToggleAll: widget.onToggleAll,
+                        ),
+                      ),
                     ),
                   ),
                 ),
