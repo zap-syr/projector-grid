@@ -76,7 +76,7 @@ class NetworkSetupResults extends StatelessWidget {
   final Map<NetworkSelectFilter, Set<String>> filterSets;
 
   /// A click or Space on a row; the flag is Shift held.
-  final void Function(String mac, bool range) onTap;
+  final void Function(String mac, bool range, {bool byKey}) onTap;
   final VoidCallback onToggleAll;
   final ValueChanged<NetworkSelectFilter> onPickFilter;
   final VoidCallback onClear;

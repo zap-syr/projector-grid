@@ -6,26 +6,38 @@ import '../network_setup/press_lock.dart';
 /// `domain/list_selection.dart`. A plain object: the owner calls its methods
 /// inside `setState`.
 ///
-/// Two double-click guards live here because the controls that cause them do:
-/// the header checkbox changes what it does on the first click (select all,
-/// then clear), and a menu pick closes the menu so the second click of a
-/// double click lands on the row under it.
+/// Three double-click guards live here because the controls that cause them
+/// do: the header checkbox changes what it does on the first click (select
+/// all, then clear), a menu pick closes the menu so the second click of a
+/// double click lands on the row under it, and a row click toggles, so the
+/// second click of a double click (a Shift one would untick the whole range)
+/// must not.
 class ListSelectionController {
   var _value = rules.kNoSelection;
   final _headerLock = PressLock();
   final _pickLock = PressLock();
+  final _rowLock = PressLock();
+  String? _lastClickedId;
 
   Set<String> get selected => _value.selected;
   String? get anchor => _value.anchor;
 
-  /// A click or Space on a row; [range] for Shift.
+  /// A click or Space on a row; [range] for Shift. A second click on the
+  /// same row inside the double-click interval does nothing, [byKey] presses
+  /// (Space, Enter) are never held back.
   void tap({
     required List<String> order,
     required Set<String> tickable,
     required String id,
     required bool range,
+    bool byKey = false,
   }) {
     if (_pickLock.locked) return;
+    if (!byKey) {
+      if (_rowLock.locked && _lastClickedId == id) return;
+      _lastClickedId = id;
+      _rowLock.lock();
+    }
     _value = rules.tapRow(
       order: order,
       tickable: tickable,
@@ -78,5 +90,6 @@ class ListSelectionController {
   void dispose() {
     _headerLock.dispose();
     _pickLock.dispose();
+    _rowLock.dispose();
   }
 }

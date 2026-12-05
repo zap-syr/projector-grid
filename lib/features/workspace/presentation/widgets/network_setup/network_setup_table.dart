@@ -46,7 +46,7 @@ class NetworkSetupTable extends StatefulWidget {
   final Map<NetworkSelectFilter, Set<String>> filterSets;
 
   /// A click or Space on a row; the flag is Shift held.
-  final void Function(String mac, bool range) onTap;
+  final void Function(String mac, bool range, {bool byKey}) onTap;
   final VoidCallback onToggleAll;
   final ValueChanged<NetworkSelectFilter> onPickFilter;
   final VoidCallback onClear;
@@ -67,6 +67,10 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
   final _vertical = ScrollController();
   final _headerKey = GlobalKey();
 
+  /// The header menu: closed when the body scrolls sideways, as its arrow
+  /// leaves the view with the table.
+  final _selectMenu = MenuController();
+
   @override
   void initState() {
     super.initState();
@@ -76,6 +80,9 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
   /// The header scrolls sideways with the rows: it is outside the body's
   /// scroll views so the vertical bar's track is the list's viewport alone.
   void _followBody() {
+    // The header follows by `jumpTo` on a view that cannot scroll, which the
+    // menu's own close on an ancestor scroll never sees.
+    if (_selectMenu.isOpen) _selectMenu.close();
     if (!_headerHorizontal.hasClients) return;
     final max = _headerHorizontal.position.maxScrollExtent;
     _headerHorizontal.jumpTo(_horizontal.offset.clamp(0.0, max));
@@ -97,8 +104,9 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
     );
   }
 
-  /// A header control that took focus (Tab) is brought into view by moving
-  /// the body, which the header follows: one source of truth.
+  /// A header or row control that took focus (Tab) is brought into view
+  /// sideways by moving the body, which the header follows: one source of
+  /// truth. The list brings a focused row into view vertically on its own.
   void _revealHeaderFocus() {
     if (!mounted || !_horizontal.hasClients) return;
     final box = FocusManager.instance.primaryFocus?.context?.findRenderObject();
@@ -151,148 +159,187 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
     );
     return SelectionListScope(
       onSelectAll: widget.onSelectAll,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final width = math.max(constraints.maxWidth, kNetworkTableMinWidth);
-          final wide = width > constraints.maxWidth;
-          // Two bars, each on the card's edge: the vertical one outside the
-          // sideways scroll (it would sit off-screen at the far end of a wide
-          // table), the sideways one always on while there is more to the right.
-          return ScrollConfiguration(
-            // The two bars below replace the automatic ones, which would draw
-            // the list's at the end of the wide content.
-            behavior: ScrollConfiguration.of(context)
-                .copyWith(scrollbars: false),
-            child: Column(
-              children: [
-                // A sideways wheel or pan over the header moves the body, as
-                // it did when the header was inside the body's scroll view.
-                Listener(
-                  onPointerSignal: _headerSignal,
-                  onPointerPanZoomUpdate: (e) => _scrollBodyBy(-e.panDelta.dx),
-                  child: Focus(
-                    canRequestFocus: false,
-                    skipTraversal: true,
-                    onFocusChange: (focused) {
-                      if (focused) {
-                        WidgetsBinding.instance.addPostFrameCallback(
-                          (_) => _revealHeaderFocus(),
-                        );
-                      }
-                    },
-                    child: SizedBox(
-                      key: _headerKey,
-                      height: kNetworkHeaderHeight,
-                      child: SingleChildScrollView(
-                        controller: _headerHorizontal,
-                        scrollDirection: Axis.horizontal,
-                        physics: const NeverScrollableScrollPhysics(),
-                        child: SizedBox(
-                          width: width,
-                          child: _HeaderRow(
-                            level: level,
-                            all: entry(NetworkSelectFilter.all, 'Select all'),
-                            filters: [
-                              entry(NetworkSelectFilter.notSetUp, 'Not set up'),
-                              entry(NetworkSelectFilter.setUp, 'Set up'),
-                              entry(
-                                NetworkSelectFilter.canBeAdded,
-                                'Can be added',
-                                tooltip:
-                                    'On this subnet, no shared IP, not in the '
-                                    'project yet',
-                              ),
-                              entry(
-                                NetworkSelectFilter.otherSubnet,
-                                'Other subnet',
-                              ),
-                            ],
-                            onToggleAll: widget.onToggleAll,
-                            onPickFilter: widget.onPickFilter,
-                            onClear: widget.onClear,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                // Under the header: the vertical bar's box is the body, so its
-                // track runs from the first row to the card's bottom edge.
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, body) => Scrollbar(
-                      key: const ValueKey('network-setup-scrollbar-vertical'),
-                      controller: _vertical,
-                      notificationPredicate: (n) => n.depth == 1,
-                      child: Scrollbar(
-                        key: const ValueKey(
-                          'network-setup-scrollbar-horizontal',
-                        ),
-                        controller: _horizontal,
-                        thumbVisibility: wide,
+      // Tab goes by widget order: header checkbox, arrow, then each row's
+      // checkbox and pencil, whatever the rows' position on screen (a row
+      // under the header or below the fold sorts by position otherwise).
+      child: FocusTraversalGroup(
+        policy: SelectionTraversalPolicy(),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = math.max(constraints.maxWidth, kNetworkTableMinWidth);
+            final wide = width > constraints.maxWidth;
+            // Two bars, each on the card's edge: the vertical one outside the
+            // sideways scroll (it would sit off-screen at the far end of a wide
+            // table), the sideways one always on while there is more to the right.
+            return ScrollConfiguration(
+              // The two bars below replace the automatic ones, which would draw
+              // the list's at the end of the wide content.
+              behavior: ScrollConfiguration.of(context)
+                  .copyWith(scrollbars: false),
+              child: Column(
+                children: [
+                  // A sideways wheel or pan over the header moves the body, as
+                  // it did when the header was inside the body's scroll view.
+                  Listener(
+                    onPointerSignal: _headerSignal,
+                    onPointerPanZoomUpdate: (e) =>
+                        _scrollBodyBy(-e.panDelta.dx),
+                    child: Focus(
+                      canRequestFocus: false,
+                      skipTraversal: true,
+                      onFocusChange: (focused) {
+                        if (focused) {
+                          WidgetsBinding.instance.addPostFrameCallback(
+                            (_) => _revealHeaderFocus(),
+                          );
+                        }
+                      },
+                      child: SizedBox(
+                        key: _headerKey,
+                        height: kNetworkHeaderHeight,
                         child: SingleChildScrollView(
-                          key: const ValueKey('network-setup-table-scroll'),
-                          controller: _horizontal,
+                          controller: _headerHorizontal,
                           scrollDirection: Axis.horizontal,
+                          physics: const NeverScrollableScrollPhysics(),
                           child: SizedBox(
-                            key: const ValueKey('network-setup-table-content'),
                             width: width,
-                            height: body.maxHeight,
-                            child: Column(
-                              children: [
-                                Expanded(
-                                  child: devices.isEmpty
-                                      ? const _SkeletonRows()
-                                      : ScrollFade(
-                                          child: ListView.builder(
-                                            controller: _vertical,
-                                            itemExtent: kNetworkRowHeight,
-                                            itemCount: devices.length,
-                                            itemBuilder: (context, i) {
-                                              final d = devices[i];
-                                              return NetworkSetupRow(
-                                                key: ValueKey(
-                                                  'network-row-${d.mac}',
-                                                ),
-                                                device: d,
-                                                interfaceAddress:
-                                                    widget.interfaceAddress,
-                                                shared:
-                                                    d.ipAddress != null &&
-                                                    shared.contains(
-                                                      d.ipAddress,
-                                                    ),
-                                                selected: widget.selected
-                                                    .contains(d.mac),
-                                                onTap: (range) =>
-                                                    widget.onTap(d.mac, range),
-                                                onConfigure: () =>
-                                                    widget.onConfigure(d),
-                                              );
-                                            },
-                                          ),
-                                        ),
+                            child: _HeaderRow(
+                              level: level,
+                              all: entry(NetworkSelectFilter.all, 'Select all'),
+                              filters: [
+                                entry(
+                                  NetworkSelectFilter.notSetUp,
+                                  'Not set up',
                                 ),
-                                // The sideways bar draws at the bottom of the
-                                // card: this strip is its own track, below the
-                                // list's viewport, so no row is ever under the
-                                // thumb.
-                                if (wide)
-                                  const SizedBox(
-                                    height: kNetworkScrollbarTrack,
-                                  ),
+                                entry(NetworkSelectFilter.setUp, 'Set up'),
+                                entry(
+                                  NetworkSelectFilter.canBeAdded,
+                                  'Can be added',
+                                  tooltip:
+                                      'Set up, on this subnet, no shared IP, '
+                                      'not in the project yet',
+                                ),
+                                entry(
+                                  NetworkSelectFilter.otherSubnet,
+                                  'Other subnet',
+                                ),
                               ],
+                              onToggleAll: widget.onToggleAll,
+                              onPickFilter: widget.onPickFilter,
+                              onClear: widget.onClear,
+                              menuController: _selectMenu,
+                              onReveal: _revealHeaderFocus,
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
-            ),
-          );
-        },
+                  // Under the header: the vertical bar's box is the body, so its
+                  // track runs from the first row to the card's bottom edge.
+                  Expanded(
+                    // A row control that takes focus (Tab) is brought into
+                    // view sideways, as the header's are.
+                    child: Focus(
+                      canRequestFocus: false,
+                      skipTraversal: true,
+                      onFocusChange: (focused) {
+                        if (focused) {
+                          WidgetsBinding.instance.addPostFrameCallback(
+                            (_) => _revealHeaderFocus(),
+                          );
+                        }
+                      },
+                      child: LayoutBuilder(
+                        builder: (context, body) => Scrollbar(
+                          key: const ValueKey(
+                            'network-setup-scrollbar-vertical',
+                          ),
+                          controller: _vertical,
+                          notificationPredicate: (n) => n.depth == 1,
+                          child: Scrollbar(
+                            key: const ValueKey(
+                              'network-setup-scrollbar-horizontal',
+                            ),
+                            controller: _horizontal,
+                            thumbVisibility: wide,
+                            child: SingleChildScrollView(
+                              key: const ValueKey('network-setup-table-scroll'),
+                              controller: _horizontal,
+                              scrollDirection: Axis.horizontal,
+                              child: SizedBox(
+                                key: const ValueKey(
+                                  'network-setup-table-content',
+                                ),
+                                width: width,
+                                height: body.maxHeight,
+                                child: Column(
+                                  children: [
+                                    Expanded(
+                                      child: devices.isEmpty
+                                          ? const _SkeletonRows()
+                                          : ScrollFade(
+                                              child: ListView.builder(
+                                                controller: _vertical,
+                                                itemExtent: kNetworkRowHeight,
+                                                itemCount: devices.length,
+                                                itemBuilder: (context, i) {
+                                                  final d = devices[i];
+                                                  return NetworkSetupRow(
+                                                    key: ValueKey(
+                                                      'network-row-${d.mac}',
+                                                    ),
+                                                    device: d,
+                                                    interfaceAddress:
+                                                        widget.interfaceAddress,
+                                                    shared:
+                                                        d.ipAddress != null &&
+                                                        shared.contains(
+                                                          d.ipAddress,
+                                                        ),
+                                                    selected: widget.selected
+                                                        .contains(d.mac),
+                                                    order:
+                                                        kSelectionRowOrderStart +
+                                                        2 * i,
+                                                    onTap:
+                                                        (
+                                                          range, {
+                                                          byKey = false,
+                                                        }) => widget.onTap(
+                                                          d.mac,
+                                                          range,
+                                                          byKey: byKey,
+                                                        ),
+                                                    onConfigure: () =>
+                                                        widget.onConfigure(d),
+                                                  );
+                                                },
+                                              ),
+                                            ),
+                                    ),
+                                    // The sideways bar draws at the bottom of the
+                                    // card: this strip is its own track, below the
+                                    // list's viewport, so no row is ever under the
+                                    // thumb.
+                                    if (wide)
+                                      const SizedBox(
+                                        height: kNetworkScrollbarTrack,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -306,7 +353,12 @@ class _HeaderRow extends StatelessWidget {
     required this.onToggleAll,
     required this.onPickFilter,
     required this.onClear,
+    required this.menuController,
+    required this.onReveal,
   });
+
+  final MenuController menuController;
+  final VoidCallback onReveal;
 
   final SelectionLevel level;
   final SelectionMenuEntry<NetworkSelectFilter> all;
@@ -336,6 +388,8 @@ class _HeaderRow extends StatelessWidget {
             onToggle: onToggleAll,
             onPick: onPickFilter,
             onClear: onClear,
+            menuController: menuController,
+            onReveal: onReveal,
           ),
         ),
         model: text('Model'),

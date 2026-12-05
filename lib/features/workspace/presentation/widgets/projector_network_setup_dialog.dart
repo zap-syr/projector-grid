@@ -360,7 +360,7 @@ class _ProjectorNetworkSetupDialogState
   ];
 
   /// A click or Space on a row; [range] is Shift.
-  void _onRowTap(String mac, bool range) {
+  void _onRowTap(String mac, bool range, {bool byKey = false}) {
     final address = _scannedAddress;
     if (address == null) return;
     setState(
@@ -369,6 +369,7 @@ class _ProjectorNetworkSetupDialogState
         tickable: selectableMacs(_devices),
         id: mac,
         range: range,
+        byKey: byKey,
       ),
     );
   }

@@ -20,6 +20,7 @@ class NetworkSetupRow extends StatefulWidget {
     required this.interfaceAddress,
     required this.shared,
     required this.selected,
+    required this.order,
     required this.onTap,
     required this.onConfigure,
   });
@@ -33,8 +34,12 @@ class NetworkSetupRow extends StatefulWidget {
   final bool shared;
   final bool selected;
 
+  /// Where the row's checkbox comes in the table's Tab order (its pencil is
+  /// the next); a row's position on screen does not decide it.
+  final double order;
+
   /// A click or Space; the flag is Shift held.
-  final void Function(bool range) onTap;
+  final RowTapCallback onTap;
 
   /// The pencil: opens Configure projector for this unit.
   final VoidCallback onConfigure;
@@ -96,9 +101,12 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
               child: CustomTooltip(
                 message: 'Protocol ${d.protocol} is not supported yet',
                 enabled: !selectable,
-                child: SelectionCheckbox(
-                  value: widget.selected,
-                  onTap: selectable ? widget.onTap : null,
+                child: FocusTraversalOrder(
+                  order: NumericFocusOrder(widget.order),
+                  child: SelectionCheckbox(
+                    value: widget.selected,
+                    onTap: selectable ? widget.onTap : null,
+                  ),
                 ),
               ),
             ),
@@ -151,17 +159,20 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
               message: unsupported
                   ? 'Protocol ${d.protocol} is not supported yet'
                   : 'Configure',
-              child: IconButton(
-                key: ValueKey('network-edit-${d.mac}'),
-                onPressed: d.canSet ? widget.onConfigure : null,
-                icon: const Icon(Icons.edit_outlined, size: 18),
-                iconSize: 18,
-                visualDensity: VisualDensity.compact,
-                style: IconButton.styleFrom(
-                  minimumSize: const Size(30, 30),
-                  maximumSize: const Size(30, 30),
-                  padding: EdgeInsets.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              child: FocusTraversalOrder(
+                order: NumericFocusOrder(widget.order + 1),
+                child: IconButton(
+                  key: ValueKey('network-edit-${d.mac}'),
+                  onPressed: d.canSet ? widget.onConfigure : null,
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  iconSize: 18,
+                  visualDensity: VisualDensity.compact,
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(30, 30),
+                    maximumSize: const Size(30, 30),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                 ),
               ),
             ),

@@ -162,12 +162,13 @@ class _DiscoverTabState extends ConsumerState<DiscoverTab> {
     widget.existingIps,
   );
 
-  void _onRowTap(String ip, bool range) => setState(
+  void _onRowTap(String ip, bool range, {bool byKey = false}) => setState(
     () => _sel.tap(
       order: [for (final p in _found) p.ip],
       tickable: _tickable,
       id: ip,
       range: range,
+      byKey: byKey,
     ),
   );
 
