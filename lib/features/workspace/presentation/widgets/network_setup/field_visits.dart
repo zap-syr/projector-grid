@@ -27,7 +27,8 @@ class FieldVisits {
             !_disposing &&
             isActive() &&
             focus.values.contains(next)) {
-          if (touched.add(name)) onChanged();
+          final newlyLeft = left.add(name);
+          if (touched.add(name) || newlyLeft) onChanged();
         }
       });
     }
@@ -43,6 +44,10 @@ class FieldVisits {
   final VoidCallback onChanged;
 
   final Set<String> touched = {};
+
+  /// The fields that were left for another field, as opposed to [touched],
+  /// which typing in a field also fills.
+  final Set<String> left = {};
 
   /// A Configure press found something wrong: every message shows.
   bool attempted = false;
@@ -74,6 +79,12 @@ class FieldVisits {
     String? error,
     TextEditingController controller,
   ) => messageShows(field, error, controller) ? error : null;
+
+  /// Whether [field]'s [error] is on screen when the message says only that
+  /// the field is not finished: not while the field is typed into, but once
+  /// it was left, or after an attempt that could not go out.
+  bool messageShowsAfterLeave(String field, String? error) =>
+      error != null && (attempted || left.contains(field));
 
   /// The help line under a field or a row of fields.
   static const _messageReserve = 28.0;

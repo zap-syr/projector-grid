@@ -1,10 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_network_rules.dart';
+import 'package:projector_grid/features/workspace/domain/easynt_table.dart'
+    show hasUsableIp;
+import 'package:projector_grid/features/workspace/domain/ip_input.dart'
+    show isValidIpv4;
 
 import '../helpers/easynt_fake_device.dart';
 
 const _iface = '192.168.0.5';
+const _pcWarning = 'This PC uses this address';
 
 EasyntNetworkInput _input({
   bool dhcp = false,
@@ -428,29 +433,25 @@ void main() {
   group('what a fresh reply must show', () {
     final static20 = easyntNetworkChange(_input());
 
-    test('static: the new IP and mask with DHCP off', () {
-      expect(
-        easyntNetworkShown(easyntFakeDevice(ip: '192.168.0.20'), static20),
-        isTrue,
-      );
-      expect(
-        easyntNetworkShown(easyntFakeDevice(ip: '192.168.0.8'), static20),
-        isFalse,
-      );
-      expect(
-        easyntNetworkShown(
-          easyntFakeDevice(ip: '192.168.0.20', mask: '255.255.0.0'),
-          static20,
-        ),
-        isFalse,
-      );
-      expect(
-        easyntNetworkShown(
-          easyntFakeDevice(ip: '192.168.0.20', dhcp: true),
-          static20,
-        ),
-        isFalse,
-      );
+    // What static20 asks for: the new IP, mask and the gateway and DNS 1 of
+    // _input(); the reply has to carry them all.
+    EasyntDevice reply({
+      String ip = '192.168.0.20',
+      String mask = '255.255.255.0',
+      bool dhcp = false,
+    }) => easyntFakeDevice(
+      ip: ip,
+      mask: mask,
+      dhcp: dhcp,
+      gateway: '192.168.0.1',
+      dns1: '192.168.0.1',
+    );
+
+    test('static: every address that was sent, with DHCP off', () {
+      expect(easyntNetworkShown(reply(), static20), isTrue);
+      expect(easyntNetworkShown(reply(ip: '192.168.0.8'), static20), isFalse);
+      expect(easyntNetworkShown(reply(mask: '255.255.0.0'), static20), isFalse);
+      expect(easyntNetworkShown(reply(dhcp: true), static20), isFalse);
     });
 
     test('DHCP: DHCP on with a usable address', () {
@@ -574,6 +575,360 @@ void main() {
           cardsUpdated: 0,
         ),
         'Network settings applied',
+      );
+    });
+  });
+
+  group('round 2 of the network rules', () {
+    test('QA-084 the PC\'s own address as the new IP is warned about', () {
+      final check = checkEasyntNetwork(_input(ip: _iface), _context());
+      expect(check.valid, isTrue);
+      expect(check.warnings[EasyntNetworkField.ip], contains(_pcWarning));
+    });
+
+    test('QA-084 another address is quiet about the PC', () {
+      final check = checkEasyntNetwork(_input(), _context());
+      expect(check.warnings[EasyntNetworkField.ip] ?? const [], isEmpty);
+    });
+
+    group('QA-088 a reply shows every field that was sent', () {
+      // The unit as the SET left it, with the gateway and DNS 1 of _input().
+      EasyntDevice reply({
+        String ip = '192.168.0.20',
+        String gateway = '192.168.0.1',
+        String dns1 = '192.168.0.1',
+        String? dns2,
+        bool dhcp = false,
+      }) => easyntFakeDevice(
+        ip: ip,
+        gateway: gateway,
+        dns1: dns1,
+        dns2: dns2,
+        dhcp: dhcp,
+      );
+
+      final change = easyntNetworkChange(_input());
+
+      test('the full set is shown', () {
+        expect(easyntNetworkShown(reply(), change), isTrue);
+      });
+
+      test('a gateway that is still the old one is not shown', () {
+        final asked = easyntNetworkChange(_input(gateway: '192.168.0.254'));
+        expect(easyntNetworkShown(reply(), asked), isFalse);
+        expect(
+          easyntNetworkShown(reply(gateway: '192.168.0.254'), asked),
+          isTrue,
+        );
+      });
+
+      test('a DNS that is still the old one is not shown', () {
+        final asked = easyntNetworkChange(
+          _input(dns1: '8.8.8.8', dns2: '8.8.4.4'),
+        );
+        expect(easyntNetworkShown(reply(), asked), isFalse);
+        expect(
+          easyntNetworkShown(reply(dns1: '8.8.8.8', dns2: '8.8.4.4'), asked),
+          isTrue,
+        );
+        expect(
+          easyntNetworkShown(reply(dns1: '8.8.8.8'), asked),
+          isFalse,
+          reason: 'DNS 2 not shown',
+        );
+      });
+
+      test('an unset gateway or DNS is shown as unset', () {
+        final asked = easyntNetworkChange(
+          _input(gateway: '', dns1: '', dns2: ''),
+        );
+        final unset = easyntFakeDevice(ip: '192.168.0.20');
+        expect(easyntNetworkShown(unset, asked), isTrue);
+        expect(easyntNetworkShown(reply(), asked), isFalse);
+      });
+    });
+
+    group('QA-089 a gateway or DNS no host can have', () {
+      String? gatewayError(String gateway) => checkEasyntNetwork(
+        _input(gateway: gateway),
+        _context(),
+      ).errors[EasyntNetworkField.gateway];
+
+      test('the gateway cannot be the projector itself', () {
+        expect(
+          gatewayError('192.168.0.20'),
+          'The gateway cannot be the projector\'s own address',
+        );
+      });
+
+      test('the gateway cannot be the network or broadcast address', () {
+        expect(
+          gatewayError('192.168.0.0'),
+          'This is the network address of the subnet',
+        );
+        expect(
+          gatewayError('192.168.0.255'),
+          'This is the broadcast address of the subnet',
+        );
+      });
+
+      test('a gateway in 0.x, 127.x or 224 and up is refused, 0.0.0.0 and '
+          'empty are unset', () {
+        for (final g in [
+          '0.0.0.5',
+          '127.0.0.1',
+          '224.0.0.1',
+          '239.1.1.1',
+          '255.255.255.255',
+        ]) {
+          expect(
+            gatewayError(g),
+            'A projector cannot use this address',
+            reason: g,
+          );
+        }
+        expect(gatewayError('0.0.0.0'), isNull);
+        expect(gatewayError(''), isNull);
+        expect(gatewayError('192.168.0.1'), isNull);
+        expect(gatewayError('10.0.0.1'), isNull, reason: 'a warning only');
+      });
+
+      test('a DNS in the same ranges is refused', () {
+        for (final field in ['dns1', 'dns2']) {
+          for (final dns in [
+            '0.1.2.3',
+            '127.0.0.1',
+            '224.0.0.1',
+            '255.255.255.255',
+          ]) {
+            final check = checkEasyntNetwork(
+              _input(
+                dns1: field == 'dns1' ? dns : '',
+                dns2: field == 'dns2' ? dns : '',
+              ),
+              _context(),
+            );
+            expect(
+              check.errors[field == 'dns1'
+                  ? EasyntNetworkField.dns1
+                  : EasyntNetworkField.dns2],
+              'A projector cannot use this address',
+              reason: '$field $dns',
+            );
+          }
+        }
+        final ok = checkEasyntNetwork(
+          _input(dns1: '0.0.0.0', dns2: '8.8.8.8'),
+          _context(),
+        );
+        expect(ok.valid, isTrue);
+      });
+    });
+
+    test('QA-090 isValidIpv4 and parseIpv4 agree on every odd form', () {
+      for (final text in [
+        '192.168.0.20',
+        '0.0.0.0',
+        '255.255.255.255',
+        '',
+        '1.2.3',
+        '1.2.3.4.5',
+        '256.1.1.1',
+        '-1.0.0.1',
+        '+1.2.3.4',
+        ' 1.2.3.4',
+        '1.2.3.4\n',
+        '010.0.0.1',
+        '192.168.0.1/24',
+        '1.2.3.4x',
+      ]) {
+        expect(isValidIpv4(text), parseIpv4(text) != null, reason: text);
+      }
+    });
+
+    test('QA-090 a reported address with a sign or a leading zero is not '
+        'usable', () {
+      for (final ip in ['+1.2.3.4', '01.2.3.4', '1.2.3.+4', '1.2.3']) {
+        expect(hasUsableIp(easyntFakeDevice(ip: ip)), isFalse, reason: ip);
+      }
+      expect(hasUsableIp(easyntFakeDevice(ip: '1.2.3.4')), isTrue);
+    });
+
+    test('QA-091 a link-local address after DHCP is not the DHCP answer', () {
+      const dhcp = EasyntNetworkChange.dhcp();
+      expect(
+        easyntNetworkShown(
+          easyntFakeDevice(
+            ip: '169.254.10.20',
+            mask: '255.255.0.0',
+            dhcp: true,
+          ),
+          dhcp,
+        ),
+        isFalse,
+      );
+      expect(
+        easyntNetworkShown(
+          easyntFakeDevice(ip: '169.253.10.20', dhcp: true),
+          dhcp,
+        ),
+        isTrue,
+      );
+    });
+
+    test('QA-091 the result names the link-local address', () {
+      expect(
+        easyntNetworkNotShownMessage(
+          const EasyntNetworkChange.dhcp(),
+          easyntFakeDevice(
+            ip: '169.254.10.20',
+            mask: '255.255.0.0',
+            dhcp: true,
+          ),
+        ),
+        'DHCP is on, but no DHCP server gave the projector an address '
+        '(169.254.10.20)',
+      );
+      expect(isLinkLocalAddress('169.254.0.1'), isTrue);
+      expect(isLinkLocalAddress('169.255.0.1'), isFalse);
+      expect(isLinkLocalAddress(null), isFalse);
+    });
+
+    test('QA-088 a unit seen at the asked address with other settings says '
+        'so', () {
+      final change = easyntNetworkChange(_input(gateway: '192.168.0.254'));
+      expect(
+        easyntNetworkNotShownMessage(
+          change,
+          easyntFakeDevice(ip: '192.168.0.20', gateway: '192.168.0.1'),
+        ),
+        'The projector still reports the old network settings.',
+      );
+    });
+
+    test('UI-R-102 only the messages for an unfinished field are format '
+        'messages', () {
+      for (final m in [
+        kEasyntAddressError,
+        kEasyntMaskError,
+        'Enter an IP address',
+        'Enter a subnet mask',
+      ]) {
+        expect(isEasyntFormatError(m), isTrue, reason: m);
+      }
+      for (final m in [
+        'This is the network address of the subnet',
+        'This is the broadcast address of the subnet',
+        'A projector cannot use this address',
+        kEasyntGatewayIsUnitError,
+      ]) {
+        expect(isEasyntFormatError(m), isFalse, reason: m);
+      }
+    });
+
+    group('which cards follow a unit', () {
+      final unit = easyntFakeDevice(ip: '192.168.0.8');
+      final twin = easyntFakeDevice(mac: 'B8208E0000F9', ip: '192.168.0.8');
+      final other = easyntFakeDevice(mac: 'B8208E0000F8', ip: '192.168.0.9');
+
+      EasyntCardMove move({
+        List<EasyntDevice> found = const [],
+        List<String> cards = const ['192.168.0.8'],
+        String newIp = '192.168.0.20',
+      }) => easyntCardMove(
+        device: unit,
+        newIp: newIp,
+        foundUnits: found,
+        projectIps: cards,
+      );
+
+      test('a card at the old address follows a unit that was alone there', () {
+        expect(move(), EasyntCardMove.move);
+        expect(move(found: [unit, other]), EasyntCardMove.move);
+      });
+
+      test('QA-086 another unit on the old address keeps the card', () {
+        expect(move(found: [unit, twin]), EasyntCardMove.shared);
+        expect(move(found: [twin]), EasyntCardMove.shared);
+      });
+
+      test('QA-087 a card already at the new address keeps the card', () {
+        expect(
+          move(cards: ['192.168.0.8', '192.168.0.20']),
+          EasyntCardMove.taken,
+        );
+      });
+
+      test('no card at the old address, or no move, is none', () {
+        expect(move(cards: ['192.168.0.9']), EasyntCardMove.none);
+        expect(move(newIp: '192.168.0.8'), EasyntCardMove.none);
+        expect(
+          easyntCardMove(
+            device: easyntFakeDevice(ip: null),
+            newIp: '192.168.0.20',
+            foundUnits: const [],
+            projectIps: const ['192.168.0.8'],
+          ),
+          EasyntCardMove.none,
+        );
+      });
+
+      test('the reasons', () {
+        expect(
+          easyntCardNotMovedReason(
+            EasyntCardMove.shared,
+            oldIp: '192.168.0.8',
+            newIp: '192.168.0.20',
+          ),
+          'several projectors used 192.168.0.8',
+        );
+        expect(
+          easyntCardNotMovedReason(
+            EasyntCardMove.taken,
+            oldIp: '192.168.0.8',
+            newIp: '192.168.0.20',
+          ),
+          '192.168.0.20 is already in the project',
+        );
+        expect(
+          easyntCardNotMovedReason(
+            EasyntCardMove.move,
+            oldIp: '192.168.0.8',
+            newIp: '192.168.0.20',
+          ),
+          isNull,
+        );
+      });
+    });
+
+    test('QA-086 / QA-087 / QA-094 the log and result lines', () {
+      expect(
+        easyntIpChangedLogText(
+          model: 'PT-FAKE1',
+          oldIp: '192.168.0.8',
+          newIp: '192.168.0.20',
+          cardsUpdated: 0,
+          cardNotMovedReason: 'several projectors used 192.168.0.8',
+        ),
+        'Projector Network Setup: PT-FAKE1 IP changed from 192.168.0.8 to '
+        '192.168.0.20, project card not updated: several projectors used '
+        '192.168.0.8',
+      );
+      expect(
+        easyntNetworkAppliedMessage(
+          dhcp: false,
+          newIp: '192.168.0.20',
+          moved: true,
+          cardsUpdated: 0,
+          cardNotMovedReason: '192.168.0.20 is already in the project',
+        ),
+        'The projector is now at 192.168.0.20. Project card not updated: '
+        '192.168.0.20 is already in the project',
+      );
+      expect(
+        easyntIpUnconfirmedLogText(model: 'PT-FAKE1', newIp: '192.168.0.20'),
+        'Projector Network Setup: PT-FAKE1 IP change to 192.168.0.20 not '
+        'confirmed, project card not updated',
       );
     });
   });

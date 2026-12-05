@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
@@ -56,6 +55,13 @@ class EasyntNetworkSection extends StatelessWidget {
     EasyntNetworkField.gateway: 'Gateway',
     EasyntNetworkField.dns1: 'DNS 1',
     EasyntNetworkField.dns2: 'DNS 2',
+  };
+
+  /// The fields that may stay empty (unset).
+  static const _optional = {
+    EasyntNetworkField.gateway,
+    EasyntNetworkField.dns1,
+    EasyntNetworkField.dns2,
   };
 
   /// The keys a test reaches the fields by.
@@ -196,9 +202,12 @@ class EasyntNetworkSection extends StatelessWidget {
         enabled: active,
         hasError: error != null && !dhcp,
         mono: true,
-        // An address is digits and dots only: no space can reach the check.
-        inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[0-9.]'))],
-        hintText: field == EasyntNetworkField.dns2 ? '0.0.0.0' : null,
+        // No input filter: a paste such as `192.168.0.1/24` must not lose
+        // the `/` and read as another valid address. What is typed stays as
+        // typed and the check says it is not an address.
+        //
+        // Gateway and both DNS are optional, and empty means unset.
+        hintText: _optional.contains(field) ? '0.0.0.0' : null,
         onChanged: () => onEdited(field),
         onSubmitted: onSubmitted,
       ),

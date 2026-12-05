@@ -121,6 +121,31 @@ const String kEasyntAddressError = 'Enter a valid IPv4 address';
 
 const String kEasyntMaskError = 'Enter a valid subnet mask';
 
+const String _ipMissingError = 'Enter an IP address';
+const String _maskMissingError = 'Enter a subnet mask';
+
+/// Whether [message] only says that a field is not finished (empty or not an
+/// address yet). The dialog shows these once the field was left, not while
+/// it is typed into; every other message names a complete address that
+/// cannot be used and shows as soon as the address is complete.
+bool isEasyntFormatError(String message) =>
+    message == kEasyntAddressError ||
+    message == kEasyntMaskError ||
+    message == _ipMissingError ||
+    message == _maskMissingError;
+
+const String _networkAddressError = 'This is the network address of the subnet';
+const String _broadcastAddressError =
+    'This is the broadcast address of the subnet';
+const String _unusableAddressError = 'A projector cannot use this address';
+
+/// Said under the gateway when it is the projector's own address.
+const String kEasyntGatewayIsUnitError =
+    'The gateway cannot be the projector\'s own address';
+
+/// Said under the IP address when it is the address of this PC.
+const String kEasyntPcAddressWarning = 'This PC uses this address';
+
 /// Said under the IP address when its subnet is not the PC's.
 const String kEasyntOtherSubnetWarning =
     'This projector will be on another subnet than this PC';
@@ -143,57 +168,80 @@ EasyntNetworkCheck checkEasyntNetwork(
   final mask = parseIpv4(input.mask);
 
   if (input.ip.isEmpty) {
-    errors[EasyntNetworkField.ip] = 'Enter an IP address';
+    errors[EasyntNetworkField.ip] = _ipMissingError;
   } else if (ip == null) {
     errors[EasyntNetworkField.ip] = kEasyntAddressError;
   } else if (_isUnusableHost(ip)) {
-    errors[EasyntNetworkField.ip] = 'A projector cannot use this address';
+    errors[EasyntNetworkField.ip] = _unusableAddressError;
   }
 
   if (input.mask.isEmpty) {
-    errors[EasyntNetworkField.mask] = 'Enter a subnet mask';
+    errors[EasyntNetworkField.mask] = _maskMissingError;
   } else if (mask == null || !isHostSubnetMask(mask)) {
     errors[EasyntNetworkField.mask] = kEasyntMaskError;
   }
 
   // An address that is its subnet's own network or broadcast address cannot
   // be given to a host.
-  if (!errors.containsKey(EasyntNetworkField.ip) &&
-      !errors.containsKey(EasyntNetworkField.mask)) {
+  final subnetKnown =
+      !errors.containsKey(EasyntNetworkField.ip) &&
+      !errors.containsKey(EasyntNetworkField.mask);
+  if (subnetKnown) {
     if (ip == networkAddress(ip!, mask!)) {
-      errors[EasyntNetworkField.ip] =
-          'This is the network address of the subnet';
+      errors[EasyntNetworkField.ip] = _networkAddressError;
     } else if (ip == broadcastAddress(ip, mask)) {
-      errors[EasyntNetworkField.ip] =
-          'This is the broadcast address of the subnet';
+      errors[EasyntNetworkField.ip] = _broadcastAddressError;
     }
   }
 
   final gateway = parseIpv4(input.gateway);
-  if (input.gateway.isNotEmpty && gateway == null) {
-    errors[EasyntNetworkField.gateway] = kEasyntAddressError;
+  if (input.gateway.isNotEmpty) {
+    if (gateway == null) {
+      errors[EasyntNetworkField.gateway] = kEasyntAddressError;
+    } else if (gateway != 0 && _isUnusableHost(gateway)) {
+      // 0.0.0.0 is the unset gateway, not an address.
+      errors[EasyntNetworkField.gateway] = _unusableAddressError;
+    } else if (subnetKnown &&
+        !errors.containsKey(EasyntNetworkField.ip) &&
+        gateway != 0) {
+      // The gateway is another host of the subnet: neither the projector
+      // itself nor the subnet's network or broadcast address.
+      if (gateway == ip) {
+        errors[EasyntNetworkField.gateway] = kEasyntGatewayIsUnitError;
+      } else if (gateway == networkAddress(ip!, mask!)) {
+        errors[EasyntNetworkField.gateway] = _networkAddressError;
+      } else if (gateway == broadcastAddress(ip, mask)) {
+        errors[EasyntNetworkField.gateway] = _broadcastAddressError;
+      }
+    }
   }
   for (final (field, text) in [
     (EasyntNetworkField.dns1, input.dns1),
     (EasyntNetworkField.dns2, input.dns2),
   ]) {
-    if (text.isNotEmpty && parseIpv4(text) == null) {
+    if (text.isEmpty) continue;
+    final dns = parseIpv4(text);
+    if (dns == null) {
       errors[field] = kEasyntAddressError;
+    } else if (dns != 0 && _isUnusableHost(dns)) {
+      errors[field] = _unusableAddressError;
     }
   }
 
   // Warnings need a usable IP and mask to compare with.
-  if (!errors.containsKey(EasyntNetworkField.ip) &&
-      !errors.containsKey(EasyntNetworkField.mask)) {
+  if (subnetKnown && !errors.containsKey(EasyntNetworkField.ip)) {
     final ipWarnings = [
+      if (input.ip == context.interfaceAddress) kEasyntPcAddressWarning,
       ?easyntAddressInUse(input.ip, context),
       if (_isOtherSubnet(input.ip, input.mask, context))
         kEasyntOtherSubnetWarning,
     ];
     if (ipWarnings.isNotEmpty) warnings[EasyntNetworkField.ip] = ipWarnings;
 
-    // 0.0.0.0 is the unset gateway, not an address to reach.
-    if (gateway != null && gateway != 0 && (gateway & mask!) != (ip! & mask)) {
+    if (gateway != null &&
+        gateway != 0 &&
+        !errors.containsKey(EasyntNetworkField.gateway) &&
+        (gateway & mask!) != (ip! & mask)) {
       warnings[EasyntNetworkField.gateway] = [kEasyntGatewayOutsideWarning];
     }
   }
@@ -277,37 +325,110 @@ EasyntNetworkChange easyntNetworkChange(EasyntNetworkInput input) {
 /// not sent, so it is neither written nor waited for.
 bool easyntNetworkDiffers(EasyntNetworkChange change, EasyntDevice device) {
   if (change.dhcp) return !device.dhcp;
-  String unset(String? a) => a == null || a == '0.0.0.0' ? '' : a;
-  return device.dhcp ||
-      unset(device.ipAddress) != unset(change.ip) ||
-      unset(device.subnetMask) != unset(change.mask) ||
-      unset(device.gateway) != unset(change.gateway) ||
-      unset(device.dns1) != unset(change.dns1) ||
-      unset(device.dns2) != unset(change.dns2);
+  return device.dhcp || !_sameStaticSet(device, change);
 }
 
-/// Whether [fresh], a reply after the SET, shows [change]: static, the new IP
-/// and mask with DHCP off; DHCP, DHCP on with an address the PC could use.
+/// An unset address (NUL in a reply, `0.0.0.0`) as the empty string, so
+/// every way of saying "not set" compares equal.
+String _unset(String? address) =>
+    address == null || address == '0.0.0.0' ? '' : address;
+
+bool _sameStaticSet(EasyntDevice device, EasyntNetworkChange change) =>
+    _unset(device.ipAddress) == _unset(change.ip) &&
+    _unset(device.subnetMask) == _unset(change.mask) &&
+    _unset(device.gateway) == _unset(change.gateway) &&
+    _unset(device.dns1) == _unset(change.dns1) &&
+    _unset(device.dns2) == _unset(change.dns2);
+
+/// A self-assigned `169.254.x.x` address: what a unit falls back to when no
+/// DHCP server answered, so it is not an address DHCP gave.
+bool isLinkLocalAddress(String? address) {
+  final value = address == null ? null : parseIpv4(address);
+  return value != null && (value >> 16) == 0xA9FE;
+}
+
+/// Whether [fresh], a reply after the SET, shows [change]: static, DHCP off
+/// and every address that was sent (IP, mask, gateway, both DNS; an unset one
+/// reads as unset); DHCP, DHCP on with an address the PC could use that a
+/// DHCP server gave (not a link-local fallback).
 bool easyntNetworkShown(EasyntDevice fresh, EasyntNetworkChange change) =>
     change.dhcp
-    ? fresh.dhcp && hasUsableIp(fresh)
-    : !fresh.dhcp &&
-          fresh.ipAddress == change.ip &&
-          fresh.subnetMask == change.mask;
+    ? fresh.dhcp && hasUsableIp(fresh) && !isLinkLocalAddress(fresh.ipAddress)
+    : !fresh.dhcp && _sameStaticSet(fresh, change);
 
-/// Said when a unit that answered OK is not seen as the change asked, after
-/// the last round. [last] is the latest reply the unit gave, null when it
-/// gave none. Never claims the change: it says what was or was not seen.
+/// Said when a unit that answered OK is not seen as the change asked, once
+/// the time for it ran out. [last] is the latest reply the unit gave, null
+/// when it gave none. Never claims the change: it says what was or was not
+/// seen.
 String easyntNetworkNotShownMessage(
   EasyntNetworkChange change,
   EasyntDevice? last,
 ) {
-  if (!change.dhcp) return 'Not found at ${change.ip} after the change.';
+  if (!change.dhcp) {
+    // Seen at the address that was asked for, with other settings.
+    return last != null && last.ipAddress == change.ip
+        ? 'The projector still reports the old network settings.'
+        : 'Not found at ${change.ip} after the change.';
+  }
   if (last == null) return kEasyntNotSeenMessage;
-  return last.dhcp
-      ? 'DHCP is on, but the projector has no address yet.'
-      : 'The projector still reports a static address.';
+  if (!last.dhcp) return 'The projector still reports a static address.';
+  return isLinkLocalAddress(last.ipAddress)
+      ? 'DHCP is on, but no DHCP server gave the projector an address '
+            '(${last.ipAddress})'
+      : 'DHCP is on, but the projector has no address yet.';
 }
+
+/// What happens to the project cards at a unit's old address once it was
+/// seen at its new one.
+enum EasyntCardMove {
+  /// A card is at the old address and may follow the unit.
+  move,
+
+  /// No card is at the old address, or the address did not change.
+  none,
+
+  /// Another found unit had the old address too: which of them the card
+  /// meant is not known, so it stays.
+  shared,
+
+  /// Another card already has the new address: two cards would poll one
+  /// projector, so the card stays.
+  taken,
+}
+
+/// Decides [EasyntCardMove] for [device], now at [newIp]. [foundUnits] is
+/// what the scan found before the change (units are told apart by MAC) and
+/// [projectIps] the address of every project card.
+EasyntCardMove easyntCardMove({
+  required EasyntDevice device,
+  required String newIp,
+  required List<EasyntDevice> foundUnits,
+  required List<String> projectIps,
+}) {
+  final oldIp = device.ipAddress;
+  if (oldIp == null || oldIp == newIp || !projectIps.contains(oldIp)) {
+    return EasyntCardMove.none;
+  }
+  final mac = device.mac.toUpperCase();
+  final shared = foundUnits.any(
+    (u) => u.ipAddress == oldIp && u.mac.toUpperCase() != mac,
+  );
+  if (shared) return EasyntCardMove.shared;
+  if (projectIps.contains(newIp)) return EasyntCardMove.taken;
+  return EasyntCardMove.move;
+}
+
+/// Why the card did not follow the unit, for [EasyntCardMove.shared] or
+/// [EasyntCardMove.taken]; null for the others.
+String? easyntCardNotMovedReason(
+  EasyntCardMove move, {
+  required String oldIp,
+  required String newIp,
+}) => switch (move) {
+  EasyntCardMove.shared => 'several projectors used $oldIp',
+  EasyntCardMove.taken => '$newIp is already in the project',
+  EasyntCardMove.move || EasyntCardMove.none => null,
+};
 
 /// What the log says was asked for the network: the IP move, or DHCP, or
 /// only the other settings. [currentIp] is the unit's address before.
@@ -322,40 +443,57 @@ String easyntNetworkChangeText(EasyntNetworkChange change, String? currentIp) {
 /// The event log line of a confirmed network write. [oldIp] and [newIp] are
 /// the unit's address before and in the reply; [cardsUpdated] how many
 /// project cards followed it. Names the model only: never a login, serial or
-/// MAC.
+/// MAC. [cardNotMovedReason] (see [easyntCardNotMovedReason]) says why a card
+/// that was at the old address stayed there.
 String easyntIpChangedLogText({
   required String model,
   required String oldIp,
   required String newIp,
   required int cardsUpdated,
+  String? cardNotMovedReason,
 }) {
-  final card = switch (cardsUpdated) {
-    0 => '',
-    1 => ', project card updated',
-    final n => ', $n project cards updated',
-  };
+  final card = cardNotMovedReason != null
+      ? ', project card not updated: $cardNotMovedReason'
+      : switch (cardsUpdated) {
+          0 => '',
+          1 => ', project card updated',
+          final n => ', $n project cards updated',
+        };
   return 'Projector Network Setup: $model IP changed from $oldIp to '
       '$newIp$card';
 }
 
+/// The event log line of an IP change that the unit answered with OK but that
+/// was not seen at the new address (the check ran out of time, or the dialog
+/// was closed during it). Names the model only.
+String easyntIpUnconfirmedLogText({
+  required String model,
+  required String newIp,
+}) =>
+    'Projector Network Setup: $model IP change to $newIp not confirmed, '
+    'project card not updated';
+
 /// The line of the result that stays in the dialog once the unit was seen as
 /// asked. [newIp] is where it is now; [moved] whether that differs from
-/// before.
+/// before; [cardNotMovedReason] why a card at the old address stayed there.
 String easyntNetworkAppliedMessage({
   required bool dhcp,
   required String newIp,
   required bool moved,
   required int cardsUpdated,
+  String? cardNotMovedReason,
 }) {
   final where = dhcp
       ? 'DHCP is on, the projector is at $newIp'
       : moved
       ? 'The projector is now at $newIp'
       : 'Network settings applied';
-  final card = switch (cardsUpdated) {
-    0 => '',
-    1 => '. Project card updated',
-    final n => '. $n project cards updated',
-  };
+  final card = cardNotMovedReason != null
+      ? '. Project card not updated: $cardNotMovedReason'
+      : switch (cardsUpdated) {
+          0 => '',
+          1 => '. Project card updated',
+          final n => '. $n project cards updated',
+        };
   return '$where$card';
 }
