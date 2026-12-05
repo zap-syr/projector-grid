@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -542,6 +543,139 @@ void main() {
       for (final e in ip.evaluate()) {
         expect((e.widget as CustomTooltip).enabled, isFalse);
       }
+    });
+  });
+
+  group('E9 fix round 1: Review', () {
+    List<EasyntDevice> renamed(int n) => [
+      for (var i = 1; i <= n; i++)
+        _unit(
+          i,
+          ip: '192.168.100.${200 + i}',
+          model: 'PT-RQ25KE',
+          name: 'StageLeftUpper$i',
+        ),
+    ];
+
+    testWidgets('QA-115 a selected unit that keeps an address other found '
+        'units share shows the amber in-use marker', (tester) async {
+      // Six reset units on .8, three ticked: the first keeps .8 and the
+      // other three found units still have it.
+      final all = [for (var i = 1; i <= 6; i++) _unit(i)];
+      await _open(tester, all.take(3).toList(), found: all);
+      await _goReview(tester, start: '192.168.0.8');
+      final warning = AppStatusColors.of(tester.element(_dialog)).warning;
+      final marker = _key('bulk-review-marker-${_mac(1)}');
+      expect(marker, findsOneWidget);
+      expect(tester.widget<Icon>(marker).icon, Icons.warning_amber_rounded);
+      expect(tester.widget<Icon>(marker).color, warning);
+      final tooltip = tester.widget<CustomTooltip>(
+        find.ancestor(of: marker, matching: find.byType(CustomTooltip)),
+      );
+      expect(tooltip.message, 'Also used by PT-FAKE1 (192.168.0.8) and 2 more');
+      // No arrow: the unit keeps its address; it is not a block.
+      expect(_inRow(1, find.byIcon(Icons.arrow_forward)), findsNothing);
+      expect(_canSubmit(tester), isTrue);
+      // The rows that move to free addresses have no marker.
+      expect(_key('bulk-review-marker-${_mac(2)}'), findsNothing);
+      expect(_key('bulk-review-marker-${_mac(3)}'), findsNothing);
+    });
+
+    testWidgets('QA-115 a kept address that no other found unit has shows no '
+        'marker', (tester) async {
+      await _open(tester, [_unit(1, ip: '192.168.0.101'), _unit(2)]);
+      await _goReview(tester, start: '192.168.0.101');
+      expect(_key('bulk-review-marker-${_mac(1)}'), findsNothing);
+    });
+
+    testWidgets('UI-R-116 the conflict tooltip is 340 wide like the table\'s '
+        'others', (tester) async {
+      final devices = _board();
+      await _open(tester, devices, found: [...devices, foreign]);
+      await _goReview(tester);
+      final marker = _key('bulk-review-marker-${_mac(5)}');
+      final tooltip = tester.widget<CustomTooltip>(
+        find.ancestor(of: marker, matching: find.byType(CustomTooltip)),
+      );
+      expect(tooltip.maxWidth, 340);
+    });
+
+    testWidgets('UI-R-112 at 800 x 600 a rename and new addresses drop the '
+        'MAC column: names and the old address are whole', (tester) async {
+      await _open(tester, renamed(8), window: const Size(800, 600));
+      await _goReview(tester, start: '192.168.100.101', pattern: 'PJ{n}');
+      expect(find.text('MAC'), findsNothing);
+      expect(_cell('mac', 1), findsNothing);
+      final name = find.descendant(
+        of: _cell('name', 1),
+        matching: find.text('StageLeftUpper1'),
+      );
+      final current = find.descendant(
+        of: _cell('ip', 1),
+        matching: find.text('192.168.100.201'),
+      );
+      expect(
+        tester.renderObject<RenderParagraph>(name).didExceedMaxLines,
+        isFalse,
+      );
+      expect(
+        tester.renderObject<RenderParagraph>(current).didExceedMaxLines,
+        isFalse,
+      );
+      debugPrint(
+        'UI-R-112 review at 800 x 600 (rename + new IPs, no MAC): current '
+        'name ${tester.getSize(name).width} px, current address '
+        '${tester.getSize(current).width} px, Name column '
+        '${tester.getSize(_cell('name', 1)).width} px, IP column '
+        '${tester.getSize(_cell('ip', 1)).width} px',
+      );
+      expect(tester.getSize(name).width, greaterThanOrEqualTo(100));
+      expect(tester.getSize(current).width, greaterThanOrEqualTo(120));
+      // Nothing of the name or the address is cut, so neither has a tooltip.
+      for (final column in ['name', 'ip']) {
+        for (final tip
+            in find
+                .descendant(
+                  of: _cell(column, 1),
+                  matching: find.byType(CustomTooltip),
+                )
+                .evaluate()) {
+          expect((tip.widget as CustomTooltip).enabled, isFalse);
+        }
+      }
+    });
+
+    testWidgets('UI-R-112 the MAC is in the model\'s tooltip when the column '
+        'is gone', (tester) async {
+      await _open(tester, renamed(3), window: const Size(800, 600));
+      await _goReview(tester, start: '192.168.100.101', pattern: 'PJ{n}');
+      final tip = tester.widget<CustomTooltip>(
+        find.descendant(
+          of: _cell('model', 1),
+          matching: find.byType(CustomTooltip),
+        ),
+      );
+      expect(tip.enabled, isTrue);
+      expect(tip.detail, 'B8:20:8E:00:00:01');
+    });
+
+    testWidgets('UI-R-112 the MAC column stays at 1280 x 720, without a '
+        'rename, and without new addresses', (tester) async {
+      await _open(tester, renamed(3));
+      await _goReview(tester, start: '192.168.100.101', pattern: 'PJ{n}');
+      expect(find.text('MAC'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await _open(tester, renamed(3), window: const Size(800, 600));
+      await _goReview(tester, start: '192.168.100.101');
+      expect(find.text('MAC'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await _open(tester, renamed(3), window: const Size(800, 600));
+      await _type(tester, 'configure-login', _login);
+      await _type(tester, 'configure-password', _password);
+      await _type(tester, 'bulk-pattern', 'PJ{n}');
+      await tester.tap(_key('bulk-review'));
+      await tester.pumpAndSettle();
+      expect(find.text('MAC'), findsOneWidget);
     });
   });
 }

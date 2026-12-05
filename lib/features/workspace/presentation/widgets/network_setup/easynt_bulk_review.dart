@@ -30,6 +30,7 @@ class _Columns {
     required this.pad,
     required this.markerPad,
     required this.minName,
+    this.showMac = true,
   });
 
   static const regular = _Columns(
@@ -64,11 +65,31 @@ class _Columns {
   /// The least the Name column keeps when the IP column grows.
   final double minName;
 
+  /// The MAC column is there. It is left out at the small size when a rename
+  /// and new addresses both show: the room is what the current names and
+  /// addresses need (the MAC is in the model cell's tooltip).
+  final bool showMac;
+
+  /// The width the MAC column takes: none when it is left out.
+  double get _macWidth => showMac ? mac : 0;
+
+  /// These columns without the MAC column.
+  _Columns withoutMac() => _Columns(
+    marker: marker,
+    model: model,
+    ip: ip,
+    mac: mac,
+    pad: pad,
+    markerPad: markerPad,
+    minName: minName,
+    showMac: false,
+  );
+
   /// These columns with the IP column as wide as [needed] (the cell and its
   /// padding), never narrower than it is, and never so wide that Name, in a
   /// table [tableWidth] wide, would get less than [minName].
   _Columns withIp(double needed, double tableWidth) {
-    final most = tableWidth - marker - model - mac - minName;
+    final most = tableWidth - marker - model - _macWidth - minName;
     final wanted = math.min(needed, most);
     if (wanted <= ip) return this;
     return _Columns(
@@ -79,6 +100,7 @@ class _Columns {
       pad: pad,
       markerPad: markerPad,
       minName: minName,
+      showMac: showMac,
     );
   }
 }
@@ -124,7 +146,6 @@ class _EasyntBulkReviewState extends State<EasyntBulkReview> {
     // not clickable, so the bar keeps its shape.
     final filtering = _onlyProblems && problems.isNotEmpty;
     final units = filtering ? problems : check.units;
-    final baseColumns = widget.compact ? _Columns.compact : _Columns.regular;
     final t = AppText.of(context);
     // One width for the new-name part of every row, from the whole list (not
     // the filtered one), so the arrows and the new names stay in straight
@@ -153,6 +174,15 @@ class _EasyntBulkReviewState extends State<EasyntBulkReview> {
     final ipPair = moving.isEmpty
         ? 0.0
         : currentIpWidth + 2 * _IpCell.gap + _IpCell.arrow + newIpWidth;
+    // At the small size a rename and new addresses at once would leave the
+    // current names and addresses a few pixels each: the MAC column (the
+    // value acted on is the name and the address, the MAC only tells rows
+    // apart) gives way, and the MAC moves to the model cell's tooltip.
+    final renames = check.units.any((u) => u.newName != null);
+    final regularColumns = widget.compact ? _Columns.compact : _Columns.regular;
+    final baseColumns = widget.compact && renames && moving.isNotEmpty
+        ? regularColumns.withoutMac()
+        : regularColumns;
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
       child: Column(
@@ -337,7 +367,7 @@ Widget _cells({
       cell('model', model, width: columns.model),
       cell('ip', ip, width: columns.ip),
       cell('name', name),
-      cell('mac', mac, width: columns.mac),
+      if (columns.showMac) cell('mac', mac, width: columns.mac),
     ],
   );
 }
@@ -423,6 +453,9 @@ class _Row extends StatelessWidget {
                     ? problems.skip(1).map((p) => p.text).join('. ')
                     : null,
                 placement: TooltipPlacement.bottom,
+                // As every other tooltip of the table: a reason such as
+                // `Also used by PT-RQ25KE (192.168.100.201)` reads on one line.
+                maxWidth: 340,
                 child: Icon(
                   tone == EasyntIssueTone.error
                       ? Icons.error_outline
@@ -435,6 +468,8 @@ class _Row extends StatelessWidget {
         model: _CutText(
           device.model,
           style: t.body.copyWith(color: t.secondary),
+          // The MAC column is left out: its value is here, on hover.
+          detail: columns.showMac ? null : formatMac(device.mac),
         ),
         ip: _IpCell(
           unit: unit,
@@ -480,7 +515,16 @@ class _IpCell extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final current = unit.device.ipAddress ?? '';
     final next = unit.newIp;
-    if (next == null || unit.keepsIp) return _CutText(current, style: t.mono);
+    if (next == null || unit.keepsIp) {
+      // A kept address that other found units still have is amber, as the
+      // marker of its row.
+      return _CutText(
+        current,
+        style: unit.addressIssues.isEmpty
+            ? t.mono
+            : t.mono.copyWith(color: AppStatusColors.of(context).warning),
+      );
+    }
 
     final problems = unit.addressIssues;
     final color = problems.isEmpty
@@ -539,15 +583,20 @@ class _IpCell extends StatelessWidget {
 /// One line that ends in an ellipsis and says the whole text in a tooltip
 /// only when it was cut.
 class _CutText extends StatelessWidget {
-  const _CutText(this.text, {required this.style});
+  const _CutText(this.text, {required this.style, this.detail});
 
   final String text;
   final TextStyle style;
+
+  /// A second line for the tooltip, which is then on even when the text is
+  /// whole.
+  final String? detail;
 
   @override
   Widget build(BuildContext context) {
     return _CutTip(
       message: text,
+      detail: detail,
       measured: [(text, style)],
       child: Text(
         text,
@@ -694,11 +743,13 @@ double _textWidth(BuildContext context, String text, TextStyle style) {
 class _CutTip extends StatelessWidget {
   const _CutTip({
     required this.message,
+    this.detail,
     required this.measured,
     required this.child,
   });
 
   final String message;
+  final String? detail;
   final List<(String, TextStyle)> measured;
   final Widget child;
 
@@ -712,8 +763,9 @@ class _CutTip extends StatelessWidget {
         }
         return CustomTooltip(
           message: message,
+          detail: detail,
           maxWidth: 340,
-          enabled: width > box.maxWidth,
+          enabled: detail != null || width > box.maxWidth,
           child: child,
         );
       },
