@@ -3376,6 +3376,30 @@ void main() {
         });
       }
 
+      for (final closer in ['Cancel', 'the cross']) {
+        testWidgets('UI-R-108 the focused field shows no message in the '
+            'frame after a click on $closer', (tester) async {
+          await open(tester, FakeEasyntService(devices: [unit()]));
+          await switchOn(tester);
+          await clickField(tester, 'ip');
+          await typeNet(tester, 'ip', '192.168.');
+          await tester.pump(const Duration(milliseconds: 600));
+          expect(note(tester, 'ip'), isNull);
+
+          final target = closer == 'Cancel'
+              ? _key('configure-cancel')
+              : find.descendant(
+                  of: find.byType(DialogTitleBar),
+                  matching: find.byType(IconButton),
+                );
+          await tester.tap(target, kind: PointerDeviceKind.mouse);
+          await tester.pump();
+          if (_dialog.evaluate().isNotEmpty) {
+            expect(note(tester, 'ip'), isNull);
+          }
+        });
+      }
+
       testWidgets('UI-R-107 a click on the disabled Configure shows every '
           'message and sends nothing', (tester) async {
         final fake = FakeEasyntService(devices: [unit()]);

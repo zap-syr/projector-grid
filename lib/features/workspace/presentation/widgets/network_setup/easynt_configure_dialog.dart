@@ -246,7 +246,9 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
         'currentPassword',
         for (final f in EasyntNetworkField.values) f.name,
       ],
-      isActive: () => _phase == _Phase.idle,
+      // The pop hands the focus back to the window behind: that is not the
+      // user leaving a field, and a message would flash while the dialog goes.
+      isActive: () => _phase == _Phase.idle && !_closed,
       onChanged: () => setState(() {}),
     );
     _keyGuard.attach();
