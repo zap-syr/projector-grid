@@ -12,12 +12,16 @@ class ScrollFade extends StatefulWidget {
   final double extent;
 
   @override
-  State<ScrollFade> createState() => _ScrollFadeState();
+  State<ScrollFade> createState() => ScrollFadeState();
 }
 
-class _ScrollFadeState extends State<ScrollFade> {
+class ScrollFadeState extends State<ScrollFade> {
   bool _top = false;
   bool _bottom = false;
+
+  /// Which edges are faded now, for tests.
+  @visibleForTesting
+  ({bool top, bool bottom}) get faded => (top: _top, bottom: _bottom);
 
   bool _onMetrics(ScrollMetrics m) {
     if (m.axis != Axis.vertical) return false;
