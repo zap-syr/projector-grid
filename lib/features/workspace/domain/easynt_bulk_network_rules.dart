@@ -496,6 +496,7 @@ String? easyntBulkCardDetail(
   return [...lines.take(limit), 'and $more more, see the event log'].join('\n');
 }
 
-/// What the card line says while the run is going.
+/// What the card line says while the run is going: the cards move together
+/// when the run ends, for the projectors confirmed by then.
 const String kEasyntBulkCardsFollowing =
-    'Project cards follow each projector once it is confirmed';
+    'Project cards follow the confirmed projectors when the run ends';

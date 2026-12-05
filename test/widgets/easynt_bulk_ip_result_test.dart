@@ -766,7 +766,7 @@ void main() {
       final running = (tester.getRect(_cardLine), tester.getRect(note));
       expect(
         _cardText(tester),
-        'Project cards follow each projector once it is confirmed',
+        'Project cards follow the confirmed projectors when the run ends',
       );
       await _finish(tester);
       expect((tester.getRect(_cardLine), tester.getRect(note)), running);
