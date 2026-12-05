@@ -41,8 +41,23 @@ class SelectionListScope extends StatefulWidget {
   final VoidCallback onSelectAll;
   final Widget child;
 
+  /// The list's own focus node, for a control inside it that lets go of the
+  /// focus (the header menu after a mouse pick): the focus goes back to the
+  /// list, where Ctrl+A works and Escape reaches the dialog, with no ring.
+  static FocusNode? focusNodeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_ListFocusNode>()?.node;
+
   @override
   State<SelectionListScope> createState() => _SelectionListScopeState();
+}
+
+class _ListFocusNode extends InheritedWidget {
+  const _ListFocusNode({required this.node, required super.child});
+
+  final FocusNode node;
+
+  @override
+  bool updateShouldNotify(_ListFocusNode old) => old.node != node;
 }
 
 class _SelectionListScopeState extends State<SelectionListScope> {
@@ -81,7 +96,14 @@ class _SelectionListScopeState extends State<SelectionListScope> {
       onPointerDown: (_) {
         if (!_focus.hasFocus) _focus.requestFocus();
       },
-      child: Focus(focusNode: _focus, onKeyEvent: _onKey, child: widget.child),
+      child: _ListFocusNode(
+        node: _focus,
+        child: Focus(
+          focusNode: _focus,
+          onKeyEvent: _onKey,
+          child: widget.child,
+        ),
+      ),
     );
   }
 }

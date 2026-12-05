@@ -17,19 +17,20 @@ typedef RowTapCallback = void Function(bool range, {bool byKey});
 /// and Discover's results.
 ///
 /// No ink and no highlight of its own (the row's hover covers the row), only
-/// a keyboard focus ring: the Material disc, or none when [focusDisc] is
-/// false and the owner draws the ring itself. A click calls [onTap] with
-/// whether Shift is down, so a row can extend a range; Space and Enter do the
-/// same with `byKey`, and Shift+Space too, which a plain checkbox would not
-/// take as its own key. A held key acts once. A null [onTap] is a disabled
-/// box.
-class SelectionCheckbox extends StatelessWidget {
+/// a keyboard focus ring: 2 px primary, radius 8, around the 24 px box and
+/// only while the keyboard is in use, the one look of the whole column. The
+/// header draws the ring itself around its own part, so it passes
+/// [focusRing] false. A click calls [onTap] with whether Shift is down, so a
+/// row can extend a range; Space and Enter do the same with `byKey`, and
+/// Shift+Space too, which a plain checkbox would not take as its own key. A
+/// held key acts once. A null [onTap] is a disabled box.
+class SelectionCheckbox extends StatefulWidget {
   const SelectionCheckbox({
     super.key,
     required this.value,
     required this.onTap,
     this.tristate = false,
-    this.focusDisc = true,
+    this.focusRing = true,
     this.onFocusChange,
   });
 
@@ -37,19 +38,26 @@ class SelectionCheckbox extends StatelessWidget {
   final bool? value;
   final bool tristate;
   final RowTapCallback? onTap;
-  final bool focusDisc;
+  final bool focusRing;
 
   /// The focus entered or left the box.
   final ValueChanged<bool>? onFocusChange;
 
+  @override
+  State<SelectionCheckbox> createState() => _SelectionCheckboxState();
+}
+
+class _SelectionCheckboxState extends State<SelectionCheckbox> {
   static final _activation = {
     LogicalKeyboardKey.space,
     LogicalKeyboardKey.enter,
     LogicalKeyboardKey.numpadEnter,
   };
 
+  var _focused = false;
+
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    final onTap = this.onTap;
+    final onTap = widget.onTap;
     if (onTap != null &&
         event is KeyDownEvent &&
         _activation.contains(event.logicalKey)) {
@@ -61,24 +69,38 @@ class SelectionCheckbox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final onTap = this.onTap;
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onKeyEvent: _onKey,
-      onFocusChange: onFocusChange,
-      child: Checkbox(
-        value: value,
-        tristate: tristate,
-        onChanged: onTap == null
-            ? null
-            : (_) => onTap(HardwareKeyboard.instance.isShiftPressed),
-        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        visualDensity: const VisualDensity(horizontal: -4, vertical: -4),
-        overlayColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.focused) && focusDisc
+    final onTap = widget.onTap;
+    final cs = Theme.of(context).colorScheme;
+    final keyboard =
+        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+    // Always a DecoratedBox, empty without a ring: a wrapper that comes and
+    // goes would rebuild the checkbox and throw its focus away.
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: widget.focusRing && _focused && keyboard
+          ? BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: cs.primary, width: 2),
+            )
+          : const BoxDecoration(),
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _onKey,
+        onFocusChange: (f) {
+          if (widget.focusRing) setState(() => _focused = f);
+          widget.onFocusChange?.call(f);
+        },
+        child: Checkbox(
+          value: widget.value,
+          tristate: widget.tristate,
+          onChanged: onTap == null
               ? null
-              : Colors.transparent,
+              : (_) => onTap(HardwareKeyboard.instance.isShiftPressed),
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: const VisualDensity(horizontal: -4, vertical: -4),
+          // No Material disc: the ring above is the focus look.
+          overlayColor: const WidgetStatePropertyAll(Colors.transparent),
         ),
       ),
     );

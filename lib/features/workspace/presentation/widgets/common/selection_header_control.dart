@@ -8,6 +8,7 @@ import '../network_setup/activation_key_guard.dart';
 import '../network_setup/press_lock.dart';
 import 'menu_check_gutter.dart';
 import 'selection_checkbox.dart';
+import 'selection_list_scope.dart';
 
 /// Where the rows of a list start in the traversal order of its group, after
 /// the header's checkbox and arrow.
@@ -181,6 +182,20 @@ class _SelectionHeaderControlState<T> extends State<SelectionHeaderControl<T>> {
     _guard.recordEscape();
     final keyboard = _openedByKey || _guard.escapeHeld;
     if (mounted) setState(() => _open = false);
+    if (inside && !keyboard) {
+      // A mouse pick: the focus was on a menu line that is going away, so it
+      // goes to the list, not to the arrow (no ring), and Ctrl+A and Escape
+      // keep working.
+      final list = mounted ? SelectionListScope.focusNodeOf(context) : null;
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) {
+          if (mounted && list != null && list.canRequestFocus) {
+            list.requestFocus();
+          }
+        })
+        ..ensureVisualUpdate();
+      return;
+    }
     if (!inside || !keyboard) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _enabled) _arrow.requestFocus();
@@ -299,7 +314,7 @@ class _SelectionHeaderControlState<T> extends State<SelectionHeaderControl<T>> {
         tristate: true,
         // The ring is the part's, drawn here: the Material disc would run
         // over the header's top line.
-        focusDisc: false,
+        focusRing: false,
         onFocusChange: (f) => setState(() => _checkFocused = f),
         value: switch (level) {
           SelectionLevel.all => true,
