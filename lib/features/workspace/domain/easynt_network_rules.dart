@@ -542,6 +542,13 @@ String easyntIpChangedLogText({
       '$newIp$card$other';
 }
 
+/// The event log line of a static network change that kept the unit's address
+/// (gateway, DNS or mask only) and that the next reply showed as sent: the
+/// counterpart of [easyntNetworkUnconfirmedLogText], so the log can tell a
+/// confirmed change from one that was never checked. Names the model only.
+String easyntNetworkSettingsConfirmedLogText({required String model}) =>
+    'Projector Network Setup: $model network settings confirmed';
+
 /// The event log line of an IP change that the unit answered with OK but that
 /// was not seen at the new address (the check ran out of time, or the dialog
 /// was closed during it). Names the model only.

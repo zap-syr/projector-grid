@@ -867,6 +867,22 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
               projectorName: _device.model,
             ),
           );
+    } else if (!net.dhcp) {
+      // Gateway, DNS or mask only: no address moved, so the IP line above is
+      // not written, and the log would show only the SET going out.
+      ref
+          .read(eventLogProvider.notifier)
+          .log(
+            LogEvent(
+              severity: LogSeverity.success,
+              type: LogEventType.command,
+              message: easyntNetworkSettingsConfirmedLogText(
+                model: _device.model,
+              ),
+              projectorIp: newIp,
+              projectorName: _device.model,
+            ),
+          );
     }
     setState(() {
       _phase = _Phase.done;

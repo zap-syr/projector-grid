@@ -1188,5 +1188,12 @@ void main() {
         'confirmed',
       );
     });
+
+    test('QA-099 a confirmed settings-only change names the model only', () {
+      expect(
+        easyntNetworkSettingsConfirmedLogText(model: 'PT-FAKE1'),
+        'Projector Network Setup: PT-FAKE1 network settings confirmed',
+      );
+    });
   });
 }
