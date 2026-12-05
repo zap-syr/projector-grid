@@ -599,6 +599,24 @@ void main() {
       expect(find.byType(ProjectorNetworkSetupDialog), findsOneWidget);
     });
 
+    testWidgets('a held Escape that closed the menu does not close the '
+        'dialog', (tester) async {
+      await _open(tester);
+      await _tabTo(tester, _arrow);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 4; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_menuItem('Select all'), findsNothing);
+      expect(find.byType(ProjectorNetworkSetupDialog), findsOneWidget);
+    });
+
     testWidgets('a held Enter opens the menu once and never presses the line '
         'it lands on', (tester) async {
       await _open(tester);
