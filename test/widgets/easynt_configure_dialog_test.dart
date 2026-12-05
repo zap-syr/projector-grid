@@ -69,6 +69,12 @@ class _ScriptedService extends FakeEasyntService {
     EasyntAccount? currentAccount,
     EasyntAccount? newAccount,
     String? newName,
+    String? newIp,
+    String? newSubnet,
+    String? newGateway,
+    String? newDns1,
+    String? newDns2,
+    bool? dhcp,
     Duration findWait = kEasyntFindWait,
     Duration ackWait = kEasyntAckWait,
   }) async {
@@ -78,6 +84,12 @@ class _ScriptedService extends FakeEasyntService {
       currentAccount: currentAccount,
       newAccount: newAccount,
       newName: newName,
+      newIp: newIp,
+      newSubnet: newSubnet,
+      newGateway: newGateway,
+      newDns1: newDns1,
+      newDns2: newDns2,
+      dhcp: dhcp,
     );
     await gate?.future;
     final thrown = error;
