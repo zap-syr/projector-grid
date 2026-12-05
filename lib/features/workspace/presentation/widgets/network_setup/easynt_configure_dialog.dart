@@ -893,9 +893,10 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
               projectorName: _device.model,
             ),
           );
-    } else if (!net.dhcp) {
-      // Gateway, DNS or mask only: no address moved, so the IP line above is
-      // not written, and the log would show only the SET going out.
+    } else {
+      // Gateway, DNS, mask or DHCP with the address as it was: no address
+      // moved, so the IP line above is not written, and the log would show
+      // only the SET going out.
       ref
           .read(eventLogProvider.notifier)
           .log(

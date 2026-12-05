@@ -4170,6 +4170,60 @@ void main() {
         expect(popover(), findsNothing);
       });
 
+      testWidgets('UI-R-106 scrolling pixel by pixel through the flip point '
+          'never paints the popover on the wrong side', (tester) async {
+        await open(
+          tester,
+          FakeEasyntService(devices: [unit()]),
+          found: [other],
+          // Shorter than the app's own minimum: from 800 x 600 up a focused
+          // field of this card always has room above (its label is 177 px
+          // under the body's top at the end of the scroll), so only here does
+          // scrolling carry it through the flip point.
+          window: const Size(800, 400),
+        );
+        await switchOn(tester);
+        await typeNet(tester, 'ip', '10.0.0.50');
+        await tester.pump();
+        expect(popover(), findsOneWidget);
+        final position = scroll(tester);
+        position.jumpTo(0);
+        await tester.pump();
+        // How far under the body's top the IP label is at offset 0.
+        final rel0 =
+            tester.getTopLeft(anchorOf('ip')).dy - viewport(tester).top;
+
+        var above = 0;
+        var below = 0;
+        // From a label 140 px under the top to the end of the scroll.
+        final from = (rel0 - 140).clamp(0.0, position.maxScrollExtent);
+        final to = position.maxScrollExtent;
+        for (var p = from.ceilToDouble(); p <= to; p += 1) {
+          position.jumpTo(p);
+          // One frame after the scroll: the very first one painted.
+          await tester.pump();
+          final pop = tester.getRect(popover());
+          final field = tester.getRect(anchorOf('ip'));
+          final body = viewport(tester);
+          final why = 'offset $p, label ${field.top - body.top} under the top';
+          expect(pop.overlaps(field), isFalse, reason: why);
+          expect(pop.top, greaterThanOrEqualTo(body.top - 0.5), reason: why);
+          expect(pop.bottom, lessThanOrEqualTo(body.bottom + 0.5), reason: why);
+          // Above whenever it fits there, below only when it does not.
+          final fitsAbove = field.top - 6 - pop.height >= body.top - 0.5;
+          if (fitsAbove) {
+            expect(pop.bottom, closeTo(field.top - 6, 0.6), reason: why);
+            above++;
+          } else {
+            expect(pop.top, closeTo(field.bottom + 6, 0.6), reason: why);
+            below++;
+          }
+        }
+        // The range really runs through the flip.
+        expect(above, greaterThan(10));
+        expect(below, greaterThan(10));
+      });
+
       testWidgets('UI-R-106 Esc closes the popover first, then the dialog', (
         tester,
       ) async {
@@ -4527,6 +4581,29 @@ void main() {
           ),
           hasLength(1),
         );
+      });
+
+      testWidgets('QA-099 a confirmed DHCP change that keeps the address logs '
+          'the same line', (tester) async {
+        final fake = FakeEasyntService(
+          devices: [moved('192.168.0.8', dhcp: true)],
+        );
+        await open(tester, fake);
+        await switchOn(tester);
+        await tapVisible(tester, 'configure-dhcp-switch');
+        await tester.pumpAndSettle();
+        await _press(tester);
+
+        expect(_footerMessage(tester), startsWith('DHCP is on'));
+        expect(
+          logLines(tester).where(
+            (m) =>
+                m ==
+                'Projector Network Setup: PT-FAKE1 network settings confirmed',
+          ),
+          hasLength(1),
+        );
+        expect(logLines(tester), isNot(contains(contains('not confirmed'))));
       });
 
       testWidgets('QA-099 an IP move writes its own line, not that one, and '
