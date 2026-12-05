@@ -1,7 +1,9 @@
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../common/dialog_parts.dart';
+import 'field_message_popover.dart';
 
 /// A field of Configure projector: the dialog's usual outlined field, which
 /// can go disabled while a SET is out, show an error border, and hide its
@@ -26,6 +28,8 @@ class ConfigureTextField extends StatefulWidget {
     this.hintText,
     this.mono = false,
     this.inputFormatters,
+    this.statusSlot = false,
+    this.messages = const [],
   });
 
   /// The key of the [TextField] itself, so a test reaches the field.
@@ -56,6 +60,16 @@ class ConfigureTextField extends StatefulWidget {
   final bool mono;
   final List<TextInputFormatter>? inputFormatters;
 
+  /// Reserves an 18 px slot at the right end of the field, empty until a
+  /// message shows an icon there, so the value never moves when one comes. A
+  /// field with a slot also carries its messages to a screen reader.
+  final bool statusSlot;
+
+  /// What the field says now (see `FieldMessageAnchor`): an error gives it a
+  /// red border and icon, warnings an amber border (2 px with the focus) and
+  /// icon. Only with [statusSlot].
+  final List<FieldMessage> messages;
+
   @override
   State<ConfigureTextField> createState() => _ConfigureTextFieldState();
 }
@@ -66,11 +80,25 @@ class _ConfigureTextFieldState extends State<ConfigureTextField> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final messages = widget.messages;
+    final isError =
+        widget.hasError ||
+        messages.any((m) => m.tone == FieldMessageTone.error);
+    final isWarning = !isError && messages.isNotEmpty;
     final decoration = dialogFieldDecoration(
       context,
-      error: widget.hasError,
+      error: isError,
       hintText: widget.hintText,
-      suffixIcon: widget.revealable
+      suffixIcon: widget.statusSlot
+          ? _statusSlot(
+              context,
+              isError
+                  ? FieldMessageTone.error
+                  : isWarning
+                  ? FieldMessageTone.warning
+                  : null,
+            )
+          : widget.revealable
           ? Padding(
               padding: const EdgeInsets.only(right: 4),
               // 28 px, so it stays inside the field's 40.
@@ -98,7 +126,14 @@ class _ConfigureTextFieldState extends State<ConfigureTextField> {
             )
           : null,
     );
-    return TextField(
+    OutlineInputBorder warningBorder(double width) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(
+        color: fieldMessageColor(context, FieldMessageTone.warning),
+        width: width,
+      ),
+    );
+    final field = TextField(
       key: widget.fieldKey,
       controller: widget.controller,
       focusNode: widget.focusNode,
@@ -111,11 +146,48 @@ class _ConfigureTextFieldState extends State<ConfigureTextField> {
       onChanged: (_) => widget.onChanged(),
       onSubmitted: (_) => widget.onSubmitted(),
       decoration: decoration.copyWith(
+        enabledBorder: isWarning ? warningBorder(1) : null,
+        focusedBorder: isWarning ? warningBorder(2) : null,
         disabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(color: cs.onSurface.withValues(alpha: 0.12)),
         ),
       ),
     );
+    if (!widget.statusSlot) return field;
+    // The field says its message itself, as a hint (an error also marks it
+    // invalid), because its popover is not read. The wrapper is there whether
+    // or not a message is, so the field's state is never rebuilt around it.
+    final hint = messages.isEmpty
+        ? null
+        : isError
+        ? messages.firstWhere((m) => m.tone == FieldMessageTone.error).text
+        : messages.map((m) => 'Warning: ${m.text}').join('. ');
+    return MergeSemantics(
+      child: Semantics(
+        hint: hint,
+        validationResult: isError
+            ? SemanticsValidationResult.invalid
+            : SemanticsValidationResult.none,
+        child: field,
+      ),
+    );
   }
+
+  /// The 18 px icon slot at the right end of the field, 8 px from its text.
+  Widget _statusSlot(BuildContext context, FieldMessageTone? tone) => Padding(
+    padding: const EdgeInsets.only(left: 8, right: 12),
+    child: SizedBox.square(
+      dimension: 18,
+      child: tone == null
+          ? null
+          : ExcludeSemantics(
+              child: Icon(
+                fieldMessageIcon(tone),
+                size: 18,
+                color: fieldMessageColor(context, tone),
+              ),
+            ),
+    ),
+  );
 }
