@@ -931,5 +931,29 @@ void main() {
         'confirmed, project card not updated',
       );
     });
+
+    test('the unconfirmed line by kind of change', () {
+      String text(EasyntNetworkChange change) =>
+          easyntNetworkUnconfirmedLogText(
+            model: 'PT-FAKE1',
+            change: change,
+            currentIp: '192.168.0.8',
+          );
+      expect(
+        text(easyntNetworkChange(_input())),
+        'Projector Network Setup: PT-FAKE1 IP change to 192.168.0.20 not '
+        'confirmed, project card not updated',
+      );
+      expect(
+        text(const EasyntNetworkChange.dhcp()),
+        'Projector Network Setup: PT-FAKE1 DHCP change not confirmed, '
+        'project card not updated',
+      );
+      expect(
+        text(easyntNetworkChange(_input(ip: '192.168.0.8'))),
+        'Projector Network Setup: PT-FAKE1 network settings change not '
+        'confirmed',
+      );
+    });
   });
 }

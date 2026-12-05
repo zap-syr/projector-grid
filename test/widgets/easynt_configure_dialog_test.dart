@@ -3009,13 +3009,100 @@ void main() {
         expect(logLines(tester), isNot(contains(line)));
       });
 
-      testWidgets('QA-094 a rename or a change that keeps the address writes '
-          'no such line', (tester) async {
+      const settingsLine =
+          'Projector Network Setup: PT-FAKE1 network settings change not '
+          'confirmed';
+      const dhcpLine =
+          'Projector Network Setup: PT-FAKE1 DHCP change not confirmed, '
+          'project card not updated';
+
+      void expectPlainLog(WidgetTester tester) {
+        for (final m in logLines(tester)) {
+          expect(m, isNot(contains(_currentPassword)));
+          expect(m, isNot(contains('FAKESN0001')));
+        }
+        for (final e in _container(tester).read(eventLogProvider)) {
+          if (e.message.contains('not confirmed')) {
+            expect(e.severity, LogSeverity.warning);
+            expect(e.message, isNot(contains('B8208E0000F2')));
+          }
+        }
+      }
+
+      testWidgets('an unconfirmed settings-only change (gateway) logs one '
+          'warning line at the deadline', (tester) async {
         final fake = FakeEasyntService(devices: [unit()]);
         await open(tester, fake);
         await switchOn(tester);
         await typeNet(tester, 'gateway', '192.168.0.254');
         await _press(tester);
+
+        expect(logLines(tester).where((m) => m == settingsLine), hasLength(1));
+        expect(
+          logLines(tester).where((m) => m.contains('IP change to')),
+          isEmpty,
+        );
+        expectPlainLog(tester);
+      });
+
+      testWidgets('an unconfirmed DHCP change logs one warning line at the '
+          'deadline', (tester) async {
+        final fake = FakeEasyntService(devices: [unit()]);
+        await open(tester, fake, cards: [node('1', ip: '192.168.0.8')]);
+        await switchOn(tester);
+        await tapVisible(tester, 'configure-dhcp-switch');
+        await tester.pumpAndSettle();
+        await _press(tester);
+
+        expect(logLines(tester).where((m) => m == dhcpLine), hasLength(1));
+        expect(cardIps(tester), ['192.168.0.8']);
+        expectPlainLog(tester);
+      });
+
+      testWidgets('closing during the check of a DHCP or settings-only '
+          'change logs its line once', (tester) async {
+        for (final dhcp in [true, false]) {
+          final fake = FakeEasyntService(
+            devices: [unit()],
+            discoverDelay: const Duration(seconds: 2),
+          );
+          await open(tester, fake);
+          await switchOn(tester);
+          if (dhcp) {
+            await tapVisible(tester, 'configure-dhcp-switch');
+            await tester.pumpAndSettle();
+          } else {
+            await typeNet(tester, 'gateway', '192.168.0.254');
+          }
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.tap(_submit);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(_footerMessage(tester), 'Applied. Checking the projector');
+
+          final line = dhcp ? dhcpLine : settingsLine;
+          await tester.tap(_key('configure-cancel'));
+          await tester.pumpAndSettle();
+          await tester.pump(const Duration(seconds: 15));
+          expect(logLines(tester).where((m) => m == line), hasLength(1));
+          expectPlainLog(tester);
+        }
+      });
+
+      testWidgets('a confirmed settings-only or DHCP change writes no such '
+          'line', (tester) async {
+        final settings = easyntFakeDevice(
+          status: EasyntAccountStatus.setUp,
+          ip: '192.168.0.8',
+          gateway: '192.168.0.254',
+          dns1: '192.168.0.1',
+        );
+        final fake = FakeEasyntService(devices: [settings]);
+        await open(tester, fake);
+        await switchOn(tester);
+        await typeNet(tester, 'gateway', '192.168.0.254');
+        await _press(tester);
+        expect(_footerMessage(tester), 'Network settings applied');
         expect(
           logLines(tester).where((m) => m.contains('not confirmed')),
           isEmpty,

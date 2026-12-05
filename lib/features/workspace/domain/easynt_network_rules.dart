@@ -457,6 +457,27 @@ String easyntIpUnconfirmedLogText({
     'Projector Network Setup: $model IP change to $newIp not confirmed, '
     'project card not updated';
 
+/// The event log line of any network change the unit answered OK to and that
+/// the check never saw: an IP move (the card stays), DHCP (nothing is known
+/// of the address, so the card stays), or other settings only (mask,
+/// gateway, DNS; no card is involved). [currentIp] is the unit's address
+/// before. Names the model only.
+String easyntNetworkUnconfirmedLogText({
+  required String model,
+  required EasyntNetworkChange change,
+  required String? currentIp,
+}) {
+  if (change.dhcp) {
+    return 'Projector Network Setup: $model DHCP change not confirmed, '
+        'project card not updated';
+  }
+  if (change.ip != currentIp) {
+    return easyntIpUnconfirmedLogText(model: model, newIp: change.ip!);
+  }
+  return 'Projector Network Setup: $model network settings change not '
+      'confirmed';
+}
+
 /// The line of the result that stays in the dialog once the unit was seen as
 /// asked. [newIp] is where it is now; [moved] whether that differs from
 /// before; [cardNotMovedReason] why a card at the old address stayed there.

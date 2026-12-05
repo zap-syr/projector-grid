@@ -392,22 +392,23 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
     _timers.clear();
   }
 
-  /// One warning line for an IP change the unit answered OK to and that was
-  /// never seen at the new address: the success line of the SET alone would
-  /// read as done. Once only.
+  /// One warning line for a network change (IP, DHCP or other settings) the
+  /// unit answered OK to and that the check never saw: the success line of
+  /// the SET alone would read as done. Once only.
   void _logUnconfirmed() {
     final net = _pendingNet;
     _pendingNet = null;
-    if (net == null || net.dhcp || net.ip == _device.ipAddress) return;
+    if (net == null) return;
     ref
         .read(eventLogProvider.notifier)
         .log(
           LogEvent(
             severity: LogSeverity.warning,
             type: LogEventType.command,
-            message: easyntIpUnconfirmedLogText(
+            message: easyntNetworkUnconfirmedLogText(
               model: _device.model,
-              newIp: net.ip!,
+              change: net,
+              currentIp: _device.ipAddress,
             ),
             projectorIp: _device.ipAddress,
             projectorName: _device.model,
