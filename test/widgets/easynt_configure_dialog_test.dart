@@ -3336,6 +3336,46 @@ void main() {
         expect(note(tester, 'dns2'), kEasyntAddressError);
       });
 
+      for (final closer in ['Cancel', 'the cross']) {
+        testWidgets('UI-R-107 a click on $closer never paints a message on '
+            'the way out', (tester) async {
+          final popped = await open(
+            tester,
+            FakeEasyntService(devices: [unit()]),
+          );
+          await switchOn(tester);
+          await clickField(tester, 'ip');
+          await typeNet(tester, 'ip', '192.168.0.');
+          await typeNet(tester, 'dns1', '8.8.');
+          expect(note(tester, 'dns1'), isNull);
+          // Past the double-click guard of the open dialog.
+          await tester.pump(const Duration(milliseconds: 600));
+
+          final target = closer == 'Cancel'
+              ? _key('configure-cancel')
+              : find.descendant(
+                  of: find.byType(DialogTitleBar),
+                  matching: find.byType(IconButton),
+                );
+          final gesture = await tester.startGesture(
+            tester.getCenter(target),
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pump();
+          expect(note(tester, 'dns1'), isNull, reason: 'pointer down');
+          await gesture.up();
+          // Frame by frame until the dialog is gone: no message in any.
+          for (var i = 0; i < 40 && !popped.done; i++) {
+            if (_dialog.evaluate().isNotEmpty) {
+              expect(note(tester, 'dns1'), isNull, reason: 'frame $i');
+              expect(note(tester, 'ip'), isNull, reason: 'frame $i');
+            }
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          expect(popped.done, isTrue);
+        });
+      }
+
       testWidgets('UI-R-107 a click on the disabled Configure shows every '
           'message and sends nothing', (tester) async {
         final fake = FakeEasyntService(devices: [unit()]);

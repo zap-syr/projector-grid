@@ -947,10 +947,15 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
                 children: [
                   FocusTraversalOrder(
                     order: const NumericFocusOrder(0),
-                    child: DialogTitleBar(
-                      icon: _setUp ? Icons.tune : Icons.key_outlined,
-                      title: 'Configure projector',
-                      onClose: _close,
+                    // A click on the cross is not a tap outside the field: it
+                    // must not unfocus a half-typed address, whose message
+                    // would show for the frames the dialog takes to go.
+                    child: TextFieldTapRegion(
+                      child: DialogTitleBar(
+                        icon: _setUp ? Icons.tune : Icons.key_outlined,
+                        title: 'Configure projector',
+                        onClose: _close,
+                      ),
                     ),
                   ),
                   Expanded(
@@ -1091,10 +1096,14 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
         if (!done)
           StableSize(
             widest: const TextButton(onPressed: null, child: Text('Cancel')),
-            child: TextButton(
-              key: const ValueKey('configure-cancel'),
-              onPressed: _phase == _Phase.sending ? null : _close,
-              child: Text(_phase == _Phase.verifying ? 'Close' : 'Cancel'),
+            // Like the cross: a click here closes, so it is not a tap outside
+            // the field (Tab to it still leaves the field).
+            child: TextFieldTapRegion(
+              child: TextButton(
+                key: const ValueKey('configure-cancel'),
+                onPressed: _phase == _Phase.sending ? null : _close,
+                child: Text(_phase == _Phase.verifying ? 'Close' : 'Cancel'),
+              ),
             ),
           ),
         StableSize(
