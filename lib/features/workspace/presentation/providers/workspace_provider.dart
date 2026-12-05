@@ -1513,6 +1513,41 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     _checkAndSetNodeStatus(id, ip, port);
   }
 
+  /// Moves every card whose address is [oldIp] to [newIp] in ONE undo step
+  /// (port, login and password stay), and returns how many moved; none: no
+  /// snapshot is taken. Projector Network Setup calls it once a unit that
+  /// changed its address was seen at the new one, so the cards that pointed at
+  /// it follow it. Like [updateNode], each moved card starts as a projector
+  /// never seen (a new address is, as far as its serial and last seen go) and
+  /// is checked right away on the new address.
+  int retargetIp(String oldIp, String newIp) {
+    final ids = {
+      for (final n in state)
+        if (n.ipAddress == oldIp) n.id,
+    };
+    if (ids.isEmpty) return 0;
+    _saveSnapshot();
+    state = [
+      for (final n in state)
+        if (ids.contains(n.id))
+          n.copyWith(
+            ipAddress: newIp,
+            connectionStatus: ConnectionStatus.offline,
+            polled: false,
+            lastSeen: null,
+            serialNumber: '-',
+          )
+        else
+          n,
+    ];
+    ids.forEach(_lastAnswer.remove);
+    _notifyStateChanged();
+    for (final n in state.where((n) => ids.contains(n.id))) {
+      _checkAndSetNodeStatus(n.id, newIp, n.port);
+    }
+    return ids.length;
+  }
+
   // Drops every id-keyed tracking entry a deleted node leaves behind —
   // otherwise _refreshingNodes/_lastNodeRefresh/_lastWebSignalWrite/
   // _lastWebSignalBaseline/_powerTransitionTimers only ever grow for the

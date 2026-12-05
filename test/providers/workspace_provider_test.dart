@@ -160,6 +160,89 @@ void main() {
     });
   });
 
+  group('retargetIp', () {
+    test('moves every card at the old address in one undo step', () {
+      final c = makeContainer(fake);
+      final ws = c.read(workspaceProvider.notifier);
+      ws.setNodes([
+        node('1', ip: '10.0.0.1').copyWith(login: 'user1', password: 'pw1'),
+        node('2', ip: '10.0.0.2'),
+        node('3', ip: '10.0.0.1'),
+      ]);
+
+      expect(ws.retargetIp('10.0.0.1', '10.0.0.9'), 2);
+      final nodes = c.read(workspaceProvider);
+      expect(nodes.map((n) => n.ipAddress), [
+        '10.0.0.9',
+        '10.0.0.2',
+        '10.0.0.9',
+      ]);
+      // Everything but the address is the card's own.
+      expect(nodes.first.port, 1024);
+      expect(nodes.first.login, 'user1');
+      expect(nodes.first.password, 'pw1');
+      expect(nodes.first.polled, isFalse);
+
+      // One snapshot for both cards: one undo brings both back.
+      ws.undo();
+      expect(c.read(workspaceProvider).map((n) => n.ipAddress), [
+        '10.0.0.1',
+        '10.0.0.2',
+        '10.0.0.1',
+      ]);
+      expect(ws.canUndo, isFalse);
+      ws.redo();
+      expect(c.read(workspaceProvider).first.ipAddress, '10.0.0.9');
+    });
+
+    test('no card at the address: nothing changes, no undo step', () {
+      final c = makeContainer(fake);
+      final ws = c.read(workspaceProvider.notifier);
+      ws.setNodes([node('1', ip: '10.0.0.1')]);
+      expect(ws.retargetIp('10.0.0.7', '10.0.0.9'), 0);
+      expect(ws.canUndo, isFalse);
+      expect(c.read(workspaceProvider).single.ipAddress, '10.0.0.1');
+    });
+
+    test('the moved card is checked on the new address right away', () async {
+      final c = makeContainer(fake);
+      final ws = c.read(workspaceProvider.notifier);
+      ws.setNodes([node('1', ip: '10.0.0.1')]);
+      fake.reachable['10.0.0.9'] = true;
+      fake.pollResults['10.0.0.9'] = (
+        ProbeResult.online,
+        telemetry(serialNumber: 'SN9'),
+      );
+      ws.retargetIp('10.0.0.1', '10.0.0.9');
+      await pumpEventQueue();
+      expect(fake.polls.last, ('10.0.0.9', true));
+      expect(c.read(workspaceProvider).single.serialNumber, 'SN9');
+    });
+
+    test('an undo keeps the live telemetry', () async {
+      final c = makeContainer(fake);
+      final ws = c.read(workspaceProvider.notifier);
+      ws.setNodes([node('1', ip: '10.0.0.1')]);
+      fake.reachable['10.0.0.9'] = true;
+      fake.pollResults['10.0.0.9'] = (
+        ProbeResult.online,
+        telemetry(intakeTemp: '0045/0113'),
+      );
+      ws.retargetIp('10.0.0.1', '10.0.0.9');
+      await pumpEventQueue();
+      final live = c.read(workspaceProvider).single;
+      expect(live.powerStatus, PowerStatus.on);
+      expect(live.intakeTemp, '45°C');
+
+      ws.undo();
+      final n = c.read(workspaceProvider).single;
+      expect(n.ipAddress, '10.0.0.1');
+      expect(n.connectionStatus, live.connectionStatus);
+      expect(n.powerStatus, PowerStatus.on);
+      expect(n.intakeTemp, '45°C');
+    });
+  });
+
   group('commands and optimistic updates', () {
     testWidgets('shutter commands flip state and log', (tester) async {
       final c = makeContainer(fake);

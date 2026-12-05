@@ -66,5 +66,11 @@ abstract class EasyntDevice with _$EasyntDevice {
   /// The parsed reply this device was built from.
   EasyntReply get reply => EasyntReply.parse(Uint8List.fromList(rawReply))!;
 
+  /// The unit's DNS servers from its reply, null when unset (the reply holds
+  /// NUL bytes there). Read from the bytes rather than stored: only the
+  /// network settings of Configure projector ask for them.
+  String? get dns1 => EasyntReply.parse(Uint8List.fromList(rawReply))?.dns1;
+  String? get dns2 => EasyntReply.parse(Uint8List.fromList(rawReply))?.dns2;
+
   bool get canSet => accountStatus != EasyntAccountStatus.unsupported;
 }

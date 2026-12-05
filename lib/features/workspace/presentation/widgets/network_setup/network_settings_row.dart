@@ -3,10 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../common/dialog_parts.dart';
 
-/// The network fields (IP address, subnet, gateway, DNS) are a later step:
-/// the row is here, off and disabled, so a Configure dialog already has its
-/// final shape and nothing moves when they arrive. Shared by the single and
-/// the bulk dialogs.
+/// The bulk Configure dialog's network settings are a later step (the common
+/// subnet and gateway, and sequential addresses): the row is here, off and
+/// disabled, so the dialog already has its final shape and nothing moves when
+/// they arrive. The single dialog's working section is
+/// `EasyntNetworkSection`.
 class NetworkSettingsRow extends StatelessWidget {
   const NetworkSettingsRow({
     super.key,
