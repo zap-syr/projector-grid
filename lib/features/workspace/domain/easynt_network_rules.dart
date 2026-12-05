@@ -5,35 +5,19 @@
 /// event log text. The dialog only calls these.
 library;
 
+import '../../../core/net/ipv4.dart';
 import 'easynt_configure_rules.dart' show kEasyntNotSeenMessage;
 import 'easynt_device.dart';
 import 'easynt_table.dart';
+
+// The parser lives in core so the packet code and the Add / Edit Projector
+// checks need not depend on these rules; call sites here keep one import.
+export '../../../core/net/ipv4.dart' show formatIpv4, parseIpv4;
 
 /// The fields of the section, in the order they are on screen.
 enum EasyntNetworkField { ip, mask, gateway, dns1, dns2 }
 
 const int _all = 0xFFFFFFFF;
-
-/// A dotted IPv4 address as a number, or null when [text] is anything else:
-/// exactly four groups of digits, each 0 to 255, no sign, no spaces and no
-/// leading zero (`010` reads as octal in some tools, so it is not guessed).
-int? parseIpv4(String text) {
-  final parts = text.split('.');
-  if (parts.length != 4) return null;
-  var value = 0;
-  for (final p in parts) {
-    if (!RegExp(r'^(0|[1-9][0-9]{0,2})$').hasMatch(p)) return null;
-    final octet = int.parse(p);
-    if (octet > 255) return null;
-    value = (value << 8) | octet;
-  }
-  return value;
-}
-
-/// The dotted form of [value].
-String formatIpv4(int value) =>
-    [for (var shift = 24; shift >= 0; shift -= 8) (value >> shift) & 0xFF]
-        .join('.');
 
 /// Whether [mask] is a run of ones followed by a run of zeros, with at least
 /// one network bit and two host bits.

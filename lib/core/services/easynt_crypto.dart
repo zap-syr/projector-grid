@@ -9,8 +9,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 
-import '../../features/workspace/domain/easynt_network_rules.dart'
-    show parseIpv4;
+import '../net/ipv4.dart';
 
 /// The 32-byte (protocol 0001/0002) or 64-byte (0003) encrypted credential
 /// block that goes at the tail of a set-credentials packet.

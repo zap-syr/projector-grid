@@ -2,7 +2,7 @@
 /// fields, kept out of the widgets so they can be unit tested.
 library;
 
-import 'easynt_network_rules.dart' show parseIpv4;
+import '../../../core/net/ipv4.dart';
 
 /// Whether [text] is a dotted IPv4 address: the app's one parser
 /// ([parseIpv4]) refuses leading zeros, signs and spaces, so

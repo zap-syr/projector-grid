@@ -3,7 +3,7 @@
 library;
 
 import 'easynt_device.dart';
-import 'easynt_network_rules.dart' show parseIpv4;
+import '../../../core/net/ipv4.dart';
 import 'ip_sort.dart';
 
 /// `B8208E0000F2` as `B8:20:8E:00:00:F2`. Anything that is not 12 characters
