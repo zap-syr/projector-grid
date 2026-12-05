@@ -214,16 +214,21 @@ String easyntSetOutcomeMessage(
 
 /// The footer line for a SET that threw: no stack, and nothing that could
 /// carry a login or password.
-String easyntThrownMessage(Object error) {
-  final detail = switch (error) {
-    SocketException e =>
-      (e.osError?.message ?? '').isNotEmpty ? e.osError!.message : e.message,
-    UnsupportedError e => e.message ?? '',
-    ArgumentError e => '${e.message}',
-    _ => '$error',
-  };
-  return 'Could not send: $detail';
-}
+String easyntThrownMessage(Object error) =>
+    'Could not send: ${_thrownDetail(error)}';
+
+/// The footer line for the check after an applied SET that threw: the change
+/// went in, only the look at the unit failed.
+String easyntCheckFailedMessage(Object error) =>
+    'Applied, but the check failed: ${_thrownDetail(error)}';
+
+String _thrownDetail(Object error) => switch (error) {
+  SocketException e =>
+    (e.osError?.message ?? '').isNotEmpty ? e.osError!.message : e.message,
+  UnsupportedError e => e.message ?? '',
+  ArgumentError e => '${e.message}',
+  _ => '$error',
+};
 
 /// What a fresh reply after an applied SET still shows that was changed
 /// ("the name OLD", "no account"), or null when it shows everything that was
@@ -263,10 +268,12 @@ String easyntConfigureLogText({
   required bool accountSent,
   required bool wasSetUp,
   required String result,
+  String? networkText,
 }) {
   final changes = [
     if (newName != null) 'rename ${device.name} -> $newName',
     if (accountSent) wasSetUp ? 'account changed' : 'account set',
+    ?networkText,
   ].join(', ');
   final unit =
       '${device.model} (${device.ipAddress ?? 'no IP'}, '

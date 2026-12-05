@@ -17,24 +17,34 @@ class FieldVisits {
       final node = FocusNode();
       focus[name] = node;
       node.addListener(() {
-        // Moving on to another field counts as visiting this one. Focus going
-        // to a button, the title bar or the barrier does not: those close or
-        // leave the dialog, and a message flashing during the close fade is
-        // noise. A field disabled by a SET loses focus too, which is not a
-        // visit either.
-        final next = FocusManager.instance.primaryFocus;
-        if (!node.hasFocus &&
-            !_disposing &&
-            isActive() &&
-            focus.values.contains(next)) {
-          if (touched.add(name)) onChanged();
+        if (node.hasFocus) {
+          _hadFocus.add(name);
+          return;
         }
+        final lost = _hadFocus.remove(name);
+        if (!lost || _disposing || !isActive()) return;
+        // Any loss of focus while the fields can be edited leaves the field:
+        // a click elsewhere, Tab to a button. [left] is what a message about
+        // an unfinished address waits for. A field disabled by a SET loses
+        // focus too, which is no visit either.
+        var changed = left.add(name);
+        // [touched], for a message about an empty field, counts only a move
+        // on to another field: focus going to a button, the title bar or the
+        // barrier closes or leaves the dialog, and a message flashing during
+        // the close fade is noise.
+        final next = FocusManager.instance.primaryFocus;
+        if (focus.values.contains(next) && touched.add(name)) changed = true;
+        if (changed) onChanged();
       });
     }
   }
 
   /// The focus of each field, by name.
   final Map<String, FocusNode> focus = {};
+
+  /// The fields that have the focus now, so a loss is told from a change
+  /// that only notifies.
+  final Set<String> _hadFocus = {};
 
   /// Whether leaving a field counts as a visit (not while a SET is out).
   final bool Function() isActive;
@@ -43,6 +53,10 @@ class FieldVisits {
   final VoidCallback onChanged;
 
   final Set<String> touched = {};
+
+  /// The fields that were left for another field, as opposed to [touched],
+  /// which typing in a field also fills.
+  final Set<String> left = {};
 
   /// A Configure press found something wrong: every message shows.
   bool attempted = false;
@@ -74,6 +88,12 @@ class FieldVisits {
     String? error,
     TextEditingController controller,
   ) => messageShows(field, error, controller) ? error : null;
+
+  /// Whether [field]'s [error] is on screen when the message says only that
+  /// the field is not finished: not while the field is typed into, but once
+  /// it was left, or after an attempt that could not go out.
+  bool messageShowsAfterLeave(String field, String? error) =>
+      error != null && (attempted || left.contains(field));
 
   /// The help line under a field or a row of fields.
   static const _messageReserve = 28.0;

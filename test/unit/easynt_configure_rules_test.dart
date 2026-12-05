@@ -456,6 +456,19 @@ void main() {
       expect(text, endsWith('applied'));
     });
 
+    test('the network change is named with the other changes', () {
+      final text = easyntConfigureLogText(
+        device: easyntFakeDevice(),
+        newName: 'STAGE',
+        accountSent: false,
+        wasSetUp: true,
+        result: 'applied',
+        networkText: 'IP 192.168.0.250 -> 192.168.0.20',
+      );
+      expect(text, contains('rename FAKE01 -> STAGE, IP 192.168.0.250'));
+      expect(text, endsWith('-> 192.168.0.20: applied'));
+    });
+
     test('an account change on a set-up unit reads changed', () {
       final text = easyntConfigureLogText(
         device: easyntFakeDevice(status: EasyntAccountStatus.setUp),

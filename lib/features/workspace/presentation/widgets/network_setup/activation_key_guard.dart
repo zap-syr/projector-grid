@@ -32,6 +32,19 @@ class ActivationKeyGuard {
     HardwareKeyboard.instance.logicalKeysPressed.intersection(_activationKeys),
   );
 
+  /// Notes that Escape is down: the press that closed a popover. Its repeats
+  /// must not go on to close the dialog and drop what was typed; [escapeHeld]
+  /// is true until the key is let go, and a new press passes.
+  void recordEscape() {
+    if (HardwareKeyboard.instance.isLogicalKeyPressed(
+      LogicalKeyboardKey.escape,
+    )) {
+      _held.add(LogicalKeyboardKey.escape);
+    }
+  }
+
+  bool get escapeHeld => _held.contains(LogicalKeyboardKey.escape);
+
   bool _onHardwareKey(KeyEvent event) {
     if (event is KeyUpEvent) _held.remove(event.logicalKey);
     return false;

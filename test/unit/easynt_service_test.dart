@@ -188,6 +188,91 @@ void main() {
       expect(unit.setPackets, [expected]);
     });
 
+    test(
+      'passes the network fields into the packet, at their offsets',
+      () async {
+        final attempt = await service.set(
+          interfaceAddress: _lo,
+          mac: 'B8208E0000F2',
+          newName: 'STAGE1',
+          newIp: '10.0.0.50',
+          newSubnet: '255.255.0.0',
+          newGateway: '10.0.0.1',
+          newDns1: '10.0.0.2',
+          newDns2: '0.0.0.0',
+          dhcp: false,
+          findWait: _short,
+          ackWait: _short,
+        );
+        expect(attempt.status, EasyntSetStatus.applied);
+        final packet = unit.setPackets.single;
+        String at(int from) => ascii.decode(packet.sublist(from, from + 8));
+        expect(ascii.decode(packet.sublist(107, 108)), '0');
+        expect(at(108), '0A000032');
+        expect(at(116), 'FFFF0000');
+        expect(at(124), '0A000001');
+        expect(at(132), '0A000002');
+        expect(at(140), '00000000');
+        // Name and network share the one packet: mode 1, no credential block.
+        expect(packet.length, 150);
+        expect(packet.sublist(73, 79), ascii.encode('STAGE1'));
+      },
+    );
+
+    test(
+      'dhcp true sets the flag and leaves the static fields alone',
+      () async {
+        await service.set(
+          interfaceAddress: _lo,
+          mac: 'B8208E0000F2',
+          dhcp: true,
+          findWait: _short,
+          ackWait: _short,
+        );
+        final packet = unit.setPackets.single;
+        String at(int from) => ascii.decode(packet.sublist(from, from + 8));
+        expect(ascii.decode(packet.sublist(107, 108)), '1');
+        // The reply's own address and mask; its unset gateway and DNS go out
+        // as ASCII zeros.
+        expect(at(108), 'C0A800FA');
+        expect(at(116), 'FFFFFF00');
+        expect(at(124), '00000000');
+      },
+    );
+
+    test('without network arguments the unit\'s own values go back', () async {
+      await service.set(
+        interfaceAddress: _lo,
+        mac: 'B8208E0000F2',
+        newName: 'STAGE1',
+        findWait: _short,
+        ackWait: _short,
+      );
+      final packet = unit.setPackets.single;
+      String at(int from) => ascii.decode(packet.sublist(from, from + 8));
+      expect(ascii.decode(packet.sublist(107, 108)), '0');
+      expect(at(108), 'C0A800FA');
+      expect(at(116), 'FFFFFF00');
+    });
+
+    test(
+      'a new account and a network change share one mode 3 packet',
+      () async {
+        await service.set(
+          interfaceAddress: _lo,
+          mac: 'B8208E0000F2',
+          newAccount: _account,
+          newIp: '10.0.0.50',
+          newSubnet: '255.255.255.0',
+          findWait: _short,
+          ackWait: _short,
+        );
+        final packet = unit.setPackets.single;
+        expect(packet.length, 183);
+        expect(ascii.decode(packet.sublist(108, 116)), '0A000032');
+      },
+    );
+
     test('sends exactly one probe before the SET', () async {
       await service.set(
         interfaceAddress: _lo,

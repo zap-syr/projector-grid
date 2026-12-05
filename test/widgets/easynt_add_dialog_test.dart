@@ -932,7 +932,8 @@ void main() {
       await tester.pump();
       await tester.tap(_key('configure-submit'));
       await tester.pump();
-      for (var i = 0; i < 8; i++) {
+      // The check runs for its 12 s window, whatever the replies.
+      for (var i = 0; i < 14; i++) {
         await tester.pump(const Duration(seconds: 1));
       }
       await tester.tap(_key('configure-close'));

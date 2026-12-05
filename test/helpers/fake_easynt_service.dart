@@ -12,6 +12,12 @@ class EasyntSetCall {
     this.currentAccount,
     this.newAccount,
     this.newName,
+    this.newIp,
+    this.newSubnet,
+    this.newGateway,
+    this.newDns1,
+    this.newDns2,
+    this.dhcp,
   });
 
   final String interfaceAddress;
@@ -19,6 +25,23 @@ class EasyntSetCall {
   final EasyntAccount? currentAccount;
   final EasyntAccount? newAccount;
   final String? newName;
+
+  /// The network arguments, null where the call left the unit's value alone.
+  final String? newIp;
+  final String? newSubnet;
+  final String? newGateway;
+  final String? newDns1;
+  final String? newDns2;
+  final bool? dhcp;
+
+  /// Whether the call carried any network argument.
+  bool get hasNetwork =>
+      newIp != null ||
+      newSubnet != null ||
+      newGateway != null ||
+      newDns1 != null ||
+      newDns2 != null ||
+      dhcp != null;
 }
 
 /// An [EasyntService] that never opens a socket: canned discovery results,
@@ -132,6 +155,12 @@ class FakeEasyntService implements EasyntService {
     EasyntAccount? currentAccount,
     EasyntAccount? newAccount,
     String? newName,
+    String? newIp,
+    String? newSubnet,
+    String? newGateway,
+    String? newDns1,
+    String? newDns2,
+    bool? dhcp,
     Duration findWait = kEasyntFindWait,
     Duration ackWait = kEasyntAckWait,
   }) async {
@@ -142,6 +171,12 @@ class FakeEasyntService implements EasyntService {
         currentAccount: currentAccount,
         newAccount: newAccount,
         newName: newName,
+        newIp: newIp,
+        newSubnet: newSubnet,
+        newGateway: newGateway,
+        newDns1: newDns1,
+        newDns2: newDns2,
+        dhcp: dhcp,
       ),
     );
     final key = mac.toUpperCase();

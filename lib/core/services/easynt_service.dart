@@ -210,6 +210,12 @@ class EasyntService {
   /// wait for the unit's answer. Never retries, and never reports success
   /// without the unit's own answer.
   ///
+  /// The network fields ([newIp], [newSubnet], [newGateway], [newDns1],
+  /// [newDns2] as dotted addresses, and [dhcp]) travel in the same packet as
+  /// the name and the account. Each left null keeps what the unit's own reply
+  /// says, so a caller that does not touch the network sends the unit's
+  /// values back unchanged.
+  ///
   /// Throws [UnsupportedError] or [ArgumentError] from [buildSetPacket] when
   /// the unit cannot be set this way; callers gate on [EasyntDevice.canSet].
   Future<EasyntSetAttempt> set({
@@ -218,6 +224,12 @@ class EasyntService {
     EasyntAccount? currentAccount,
     EasyntAccount? newAccount,
     String? newName,
+    String? newIp,
+    String? newSubnet,
+    String? newGateway,
+    String? newDns1,
+    String? newDns2,
+    bool? dhcp,
     Duration findWait = kEasyntFindWait,
     Duration ackWait = kEasyntAckWait,
   }) async {
@@ -255,6 +267,12 @@ class EasyntService {
         currentAccount: currentAccount,
         newAccount: newAccount,
         newName: newName,
+        newIp: newIp,
+        newSubnet: newSubnet,
+        newGateway: newGateway,
+        newDns1: newDns1,
+        newDns2: newDns2,
+        dhcp: dhcp,
       );
       _send(socket, packet);
       session.markSetSent();
