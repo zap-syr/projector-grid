@@ -24,6 +24,7 @@ import 'activation_key_guard.dart';
 import 'configure_text_field.dart';
 import 'current_login_card.dart';
 import 'easynt_network_section.dart';
+import 'field_message_popover.dart';
 import 'field_visits.dart';
 import 'new_account_fields.dart';
 import 'press_lock.dart';
@@ -178,6 +179,13 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
 
   final _networkKey = GlobalKey();
 
+  /// The summary cell under the network fields, scrolled into view when a
+  /// click on the disabled Configure shows what is wrong.
+  final _summaryKey = GlobalKey();
+
+  /// Which field's message popover is open (Esc closes it first).
+  final _popovers = FieldMessageController();
+
   /// An unset address (NUL in the reply, or all zeros) is an empty field.
   static String _prefill(String? address) =>
       address == null || address == '0.0.0.0' ? '' : address;
@@ -316,6 +324,7 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   void dispose() {
     _keyGuard.detach();
     _visits.dispose();
+    _popovers.dispose();
     _closeFocus.dispose();
     _cancelTimers();
     _openLock.dispose();
@@ -363,9 +372,11 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
     _Phase.sending => null,
   };
 
-  /// Escape or a click on the barrier.
+  /// Escape or a click on the barrier. An open field message popover goes
+  /// first: the next Escape closes the dialog.
   void _onPopRequest() {
     if (_openLock.locked) return;
+    if (_popovers.dismissOpen()) return;
     _close();
   }
 
@@ -556,8 +567,10 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
     });
   }
 
-  /// After an attempt that shows messages: the first field with one, in the
-  /// order the fields are on screen, is brought into view.
+  /// After an attempt that shows messages: the first field above the network
+  /// section with one, in the order the fields are on screen, is brought into
+  /// view; with none, the summary under the network fields, which says what
+  /// is wrong there. Without an animation, and no focus moves.
   void _scrollToFirstMessage() {
     if (!mounted) return;
     final check = _check;
@@ -580,14 +593,27 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
       ('name', _visits.shown('name', check.nameError, _name)),
       ('login', _visits.shown('login', check.loginError, _login)),
       ('password', _visits.shown('password', check.passwordError, _password)),
-      for (final f in EasyntNetworkField.values)
-        (f.name, _netShown(f, net.errors[f])),
     ];
     for (final (field, message) in fields) {
       if (message == null) continue;
       _visits.scrollIntoView(field);
       return;
     }
+    final summaryContext = _summaryKey.currentContext;
+    final summaryShows =
+        _networkOn &&
+        !_dhcp &&
+        (net.warnings.isNotEmpty ||
+            EasyntNetworkField.values.any(
+              (f) => _netShown(f, net.errors[f]) != null,
+            ));
+    if (summaryContext == null || !summaryShows) return;
+    // Only as far as the summary needs to show whole.
+    Scrollable.ensureVisible(
+      summaryContext,
+      duration: Duration.zero,
+      alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+    );
   }
 
   void _thrown(
@@ -1091,6 +1117,11 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
             },
             warnings: _enabled ? netCheck.warnings : const {},
             enabled: _enabled,
+            ipChanged:
+                _net[EasyntNetworkField.ip]!.text !=
+                _prefill(_device.ipAddress),
+            popovers: _popovers,
+            summaryKey: _summaryKey,
             onToggle: _toggleNetwork,
             onDhcp: (on) => setState(() => _dhcp = on),
             onEdited: (f) => _edited(f.name),

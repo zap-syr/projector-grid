@@ -24,6 +24,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/common/di
 import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/dialog_title_bar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/easynt_configure_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/field_message_popover.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/easynt_fake_device.dart';
@@ -1858,18 +1859,15 @@ void main() {
     bool fieldEnabled(WidgetTester tester, String field) =>
         tester.widget<TextField>(_key('configure-net-$field')).enabled ?? true;
 
-    /// The message under a field, or null when its slot is empty.
+    /// What a field says now (its error, else its warnings, joined), or null
+    /// when it says nothing. Read from the field's anchor: its popover is
+    /// open only with the focus or the pointer on the field, and the UI-R-106
+    /// tests check what is painted.
     String? note(WidgetTester tester, String field) {
-      final texts = find.descendant(
-        of: _key('configure-net-$field-message'),
-        matching: find.byType(Text),
-      );
-      final shown = [
-        for (final e in texts.evaluate())
-          if ((e.widget as Text).data case final d? when !d.startsWith('M\n'))
-            d,
-      ];
-      return shown.isEmpty ? null : shown.join(' | ');
+      final messages = tester
+          .widget<FieldMessageAnchor>(_key('configure-net-$field-message'))
+          .messages;
+      return messages.isEmpty ? null : messages.map((m) => m.text).join(' | ');
     }
 
     Future<_Popped> open(
@@ -2050,9 +2048,7 @@ void main() {
       expect(fake.setCalls, isEmpty);
     });
 
-    testWidgets('a message appears in its reserved line without a jump', (
-      tester,
-    ) async {
+    testWidgets('a message appears without a jump', (tester) async {
       await open(tester, FakeEasyntService());
       await switchOn(tester);
       final before = {
@@ -2127,30 +2123,36 @@ void main() {
       expect(_canSubmit(tester), isTrue);
     });
 
-    testWidgets('another subnet shows the warning line under the ip', (
-      tester,
-    ) async {
+    testWidgets('another subnet puts the warning on the ip and in its popover '
+        'above it', (tester) async {
       final fake = FakeEasyntService();
       await open(tester, fake);
       await switchOn(tester);
 
       await typeNet(tester, 'ip', '10.0.0.50');
       await typeNet(tester, 'gateway', '');
+      await click(tester, _key('configure-net-ip'));
+      await tester.pump();
       expect(note(tester, 'ip'), kEasyntOtherSubnetWarning);
-      expect(
-        tester.getTopLeft(find.text(kEasyntOtherSubnetWarning)).dy,
-        greaterThan(tester.getBottomLeft(_key('configure-net-ip')).dy),
-      );
       expect(_canSubmit(tester), isTrue);
+      final popover = _key('field-message-popover');
+      expect(popover, findsOneWidget);
+      expect(
+        tester.getBottomLeft(popover).dy,
+        lessThan(tester.getTopLeft(_key('configure-net-ip')).dy),
+      );
       // The warning colour, not the error one.
-      final style = tester
-          .widget<Text>(find.text(kEasyntOtherSubnetWarning))
-          .style!;
+      final icon = tester.widget<Icon>(
+        find.descendant(
+          of: popover,
+          matching: find.byIcon(Icons.warning_amber_rounded),
+        ),
+      );
       final context = tester.element(_key('configure-net-ip'));
-      expect(style.color, AppStatusColors.of(context).warning);
+      expect(icon.color, AppStatusColors.of(context).warning);
     });
 
-    testWidgets('both warnings under the ip fit its reserved lines', (
+    testWidgets('both warnings on the ip say so, and the next row stays', (
       tester,
     ) async {
       final other = easyntFakeDevice(
@@ -3158,15 +3160,29 @@ void main() {
         )
         .enabled;
 
-    /// Whether a field's message slot shows its text whole.
-    bool slotFits(WidgetTester tester, String field) {
-      final tips = find
+    /// Whether the message of [field] shows whole: its popover (open once the
+    /// field is clicked) with every row painted in full, and the summary cell
+    /// with no tooltip for cut text. The UI-R-106 popover has no slot to
+    /// fill; this keeps the old "fits at 800 x 600" check.
+    Future<bool> slotFits(WidgetTester tester, String field) async {
+      await clickField(tester, field);
+      final summaryTips = find
           .descendant(
-            of: _key('configure-net-$field-message'),
+            of: _key('configure-net-summary'),
             matching: find.byType(CustomTooltip),
           )
           .evaluate();
-      return tips.every((e) => !(e.widget as CustomTooltip).enabled);
+      final rows = find
+          .descendant(
+            of: _key('field-message-popover'),
+            matching: find.byType(Text),
+          )
+          .evaluate();
+      return summaryTips.every((e) => !(e.widget as CustomTooltip).enabled) &&
+          rows.isNotEmpty &&
+          rows.every(
+            (e) => !(e.renderObject! as RenderParagraph).didExceedMaxLines,
+          );
     }
 
     group(
@@ -3674,33 +3690,33 @@ void main() {
             await typeNet(tester, 'ip', '192.168.0.20');
             await typeNet(tester, 'gateway', gateway);
             expect(note(tester, 'gateway'), message, reason: gateway);
-            expect(slotFits(tester, 'gateway'), isTrue, reason: message);
+            expect(await slotFits(tester, 'gateway'), isTrue, reason: message);
           }
           await typeNet(tester, 'gateway', '192.168.0.1');
           await typeNet(tester, 'dns1', '224.0.0.1');
-          expect(slotFits(tester, 'dns1'), isTrue);
+          expect(await slotFits(tester, 'dns1'), isTrue);
           await typeNet(tester, 'dns1', '192.168.0.1');
 
           // The IP slot with each of its warnings.
           await typeNet(tester, 'ip', '192.168.0.30');
           expect(note(tester, 'ip'), contains('Also used by PT-FAKE2'));
-          expect(slotFits(tester, 'ip'), isTrue);
+          expect(await slotFits(tester, 'ip'), isTrue);
           await typeNet(tester, 'ip', '169.254.10.20');
           await typeNet(tester, 'mask', '255.255.0.0');
           expect(note(tester, 'ip'), contains('Link-local address'));
-          expect(slotFits(tester, 'ip'), isTrue);
+          expect(await slotFits(tester, 'ip'), isTrue);
           await typeNet(tester, 'ip', '192.168.0.5');
           await typeNet(tester, 'mask', '255.255.255.0');
           expect(note(tester, 'ip'), kEasyntPcAddressWarning);
-          expect(slotFits(tester, 'ip'), isTrue);
+          expect(await slotFits(tester, 'ip'), isTrue);
           await typeNet(tester, 'ip', '192.168.0.255');
-          expect(slotFits(tester, 'ip'), isTrue);
+          expect(await slotFits(tester, 'ip'), isTrue);
           await tester.testTextInput.receiveAction(TextInputAction.done);
           await tester.pump();
           await typeNet(tester, 'mask', '255.0.255.0');
           await tester.testTextInput.receiveAction(TextInputAction.done);
           await tester.pump();
-          expect(slotFits(tester, 'mask'), isTrue);
+          expect(await slotFits(tester, 'mask'), isTrue);
           expect(tester.takeException(), isNull);
         });
       },
@@ -3748,6 +3764,821 @@ void main() {
         expect(uncaught, isA<StateError>());
         expect(_footerMessage(tester), startsWith('Applied, but the check'));
         expect(_key('configure-close'), findsOneWidget);
+      });
+    });
+
+    group('UI-R-106 field messages show in a popover over the field', () {
+      final other = easyntFakeDevice(
+        mac: 'B8208E0000F9',
+        model: 'PT-FAKE2',
+        ip: '10.0.0.50',
+      );
+      const inUse = 'Also used by PT-FAKE2 (10.0.0.50)';
+      const fields = ['ip', 'mask', 'gateway', 'dns1', 'dns2'];
+
+      Finder popover() => _key('field-message-popover');
+      Finder summary() => _key('configure-net-summary');
+      Finder anchorOf(String f) => _key('configure-net-$f-message');
+      Finder inPopover(String text) =>
+          find.descendant(of: popover(), matching: find.text(text));
+
+      /// The mouse, parked away from every field.
+      Future<TestGesture> mouse(WidgetTester tester) async {
+        final gesture = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.addPointer(location: const Offset(1, 1));
+        addTearDown(gesture.removePointer);
+        await tester.pump();
+        return gesture;
+      }
+
+      /// 10.0.0.50 is on another subnet than this PC and used by PT-FAKE2, and
+      /// the unit's own gateway is outside it: three warnings on two fields,
+      /// the IP address focused.
+      Future<TestGesture> warnAll(
+        WidgetTester tester, {
+        Size window = const Size(1600, 1000),
+        ThemeData? theme,
+      }) async {
+        await open(
+          tester,
+          FakeEasyntService(devices: [unit()]),
+          found: [other],
+          window: window,
+          theme: theme,
+        );
+        // The mouse is added before any click: a pointer added after clicks
+        // is a second one for the same device.
+        final pointer = await mouse(tester);
+        await switchOn(tester);
+        await typeNet(tester, 'ip', '10.0.0.50');
+        await tester.pump();
+        return pointer;
+      }
+
+      List<String> summaryLines(WidgetTester tester) => [
+        for (final e
+            in find
+                .descendant(of: summary(), matching: find.byType(Text))
+                .evaluate())
+          (e.widget as Text).data!,
+      ];
+
+      bool summaryFits(WidgetTester tester) => find
+          .descendant(of: summary(), matching: find.byType(CustomTooltip))
+          .evaluate()
+          .every((e) => !(e.widget as CustomTooltip).enabled);
+
+      OutlineInputBorder border(
+        WidgetTester tester,
+        String field, {
+        bool focused = false,
+      }) {
+        final d = tester
+            .widget<TextField>(_key('configure-net-$field'))
+            .decoration!;
+        return (focused ? d.focusedBorder : d.enabledBorder)!
+            as OutlineInputBorder;
+      }
+
+      Finder iconIn(String field, IconData icon) =>
+          find.descendant(of: anchorOf(field), matching: find.byIcon(icon));
+
+      Rect viewport(WidgetTester tester) => tester.getRect(
+        find.descendant(of: _dialog, matching: find.byType(Scrollable)).first,
+      );
+
+      ScrollPosition scroll(WidgetTester tester) => tester
+          .state<ScrollableState>(
+            find
+                .descendant(of: _dialog, matching: find.byType(Scrollable))
+                .first,
+          )
+          .position;
+
+      /// Every field's rect and the summary's, relative to the card.
+      Map<String, Rect> layout(WidgetTester tester) {
+        final origin = tester.getTopLeft(_key('configure-network-card'));
+        return {
+          for (final f in fields)
+            f: tester.getRect(_key('configure-net-$f')).shift(-origin),
+          'summary': tester.getRect(summary()).shift(-origin),
+        };
+      }
+
+      void sameLayout(Map<String, Rect> a, Map<String, Rect> b, String why) {
+        for (final k in b.keys) {
+          expect(a[k]!.left, closeTo(b[k]!.left, 0.01), reason: '$k $why');
+          expect(a[k]!.top, closeTo(b[k]!.top, 0.01), reason: '$k $why');
+          expect(a[k]!.width, closeTo(b[k]!.width, 0.01), reason: '$k $why');
+          expect(a[k]!.height, closeTo(b[k]!.height, 0.01), reason: '$k $why');
+        }
+      }
+
+      testWidgets('UI-R-106 the network card is dense and keeps its size when '
+          'problems appear', (tester) async {
+        for (final window in [const Size(1280, 720), const Size(800, 600)]) {
+          for (final theme in [AppTheme.darkTheme, AppTheme.lightTheme]) {
+            final why = '${window.width} ${theme.brightness}';
+            await open(
+              tester,
+              FakeEasyntService(devices: [unit()]),
+              found: [other],
+              window: window,
+              theme: theme,
+            );
+            await switchOn(tester);
+            final card = _key('configure-network-card');
+            final clean = layout(tester);
+            final height = tester.getSize(card).height;
+            // The board: 374 px, rows every 76, no reserved message lines.
+            expect(height, closeTo(374, 2), reason: why);
+            expect(clean['gateway']!.top - clean['ip']!.top, closeTo(76, 1));
+            expect(clean['dns2']!.top - clean['gateway']!.top, closeTo(76, 1));
+            expect(tester.getSize(summary()), const Size(231, 64));
+
+            // A warning, several warnings, an error: nothing moves.
+            await typeNet(tester, 'ip', '10.0.0.50');
+            await tester.pump();
+            sameLayout(layout(tester), clean, 'warnings $why');
+            expect(tester.getSize(card).height, height);
+            await typeNet(tester, 'mask', '255.0.255.0');
+            await tester.pump();
+            sameLayout(layout(tester), clean, 'error $why');
+            expect(tester.getSize(card).height, height);
+            await typeNet(tester, 'dns1', 'x');
+            await typeNet(tester, 'mask', '255.255.255.0');
+            await typeNet(tester, 'ip', '192.168.0.8');
+            await typeNet(tester, 'dns1', '192.168.0.1');
+            await tester.pump();
+            sameLayout(layout(tester), clean, 'back $why');
+            expect(tester.getSize(card).height, height);
+            await tester.pumpWidget(const SizedBox());
+          }
+        }
+      });
+
+      testWidgets('UI-R-106 a field with a problem has its border and icon, '
+          'the label is red only for an error', (tester) async {
+        await warnAll(tester);
+        final context = tester.element(_key('configure-net-ip'));
+        final warning = AppStatusColors.of(context).warning;
+        final error = Theme.of(context).colorScheme.error;
+        // Warning: amber border, 2 px with the focus, the warning icon.
+        expect(border(tester, 'ip', focused: true).borderSide.color, warning);
+        expect(border(tester, 'ip', focused: true).borderSide.width, 2);
+        expect(border(tester, 'gateway').borderSide.color, warning);
+        expect(border(tester, 'gateway').borderSide.width, 1);
+        expect(iconIn('ip', Icons.warning_amber_rounded), findsOneWidget);
+        expect(iconIn('gateway', Icons.warning_amber_rounded), findsOneWidget);
+        // A clean field keeps its slot and shows nothing in it.
+        expect(
+          find.descendant(of: anchorOf('mask'), matching: find.byType(Icon)),
+          findsNothing,
+        );
+        expect(
+          tester.widget<Text>(find.text('IP address')).style!.color,
+          isNot(error),
+        );
+
+        await typeNet(tester, 'mask', '255.0.255.0');
+        await tester.pump();
+        expect(border(tester, 'mask', focused: true).borderSide.color, error);
+        expect(border(tester, 'mask').borderSide.color, error);
+        expect(iconIn('mask', Icons.error_outline), findsOneWidget);
+        expect(
+          tester.widget<Text>(find.text('Subnet mask')).style!.color,
+          error,
+        );
+      });
+
+      testWidgets('UI-R-106 a focused field with a problem shows its popover '
+          'above the label', (tester) async {
+        await warnAll(tester);
+        expect(popover(), findsOneWidget);
+        final pop = tester.getRect(popover());
+        final field = tester.getRect(anchorOf('ip'));
+        expect(pop.bottom, closeTo(field.top - 6, 0.6));
+        expect(pop.left, closeTo(field.left, 0.6));
+        // The longer row wraps at the 320 px maximum, nothing is cut.
+        expect(pop.width, closeTo(320, 0.6));
+        expect(pop.overlaps(tester.getRect(_key('configure-net-ip'))), isFalse);
+        for (final text in [inUse, kEasyntOtherSubnetWarning]) {
+          expect(inPopover(text), findsOneWidget, reason: text);
+          final paragraph = tester.renderObject<RenderParagraph>(
+            inPopover(text),
+          );
+          expect(paragraph.didExceedMaxLines, isFalse);
+          final box = tester.getRect(inPopover(text));
+          expect(box.left, greaterThanOrEqualTo(pop.left));
+          expect(box.right, lessThanOrEqualTo(pop.right));
+          expect(box.top, greaterThanOrEqualTo(pop.top));
+          expect(box.bottom, lessThanOrEqualTo(pop.bottom));
+        }
+        // One row per message, in the check's order, each with its icon.
+        expect(
+          tester.getTopLeft(inPopover(inUse)).dy,
+          lessThan(tester.getTopLeft(inPopover(kEasyntOtherSubnetWarning)).dy),
+        );
+        expect(
+          find.descendant(
+            of: popover(),
+            matching: find.byIcon(Icons.warning_amber_rounded),
+          ),
+          findsNWidgets(2),
+        );
+        // It ignores the pointer and no screen reader reads it.
+        expect(
+          tester
+              .widget<IgnorePointer>(
+                find
+                    .ancestor(
+                      of: popover(),
+                      matching: find.byType(IgnorePointer),
+                    )
+                    .first,
+              )
+              .ignoring,
+          isTrue,
+        );
+        expect(
+          tester
+              .widget<ExcludeSemantics>(
+                find
+                    .ancestor(
+                      of: popover(),
+                      matching: find.byType(ExcludeSemantics),
+                    )
+                    .first,
+              )
+              .excluding,
+          isTrue,
+        );
+
+        // The right column lines up on the right edge; a short message takes
+        // the field's width.
+        await typeNet(tester, 'mask', '255.0.255.0');
+        await tester.pump();
+        final maskPop = tester.getRect(popover());
+        final maskField = tester.getRect(anchorOf('mask'));
+        expect(maskPop.right, closeTo(maskField.right, 0.6));
+        expect(maskPop.width, closeTo(231, 0.6));
+        expect(maskPop.bottom, closeTo(maskField.top - 6, 0.6));
+        expect(inPopover(kEasyntMaskError), findsOneWidget);
+      });
+
+      testWidgets('UI-R-106 hover opens after 300 ms and closes 100 ms after '
+          'leaving; focus wins', (tester) async {
+        final pointer = await warnAll(tester);
+        // The focus goes to a clean field, so the hover decides.
+        await clickField(tester, 'dns2');
+        await tester.pump();
+        expect(popover(), findsNothing);
+
+        await pointer.moveTo(tester.getCenter(_key('configure-net-gateway')));
+        await tester.pump(const Duration(milliseconds: 299));
+        expect(popover(), findsNothing);
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(popover(), findsOneWidget);
+        expect(inPopover(kEasyntGatewayOutsideWarning), findsOneWidget);
+
+        await pointer.moveTo(const Offset(1, 1));
+        await tester.pump(const Duration(milliseconds: 99));
+        expect(popover(), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(popover(), findsNothing);
+
+        // Back to a field with a problem: its own popover while hovered;
+        // focus on another one with a problem takes it over.
+        await clickField(tester, 'ip');
+        await tester.pump();
+        expect(inPopover(inUse), findsOneWidget);
+        await pointer.moveTo(tester.getCenter(_key('configure-net-gateway')));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(popover(), findsOneWidget);
+        expect(inPopover(inUse), findsOneWidget);
+        expect(inPopover(kEasyntGatewayOutsideWarning), findsNothing);
+      });
+
+      testWidgets('UI-R-106 only one popover at a time', (tester) async {
+        final pointer = await warnAll(tester);
+        await clickField(tester, 'dns2');
+        await tester.pump();
+        await pointer.moveTo(tester.getCenter(_key('configure-net-ip')));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(inPopover(inUse), findsOneWidget);
+
+        await pointer.moveTo(tester.getCenter(_key('configure-net-gateway')));
+        for (var i = 0; i < 16; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(
+            popover().evaluate().length,
+            lessThanOrEqualTo(1),
+            reason: 'step $i',
+          );
+        }
+        expect(inPopover(kEasyntGatewayOutsideWarning), findsOneWidget);
+        expect(inPopover(inUse), findsNothing);
+      });
+
+      testWidgets('UI-R-106 the popover flips below when above would cover the '
+          'focused field', (tester) async {
+        await open(
+          tester,
+          FakeEasyntService(devices: [unit()]),
+          window: const Size(800, 600),
+        );
+        final pointer = await mouse(tester);
+        await switchOn(tester);
+        await typeNet(tester, 'gateway', '192.168.1.1');
+        await clickField(tester, 'ip');
+        await tester.pump();
+        expect(popover(), findsNothing);
+
+        await pointer.moveTo(tester.getCenter(_key('configure-net-gateway')));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(popover(), findsOneWidget);
+        final pop = tester.getRect(popover());
+        final gateway = tester.getRect(anchorOf('gateway'));
+        final input = tester.getRect(_key('configure-net-gateway'));
+        expect(pop.top, closeTo(input.bottom + 6, 0.6));
+        expect(pop.left, closeTo(gateway.left, 0.6));
+        expect(pop.overlaps(tester.getRect(anchorOf('ip'))), isFalse);
+        final body = viewport(tester);
+        expect(pop.top, greaterThanOrEqualTo(body.top));
+        expect(pop.bottom, lessThanOrEqualTo(body.bottom));
+      });
+
+      testWidgets('UI-R-106 a popover is never clipped by the body, and goes '
+          'when its field leaves the view (800 x 600)', (tester) async {
+        await open(
+          tester,
+          FakeEasyntService(devices: [unit()]),
+          found: [other],
+          window: const Size(800, 600),
+        );
+        await switchOn(tester);
+        await typeNet(tester, 'ip', '10.0.0.50');
+        await typeNet(tester, 'dns1', 'x');
+        await typeNet(tester, 'dns2', '1.2.3.300');
+        final pointer = await mouse(tester);
+        final position = scroll(tester);
+
+        var seen = 0;
+        for (final offset in [0.0, 120.0, 240.0, position.maxScrollExtent]) {
+          for (final f in ['ip', 'gateway', 'dns1', 'dns2']) {
+            position.jumpTo(offset.clamp(0.0, position.maxScrollExtent));
+            await tester.pump();
+            final input = tester.getRect(_key('configure-net-$f'));
+            final body = viewport(tester);
+            if (input.top < body.top || input.bottom > body.bottom) continue;
+            await click(tester, _key('configure-net-$f'));
+            await tester.pump();
+            await pointer.moveTo(const Offset(1, 1));
+            if (popover().evaluate().isEmpty) continue;
+            seen++;
+            final pop = tester.getRect(popover());
+            final now = viewport(tester);
+            expect(
+              pop.top,
+              greaterThanOrEqualTo(now.top - 0.5),
+              reason: '$f $offset',
+            );
+            expect(
+              pop.bottom,
+              lessThanOrEqualTo(now.bottom + 0.5),
+              reason: '$f $offset',
+            );
+            expect(pop.left, greaterThanOrEqualTo(now.left));
+            expect(pop.right, lessThanOrEqualTo(now.right));
+            expect(
+              pop.overlaps(tester.getRect(_key('configure-net-$f'))),
+              isFalse,
+            );
+          }
+        }
+        expect(seen, greaterThan(3));
+
+        // The field leaves the view: the popover goes, and comes back with it.
+        await click(tester, _key('configure-net-ip'));
+        await tester.pump();
+        expect(popover(), findsOneWidget);
+        position.jumpTo(0);
+        await tester.pump();
+        await tester.pump();
+        expect(popover(), findsNothing);
+      });
+
+      testWidgets('UI-R-106 Esc closes the popover first, then the dialog', (
+        tester,
+      ) async {
+        final popped = await open(
+          tester,
+          FakeEasyntService(devices: [unit()]),
+          found: [other],
+        );
+        await switchOn(tester);
+        await typeNet(tester, 'ip', '10.0.0.50');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(popover(), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(popover(), findsNothing);
+        expect(popped.done, isFalse);
+        expect(_dialog, findsOneWidget);
+
+        // Closed until the message changes or the field is focused again.
+        await typeNet(tester, 'ip', '10.0.0.50');
+        expect(popover(), findsNothing);
+        await typeNet(tester, 'ip', '10.0.0.51');
+        await tester.pump();
+        expect(inPopover(kEasyntOtherSubnetWarning), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(popover(), findsNothing);
+        await click(tester, _key('configure-net-mask'));
+        await tester.pump();
+        await click(tester, _key('configure-net-ip'));
+        await tester.pump();
+        expect(popover(), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(popped.done, isFalse);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(popped.done, isTrue);
+      });
+
+      testWidgets('UI-R-106 summary wording', (tester) async {
+        await open(
+          tester,
+          FakeEasyntService(devices: [unit()]),
+          found: [other],
+        );
+        await switchOn(tester);
+
+        // No problem: the help text, by what the IP does.
+        expect(summaryLines(tester), [
+          'Discovery re-checks the settings by MAC.',
+        ]);
+        await typeNet(tester, 'ip', '192.168.0.20');
+        expect(summaryLines(tester), [
+          'The projector reconnects on the new address. Discovery re-checks '
+              'it by MAC.',
+        ]);
+        await typeNet(tester, 'ip', '192.168.0.8');
+
+        // One warning.
+        await typeNet(tester, 'gateway', '10.0.0.1');
+        expect(summaryLines(tester), [
+          '1 warning',
+          'Gateway: outside the subnet of the IP address',
+        ]);
+        expect(summaryFits(tester), isTrue);
+
+        // Several warnings: a count, and where, with a count for a field that
+        // has more than one.
+        await typeNet(tester, 'gateway', '192.168.0.1');
+        await typeNet(tester, 'ip', '10.0.0.50');
+        expect(summaryLines(tester), [
+          '3 warnings',
+          'On IP address (2) and Gateway',
+        ]);
+        await typeNet(tester, 'gateway', '');
+
+        // Link-local, in the owner's words.
+        await typeNet(tester, 'ip', '169.254.10.20');
+        await typeNet(tester, 'mask', '255.255.0.0');
+        expect(summaryLines(tester), [
+          '1 warning',
+          'IP address: link-local, other devices may not reach it',
+        ]);
+        await typeNet(tester, 'mask', '255.255.255.0');
+        await typeNet(tester, 'ip', '192.168.0.8');
+        await typeNet(tester, 'gateway', '192.168.0.1');
+
+        // The longest one-field text still fits the cell.
+        await typeNet(tester, 'ip', '10.0.0.51');
+        await typeNet(tester, 'gateway', '');
+        expect(summaryLines(tester), [
+          '1 warning',
+          'IP address: this projector will be on another subnet than this PC',
+        ]);
+        expect(summaryFits(tester), isTrue);
+        await typeNet(tester, 'ip', '192.168.0.8');
+        await typeNet(tester, 'gateway', '192.168.0.1');
+
+        // One error, and errors in several fields.
+        await typeNet(tester, 'mask', '255.0.255.0');
+        expect(summaryLines(tester), [
+          '1 error: fix it to configure',
+          'Subnet mask: enter a valid subnet mask',
+        ]);
+        await typeNet(tester, 'ip', '192.168.0.256');
+        expect(summaryLines(tester), [
+          '2 errors: fix them to configure',
+          'In IP address and Subnet mask',
+        ]);
+        // The longest headline stays on its line, whole.
+        expect(
+          tester
+              .renderObject<RenderParagraph>(
+                find.text('2 errors: fix them to configure'),
+              )
+              .didExceedMaxLines,
+          isFalse,
+        );
+        await typeNet(tester, 'ip', '192.168.0.8');
+        await typeNet(tester, 'mask', '255.255.255.0');
+
+        // While an error shows, the warnings leave the summary (they keep
+        // their fields).
+        await typeNet(tester, 'gateway', '10.0.0.1');
+        await typeNet(tester, 'dns1', 'x');
+        expect(summaryLines(tester), [
+          '1 error: fix it to configure',
+          'DNS 1: enter a valid IPv4 address',
+        ]);
+        expect(iconIn('gateway', Icons.warning_amber_rounded), findsOneWidget);
+        await typeNet(tester, 'dns1', '192.168.0.1');
+        await typeNet(tester, 'gateway', '192.168.0.1');
+
+        // DHCP: the DHCP help, no borders, icons or popovers.
+        await typeNet(tester, 'gateway', '10.0.0.1');
+        await tapVisible(tester, 'configure-dhcp-switch');
+        await tester.pumpAndSettle();
+        expect(summaryLines(tester), [
+          'The address comes from the DHCP server. '
+              'Discovery re-checks it by MAC.',
+        ]);
+        for (final f in fields) {
+          expect(
+            find.descendant(of: anchorOf(f), matching: find.byType(Icon)),
+            findsNothing,
+            reason: f,
+          );
+        }
+        final pointer = await mouse(tester);
+        await pointer.moveTo(tester.getCenter(_key('configure-net-gateway')));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(popover(), findsNothing);
+      });
+
+      testWidgets('UI-R-106 the summary cell is the same size in every state '
+          'and fits its text at 800 x 600', (tester) async {
+        await open(
+          tester,
+          FakeEasyntService(devices: [unit()]),
+          found: [other],
+          window: const Size(800, 600),
+        );
+        await switchOn(tester);
+        for (final (field, text) in [
+          ('ip', '192.168.0.20'),
+          ('ip', '10.0.0.50'),
+          ('ip', '169.254.10.20'),
+          ('mask', '255.0.255.0'),
+          ('dns1', 'x'),
+        ]) {
+          await typeNet(tester, field, text);
+          expect(tester.getSize(summary()), const Size(231, 64), reason: text);
+          expect(summaryFits(tester), isTrue, reason: text);
+        }
+      });
+
+      testWidgets('UI-R-106 a click on the disabled Configure scrolls the '
+          'summary into view without moving focus', (tester) async {
+        final fake = FakeEasyntService(devices: [unit()]);
+        await open(tester, fake, window: const Size(800, 600));
+        await switchOn(tester);
+        await clickField(tester, 'ip');
+        await typeNet(tester, 'ip', '192.168.0.');
+        scroll(tester).jumpTo(0);
+        await tester.pump();
+        final body = viewport(tester);
+        expect(tester.getRect(summary()).top, greaterThan(body.bottom));
+        final footer = _footerMessage(tester);
+        final focus = FocusManager.instance.primaryFocus;
+
+        await click(tester, _submit);
+        await tester.pump();
+        final summaryRect = tester.getRect(summary());
+        expect(summaryRect.top, greaterThanOrEqualTo(body.top));
+        expect(summaryRect.bottom, lessThanOrEqualTo(body.bottom + 0.5));
+        expect(summaryLines(tester), [
+          '1 error: fix it to configure',
+          'IP address: enter a valid IPv4 address',
+        ]);
+        // No animation, no focus move (the click leaves the field for the
+        // route, as any click on the body does), no new footer text, nothing
+        // sent.
+        expect(scroll(tester).isScrollingNotifier.value, isFalse);
+        expect(
+          FocusManager.instance.primaryFocus,
+          anyOf(isNull, same(focus), isA<FocusScopeNode>()),
+        );
+        expect(_footerMessage(tester), footer);
+        expect(fake.setCalls, isEmpty);
+      });
+
+      testWidgets('UI-R-106 semantics carry the message', (tester) async {
+        final handle = tester.ensureSemantics();
+        await warnAll(tester);
+        final warning = tester.getSemantics(_key('configure-net-ip'));
+        expect(warning.hint, contains('Warning: $inUse'));
+        expect(warning.hint, contains('Warning: $kEasyntOtherSubnetWarning'));
+
+        await typeNet(tester, 'mask', '255.0.255.0');
+        await tester.pump();
+        final error = tester.getSemantics(_key('configure-net-mask'));
+        expect(error.hint, contains(kEasyntMaskError));
+        expect(error.hint, isNot(contains('Warning')));
+        expect(
+          error.getSemanticsData().validationResult,
+          SemanticsValidationResult.invalid,
+        );
+        // The popover itself is not read.
+        expect(
+          find.descendant(
+            of: find.byType(ExcludeSemantics),
+            matching: popover(),
+          ),
+          findsOneWidget,
+        );
+        // The summary is a polite live region.
+        expect(
+          tester
+              .getSemantics(summary())
+              .getSemanticsData()
+              .flagsCollection
+              .isLiveRegion,
+          isTrue,
+        );
+        handle.dispose();
+      });
+
+      testWidgets('UI-R-106 no border, icon or popover before the field is '
+          'left (V1)', (tester) async {
+        await open(tester, FakeEasyntService(devices: [unit()]));
+        await switchOn(tester);
+        await clickField(tester, 'ip');
+        await typeNet(tester, 'ip', '192.168.');
+        final context = tester.element(_key('configure-net-ip'));
+        final error = Theme.of(context).colorScheme.error;
+        expect(border(tester, 'ip').borderSide.color, isNot(error));
+        expect(
+          border(tester, 'ip', focused: true).borderSide.color,
+          isNot(error),
+        );
+        expect(iconIn('ip', Icons.error_outline), findsNothing);
+        expect(popover(), findsNothing);
+        expect(summaryLines(tester), hasLength(1));
+
+        // Left for the next field: border, icon and summary at once.
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(border(tester, 'ip').borderSide.color, error);
+        expect(iconIn('ip', Icons.error_outline), findsOneWidget);
+        expect(summaryLines(tester), [
+          '1 error: fix it to configure',
+          'IP address: enter a valid IPv4 address',
+        ]);
+        // A text that can never be valid shows at once.
+        await typeNet(tester, 'dns1', '1.2.3.300');
+        expect(iconIn('dns1', Icons.error_outline), findsOneWidget);
+      });
+
+      for (final closer in ['Cancel', 'the cross']) {
+        testWidgets('UI-R-106 none on close: a click on $closer paints no '
+            'border, icon or popover on the way out', (tester) async {
+          final popped = await open(
+            tester,
+            FakeEasyntService(devices: [unit()]),
+          );
+          await switchOn(tester);
+          await clickField(tester, 'ip');
+          await typeNet(tester, 'ip', '192.168.0.');
+          await tester.pump(const Duration(milliseconds: 600));
+
+          void none(String reason) {
+            for (final f in fields) {
+              expect(
+                find.descendant(of: anchorOf(f), matching: find.byType(Icon)),
+                findsNothing,
+                reason: '$f $reason',
+              );
+            }
+            expect(popover(), findsNothing, reason: reason);
+            expect(summaryLines(tester), hasLength(1), reason: reason);
+          }
+
+          none('before');
+          final target = closer == 'Cancel'
+              ? _key('configure-cancel')
+              : find.descendant(
+                  of: find.byType(DialogTitleBar),
+                  matching: find.byType(IconButton),
+                );
+          final gesture = await tester.startGesture(
+            tester.getCenter(target),
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pump();
+          none('pointer down');
+          await gesture.up();
+          // The future completes at the pop, before the fade: every frame
+          // while the dialog is still in the tree counts.
+          var frames = 0;
+          for (var i = 0; i < 40 && _dialog.evaluate().isNotEmpty; i++) {
+            none('frame $i');
+            frames++;
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          expect(frames, greaterThan(3));
+          expect(popped.done, isTrue);
+        });
+      }
+
+      testWidgets('QA-099 a confirmed settings-only change logs one '
+          'confirmation line', (tester) async {
+        final settings = easyntFakeDevice(
+          status: EasyntAccountStatus.setUp,
+          ip: '192.168.0.8',
+          gateway: '192.168.0.254',
+          dns1: '192.168.0.1',
+        );
+        final fake = FakeEasyntService(devices: [settings]);
+        await open(tester, fake);
+        await switchOn(tester);
+        await typeNet(tester, 'gateway', '192.168.0.254');
+        await _press(tester);
+
+        expect(_footerMessage(tester), 'Network settings applied');
+        // The model only: no login, serial or MAC in the line.
+        expect(
+          logLines(tester).where(
+            (m) =>
+                m ==
+                'Projector Network Setup: PT-FAKE1 network settings confirmed',
+          ),
+          hasLength(1),
+        );
+      });
+
+      testWidgets('QA-099 an IP move writes its own line, not that one, and '
+          'an unconfirmed settings change none', (tester) async {
+        final fake = FakeEasyntService(devices: [moved('192.168.0.20')]);
+        await open(tester, fake, cards: [node('1', ip: '192.168.0.8')]);
+        await switchOn(tester);
+        await typeNet(tester, 'ip', '192.168.0.20');
+        await _press(tester);
+        expect(logLines(tester), contains(contains('IP changed from')));
+        expect(
+          logLines(tester),
+          isNot(contains(contains('settings confirmed'))),
+        );
+
+        final stale = FakeEasyntService(devices: [unit()]);
+        await tester.pumpWidget(const SizedBox());
+        await open(tester, stale);
+        await switchOn(tester);
+        await typeNet(tester, 'gateway', '192.168.0.254');
+        await _press(tester);
+        expect(
+          logLines(tester),
+          isNot(contains(contains('settings confirmed'))),
+        );
+      });
+
+      testWidgets('QA-100 the help line fits an unchanged IP, a changed one '
+          'and DHCP', (tester) async {
+        for (final window in [const Size(1600, 1000), const Size(800, 600)]) {
+          await open(
+            tester,
+            FakeEasyntService(devices: [unit()]),
+            window: window,
+          );
+          await switchOn(tester);
+          expect(summaryLines(tester), [
+            'Discovery re-checks the settings by MAC.',
+          ]);
+          expect(summaryFits(tester), isTrue);
+          await typeNet(tester, 'ip', '192.168.0.20');
+          expect(
+            summaryLines(tester).single,
+            startsWith('The projector reconnects'),
+          );
+          expect(summaryFits(tester), isTrue);
+          await tapVisible(tester, 'configure-dhcp-switch');
+          await tester.pumpAndSettle();
+          expect(summaryLines(tester).single, startsWith('The address comes'));
+          expect(summaryFits(tester), isTrue);
+          await tester.pumpWidget(const SizedBox());
+        }
       });
     });
 
