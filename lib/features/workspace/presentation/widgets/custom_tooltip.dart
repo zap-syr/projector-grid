@@ -3,7 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/app_theme.dart';
 import 'common/key_caps.dart';
 
-enum TooltipPlacement { top, bottom }
+enum TooltipPlacement {
+  top,
+  bottom,
+
+  /// Beside the anchor with no arrow, for a line of a menu: above or below
+  /// it the bubble would cover the neighbouring lines.
+  right,
+}
 
 /// The app's tooltip: a raised surface with an arrow to its anchor, a title
 /// line, an optional [detail] line and an optional [shortcut] in key caps.
@@ -12,7 +19,8 @@ enum TooltipPlacement { top, bottom }
 /// Transparent to the mouse pointer via [IgnorePointer]. Placed above the
 /// anchor by default, below with [TooltipPlacement.bottom], clamped to the
 /// window horizontally. On the other side when the asked one has no room for
-/// it and the other has more.
+/// it and the other has more. [TooltipPlacement.right] goes to the anchor's
+/// right, or its left when that side has more room.
 class CustomTooltip extends StatefulWidget {
   final String message;
   final String? detail;
@@ -388,6 +396,9 @@ class _TooltipLayoutDelegate extends MultiChildLayoutDelegate {
   static const double _margin = 8.0;
   static const double _gap = 4.0;
 
+  // Beside a menu line: past the menu's own inset and border.
+  static const double _sideGap = 12.0;
+
   _TooltipLayoutDelegate({
     required this.anchorPosition,
     required this.anchorSize,
@@ -400,6 +411,42 @@ class _TooltipLayoutDelegate extends MultiChildLayoutDelegate {
       _TooltipSlot.bubble,
       BoxConstraints(maxWidth: size.width - _margin * 2),
     );
+
+    if (placement == TooltipPlacement.right) {
+      // No arrow beside the anchor.
+      for (final slot in [_TooltipSlot.arrowDown, _TooltipSlot.arrowUp]) {
+        layoutChild(slot, BoxConstraints.tight(Size.zero));
+        positionChild(slot, Offset.zero);
+      }
+      final roomRight =
+          size.width - (anchorPosition.dx + anchorSize.width) - _sideGap;
+      final roomLeft = anchorPosition.dx - _sideGap;
+      final toRight = roomRight >= bubble.width || roomRight >= roomLeft;
+      final x = toRight
+          ? anchorPosition.dx + anchorSize.width + _sideGap
+          : anchorPosition.dx - _sideGap - bubble.width;
+      final y = anchorPosition.dy + anchorSize.height / 2 - bubble.height / 2;
+      positionChild(
+        _TooltipSlot.bubble,
+        Offset(
+          x.clamp(
+            _margin,
+            (size.width - bubble.width - _margin).clamp(
+              _margin,
+              double.infinity,
+            ),
+          ),
+          y.clamp(
+            _margin,
+            (size.height - bubble.height - _margin).clamp(
+              _margin,
+              double.infinity,
+            ),
+          ),
+        ),
+      );
+      return;
+    }
 
     final centerX = anchorPosition.dx + anchorSize.width / 2;
     final left = (centerX - bubble.width / 2).clamp(
