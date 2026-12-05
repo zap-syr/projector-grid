@@ -633,6 +633,38 @@ void main() {
       }
     });
 
+    testWidgets('closing with Escape or the barrier paints no message either', (
+      tester,
+    ) async {
+      for (final byEscape in [true, false]) {
+        await _open(tester, _units(2));
+        await _fillAccount(tester);
+        await _switchOn(tester);
+        await tester.tap(_key(_ip));
+        await tester.pump();
+        await _type(tester, _ip, '192.168.');
+        await tester.pump(const Duration(seconds: 1));
+        if (byEscape) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        } else {
+          final g = await tester.startGesture(
+            const Offset(20, 20),
+            kind: PointerDeviceKind.mouse,
+          );
+          await g.up();
+        }
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 30));
+          if (_dialog.evaluate().isEmpty) break;
+          expect(_summaryLines(tester).first, startsWith('Each projector'));
+          expect(_popover, findsNothing);
+        }
+        await tester.pumpAndSettle();
+        expect(_dialog, findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets('closing with the cross paints no message either', (
       tester,
     ) async {
