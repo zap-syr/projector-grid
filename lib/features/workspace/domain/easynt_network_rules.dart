@@ -271,6 +271,21 @@ EasyntNetworkChange easyntNetworkChange(EasyntNetworkInput input) {
   );
 }
 
+/// Whether sending [change] would alter anything the unit's own reply
+/// ([device]) already shows. An unset gateway or DNS (NUL in the reply,
+/// `0.0.0.0` typed, or empty) is one value. A change that alters nothing is
+/// not sent, so it is neither written nor waited for.
+bool easyntNetworkDiffers(EasyntNetworkChange change, EasyntDevice device) {
+  if (change.dhcp) return !device.dhcp;
+  String unset(String? a) => a == null || a == '0.0.0.0' ? '' : a;
+  return device.dhcp ||
+      unset(device.ipAddress) != unset(change.ip) ||
+      unset(device.subnetMask) != unset(change.mask) ||
+      unset(device.gateway) != unset(change.gateway) ||
+      unset(device.dns1) != unset(change.dns1) ||
+      unset(device.dns2) != unset(change.dns2);
+}
+
 /// Whether [fresh], a reply after the SET, shows [change]: static, the new IP
 /// and mask with DHCP off; DHCP, DHCP on with an address the PC could use.
 bool easyntNetworkShown(EasyntDevice fresh, EasyntNetworkChange change) =>

@@ -263,10 +263,12 @@ String easyntConfigureLogText({
   required bool accountSent,
   required bool wasSetUp,
   required String result,
+  String? networkText,
 }) {
   final changes = [
     if (newName != null) 'rename ${device.name} -> $newName',
     if (accountSent) wasSetUp ? 'account changed' : 'account set',
+    ?networkText,
   ].join(', ');
   final unit =
       '${device.model} (${device.ipAddress ?? 'no IP'}, '

@@ -344,6 +344,87 @@ void main() {
     });
   });
 
+  group('what differs from the unit', () {
+    final unit = easyntFakeDevice(
+      ip: '192.168.0.8',
+      gateway: '192.168.0.1',
+      dns1: '192.168.0.1',
+    );
+
+    test('the unit\'s own values are no change', () {
+      final same = easyntNetworkChange(
+        _input(ip: '192.168.0.8', gateway: '192.168.0.1', dns1: '192.168.0.1'),
+      );
+      expect(easyntNetworkDiffers(same, unit), isFalse);
+    });
+
+    test(
+      'each field counts; an unset DNS 2 is one value however it is typed',
+      () {
+        for (final changed in [
+          _input(
+            ip: '192.168.0.9',
+            gateway: '192.168.0.1',
+            dns1: '192.168.0.1',
+          ),
+          _input(
+            ip: '192.168.0.8',
+            mask: '255.255.0.0',
+            gateway: '192.168.0.1',
+            dns1: '192.168.0.1',
+          ),
+          _input(
+            ip: '192.168.0.8',
+            gateway: '192.168.0.2',
+            dns1: '192.168.0.1',
+          ),
+          _input(
+            ip: '192.168.0.8',
+            gateway: '192.168.0.1',
+            dns1: '192.168.0.2',
+          ),
+          _input(
+            ip: '192.168.0.8',
+            gateway: '192.168.0.1',
+            dns1: '192.168.0.1',
+            dns2: '8.8.8.8',
+          ),
+        ]) {
+          expect(
+            easyntNetworkDiffers(easyntNetworkChange(changed), unit),
+            isTrue,
+          );
+        }
+        final zero = easyntNetworkChange(
+          _input(
+            ip: '192.168.0.8',
+            gateway: '192.168.0.1',
+            dns1: '192.168.0.1',
+            dns2: '0.0.0.0',
+          ),
+        );
+        expect(easyntNetworkDiffers(zero, unit), isFalse);
+      },
+    );
+
+    test('DHCP differs only for a unit that is static', () {
+      const dhcp = EasyntNetworkChange.dhcp();
+      expect(easyntNetworkDiffers(dhcp, unit), isTrue);
+      expect(easyntNetworkDiffers(dhcp, easyntFakeDevice(dhcp: true)), isFalse);
+    });
+
+    test('static on a unit that is on DHCP is a change even if equal', () {
+      final onDhcp = easyntFakeDevice(ip: '192.168.0.8', dhcp: true);
+      expect(
+        easyntNetworkDiffers(
+          easyntNetworkChange(_input(ip: '192.168.0.8', gateway: '')),
+          onDhcp,
+        ),
+        isTrue,
+      );
+    });
+  });
+
   group('what a fresh reply must show', () {
     final static20 = easyntNetworkChange(_input());
 
