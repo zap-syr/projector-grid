@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -97,12 +98,15 @@ PopoverSide? choosePopoverSide({
 }
 
 class _Entry {
-  _Entry(this.focus, this.link, this.box, this.alignEnd);
+  _Entry(this.focus, this.box, this.alignEnd);
 
   final FocusNode focus;
-  final LayerLink link;
   final GlobalKey box;
   bool alignEnd;
+
+  /// The field's size as its last layout set it. A box's own size may not be
+  /// read from another box's layout, and the popover is placed in one.
+  Size size = Size.zero;
   bool hadFocus = false;
   late final VoidCallback onFocus;
 }
@@ -277,7 +281,6 @@ class FieldMessageAnchor extends StatefulWidget {
 }
 
 class _FieldMessageAnchorState extends State<FieldMessageAnchor> {
-  final _link = LayerLink();
   final _box = GlobalKey();
   late _Entry _entry;
 
@@ -288,7 +291,7 @@ class _FieldMessageAnchorState extends State<FieldMessageAnchor> {
   }
 
   void _attach() {
-    _entry = _Entry(widget.focusNode, _link, _box, widget.alignEnd);
+    _entry = _Entry(widget.focusNode, _box, widget.alignEnd);
     widget.controller._attach(widget.id, _entry);
   }
 
@@ -312,15 +315,45 @@ class _FieldMessageAnchorState extends State<FieldMessageAnchor> {
 
   @override
   Widget build(BuildContext context) {
-    return CompositedTransformTarget(
-      link: _link,
-      child: MouseRegion(
+    return MouseRegion(
+      onEnter: (_) => widget.controller._enter(widget.id),
+      onExit: (_) => widget.controller._exit(widget.id),
+      child: _SizeReporter(
         key: _box,
-        onEnter: (_) => widget.controller._enter(widget.id),
-        onExit: (_) => widget.controller._exit(widget.id),
+        onSize: (size) => _entry.size = size,
         child: widget.child,
       ),
     );
+  }
+}
+
+/// Tells where it was laid out: the popover is placed during a layout pass,
+/// where a box may not read another box's size, only where it is.
+class _SizeReporter extends SingleChildRenderObjectWidget {
+  const _SizeReporter({super.key, required this.onSize, super.child});
+
+  final ValueChanged<Size> onSize;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderSizeReporter(onSize);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderSizeReporter renderObject,
+  ) => renderObject.onSize = onSize;
+}
+
+class _RenderSizeReporter extends RenderProxyBox {
+  _RenderSizeReporter(this.onSize);
+
+  ValueChanged<Size> onSize;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    onSize(size);
   }
 }
 
@@ -350,6 +383,7 @@ class FieldMessageLayer extends StatefulWidget {
 }
 
 class _FieldMessageLayerState extends State<FieldMessageLayer> {
+  final _stackKey = GlobalKey();
   ScrollPosition? _position;
 
   @override
@@ -413,6 +447,7 @@ class _FieldMessageLayerState extends State<FieldMessageLayer> {
       popover == null ? null : widget.messages[id],
     );
     return Stack(
+      key: _stackKey,
       // The popover sits outside the form's own box.
       clipBehavior: Clip.none,
       children: [widget.child, ?popover],
@@ -441,32 +476,114 @@ class _FieldMessageLayerState extends State<FieldMessageLayer> {
       focused: focusedId == null || focusedId == id ? null : _rectOf(focusedId),
       ownFocus: focusedId == id,
     );
+    // Whether it opens at all is decided here, from where things are now; on
+    // which side, and where, the layout pass below decides again from where
+    // they are in that very pass, so no frame paints it on a side the body
+    // has just scrolled away from.
     if (side == null) return null;
-    final above = side == PopoverSide.above;
-    final end = entry.alignEnd;
-    return CompositedTransformFollower(
-      link: entry.link,
-      showWhenUnlinked: false,
-      targetAnchor: switch ((above, end)) {
-        (true, false) => Alignment.topLeft,
-        (true, true) => Alignment.topRight,
-        (false, false) => Alignment.bottomLeft,
-        (false, true) => Alignment.bottomRight,
-      },
-      followerAnchor: switch ((above, end)) {
-        (true, false) => Alignment.bottomLeft,
-        (true, true) => Alignment.bottomRight,
-        (false, false) => Alignment.topLeft,
-        (false, true) => Alignment.topRight,
-      },
-      offset: Offset(0, above ? -kPopoverGap : kPopoverGap),
-      child: IgnorePointer(
-        child: ExcludeSemantics(
-          child: _PopoverBubble(messages: messages, width: size.width),
+    final scrollable = Scrollable.maybeOf(context);
+    return Positioned.fill(
+      child: CustomSingleChildLayout(
+        delegate: _PopoverLayout(
+          stack: _stackKey,
+          field: entry,
+          focused: focusedId == null || focusedId == id
+              ? null
+              : widget.controller._entries[focusedId],
+          ownFocus: focusedId == id,
+          scrollable: scrollable,
+          width: size.width,
+        ),
+        child: IgnorePointer(
+          child: ExcludeSemantics(
+            child: _PopoverBubble(messages: messages, width: size.width),
+          ),
         ),
       ),
     );
   }
+}
+
+/// Puts the popover next to its field in the form's own coordinates, choosing
+/// the side with the field's, the focused field's and the visible body's
+/// places of this layout pass ([choosePopoverSide]). Only places are read,
+/// never sizes: a box's size is its parent's to read while a layout runs, so
+/// the sizes the fields reported at their own layout stand in for them.
+class _PopoverLayout extends SingleChildLayoutDelegate {
+  _PopoverLayout({
+    required this.stack,
+    required this.field,
+    required this.focused,
+    required this.ownFocus,
+    required this.scrollable,
+    required this.width,
+  });
+
+  final GlobalKey stack;
+  final _Entry field;
+  final _Entry? focused;
+  final bool ownFocus;
+  final ScrollableState? scrollable;
+  final double width;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints(minWidth: width, maxWidth: width);
+
+  /// [entry]'s box in the stack's coordinates, or null while it is not there.
+  Rect? _rectIn(RenderBox stackBox, _Entry entry) {
+    final box = entry.box.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached) return null;
+    return MatrixUtils.transformRect(
+      box.getTransformTo(stackBox),
+      Offset.zero & entry.size,
+    );
+  }
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final stackBox = stack.currentContext?.findRenderObject();
+    final own = stackBox is RenderBox ? _rectIn(stackBox, field) : null;
+    if (stackBox is! RenderBox || own == null) return Offset.zero;
+    // The visible body: from where its scrolling box starts to the length of
+    // its viewport, as wide as it takes (the form never reaches its sides).
+    // The viewport itself, not the scrollable around it: nothing but offsets
+    // lies between it and the form.
+    final RenderObject? body = RenderAbstractViewport.maybeOf(stackBox);
+    final top = body is RenderBox && body.attached
+        ? MatrixUtils.transformPoint(
+            body.getTransformTo(stackBox),
+            Offset.zero,
+          ).dy
+        : own.top - 1e5;
+    final viewport = Rect.fromLTWH(
+      -1e5,
+      top,
+      2e5,
+      scrollable?.position.viewportDimension ?? 2e5,
+    );
+    final side =
+        choosePopoverSide(
+          field: own,
+          popover: childSize,
+          viewport: viewport,
+          alignEnd: field.alignEnd,
+          focused: focused == null ? null : _rectIn(stackBox, focused!),
+          ownFocus: ownFocus,
+        ) ??
+        PopoverSide.above;
+    return Offset(
+      field.alignEnd ? own.right - childSize.width : own.left,
+      side == PopoverSide.above
+          ? own.top - kPopoverGap - childSize.height
+          : own.bottom + kPopoverGap,
+    );
+  }
+
+  // The geometry it reads lives in render objects, so there is nothing
+  // cheaper to compare.
+  @override
+  bool shouldRelayout(_PopoverLayout oldDelegate) => true;
 }
 
 /// A row of the popover: 16 px icon, 8 px gap, the text.
