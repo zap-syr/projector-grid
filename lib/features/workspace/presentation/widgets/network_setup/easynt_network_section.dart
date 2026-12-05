@@ -147,7 +147,10 @@ class EasyntNetworkSection extends StatelessWidget {
                   const DialogIconTile(Icons.language),
                   const SizedBox(width: 14),
                   Expanded(
+                    // Only as tall as its two lines, so the row's own
+                    // centring puts them level with the tile and switch.
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('Network settings', style: t.cardTitle),

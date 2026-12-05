@@ -547,8 +547,13 @@ String easyntIpChangedLogText({
 /// next reply showed as sent: the
 /// counterpart of [easyntNetworkUnconfirmedLogText], so the log can tell a
 /// confirmed change from one that was never checked. Names the model only.
-String easyntNetworkSettingsConfirmedLogText({required String model}) =>
-    'Projector Network Setup: $model network settings confirmed';
+/// [otherNotShown]: the gateway or a DNS did not read as sent.
+String easyntNetworkSettingsConfirmedLogText({
+  required String model,
+  bool otherNotShown = false,
+}) =>
+    'Projector Network Setup: $model network settings confirmed'
+    '${otherNotShown ? ', gateway or DNS not shown as set' : ''}';
 
 /// The event log line of an IP change that the unit answered with OK but that
 /// was not seen at the new address (the check ran out of time, or the dialog
