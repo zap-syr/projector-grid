@@ -921,7 +921,9 @@ class _EasyntBulkResultDialogState
       mac: Text(
         formatMac(job.device.mac),
         maxLines: 1,
-        style: t.mono.copyWith(color: t.tertiary),
+        style: (columns.macSmall ? t.monoSmall : t.mono).copyWith(
+          color: t.tertiary,
+        ),
       ),
       result: _Badge(
         key: ValueKey('bulk-result-badge-${job.device.mac}'),
@@ -1001,6 +1003,8 @@ class _ResultColumns {
     required this.ip,
     required this.mac,
     required this.result,
+    required this.pad,
+    required this.macSmall,
   });
 
   static const regular = _ResultColumns(
@@ -1008,18 +1012,33 @@ class _ResultColumns {
     ip: 150,
     mac: 160,
     result: 188,
+    pad: 16,
+    macSmall: false,
   );
+
+  /// At 800 x 600 (a 720 px dialog) with the New IP column the Projector
+  /// column would keep 26 px. Every column gives up what it can: the widest
+  /// address (15 characters, 122 px) and the longest pill with its icon (171
+  /// px) still fit, a MAC in the small mono, and the cell padding is 12.
   static const compact = _ResultColumns(
-    name: 130,
-    ip: 150,
-    mac: 160,
-    result: 188,
+    name: 100,
+    ip: 134,
+    mac: 140,
+    result: 184,
+    pad: 12,
+    macSmall: true,
   );
 
   final double name;
   final double ip;
   final double mac;
   final double result;
+
+  /// The padding at the left of every cell.
+  final double pad;
+
+  /// The MAC is set in the small mono, as the review does.
+  final bool macSmall;
 }
 
 /// One line of the result table, the same columns for the header and a unit.
@@ -1055,7 +1074,7 @@ class _TableRow extends StatelessWidget {
     final t = AppText.of(context);
     Widget cell(Widget child, [double? width]) {
       final padded = Padding(
-        padding: const EdgeInsets.only(left: 16),
+        padding: EdgeInsets.only(left: columns.pad),
         child: Align(alignment: Alignment.centerLeft, child: child),
       );
       return width == null

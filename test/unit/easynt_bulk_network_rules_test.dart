@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:projector_grid/core/services/easynt_service.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_bulk_network_rules.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_bulk_rules.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
@@ -668,6 +669,141 @@ void main() {
         expect(check.jobs.single.noChange, isFalse);
       },
     );
+  });
+
+  group('rows of units that were given an address', () {
+    EasyntBulkJob job({String gateway = ''}) {
+      final devices = [_unit(1)];
+      return checkEasyntBulk(
+        devices: devices,
+        pattern: '',
+        start: '1',
+        login: 'zq7login',
+        password: 'zq7secret',
+        currentLogin: '',
+        currentPassword: '',
+        network: EasyntBulkNetworkInput(
+          startIp: '192.168.0.101',
+          mask: '255.255.255.0',
+          gateway: gateway,
+        ),
+        networkContext: const EasyntBulkNetworkContext(interfaceAddress: _pc),
+      ).jobs.single;
+    }
+
+    EasyntDevice reply(
+      EasyntBulkJob j, {
+      String? ip,
+      String? gateway,
+      String mask = '255.255.255.0',
+    }) => easyntFakeDevice(
+      mac: j.device.mac,
+      ip: ip ?? j.network!.ip,
+      mask: mask,
+      gateway: gateway,
+      status: EasyntAccountStatus.setUp,
+    );
+
+    test('seen at the new address with everything as sent: Configured', () {
+      final j = job(gateway: '192.168.0.1');
+      final row = easyntRowAfterCheck(j, reply(j, gateway: '192.168.0.1'));
+      expect(row.outcome, EasyntRowOutcome.configured);
+      expect(row.fresh!.ipAddress, '192.168.0.101');
+    });
+
+    test('a kept gateway the unit does not have is nothing to show', () {
+      final j = job();
+      final row = easyntRowAfterCheck(j, reply(j));
+      expect(row.outcome, EasyntRowOutcome.configured);
+    });
+
+    test('not seen at all: Not confirmed, where it was looked for', () {
+      final row = easyntRowAfterCheck(job(), null);
+      expect(row.outcome, EasyntRowOutcome.notConfirmed);
+      expect(row.detail, 'Not found at 192.168.0.101 after the change.');
+      expect(row.fresh, isNull);
+    });
+
+    test(
+      'seen with its old address: Not confirmed, and no card may follow',
+      () {
+        final j = job();
+        final row = easyntRowAfterCheck(j, reply(j, ip: '192.168.0.8'));
+        expect(row.outcome, EasyntRowOutcome.notConfirmed);
+        expect(row.detail, 'Not found at 192.168.0.101 after the change.');
+        expect(row.fresh, isNull);
+      },
+    );
+
+    test('at the new address with the old mask or gateway is the same', () {
+      final j = job(gateway: '192.168.0.1');
+      final row = easyntRowAfterCheck(j, reply(j, gateway: '192.168.0.77'));
+      // The address and mask show: it moved. The gateway does not.
+      expect(row.outcome, EasyntRowOutcome.notConfirmed);
+      expect(row.detail, kEasyntBulkOtherNotShownMessage);
+      expect(row.fresh!.ipAddress, '192.168.0.101');
+      expect(row.maybeChanged, isTrue);
+      // The old mask: not the move either.
+      final old = easyntRowAfterCheck(
+        j,
+        reply(j, gateway: '192.168.0.1', mask: '255.255.0.0'),
+      );
+      expect(old.fresh, isNull);
+      expect(
+        old.detail,
+        'The projector still reports the old network settings.',
+      );
+    });
+
+    test('Retry: a reply that shows the old address is written again', () {
+      final j = job();
+      expect(
+        easyntRetryVerdict(
+          j,
+          easyntRowAfterCheck(j, null),
+          reply(j, ip: '192.168.0.8'),
+        ).sendSet,
+        isTrue,
+      );
+    });
+
+    test('Retry: a reply that shows the new address settles the row', () {
+      final j = job();
+      final verdict = easyntRetryVerdict(
+        j,
+        easyntRowAfterCheck(j, null),
+        reply(j),
+      );
+      expect(verdict.sendSet, isFalse);
+      expect(verdict.row!.outcome, EasyntRowOutcome.configured);
+    });
+
+    test('Retry: a timeout with no reply stays a timeout, no SET', () {
+      final j = job();
+      final timeout = easyntRowAfterSet(
+        j,
+        const EasyntSetAttempt(status: EasyntSetStatus.noAck),
+      );
+      final verdict = easyntRetryVerdict(j, timeout, null);
+      expect(verdict.sendSet, isFalse);
+      expect(verdict.row!.outcome, EasyntRowOutcome.responseTimeout);
+    });
+
+    test('Retry: a timeout whose reply shows the old address is rewritten', () {
+      final j = job();
+      final timeout = easyntRowAfterSet(
+        j,
+        const EasyntSetAttempt(status: EasyntSetStatus.noAck),
+      );
+      expect(
+        easyntRetryVerdict(j, timeout, reply(j, ip: '192.168.0.8')).sendSet,
+        isTrue,
+      );
+      expect(
+        easyntRetryVerdict(j, timeout, reply(j)).row!.outcome,
+        EasyntRowOutcome.configured,
+      );
+    });
   });
 
   group('wording', () {
