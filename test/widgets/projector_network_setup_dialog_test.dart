@@ -979,6 +979,9 @@ void main() {
       await tester.pump();
       expect(_checked(tester, 'B8208E0000F2'), isTrue);
 
+      // After the double-click interval: a second click on the same row
+      // inside it does nothing.
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(_checkbox('B8208E0000F2'));
       await tester.pump();
       expect(_checked(tester, 'B8208E0000F2'), isFalse);

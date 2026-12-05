@@ -8,6 +8,7 @@ import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/easynt_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/projector_network_setup_dialog.dart';
 
 import '../helpers/app_fonts.dart';
@@ -70,6 +71,7 @@ Future<void> _open(
   List<EasyntDevice>? devices,
   Size window = const Size(1600, 1000),
   ThemeData? theme,
+  bool mouseOpen = false,
 }) async {
   tester.view.physicalSize = window;
   tester.view.devicePixelRatio = 1.0;
@@ -100,7 +102,14 @@ Future<void> _open(
       ),
     ),
   );
-  await tester.tap(find.text('open'));
+  // [mouseOpen]: a mouse click, as a user opens it; a touch tap would put the
+  // focus highlight in touch mode and hide a ring a mouse user sees. Tests
+  // that make a mouse of their own use the touch tap, the mouse device would
+  // be added twice.
+  await tester.tap(
+    find.text('open'),
+    kind: mouseOpen ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
+  );
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
   await tester.pumpAndSettle();
@@ -161,6 +170,14 @@ Future<void> _pick(WidgetTester tester, String label) async {
   await _pastDoubleClick(tester);
 }
 
+/// The focus ring of a part of the header control: null while it draws none.
+BoxDecoration? _ring(WidgetTester tester, String part) {
+  final d =
+      tester.widget<DecoratedBox>(find.byKey(ValueKey(part))).decoration
+          as BoxDecoration;
+  return d.border == null ? null : d;
+}
+
 bool _focusIn(Finder target) {
   final focus = FocusManager.instance.primaryFocus?.context;
   if (focus == null || target.evaluate().isEmpty) return false;
@@ -195,6 +212,9 @@ void main() {
       expect(_footerText('1 selected, 1 can be added'), findsOneWidget);
       expect(find.text('Configure (1)'), findsWidgets);
 
+      // Past the double-click interval: a second click on the same row inside
+      // it does nothing.
+      await _pastDoubleClick(tester);
       await _click(tester, _row(_n2));
       expect(_ticked(tester), isEmpty);
       expect(_footerText('0 selected'), findsOneWidget);
@@ -516,7 +536,9 @@ void main() {
       await mouse.moveTo(tester.getCenter(_menuItem('Can be added')));
       await tester.pump(const Duration(seconds: 2));
       expect(
-        find.text('On this subnet, no shared IP, not in the project yet'),
+        find.text(
+          'Set up, on this subnet, no shared IP, not in the project yet',
+        ),
         findsOneWidget,
       );
     });
@@ -802,6 +824,331 @@ void main() {
       expect(_headerValue(tester), isTrue);
       await _click(tester, _headerBox);
       expect(_footerText('0 selected'), findsOneWidget);
+    });
+  });
+
+  group('fix round 1', () {
+    Rect card(WidgetTester tester) =>
+        tester.getRect(_key('network-setup-card'));
+
+    /// A sideways swipe over the rows, as a trackpad or a touch drag does.
+    Future<void> sideways(WidgetTester tester, double dx) async {
+      final c = card(tester);
+      await tester.dragFrom(Offset(c.right - 60, c.center.dy), Offset(-dx, 0));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> shiftTab(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+    }
+
+    Future<void> doubleTap(WidgetTester tester, Finder target) async {
+      await tester.tap(target, kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(target, kind: PointerDeviceKind.mouse);
+      await tester.pump();
+    }
+
+    testWidgets('QA-118 a double click on the menu arrow leaves the menu '
+        'open', (tester) async {
+      await _open(tester);
+      await doubleTap(tester, _arrow);
+      await tester.pumpAndSettle();
+      expect(_menuItem('Select all'), findsOneWidget);
+    });
+
+    testWidgets('QA-119 a Shift double click on a row acts once and keeps '
+        'what was ticked before', (tester) async {
+      await _open(tester);
+      await _click(tester, _row(_n3));
+      await _pastDoubleClick(tester);
+      await _click(tester, _row(_n1));
+      await _pastDoubleClick(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await doubleTap(tester, _row(_n5));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(_ticked(tester), {_n1, _n2, _n3, _n4, _n5});
+    });
+
+    testWidgets('QA-119 a plain double click on a row ticks it once, a '
+        'later click unticks it', (tester) async {
+      await _open(tester);
+      await doubleTap(tester, _row(_n2));
+      expect(_ticked(tester), {_n2});
+      await _pastDoubleClick(tester);
+      await _click(tester, _row(_n2));
+      expect(_ticked(tester), isEmpty);
+    });
+
+    testWidgets('QA-119 two Space presses in a row still toggle twice', (
+      tester,
+    ) async {
+      await _open(tester);
+      await _tabTo(tester, _checkbox(_n2));
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(_ticked(tester), isEmpty);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(_ticked(tester), {_n2});
+    });
+
+    testWidgets('QA-120 the menu closes when the table scrolls sideways', (
+      tester,
+    ) async {
+      await _open(tester, window: const Size(800, 600));
+      await _openMenu(tester);
+      expect(_menuItem('Select all'), findsOneWidget);
+      await sideways(tester, 200);
+      expect(_menuItem('Select all'), findsNothing);
+    });
+
+    testWidgets('QA-120 the menu closes when a Shift wheel scrolls the table '
+        'sideways', (tester) async {
+      await _open(tester, window: const Size(800, 600));
+      await _openMenu(tester);
+      final c = card(tester);
+      final over = Offset(c.right - 60, c.center.dy);
+      final wheel = TestPointer(7, PointerDeviceKind.mouse);
+      await tester.sendEventToBinding(wheel.hover(over));
+      await tester.sendEventToBinding(wheel.scroll(const Offset(200, 0)));
+      await tester.pumpAndSettle();
+      expect(_menuItem('Select all'), findsNothing);
+    });
+
+    testWidgets('QA-120 Enter on an arrow scrolled out of view brings it back '
+        'and opens the menu under it, inside the dialog', (tester) async {
+      await _open(tester, window: const Size(800, 600));
+      await _tabTo(tester, _arrow);
+      await sideways(tester, 300);
+      expect(
+        tester.getRect(_arrow).right,
+        lessThan(card(tester).left),
+        reason: 'the arrow is scrolled out of view',
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(_menuItem('Select all'), findsOneWidget);
+      final arrow = tester.getRect(_arrow);
+      expect(arrow.left, greaterThanOrEqualTo(card(tester).left));
+      final dialog = tester.getRect(_key('network-setup-dialog'));
+      final menu = tester.getRect(_menuItem('Select all'));
+      expect(menu.left, greaterThanOrEqualTo(dialog.left));
+      expect(menu.left, lessThan(arrow.right));
+    });
+
+    testWidgets('QA-122 the Can be added tooltip names the login rule', (
+      tester,
+    ) async {
+      await _open(tester);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(_arrow));
+      await mouse.down(tester.getCenter(_arrow));
+      await mouse.up();
+      await tester.pumpAndSettle();
+      await mouse.moveTo(tester.getCenter(_menuItem('Can be added')));
+      await tester.pump(const Duration(seconds: 2));
+      expect(
+        find.text(
+          'Set up, on this subnet, no shared IP, not in the project yet',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('UI-R-124 a mouse-only pick leaves no focus on the control and '
+        'no ring, and Ctrl+A still works', (tester) async {
+      await _open(tester, mouseOpen: true);
+      await _pick(tester, 'Not set up');
+      expect(_focusIn(_arrow), isFalse);
+      expect(_ring(tester, 'selection-part-arrow'), isNull);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(_ticked(tester).length, 7);
+    });
+
+    testWidgets('UI-R-124 a keyboard open and Escape give the focus and the '
+        'ring back to the arrow', (tester) async {
+      await _open(tester);
+      await _tabTo(tester, _arrow);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_focusIn(_arrow), isTrue);
+      expect(_ring(tester, 'selection-part-arrow'), isNotNull);
+    });
+
+    testWidgets('UI-R-125 Tab from the arrow reaches a row checkbox that was '
+        'scrolled out of view sideways, and shows it', (tester) async {
+      await _open(tester, window: const Size(800, 600));
+      await _tabTo(tester, _arrow);
+      await sideways(tester, 400);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(_focusIn(_checkbox(_n1)), isTrue);
+      final box = tester.getRect(_checkbox(_n1));
+      expect(box.left, greaterThanOrEqualTo(card(tester).left));
+      expect(box.right, lessThanOrEqualTo(card(tester).right));
+    });
+
+    testWidgets('UI-R-125 Tab on to the pencil of a row shows it too', (
+      tester,
+    ) async {
+      await _open(tester, window: const Size(800, 600));
+      await _tabTo(tester, _checkbox(_n1));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      final pencil = tester.getRect(_key('network-edit-$_n1'));
+      expect(pencil.right, lessThanOrEqualTo(card(tester).right));
+      expect(pencil.left, greaterThanOrEqualTo(card(tester).left));
+    });
+
+    testWidgets('UI-R-125 Shift+Tab from the arrow reaches the header '
+        'checkbox, also with the list scrolled', (tester) async {
+      final many = [
+        for (var i = 0; i < 20; i++)
+          easyntFakeDevice(
+            mac: 'B8208E0001${i.toString().padLeft(2, '0')}',
+            ip: '192.168.0.${100 + i}',
+            status: EasyntAccountStatus.setUp,
+          ),
+      ];
+      await _open(tester, devices: many, window: const Size(1280, 720));
+      await tester.dragFrom(
+        tester.getCenter(_row('B8208E000103')),
+        const Offset(0, -72),
+      );
+      await tester.pumpAndSettle();
+      await _tabTo(tester, _arrow);
+      await shiftTab(tester);
+      expect(_focusIn(_headerBox), isTrue);
+    });
+
+    testWidgets('UI-R-125 Tab never leaves the table for the title bar while '
+        'it goes down the rows', (tester) async {
+      final many = [
+        for (var i = 0; i < 20; i++)
+          easyntFakeDevice(
+            mac: 'B8208E0001${i.toString().padLeft(2, '0')}',
+            ip: '192.168.0.${100 + i}',
+            status: EasyntAccountStatus.setUp,
+          ),
+      ];
+      await _open(tester, devices: many, window: const Size(1280, 720));
+      await _tabTo(tester, _arrow);
+      final table = tester.getRect(_key('network-setup-card'));
+      for (var i = 0; i < 12; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        final focus = FocusManager.instance.primaryFocus!.context!;
+        final box = focus.findRenderObject()! as RenderBox;
+        final rect = box.localToGlobal(Offset.zero) & box.size;
+        expect(
+          table.contains(rect.center),
+          isTrue,
+          reason: 'Tab $i went to $rect, outside the card $table',
+        );
+      }
+    });
+
+    testWidgets('UI-R-126 the header checkbox tooltip sits below it', (
+      tester,
+    ) async {
+      await _open(tester, theme: AppTheme.lightTheme);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(_headerBox));
+      await tester.pump(const Duration(seconds: 1));
+      final bubble = tester.getRect(find.byType(TooltipBubble));
+      expect(
+        bubble.top,
+        greaterThanOrEqualTo(tester.getRect(_headerBox).bottom),
+      );
+    });
+
+    testWidgets('UI-R-126 the Can be added tooltip covers no other menu '
+        'line', (tester) async {
+      await _open(tester);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(_arrow));
+      await mouse.down(tester.getCenter(_arrow));
+      await mouse.up();
+      await tester.pumpAndSettle();
+      await mouse.moveTo(tester.getCenter(_menuItem('Can be added')));
+      await tester.pump(const Duration(seconds: 1));
+      final bubble = tester.getRect(find.byType(TooltipBubble));
+      for (final label in [
+        'Select all',
+        'Not set up',
+        'Set up',
+        'Other subnet',
+        'Clear selection',
+      ]) {
+        expect(
+          bubble.overlaps(tester.getRect(_menuItem(label))),
+          isFalse,
+          reason: label,
+        );
+      }
+    });
+
+    testWidgets('UI-R-126 the Can be added tooltip shows while the line has '
+        'the keyboard focus', (tester) async {
+      await _open(tester);
+      await _tabTo(tester, _arrow);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(TooltipBubble), findsNothing);
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+      }
+      await tester.pump();
+      expect(
+        find.text(
+          'Set up, on this subnet, no shared IP, not in the project yet',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('UI-R-128 the checkbox and the arrow have the same focus look, '
+        'each around its own part', (tester) async {
+      await _open(tester);
+      BoxDecoration? ring(String part) => _ring(tester, part);
+
+      await _tabTo(tester, _headerBox);
+      final check = ring('selection-part-check');
+      expect(check, isNotNull);
+      expect(ring('selection-part-arrow'), isNull);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      final arrow = ring('selection-part-arrow');
+      expect(arrow, isNotNull);
+      expect(ring('selection-part-check'), isNull);
+      expect(arrow!.border, check!.border);
+      expect(arrow.borderRadius, check.borderRadius);
+      // The arrow's ring does not enclose the checkbox.
+      expect(
+        tester
+            .getRect(_key('selection-part-arrow'))
+            .contains(tester.getRect(_headerBox).center),
+        isFalse,
+      );
     });
   });
 }
