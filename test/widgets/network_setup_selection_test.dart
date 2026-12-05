@@ -1,0 +1,789 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:projector_grid/core/theme/app_theme.dart';
+import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/easynt_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/projector_network_setup_dialog.dart';
+
+import '../helpers/app_fonts.dart';
+import '../helpers/easynt_fake_device.dart';
+import '../helpers/fake_easynt_service.dart';
+import '../helpers/test_config_dir.dart';
+
+const _ethernet = (name: 'Ethernet', address: '192.168.0.5');
+
+// Table order: n1 to n5 on this subnet (by IP), o1 and o2 on another
+// subnet, then the unsupported u1.
+const _n1 = 'B8208E000011';
+const _n2 = 'B8208E000012';
+const _n3 = 'B8208E000013';
+const _n4 = 'B8208E000014';
+const _n5 = 'B8208E000015';
+const _o1 = 'B8208E000021';
+const _o2 = 'B8208E000022';
+const _u1 = 'B8208E000031';
+
+List<EasyntDevice> _units() => [
+  easyntFakeDevice(mac: _n1, name: 'N1', ip: '192.168.0.11'),
+  easyntFakeDevice(
+    mac: _n2,
+    name: 'N2',
+    ip: '192.168.0.12',
+    status: EasyntAccountStatus.setUp,
+  ),
+  easyntFakeDevice(
+    mac: _n3,
+    name: 'N3',
+    ip: '192.168.0.13',
+    status: EasyntAccountStatus.setUp,
+  ),
+  easyntFakeDevice(mac: _n4, name: 'N4', ip: '192.168.0.14'),
+  easyntFakeDevice(
+    mac: _n5,
+    name: 'N5',
+    ip: '192.168.0.15',
+    status: EasyntAccountStatus.setUp,
+  ),
+  easyntFakeDevice(mac: _o1, name: 'O1', ip: '10.0.4.15'),
+  easyntFakeDevice(
+    mac: _o2,
+    name: 'O2',
+    ip: '10.0.4.16',
+    status: EasyntAccountStatus.setUp,
+  ),
+  easyntFakeDevice(
+    mac: _u1,
+    name: 'U1',
+    ip: '192.168.0.60',
+    protocol: '0003',
+    status: EasyntAccountStatus.unsupported,
+  ),
+];
+
+Future<void> _open(
+  WidgetTester tester, {
+  List<EasyntDevice>? devices,
+  Size window = const Size(1600, 1000),
+  ThemeData? theme,
+}) async {
+  tester.view.physicalSize = window;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        easyntServiceProvider.overrideWithValue(
+          FakeEasyntService(devices: devices ?? _units()),
+        ),
+      ],
+      child: MaterialApp(
+        theme: theme ?? AppTheme.darkTheme,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => ProjectorNetworkSetupDialog(
+                  loadInterfaces: () async => [_ethernet],
+                ),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('open'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pumpAndSettle();
+}
+
+Finder _key(String k) => find.byKey(ValueKey(k));
+Finder _row(String mac) => _key('network-row-$mac');
+Finder _checkbox(String mac) =>
+    find.descendant(of: _row(mac), matching: find.byType(Checkbox));
+Finder get _headerBox => _key('network-select-all');
+Finder get _arrow => _key('selection-menu-arrow');
+Finder _footerText(String text) => find.descendant(
+  of: find.byType(DialogFooter),
+  matching: find.text(text, findRichText: true),
+);
+Finder _menuItem(String label) => find.widgetWithText(MenuItemButton, label);
+
+bool _checked(WidgetTester tester, String mac) =>
+    tester.widget<Checkbox>(_checkbox(mac)).value ?? false;
+
+bool? _headerValue(WidgetTester tester) => tester
+    .widget<Checkbox>(
+      find.descendant(of: _headerBox, matching: find.byType(Checkbox)),
+    )
+    .value;
+
+Set<String> _ticked(WidgetTester tester) => {
+  for (final mac in [_n1, _n2, _n3, _n4, _n5, _o1, _o2, _u1])
+    if (_checked(tester, mac)) mac,
+};
+
+Future<void> _click(WidgetTester tester, Finder target) async {
+  await tester.tap(target, kind: PointerDeviceKind.mouse);
+  await tester.pump();
+}
+
+Future<void> _shiftClick(WidgetTester tester, Finder target) async {
+  await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+  await tester.tap(target, kind: PointerDeviceKind.mouse);
+  await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+  await tester.pump();
+}
+
+/// Waits out the double-click interval that guards the header and a menu
+/// pick.
+Future<void> _pastDoubleClick(WidgetTester tester) =>
+    tester.pump(const Duration(milliseconds: 600));
+
+Future<void> _openMenu(WidgetTester tester) async {
+  await _click(tester, _arrow);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pick(WidgetTester tester, String label) async {
+  await _openMenu(tester);
+  await tester.tap(_menuItem(label), kind: PointerDeviceKind.mouse);
+  await tester.pumpAndSettle();
+  await _pastDoubleClick(tester);
+}
+
+bool _focusIn(Finder target) {
+  final focus = FocusManager.instance.primaryFocus?.context;
+  if (focus == null || target.evaluate().isEmpty) return false;
+  final element = target.evaluate().first;
+  if (focus == element) return true;
+  var found = false;
+  focus.visitAncestorElements((a) {
+    if (a == element) found = true;
+    return !found;
+  });
+  return found;
+}
+
+Future<void> _tabTo(WidgetTester tester, Finder target) async {
+  for (var i = 0; i < 60 && !_focusIn(target); i++) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+  }
+  expect(_focusIn(target), isTrue, reason: 'Tab never reached the target');
+}
+
+void main() {
+  useTempConfigDir();
+  setUpAll(loadAppFonts);
+
+  group('clicks', () {
+    testWidgets('a plain click on a row ticks it, the next click unticks it, '
+        'and the footer and Configure follow', (tester) async {
+      await _open(tester);
+      await _click(tester, _row(_n2));
+      expect(_ticked(tester), {_n2});
+      expect(_footerText('1 selected, 1 can be added'), findsOneWidget);
+      expect(find.text('Configure (1)'), findsWidgets);
+
+      await _click(tester, _row(_n2));
+      expect(_ticked(tester), isEmpty);
+      expect(_footerText('0 selected'), findsOneWidget);
+    });
+
+    testWidgets('a click on the checkbox itself does the same', (tester) async {
+      await _open(tester);
+      await _click(tester, _checkbox(_n3));
+      expect(_ticked(tester), {_n3});
+    });
+
+    testWidgets('Ctrl+click is a plain click', (tester) async {
+      await _open(tester);
+      await _click(tester, _row(_n1));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.tap(_row(_n3), kind: PointerDeviceKind.mouse);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      // No range: n2 between them stays unticked.
+      expect(_ticked(tester), {_n1, _n3});
+    });
+
+    testWidgets('an unsupported row cannot be ticked by a click', (
+      tester,
+    ) async {
+      await _open(tester);
+      await _click(tester, _row(_u1));
+      expect(_ticked(tester), isEmpty);
+    });
+  });
+
+  group('Shift+click', () {
+    testWidgets('ticks every row from the anchor to the clicked row', (
+      tester,
+    ) async {
+      await _open(tester);
+      await _click(tester, _row(_n2));
+      await _shiftClick(tester, _row(_n4));
+      expect(_ticked(tester), {_n2, _n3, _n4});
+      // n4 has no login yet: it can be configured, not added.
+      expect(_footerText('3 selected, 2 can be added'), findsOneWidget);
+      expect(find.text('Configure (3)'), findsWidgets);
+    });
+
+    testWidgets('works upward too', (tester) async {
+      await _open(tester);
+      await _click(tester, _row(_n4));
+      await _shiftClick(tester, _row(_n2));
+      expect(_ticked(tester), {_n2, _n3, _n4});
+    });
+
+    testWidgets('on a ticked row it unticks the range', (tester) async {
+      await _open(tester);
+      await _click(tester, _row(_n1));
+      await _shiftClick(tester, _row(_n5));
+      expect(_ticked(tester), {_n1, _n2, _n3, _n4, _n5});
+      // The anchor is still n1: Shift on a ticked n3 unticks n1 to n3.
+      await _shiftClick(tester, _row(_n3));
+      expect(_ticked(tester), {_n4, _n5});
+    });
+
+    testWidgets('does not move the anchor', (tester) async {
+      await _open(tester);
+      await _click(tester, _row(_n1));
+      await _shiftClick(tester, _row(_n2));
+      await _shiftClick(tester, _row(_n4));
+      expect(_ticked(tester), {_n1, _n2, _n3, _n4});
+    });
+
+    testWidgets('rows outside the range keep their state', (tester) async {
+      await _open(tester);
+      await _click(tester, _row(_o2));
+      await _click(tester, _row(_n2));
+      await _shiftClick(tester, _row(_n4));
+      expect(_ticked(tester), {_o2, _n2, _n3, _n4});
+    });
+
+    testWidgets('with no anchor it is a plain click and sets the anchor', (
+      tester,
+    ) async {
+      await _open(tester);
+      await _shiftClick(tester, _row(_n3));
+      expect(_ticked(tester), {_n3});
+      await _shiftClick(tester, _row(_n5));
+      expect(_ticked(tester), {_n3, _n4, _n5});
+    });
+
+    testWidgets('a range that reaches the unsupported row skips it', (
+      tester,
+    ) async {
+      await _open(tester);
+      await _click(tester, _row(_o1));
+      await _shiftClick(tester, _row(_u1));
+      // The click on a row that cannot be ticked changes nothing.
+      expect(_ticked(tester), {_o1});
+    });
+  });
+
+  group('the header checkbox', () {
+    testWidgets('nothing ticked: a click ticks every unit that can be, not '
+        'the unsupported one, and it shows all, not the dash', (tester) async {
+      await _open(tester);
+      expect(_headerValue(tester), isFalse);
+      await _click(tester, _headerBox);
+      expect(_ticked(tester), {_n1, _n2, _n3, _n4, _n5, _o1, _o2});
+      expect(_headerValue(tester), isTrue);
+      expect(_footerText('7 selected, 3 can be added'), findsOneWidget);
+    });
+
+    testWidgets('all ticked: a click clears', (tester) async {
+      await _open(tester);
+      await _click(tester, _headerBox);
+      await _pastDoubleClick(tester);
+      await _click(tester, _headerBox);
+      expect(_ticked(tester), isEmpty);
+      expect(_headerValue(tester), isFalse);
+    });
+
+    testWidgets('the dash: a click clears, it does not select all', (
+      tester,
+    ) async {
+      await _open(tester);
+      await _click(tester, _row(_n1));
+      expect(_headerValue(tester), isNull);
+      await _click(tester, _headerBox);
+      expect(_ticked(tester), isEmpty);
+    });
+
+    testWidgets('the second click of a double click does nothing', (
+      tester,
+    ) async {
+      await _open(tester);
+      await tester.tap(_headerBox, kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(_headerBox, kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      expect(_ticked(tester).length, 7);
+    });
+
+    testWidgets('the tooltip says what the next click does', (tester) async {
+      await _open(tester);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(_headerBox));
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Select all (7)'), findsOneWidget);
+
+      await mouse.moveTo(Offset.zero);
+      await tester.pump(const Duration(seconds: 1));
+      await _click(tester, _headerBox);
+      await mouse.moveTo(tester.getCenter(_headerBox));
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Clear selection'), findsOneWidget);
+      await mouse.moveTo(Offset.zero);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('resets the anchor: a Shift click after it is a plain click', (
+      tester,
+    ) async {
+      await _open(tester);
+      await _click(tester, _row(_n1));
+      await _click(tester, _headerBox); // dash: clears
+      await _shiftClick(tester, _row(_n4));
+      expect(_ticked(tester), {_n4});
+    });
+  });
+
+  group('the quick-filter menu', () {
+    testWidgets('lists Select all, the four filters and Clear selection with '
+        'their counts', (tester) async {
+      await _open(tester);
+      await _openMenu(tester);
+      for (final entry in {
+        'Select all': '7',
+        'Not set up': '3',
+        'Set up': '4',
+        'Can be added': '3',
+        'Other subnet': '2',
+      }.entries) {
+        final item = _menuItem(entry.key);
+        expect(item, findsOneWidget, reason: entry.key);
+        expect(
+          find.descendant(of: item, matching: find.text(entry.value)),
+          findsOneWidget,
+          reason: entry.key,
+        );
+      }
+      expect(_menuItem('Clear selection'), findsOneWidget);
+    });
+
+    testWidgets('the menu is 240 px wide with 36 px lines, just under the '
+        'control', (tester) async {
+      await _open(tester);
+      await _openMenu(tester);
+      // 240 less the menu's 6 px inset each side.
+      final line = tester.getRect(_menuItem('Select all'));
+      expect(line.width, 228);
+      expect(line.height, 36);
+      expect(tester.getSize(_menuItem('Set up')).height, 36);
+      expect(line.top, greaterThan(tester.getRect(_arrow).bottom));
+      expect(line.left, greaterThanOrEqualTo(tester.getRect(_arrow).left - 40));
+    });
+
+    testWidgets('a filter replaces the selection and the footer, Configure '
+        'and Add selected follow it', (tester) async {
+      await _open(tester);
+      await _click(tester, _row(_n1));
+      await _pick(tester, 'Set up');
+      expect(_ticked(tester), {_n2, _n3, _n5, _o2});
+      expect(_footerText('4 selected, 3 can be added'), findsOneWidget);
+      expect(find.text('Configure (4)'), findsWidgets);
+      expect(
+        tester.widget<FilledButton>(_key('network-add-selected')).onPressed,
+        isNotNull,
+      );
+
+      await _pick(tester, 'Other subnet');
+      expect(_ticked(tester), {_o1, _o2});
+      expect(_footerText('2 selected, none can be added'), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(_key('network-add-selected')).onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets('Not set up and Can be added tick exactly what they count', (
+      tester,
+    ) async {
+      await _open(tester);
+      await _pick(tester, 'Not set up');
+      expect(_ticked(tester), {_n1, _n4, _o1});
+      await _pick(tester, 'Can be added');
+      expect(_ticked(tester), {_n2, _n3, _n5});
+      expect(_footerText('3 selected, 3 can be added'), findsOneWidget);
+    });
+
+    testWidgets('the line whose set is the selection carries the check', (
+      tester,
+    ) async {
+      await _open(tester);
+      await _pick(tester, 'Not set up');
+      await _openMenu(tester);
+      Finder check(String label) => find.descendant(
+        of: _menuItem(label),
+        matching: find.byIcon(Icons.check),
+      );
+      expect(check('Not set up'), findsOneWidget);
+      expect(check('Set up'), findsNothing);
+      expect(check('Select all'), findsNothing);
+    });
+
+    testWidgets('Select all ticks every unit that can be and Clear selection '
+        'empties it', (tester) async {
+      await _open(tester);
+      await _pick(tester, 'Select all');
+      expect(_ticked(tester).length, 7);
+      await _pick(tester, 'Clear selection');
+      expect(_ticked(tester), isEmpty);
+    });
+
+    testWidgets('a filter and Clear selection reset the anchor', (
+      tester,
+    ) async {
+      await _open(tester);
+      await _click(tester, _row(_n1));
+      await _pick(tester, 'Other subnet');
+      await _shiftClick(tester, _row(_n4));
+      // No anchor: n4 alone joins the filter's set.
+      expect(_ticked(tester), {_o1, _o2, _n4});
+
+      await _click(tester, _row(_n1));
+      await _pick(tester, 'Clear selection');
+      await _shiftClick(tester, _row(_n3));
+      expect(_ticked(tester), {_n3});
+    });
+
+    testWidgets('a filter nothing matches is dimmed and cannot be picked', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        devices: [
+          easyntFakeDevice(mac: _n1, ip: '192.168.0.11'),
+          easyntFakeDevice(
+            mac: _n2,
+            ip: '192.168.0.12',
+            status: EasyntAccountStatus.setUp,
+          ),
+        ],
+      );
+      await _openMenu(tester);
+      final other = _menuItem('Other subnet');
+      expect(other, findsOneWidget);
+      expect(tester.widget<MenuItemButton>(other).onPressed, isNull);
+      expect(
+        find.descendant(of: other, matching: find.text('0')),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<MenuItemButton>(_menuItem('Set up')).onPressed,
+        isNotNull,
+      );
+    });
+
+    testWidgets('the Can be added line explains itself in a tooltip', (
+      tester,
+    ) async {
+      await _open(tester);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      // One mouse for the whole test: a second pointer would clash.
+      await mouse.moveTo(tester.getCenter(_arrow));
+      await mouse.down(tester.getCenter(_arrow));
+      await mouse.up();
+      await tester.pumpAndSettle();
+      await mouse.moveTo(tester.getCenter(_menuItem('Can be added')));
+      await tester.pump(const Duration(seconds: 2));
+      expect(
+        find.text('On this subnet, no shared IP, not in the project yet'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the amber chip still ticks exactly the units it counts', (
+      tester,
+    ) async {
+      await _open(tester);
+      await _click(tester, _key('network-not-set-up-chip'));
+      expect(_ticked(tester), {_n1, _n4, _o1});
+    });
+
+    testWidgets('a second click on the menu line (a double click) does not '
+        'tick the row under it', (tester) async {
+      await _open(tester);
+      await _openMenu(tester);
+      await tester.tap(
+        _menuItem('Other subnet'),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(_row(_n1), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      expect(_ticked(tester), {_o1, _o2});
+    });
+  });
+
+  group('the keyboard', () {
+    testWidgets('Tab reaches the arrow, Enter opens the menu on the current '
+        'line, Down moves, Enter picks, and the focus is back on the arrow', (
+      tester,
+    ) async {
+      await _open(tester);
+      await _pick(tester, 'Not set up');
+      await _tabTo(tester, _arrow);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(_menuItem('Not set up'), findsOneWidget);
+      expect(
+        Focus.of(tester.element(_menuItem('Not set up'))).hasPrimaryFocus,
+        isFalse,
+      );
+      expect(
+        _focusIn(_menuItem('Not set up')),
+        isTrue,
+        reason: 'focus starts on the current line',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(_focusIn(_menuItem('Set up')), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(_ticked(tester), {_n2, _n3, _n5, _o2});
+      expect(_menuItem('Set up'), findsNothing);
+      expect(_focusIn(_arrow), isTrue);
+    });
+
+    testWidgets('Down opens the menu too', (tester) async {
+      await _open(tester);
+      await _tabTo(tester, _arrow);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(_menuItem('Select all'), findsOneWidget);
+      // Nothing is ticked, so no line is current: the first line has focus.
+      expect(_focusIn(_menuItem('Select all')), isTrue);
+    });
+
+    testWidgets('Escape closes the menu and the focus returns to the arrow, '
+        'the dialog stays', (tester) async {
+      await _open(tester);
+      await _tabTo(tester, _arrow);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_menuItem('Select all'), findsNothing);
+      expect(_focusIn(_arrow), isTrue);
+      expect(find.byType(ProjectorNetworkSetupDialog), findsOneWidget);
+    });
+
+    testWidgets('a held Enter opens the menu once and never presses the line '
+        'it lands on', (tester) async {
+      await _open(tester);
+      await _tabTo(tester, _arrow);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 4; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+      }
+      expect(_menuItem('Select all'), findsOneWidget);
+      expect(_ticked(tester), isEmpty);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(_menuItem('Select all'), findsOneWidget);
+    });
+
+    testWidgets('Space on a row toggles it, a held Space toggles it once', (
+      tester,
+    ) async {
+      await _open(tester);
+      await _tabTo(tester, _checkbox(_n2));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
+      for (var i = 0; i < 4; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.space);
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(_ticked(tester), {_n2});
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(_ticked(tester), isEmpty);
+    });
+
+    testWidgets('Shift+Space ticks the range from the anchor', (tester) async {
+      await _open(tester);
+      await _click(tester, _row(_n1));
+      await _tabTo(tester, _checkbox(_n4));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(_ticked(tester), {_n1, _n2, _n3, _n4});
+    });
+
+    testWidgets('Ctrl+A in the list selects every unit that can be', (
+      tester,
+    ) async {
+      await _open(tester);
+      // A click on a row puts the focus in the list.
+      await _click(tester, _row(_n1));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(_ticked(tester).length, 7);
+      expect(_ticked(tester).contains(_u1), isFalse);
+    });
+
+    testWidgets('Cmd+A does it on macOS and Ctrl+A does not', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await _open(tester);
+      await _click(tester, _row(_n1));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(_ticked(tester), {_n1});
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pump();
+      expect(_ticked(tester).length, 7);
+      debugDefaultTargetPlatformOverride = null;
+    });
+  });
+
+  group('layout', () {
+    Future<Map<String, Rect>> rects(WidgetTester tester) async => {
+      'header box': tester.getRect(_headerBox),
+      'arrow': tester.getRect(_arrow),
+      'model header': tester.getRect(find.text('Model')),
+      'ip header': tester.getRect(find.text('IP address')),
+      'row box': tester.getRect(_checkbox(_n1)),
+      'row': tester.getRect(_row(_n1)),
+      'pencil': tester.getRect(_key('network-edit-$_n1')),
+    };
+
+    for (final window in [const Size(1280, 720), const Size(800, 600)]) {
+      testWidgets('the header cell and the columns do not move between none, '
+          'partial, all and the open menu at ${window.width.toInt()} x '
+          '${window.height.toInt()}', (tester) async {
+        await _open(tester, window: window);
+        final none = await rects(tester);
+
+        await _click(tester, _row(_n2));
+        expect(_headerValue(tester), isNull);
+        expect(await rects(tester), none);
+
+        await _pastDoubleClick(tester);
+        await _click(tester, _headerBox); // clears
+        await _pastDoubleClick(tester);
+        await _click(tester, _headerBox); // all
+        expect(_headerValue(tester), isTrue);
+        expect(await rects(tester), none);
+
+        await _openMenu(tester);
+        expect(await rects(tester), none);
+      });
+    }
+
+    testWidgets('the open menu fits inside the 800 x 600 window and does not '
+        'move the table', (tester) async {
+      await _open(tester, window: const Size(800, 600));
+      final before = tester.getRect(_row(_n1));
+      await _openMenu(tester);
+      final menu = tester.getRect(
+        find
+            .ancestor(
+              of: _menuItem('Clear selection'),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+      expect(menu.bottom, lessThanOrEqualTo(600));
+      expect(menu.left, greaterThanOrEqualTo(0));
+      expect(tester.getRect(_row(_n1)), before);
+    });
+
+    testWidgets('the check column is 56 px and the header control is one '
+        '48 x 28 shape', (tester) async {
+      await _open(tester, window: const Size(1280, 720));
+      final row = tester.getRect(_row(_n1));
+      final box = tester.getRect(_checkbox(_n1));
+      // The row checkbox sits 6 px in (its mark 9 px in), the header's 4 px
+      // in plus the control's own 2 px.
+      expect(box.left - row.left, 6);
+      expect(tester.getRect(_headerBox).left - row.left, 6);
+      final header = find.ancestor(
+        of: _headerBox,
+        matching: find.byType(Container),
+      );
+      final shape = header
+          .evaluate()
+          .map((e) => tester.getRect(find.byWidget(e.widget)))
+          .firstWhere((r) => r.width == 48);
+      expect(shape.height, 28);
+    });
+  });
+
+  group('themes and scrolling', () {
+    testWidgets('the menu opens in the light theme', (tester) async {
+      await _open(tester, theme: AppTheme.lightTheme);
+      await _openMenu(tester);
+      expect(_menuItem('Select all'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a long list keeps the header in place while it scrolls and '
+        'a range still reaches rows below the fold', (tester) async {
+      final many = [
+        for (var i = 0; i < 30; i++)
+          easyntFakeDevice(
+            mac: 'B8208E0001${i.toString().padLeft(2, '0')}',
+            ip: '192.168.0.${100 + i}',
+            status: EasyntAccountStatus.setUp,
+          ),
+      ];
+      await _open(tester, devices: many, window: const Size(800, 600));
+      final headerBefore = tester.getRect(_headerBox);
+      await _click(tester, _row('B8208E000100'));
+      await tester.drag(
+        _key('network-setup-table-scroll'),
+        const Offset(0, -2000),
+      );
+      await tester.pump();
+      expect(tester.getRect(_headerBox), headerBefore);
+      await _shiftClick(tester, _row('B8208E000129'));
+      expect(_footerText('30 selected, 30 can be added'), findsOneWidget);
+      // All 30 are ticked, so the header shows all and a click clears.
+      expect(_headerValue(tester), isTrue);
+      await _click(tester, _headerBox);
+      expect(_footerText('0 selected'), findsOneWidget);
+    });
+  });
+}
