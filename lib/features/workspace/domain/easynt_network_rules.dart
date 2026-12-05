@@ -108,10 +108,56 @@ const String kEasyntMaskError = 'Enter a valid subnet mask';
 const String _ipMissingError = 'Enter an IP address';
 const String _maskMissingError = 'Enter a subnet mask';
 
-/// Whether [message] only says that a field is not finished (empty or not an
-/// address yet). The dialog shows these once the field was left, not while
-/// it is typed into; every other message names a complete address that
-/// cannot be used and shows as soon as the address is complete.
+/// Whether [text] is the beginning of some valid IPv4 address (an empty text
+/// is): digits and dots, at most four groups, every finished group 0 to 255
+/// without a leading zero. `192.168.` is, `192.168.0.1/24`, `192.168.0.300`,
+/// `010.0.0.1`, a trailing space or a fifth group are not: they can never
+/// become an address, whatever is typed next.
+bool isIpv4Prefix(String text) {
+  final groups = text.split('.');
+  if (groups.length > 4) return false;
+  for (var i = 0; i < groups.length; i++) {
+    final g = groups[i];
+    final last = i == groups.length - 1;
+    // A group before a dot is finished; an empty one is `1..2`.
+    if (g.isEmpty) {
+      if (last) continue;
+      return false;
+    }
+    if (!RegExp(r'^(0|[1-9][0-9]{0,2})$').hasMatch(g) || int.parse(g) > 255) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// The dotted form of every subnet mask a projector can have (/1 to /30).
+final List<String> _hostMasks = [
+  for (var bits = 1; bits <= 30; bits++)
+    formatIpv4((_all << (32 - bits)) & _all),
+];
+
+/// Whether [text] is the beginning of some valid subnet mask (an empty text
+/// is), the way [isIpv4Prefix] is for an address: `255.255.` is,
+/// `255.0.255.0` is not, and neither is `255.255.255.255`, which is complete
+/// and no mask a host can have.
+bool isHostMaskPrefix(String text) =>
+    text.isEmpty || _hostMasks.any((m) => m.startsWith(text));
+
+/// Whether the text of [field] can still become a valid entry for it, so a
+/// message about it only says "not finished". With false the text can never
+/// be valid and its message shows at once.
+bool easyntTextCanBecomeValid(EasyntNetworkField field, String text) =>
+    field == EasyntNetworkField.mask
+    ? isHostMaskPrefix(text)
+    : isIpv4Prefix(text);
+
+/// Whether [message] is one of the four a field gets when it is not an
+/// address (or a mask) yet or ever: empty, or text that does not parse. Whether
+/// it waits for the field to be left depends on [easyntTextCanBecomeValid]:
+/// a text that can still become valid is "not finished", one that cannot
+/// shows at once. Every other message names a complete address that cannot
+/// be used and shows as soon as the address is complete.
 bool isEasyntFormatError(String message) =>
     message == kEasyntAddressError ||
     message == kEasyntMaskError ||
@@ -129,6 +175,10 @@ const String kEasyntGatewayIsUnitError =
 
 /// Said under the IP address when it is the address of this PC.
 const String kEasyntPcAddressWarning = 'This PC uses this address';
+
+/// Said under the IP address when it is a self-assigned 169.254.x.x one.
+const String kEasyntLinkLocalWarning =
+    'Link-local address: other devices may not reach it';
 
 /// Said under the IP address when its subnet is not the PC's.
 const String kEasyntOtherSubnetWarning =
@@ -217,7 +267,11 @@ EasyntNetworkCheck checkEasyntNetwork(
     final ipWarnings = [
       if (input.ip == context.interfaceAddress) kEasyntPcAddressWarning,
       ?easyntAddressInUse(input.ip, context),
-      if (_isOtherSubnet(input.ip, input.mask, context))
+      if (isLinkLocalAddress(input.ip))
+        // Says more than "another subnet" would, and the two together do not
+        // fit the three lines of the slot.
+        kEasyntLinkLocalWarning
+      else if (_isOtherSubnet(input.ip, input.mask, context))
         kEasyntOtherSubnetWarning,
     ];
     if (ipWarnings.isNotEmpty) warnings[EasyntNetworkField.ip] = ipWarnings;
@@ -340,6 +394,44 @@ bool easyntNetworkShown(EasyntDevice fresh, EasyntNetworkChange change) =>
     ? fresh.dhcp && hasUsableIp(fresh) && !isLinkLocalAddress(fresh.ipAddress)
     : !fresh.dhcp && _sameStaticSet(fresh, change);
 
+/// How far a reply after the SET shows a change.
+enum EasyntNetworkSeen {
+  /// Not as asked yet (a stale reply, or another address): ask again.
+  notYet,
+
+  /// Everything that was sent shows.
+  confirmed,
+
+  /// The unit is at the new IP and mask with DHCP off, so it did move, but
+  /// the gateway or a DNS reads other than what was sent (a model that keeps
+  /// or normalises them). The move counts; the line says what did not show.
+  confirmedOtherSettings,
+}
+
+/// Judges [fresh], a reply after the SET, against [change] for a unit that
+/// was [before] it. The move of an address is confirmed by the IP and mask
+/// alone, since that is what the unit's own reply says reliably; a gateway or
+/// DNS that differs is said, not held against the move. A change that leaves
+/// the IP and mask alone (gateway or DNS only) has nothing else to show it
+/// by, so there every address must show, as in [easyntNetworkShown].
+EasyntNetworkSeen easyntNetworkSeen(
+  EasyntDevice fresh,
+  EasyntNetworkChange change,
+  EasyntDevice before,
+) {
+  if (easyntNetworkShown(fresh, change)) return EasyntNetworkSeen.confirmed;
+  if (change.dhcp || fresh.dhcp) return EasyntNetworkSeen.notYet;
+  final movedAddress =
+      _unset(before.ipAddress) != _unset(change.ip) ||
+      _unset(before.subnetMask) != _unset(change.mask);
+  final atNewAddress =
+      _unset(fresh.ipAddress) == _unset(change.ip) &&
+      _unset(fresh.subnetMask) == _unset(change.mask);
+  return movedAddress && atNewAddress
+      ? EasyntNetworkSeen.confirmedOtherSettings
+      : EasyntNetworkSeen.notYet;
+}
+
 /// Said when a unit that answered OK is not seen as the change asked, once
 /// the time for it ran out. [last] is the latest reply the unit gave, null
 /// when it gave none. Never claims the change: it says what was or was not
@@ -428,13 +520,15 @@ String easyntNetworkChangeText(EasyntNetworkChange change, String? currentIp) {
 /// the unit's address before and in the reply; [cardsUpdated] how many
 /// project cards followed it. Names the model only: never a login, serial or
 /// MAC. [cardNotMovedReason] (see [easyntCardNotMovedReason]) says why a card
-/// that was at the old address stayed there.
+/// that was at the old address stayed there. [otherNotShown]: the unit's
+/// gateway or DNS did not read as sent.
 String easyntIpChangedLogText({
   required String model,
   required String oldIp,
   required String newIp,
   required int cardsUpdated,
   String? cardNotMovedReason,
+  bool otherNotShown = false,
 }) {
   final card = cardNotMovedReason != null
       ? ', project card not updated: $cardNotMovedReason'
@@ -443,8 +537,9 @@ String easyntIpChangedLogText({
           1 => ', project card updated',
           final n => ', $n project cards updated',
         };
+  final other = otherNotShown ? ', gateway or DNS not shown as set' : '';
   return 'Projector Network Setup: $model IP changed from $oldIp to '
-      '$newIp$card';
+      '$newIp$card$other';
 }
 
 /// The event log line of an IP change that the unit answered with OK but that
@@ -480,25 +575,30 @@ String easyntNetworkUnconfirmedLogText({
 
 /// The line of the result that stays in the dialog once the unit was seen as
 /// asked. [newIp] is where it is now; [moved] whether that differs from
-/// before; [cardNotMovedReason] why a card at the old address stayed there.
+/// before; [cardNotMovedReason] why a card at the old address stayed there;
+/// [otherNotShown] that the gateway or DNS did not read as sent. Short on
+/// purpose: the footer holds two lines, and the longest result (a card left
+/// where it was, with the DNS note) has to fit them.
 String easyntNetworkAppliedMessage({
   required bool dhcp,
   required String newIp,
   required bool moved,
   required int cardsUpdated,
   String? cardNotMovedReason,
+  bool otherNotShown = false,
 }) {
   final where = dhcp
-      ? 'DHCP is on, the projector is at $newIp'
+      ? 'DHCP is on, now at $newIp'
       : moved
-      ? 'The projector is now at $newIp'
+      ? 'Now at $newIp'
       : 'Network settings applied';
   final card = cardNotMovedReason != null
-      ? '. Project card not updated: $cardNotMovedReason'
+      ? '. Card not updated: $cardNotMovedReason'
       : switch (cardsUpdated) {
           0 => '',
           1 => '. Project card updated',
           final n => '. $n project cards updated',
         };
-  return '$where$card';
+  final other = otherNotShown ? '. Gateway or DNS not shown as set' : '';
+  return '$where$card$other';
 }

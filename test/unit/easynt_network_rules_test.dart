@@ -1,4 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:projector_grid/features/workspace/domain/easynt_configure_rules.dart'
+    show easyntCheckFailedMessage;
 import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_network_rules.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_table.dart'
@@ -556,7 +560,7 @@ void main() {
           moved: true,
           cardsUpdated: 1,
         ),
-        'The projector is now at 192.168.0.20. Project card updated',
+        'Now at 192.168.0.20. Project card updated',
       );
       expect(
         easyntNetworkAppliedMessage(
@@ -565,7 +569,7 @@ void main() {
           moved: true,
           cardsUpdated: 0,
         ),
-        'DHCP is on, the projector is at 192.168.0.31',
+        'DHCP is on, now at 192.168.0.31',
       );
       expect(
         easyntNetworkAppliedMessage(
@@ -922,13 +926,242 @@ void main() {
           cardsUpdated: 0,
           cardNotMovedReason: '192.168.0.20 is already in the project',
         ),
-        'The projector is now at 192.168.0.20. Project card not updated: '
-        '192.168.0.20 is already in the project',
+        'Now at 192.168.0.20. Card not updated: 192.168.0.20 is already in '
+        'the project',
       );
       expect(
         easyntIpUnconfirmedLogText(model: 'PT-FAKE1', newIp: '192.168.0.20'),
         'Projector Network Setup: PT-FAKE1 IP change to 192.168.0.20 not '
         'confirmed, project card not updated',
+      );
+    });
+
+    group('QA-095 how far a reply shows a change', () {
+      // The unit before: .8 with gateway and DNS 1 192.168.0.1.
+      final before = easyntFakeDevice(
+        ip: '192.168.0.8',
+        gateway: '192.168.0.1',
+        dns1: '192.168.0.1',
+      );
+
+      EasyntDevice reply({
+        String ip = '192.168.0.20',
+        String mask = '255.255.255.0',
+        String gateway = '192.168.0.1',
+        String dns1 = '192.168.0.1',
+        bool dhcp = false,
+      }) => easyntFakeDevice(
+        ip: ip,
+        mask: mask,
+        gateway: gateway,
+        dns1: dns1,
+        dhcp: dhcp,
+      );
+
+      EasyntNetworkSeen seen(EasyntDevice fresh, EasyntNetworkChange change) =>
+          easyntNetworkSeen(fresh, change, before);
+
+      test('everything shown is confirmed', () {
+        expect(
+          seen(reply(), easyntNetworkChange(_input())),
+          EasyntNetworkSeen.confirmed,
+        );
+      });
+
+      test('a move seen by IP and mask with another DNS or gateway is '
+          'confirmed with a note', () {
+        final dns = easyntNetworkChange(_input(dns1: '192.168.0.53'));
+        expect(seen(reply(), dns), EasyntNetworkSeen.confirmedOtherSettings);
+        final gateway = easyntNetworkChange(_input(gateway: '192.168.0.254'));
+        expect(
+          seen(reply(), gateway),
+          EasyntNetworkSeen.confirmedOtherSettings,
+        );
+      });
+
+      test('a stale reply, or DHCP still on, is not yet', () {
+        final change = easyntNetworkChange(_input());
+        expect(
+          seen(reply(ip: '192.168.0.8'), change),
+          EasyntNetworkSeen.notYet,
+        );
+        expect(
+          seen(reply(mask: '255.255.0.0'), change),
+          EasyntNetworkSeen.notYet,
+        );
+        expect(seen(reply(dhcp: true), change), EasyntNetworkSeen.notYet);
+      });
+
+      test('a change that leaves IP and mask alone needs every field', () {
+        final change = easyntNetworkChange(
+          _input(ip: '192.168.0.8', gateway: '192.168.0.254'),
+        );
+        expect(
+          seen(reply(ip: '192.168.0.8'), change),
+          EasyntNetworkSeen.notYet,
+        );
+        expect(
+          seen(reply(ip: '192.168.0.8', gateway: '192.168.0.254'), change),
+          EasyntNetworkSeen.confirmed,
+        );
+      });
+
+      test('DHCP: only an address a server gave', () {
+        const dhcp = EasyntNetworkChange.dhcp();
+        expect(
+          seen(reply(ip: '192.168.0.31', dhcp: true), dhcp),
+          EasyntNetworkSeen.confirmed,
+        );
+        expect(
+          seen(reply(ip: '169.254.10.20', dhcp: true), dhcp),
+          EasyntNetworkSeen.notYet,
+        );
+      });
+
+      test('the lines say it', () {
+        expect(
+          easyntNetworkAppliedMessage(
+            dhcp: false,
+            newIp: '192.168.0.20',
+            moved: true,
+            cardsUpdated: 1,
+            otherNotShown: true,
+          ),
+          'Now at 192.168.0.20. Project card updated. '
+          'Gateway or DNS not shown as set',
+        );
+        expect(
+          easyntIpChangedLogText(
+            model: 'PT-FAKE1',
+            oldIp: '192.168.0.8',
+            newIp: '192.168.0.20',
+            cardsUpdated: 1,
+            otherNotShown: true,
+          ),
+          'Projector Network Setup: PT-FAKE1 IP changed from 192.168.0.8 to '
+          '192.168.0.20, project card updated, gateway or DNS not shown as '
+          'set',
+        );
+      });
+    });
+
+    group('QA-097 an address still being typed or one that never will be', () {
+      test('prefixes of an address', () {
+        for (final t in [
+          '',
+          '1',
+          '19',
+          '192',
+          '192.',
+          '192.168.',
+          '192.168.0.',
+          '192.168.0.2',
+          '192.168.0.255',
+          '0',
+          '0.',
+          '10.0.0.1',
+          '255.255.255.255',
+        ]) {
+          expect(isIpv4Prefix(t), isTrue, reason: '"$t"');
+        }
+      });
+
+      test('what can never become one', () {
+        for (final t in [
+          '192.168.0.1/24',
+          '192.168.0.300',
+          '256',
+          '300.',
+          '01',
+          '010.0.0.1',
+          '192.168.0.20 ',
+          ' 192.168.0.20',
+          '1.2.3.4.5',
+          '192.168.0.1.',
+          '1..2',
+          '.',
+          '.1',
+          'abc',
+          '-1',
+          '1,2',
+          '192.168.0.256',
+        ]) {
+          expect(isIpv4Prefix(t), isFalse, reason: '"$t"');
+        }
+      });
+
+      test('prefixes of a subnet mask', () {
+        for (final t in [
+          '',
+          '2',
+          '255',
+          '255.',
+          '255.255.',
+          '255.255.255.',
+          '255.255.255.0',
+          '255.255.255.252',
+          '255.128',
+          '128.0.0.0',
+          '2',
+        ]) {
+          expect(isHostMaskPrefix(t), isTrue, reason: '"$t"');
+        }
+      });
+
+      test('what can never become a mask', () {
+        for (final t in [
+          '255.0.255.0',
+          '255.255.255.255',
+          '255.255.255.254',
+          '0.0.0.0',
+          '0',
+          '255.255.255.3',
+          '10.',
+          '255.255.255.0 ',
+          'x',
+        ]) {
+          expect(isHostMaskPrefix(t), isFalse, reason: '"$t"');
+        }
+      });
+
+      test('by field', () {
+        expect(
+          easyntTextCanBecomeValid(EasyntNetworkField.mask, '255.255.'),
+          isTrue,
+        );
+        expect(
+          easyntTextCanBecomeValid(EasyntNetworkField.ip, '255.255.'),
+          isTrue,
+        );
+        expect(
+          easyntTextCanBecomeValid(EasyntNetworkField.mask, '10.'),
+          isFalse,
+        );
+        expect(
+          easyntTextCanBecomeValid(EasyntNetworkField.gateway, '1.2.3.4.5'),
+          isFalse,
+        );
+      });
+    });
+
+    test('MISS 1 a link-local static IP is warned about instead of another '
+        'subnet', () {
+      final check = checkEasyntNetwork(
+        _input(ip: '169.254.10.20', mask: '255.255.0.0'),
+        _context(),
+      );
+      expect(check.valid, isTrue);
+      expect(check.warnings[EasyntNetworkField.ip], [kEasyntLinkLocalWarning]);
+      expect(
+        kEasyntLinkLocalWarning,
+        'Link-local address: other devices may not reach it',
+      );
+    });
+
+    test('the check that threw says the change went in', () {
+      expect(
+        easyntCheckFailedMessage(const SocketException('no route')),
+        'Applied, but the check failed: no route',
       );
     });
 

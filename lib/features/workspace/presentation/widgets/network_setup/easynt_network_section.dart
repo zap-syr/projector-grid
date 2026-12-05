@@ -207,7 +207,11 @@ class EasyntNetworkSection extends StatelessWidget {
         // typed and the check says it is not an address.
         //
         // Gateway and both DNS are optional, and empty means unset.
-        hintText: _optional.contains(field) ? '0.0.0.0' : null,
+        //
+        // A disabled field (DHCP, sending, a result) shows none: its dimmed
+        // values would read lighter than a placeholder in the tertiary
+        // colour.
+        hintText: _optional.contains(field) && active ? '0.0.0.0' : null,
         onChanged: () => onEdited(field),
         onSubmitted: onSubmitted,
       ),
@@ -234,11 +238,14 @@ class _NoteSlot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
+    // One line each, the last taking what is left of the slot. More warnings
+    // than lines (only with this PC's address, a duplicate, a link-local one
+    // and another subnet at once) drop the least important ones.
     final notes = [
       if (error != null) (error!, FieldHelpTone.error),
       if (error == null)
         for (final w in warnings) (w, FieldHelpTone.warning),
-    ];
+    ].take(lines).toList();
     return Stack(
       children: [
         // The slot's height, laid out and never shown.
