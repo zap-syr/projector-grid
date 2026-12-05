@@ -9,6 +9,9 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 
+import '../../features/workspace/domain/easynt_network_rules.dart'
+    show parseIpv4;
+
 /// The 32-byte (protocol 0001/0002) or 64-byte (0003) encrypted credential
 /// block that goes at the tail of a set-credentials packet.
 ///
@@ -107,12 +110,19 @@ String md5Hex(List<int> bytes) => crypto.md5.convert(bytes).toString();
 String sha256Hex(List<int> bytes) => crypto.sha256.convert(bytes).toString();
 
 /// Dotted IPv4 as upper-case hex, e.g. "192.168.0.8" gives "C0A80008".
+///
+/// Throws [ArgumentError] for anything [parseIpv4] refuses: a field that is
+/// not exactly 8 characters would shift every field after it in a packet.
 String ipToHex8(String ipAddress) {
-  final b = StringBuffer();
-  for (final p in ipAddress.split('.')) {
-    b.write(int.parse(p).toRadixString(16).padLeft(2, '0').toUpperCase());
+  final value = parseIpv4(ipAddress);
+  if (value == null) {
+    throw ArgumentError.value(
+      ipAddress,
+      'ipAddress',
+      'not a dotted IPv4 address',
+    );
   }
-  return b.toString();
+  return value.toRadixString(16).padLeft(8, '0').toUpperCase();
 }
 
 /// The built-in service account a projector that is not set up yet accepts.

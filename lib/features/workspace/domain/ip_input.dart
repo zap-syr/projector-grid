@@ -2,14 +2,13 @@
 /// fields, kept out of the widgets so they can be unit tested.
 library;
 
-// No leading zeros: `192.168.0.010` would slip past the duplicate check
-// against `192.168.0.10`, and some resolvers read it as octal.
-final _ipv4 = RegExp(
-  r'^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}'
-  r'(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$',
-);
+import 'easynt_network_rules.dart' show parseIpv4;
 
-bool isValidIpv4(String text) => _ipv4.hasMatch(text);
+/// Whether [text] is a dotted IPv4 address: the app's one parser
+/// ([parseIpv4]) refuses leading zeros, signs and spaces, so
+/// `192.168.0.010` can neither slip past the duplicate check against
+/// `192.168.0.10` nor be read as octal by some resolvers.
+bool isValidIpv4(String text) => parseIpv4(text) != null;
 
 const defaultNtcontrolPort = 1024;
 

@@ -112,6 +112,39 @@ void main() {
       expect(ascii.decode(packet.sublist(116, 124)), 'FFFFFF00');
     });
 
+    for (final bad in [
+      '256.0.0.1',
+      '1.2.3',
+      '-1.0.0.1',
+      '1.2.3.4.5',
+      '010.0.0.1',
+      '+1.2.3.4',
+      '',
+    ]) {
+      test('QA-090 the builder refuses the address "$bad" in every field', () {
+        final reply = EasyntReply.parse(_reply())!;
+        for (final build in <Uint8List Function()>[
+          () => buildSetPacket(reply: reply, newIp: bad),
+          () => buildSetPacket(reply: reply, newSubnet: bad),
+          () => buildSetPacket(reply: reply, newGateway: bad),
+          () => buildSetPacket(reply: reply, newDns1: bad),
+          () => buildSetPacket(reply: reply, newDns2: bad),
+        ]) {
+          expect(build, throwsArgumentError);
+        }
+      });
+
+      test('QA-090 ipToHex8 refuses "$bad"', () {
+        expect(() => ipToHex8(bad), throwsArgumentError);
+      });
+    }
+
+    test('QA-090 a valid address is still 8 hex characters', () {
+      expect(ipToHex8('0.0.0.0'), '00000000');
+      expect(ipToHex8('192.168.0.8'), 'C0A80008');
+      expect(ipToHex8('255.255.255.255'), 'FFFFFFFF');
+    });
+
     test('mode 1 writes a new name NUL-padded to 16 bytes', () {
       final reply = EasyntReply.parse(_reply())!;
       final packet = buildSetPacket(reply: reply, newName: 'STAGE1');

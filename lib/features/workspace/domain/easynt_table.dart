@@ -3,6 +3,7 @@
 library;
 
 import 'easynt_device.dart';
+import 'easynt_network_rules.dart' show parseIpv4;
 import 'ip_sort.dart';
 
 /// `B8208E0000F2` as `B8:20:8E:00:00:F2`. Anything that is not 12 characters
@@ -13,18 +14,7 @@ String formatMac(String mac) {
   return [for (var i = 0; i < 12; i += 2) upper.substring(i, i + 2)].join(':');
 }
 
-int? _ipToInt(String? ip) {
-  if (ip == null) return null;
-  final parts = ip.split('.');
-  if (parts.length != 4) return null;
-  var value = 0;
-  for (final p in parts) {
-    final octet = int.tryParse(p);
-    if (octet == null || octet < 0 || octet > 255) return null;
-    value = (value << 8) | octet;
-  }
-  return value;
-}
+int? _ipToInt(String? ip) => ip == null ? null : parseIpv4(ip);
 
 const int _slash24 = 0xFFFFFF00;
 
