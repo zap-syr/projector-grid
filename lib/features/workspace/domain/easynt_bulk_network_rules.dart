@@ -104,6 +104,32 @@ String easyntBulkKeptGatewayWarning(int count) => count == 1
     ? 'The kept gateway is outside the new subnet'
     : 'Kept gateways are outside the new subnet';
 
+/// What Subnet mask starts as: the mask of this PC's network. dart:io has no
+/// call for an interface's mask, so it is the mask the found units that are on
+/// this PC's subnet use (the commonest one, the first on a tie), and
+/// `255.255.255.0` (the app's assumption elsewhere) when none is.
+String easyntBulkDefaultMask({
+  required List<EasyntDevice> foundUnits,
+  required String interfaceAddress,
+}) {
+  final counts = <String, int>{};
+  for (final unit in foundUnits) {
+    final mask = unit.subnetMask;
+    final value = mask == null ? null : parseIpv4(mask);
+    if (value == null ||
+        !isHostSubnetMask(value) ||
+        isOtherSubnet(unit, interfaceAddress)) {
+      continue;
+    }
+    counts[mask!] = (counts[mask] ?? 0) + 1;
+  }
+  String? best;
+  for (final entry in counts.entries) {
+    if (best == null || entry.value > counts[best]!) best = entry.key;
+  }
+  return best ?? '255.255.255.0';
+}
+
 /// The addresses [count] units get from [start] under [mask]: one after the
 /// other, staying on the subnet's hosts. Only the subnet's own network and
 /// broadcast addresses are not hosts, and [start] is not either of them (the

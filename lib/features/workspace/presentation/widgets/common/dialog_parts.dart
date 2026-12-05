@@ -158,6 +158,7 @@ class FieldHelp extends StatelessWidget {
     super.key,
     this.tone = FieldHelpTone.muted,
     this.maxLines,
+    this.monoAddresses = false,
   });
 
   final String text;
@@ -166,6 +167,26 @@ class FieldHelp extends StatelessWidget {
   /// Null lets the line wrap. A number cuts it with an ellipsis and shows the
   /// whole text in a tooltip, so a long text never pushes the fields below it.
   final int? maxLines;
+
+  /// Every dotted IPv4 address in the text is set in the mono font, as an
+  /// address is everywhere else.
+  final bool monoAddresses;
+
+  static final _address = RegExp(r'\d{1,3}(?:\.\d{1,3}){3}');
+
+  /// [text] as spans: the addresses in [mono] when [monoAddresses].
+  InlineSpan _span(TextStyle style, TextStyle mono) {
+    if (!monoAddresses) return TextSpan(text: text, style: style);
+    final spans = <InlineSpan>[];
+    var from = 0;
+    for (final m in _address.allMatches(text)) {
+      spans.add(TextSpan(text: text.substring(from, m.start)));
+      spans.add(TextSpan(text: m.group(0), style: mono));
+      from = m.end;
+    }
+    spans.add(TextSpan(text: text.substring(from)));
+    return TextSpan(style: style, children: spans);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -198,18 +219,30 @@ class FieldHelp extends StatelessWidget {
   }
 
   Widget _text(BuildContext context, Color color) {
-    final style = AppText.of(context).description.copyWith(color: color);
+    final t = AppText.of(context);
+    final style = t.description.copyWith(color: color);
+    final mono = t.monoSmall.copyWith(color: color);
     final lines = maxLines;
-    if (lines == null) return Text(text, style: style);
+    // Plain text stays a plain `Text` (tests read its data).
+    Widget line(TextStyle style, {int? maxLines}) => monoAddresses
+        ? Text.rich(
+            _span(style, mono),
+            maxLines: maxLines,
+            overflow: maxLines == null ? null : TextOverflow.ellipsis,
+          )
+        : Text(
+            text,
+            maxLines: maxLines,
+            overflow: maxLines == null ? null : TextOverflow.ellipsis,
+            style: style,
+          );
+    if (lines == null) return line(style);
     return LayoutBuilder(
       builder: (context, constraints) {
         final painter = TextPainter(
           // The ambient style first, as the Text below gets it: measuring
           // with the role alone would use the fallback font.
-          text: TextSpan(
-            text: text,
-            style: DefaultTextStyle.of(context).style.merge(style),
-          ),
+          text: _span(DefaultTextStyle.of(context).style.merge(style), mono),
           maxLines: lines,
           textDirection: Directionality.of(context),
           textScaler: MediaQuery.textScalerOf(context),
@@ -220,12 +253,7 @@ class FieldHelp extends StatelessWidget {
           message: text,
           maxWidth: 420,
           enabled: cut,
-          child: Text(
-            text,
-            maxLines: lines,
-            overflow: TextOverflow.ellipsis,
-            style: style,
-          ),
+          child: line(style, maxLines: lines),
         );
       },
     );

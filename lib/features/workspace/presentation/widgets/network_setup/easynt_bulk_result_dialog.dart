@@ -7,13 +7,16 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/services/easynt_service.dart';
 import '../../../../../core/theme/app_theme.dart';
+import '../../../domain/easynt_bulk_network_rules.dart';
 import '../../../domain/easynt_bulk_rules.dart';
 import '../../../domain/easynt_configure_rules.dart';
 import '../../../domain/easynt_device.dart';
+import '../../../domain/easynt_network_rules.dart';
 import '../../../domain/easynt_table.dart';
 import '../../../domain/log_event.dart';
 import '../../providers/easynt_service_provider.dart';
 import '../../providers/event_log_provider.dart';
+import '../../providers/workspace_provider.dart';
 import '../common/dialog_parts.dart';
 import '../common/status_pill.dart';
 import '../custom_tooltip.dart';
@@ -44,6 +47,7 @@ class EasyntBulkResultDialog extends ConsumerStatefulWidget {
     super.key,
     required this.jobs,
     required this.interfaceAddress,
+    this.foundUnits = const [],
   });
 
   final List<EasyntBulkJob> jobs;
@@ -52,6 +56,10 @@ class EasyntBulkResultDialog extends ConsumerStatefulWidget {
   /// check go out through it.
   final String interfaceAddress;
 
+  /// Every unit the scan found before the run: a project card is only moved
+  /// to a unit's new address when no other found unit had the old one too.
+  final List<EasyntDevice> foundUnits;
+
   /// Opens the dialog. The barrier stays dismissible so Escape keeps working
   /// once a mouse click moved focus off the dialog; the dialog decides what a
   /// pop request means.
@@ -59,10 +67,14 @@ class EasyntBulkResultDialog extends ConsumerStatefulWidget {
     BuildContext context, {
     required List<EasyntBulkJob> jobs,
     required String interfaceAddress,
+    List<EasyntDevice> foundUnits = const [],
   }) => showDialog<EasyntBulkResult>(
     context: context,
-    builder: (_) =>
-        EasyntBulkResultDialog(jobs: jobs, interfaceAddress: interfaceAddress),
+    builder: (_) => EasyntBulkResultDialog(
+      jobs: jobs,
+      interfaceAddress: interfaceAddress,
+      foundUnits: foundUnits,
+    ),
   );
 
   @override
@@ -76,6 +88,13 @@ class _EasyntBulkResultDialogState
   /// asks again a few times before giving up.
   static const _verifyRounds = 4;
   static const _verifyWait = Duration(seconds: 3);
+
+  /// A unit that was given a new address may also answer from its old state
+  /// for a moment after the SET: beyond the rounds above, the check goes on
+  /// asking every [_verifyWait] for the units that were heard with the old
+  /// state, until this window has passed (they get one last look at the end).
+  /// Time bounds it, not the number of replies.
+  static const _verifyWindow = Duration(seconds: 12);
 
   // A unit with nothing to change is finished from the start: no SET goes to
   // it, but its row says what became of the unit the user ticked.
@@ -119,6 +138,25 @@ class _EasyntBulkResultDialogState
   StreamSubscription<EasyntDevice>? _roundSub;
   Completer<void>? _round;
 
+  /// What the check waits on (its window and the pause between asks); all
+  /// cancelled when the dialog goes.
+  final _timers = <Timer>{};
+
+  /// The rows whose project card was looked at: a unit is followed once, even
+  /// when a retry settles its row again.
+  final _followed = <int>{};
+
+  /// How many project cards followed their unit, over every run of this dialog.
+  var _cardsMoved = 0;
+
+  /// The cards that stayed at an address a unit left, by that address, with
+  /// how many and why: a card that several units shared is one card.
+  final _cardsStayed = <String, ({int count, String reason})>{};
+
+  /// A card of this run moved: the next move joins its undo step, so the whole
+  /// run is one step. A retry starts another.
+  var _cardStepOpen = false;
+
   /// An error no SET is known to end in, held until the run has finished so
   /// the rows are all settled, then handed to the app's error handler.
   Object? _unexpected;
@@ -150,6 +188,9 @@ class _EasyntBulkResultDialogState
     _doneFocus.dispose();
     _openLock.dispose();
     _pressLock.dispose();
+    for (final timer in _timers) {
+      timer.cancel();
+    }
     _roundSub?.cancel();
     final round = _round;
     if (round != null && !round.isCompleted) round.complete();
@@ -237,8 +278,89 @@ class _EasyntBulkResultDialogState
       _touched.add(i);
     }
     setState(() => _rows = [..._rows]..[i] = row);
-    if (row.finished) _log(widget.jobs[i], row);
+    if (row.finished) {
+      _log(widget.jobs[i], row);
+      _followCard(i, widget.jobs[i], row);
+    }
   }
+
+  /// A unit that was moved to a new address and was seen there: the project
+  /// cards that pointed at the old address follow it, in one undo step for the
+  /// whole run, and the event log says so. A card does not follow on a guess:
+  /// not when another found unit had the old address too (which of them the
+  /// card meant is unknown), and not when another card already has the new
+  /// one (two cards would poll one projector); the log and the result say so.
+  ///
+  /// The decisions are made one unit at a time, as each is confirmed, from
+  /// the cards as they are then (so a card moved a moment ago counts), and a
+  /// unit that is not seen at its new address moves nothing.
+  void _followCard(int i, EasyntBulkJob job, EasyntRowState row) {
+    final net = job.network;
+    final fresh = row.fresh;
+    final oldIp = job.device.ipAddress;
+    if (net == null || fresh == null || oldIp == null || !job.movesIp) return;
+    final newIp = fresh.ipAddress;
+    if (newIp != net.ip || !_followed.add(i)) return;
+    final workspace = ref.read(workspaceProvider.notifier);
+    final cards = [for (final n in ref.read(workspaceProvider)) n.ipAddress];
+    final decision = easyntCardMove(
+      device: job.device,
+      newIp: newIp!,
+      foundUnits: widget.foundUnits,
+      projectIps: cards,
+    );
+    final moved = decision == EasyntCardMove.move
+        ? workspace.retargetIp(oldIp, newIp, joinLastStep: _cardStepOpen)
+        : 0;
+    if (moved > 0) {
+      _cardStepOpen = true;
+      _cardsMoved += moved;
+    }
+    final stayed = easyntCardNotMovedReason(
+      decision,
+      oldIp: oldIp,
+      newIp: newIp,
+    );
+    if (stayed != null && !_cardsStayed.containsKey(oldIp)) {
+      _cardsStayed[oldIp] = (
+        count: cards.where((ip) => ip == oldIp).length,
+        reason: stayed,
+      );
+    }
+    final otherNotShown = row.detail == kEasyntBulkOtherNotShownMessage;
+    ref
+        .read(eventLogProvider.notifier)
+        .log(
+          LogEvent(
+            severity: stayed == null && !otherNotShown
+                ? LogSeverity.success
+                : LogSeverity.warning,
+            type: LogEventType.command,
+            message: easyntIpChangedLogText(
+              model: job.device.model,
+              oldIp: oldIp,
+              newIp: newIp,
+              cardsUpdated: moved,
+              cardNotMovedReason: stayed,
+              otherNotShown: otherNotShown,
+            ),
+            projectorIp: newIp,
+            projectorName: job.device.model,
+          ),
+        );
+  }
+
+  /// The line above the note: what became of the project cards. Empty while
+  /// there is nothing to say; while the run is going it says when they follow.
+  String? get _cardLine => _running
+      ? kEasyntBulkCardsFollowing
+      : easyntBulkCardLine(
+          moved: _cardsMoved,
+          notMoved: [
+            for (final s in _cardsStayed.values)
+              for (var k = 0; k < s.count; k++) s.reason,
+          ],
+        );
 
   /// One entry per unit outcome: which unit, what was asked for and how it
   /// ended. The login and password never reach it.
@@ -264,6 +386,14 @@ class _EasyntBulkResultDialogState
               accountSent: job.accountSent,
               wasSetUp: job.wasSetUp,
               result: easyntRowLogResult(row),
+              networkText: job.network == null
+                  ? null
+                  : easyntBulkNetworkLogText(
+                      job.network!,
+                      currentIp: job.device.ipAddress,
+                      currentGateway: job.device.gateway,
+                      gatewayKept: job.gatewayKept,
+                    ),
             ),
             projectorIp: job.device.ipAddress,
             projectorName: job.device.model,
@@ -281,6 +411,8 @@ class _EasyntBulkResultDialogState
         if (easyntRetryFirst(_rows[i]) == EasyntRetryFirst.check) i,
     ];
     final before = {for (final i in checkFirst) i: _rows[i]};
+    // A new run is a new undo step for the cards it moves.
+    _cardStepOpen = false;
     setState(() {
       _phase = _Phase.sending;
       _stopRequested = false;
@@ -324,6 +456,12 @@ class _EasyntBulkResultDialogState
           currentAccount: job.currentAccount,
           newAccount: job.newAccount,
           newName: job.newName,
+          // The address and mask, and the gateway when one was typed: left
+          // null the unit's own is sent back (and DNS 1 and 2 always are).
+          newIp: job.network?.ip,
+          newSubnet: job.network?.mask,
+          newGateway: job.sentGateway,
+          dhcp: job.network == null ? null : false,
         );
         row = easyntRowAfterSet(job, attempt);
       } catch (e, stack) {
@@ -409,6 +547,10 @@ class _EasyntBulkResultDialogState
   /// One pass of up to [_verifyRounds] discovery rounds: the first reply of
   /// each applied unit is what its row gets, so nothing is claimed beyond
   /// what the unit shows. Ends early when every unit was seen.
+  ///
+  /// The exception is a unit that was given a new address: a reply that does
+  /// not show it (the unit still answering from its old state) is not what its
+  /// row gets, it is asked again until the window has passed ([_lookFor]).
   Future<void> _verify(List<int> applied) async {
     if (applied.isEmpty) return;
     setState(() {
@@ -422,39 +564,112 @@ class _EasyntBulkResultDialogState
         i,
         easyntRowAfterCheck(widget.jobs[i], fresh, stopped: _stopRequested),
       ),
+      // Nothing but the first reply matters unless some unit changed address.
+      isFinal: applied.any((i) => widget.jobs[i].network != null)
+          ? (i, fresh) {
+              final net = widget.jobs[i].network;
+              return net == null ||
+                  easyntNetworkSeen(fresh, net, widget.jobs[i].device) !=
+                      EasyntNetworkSeen.notYet;
+            }
+          : null,
     );
   }
 
+  /// A timer that completes the returned future after [duration]; cancelled
+  /// with the dialog, which leaves the future unfinished (nothing awaits it
+  /// then).
+  Future<void> _after(Duration duration) {
+    final done = Completer<void>();
+    late final Timer timer;
+    timer = Timer(duration, () {
+      _timers.remove(timer);
+      done.complete();
+    });
+    _timers.add(timer);
+    return done.future;
+  }
+
   /// Rounds of discovery until each of [indices] was seen, the rounds ran
-  /// out or Stop was pressed. [settle] gets each unit with its first reply,
-  /// and once with null for each unit that was never seen.
+  /// out or Stop was pressed. [settle] gets each unit with its first reply (or
+  /// the first one [isFinal] accepts), and once for each unit that was never
+  /// seen: with the latest reply that was not final, null when there was none.
+  ///
+  /// Beyond [_verifyRounds], only the units that were heard with a reply that
+  /// is not final are asked again, every [_verifyWait] until [_verifyWindow]
+  /// has passed, and then once more. A unit that was never heard has had its
+  /// time.
   Future<void> _lookFor(
     List<int> indices,
-    void Function(int i, EasyntDevice? fresh) settle,
-  ) async {
+    void Function(int i, EasyntDevice? fresh) settle, {
+    bool Function(int i, EasyntDevice fresh)? isFinal,
+  }) async {
     final service = ref.read(easyntServiceProvider);
     final pending = {
       for (final i in indices) widget.jobs[i].device.mac.toUpperCase(): i,
     };
-    for (var round = 0; round < _verifyRounds && pending.isNotEmpty; round++) {
+    final latest = <int, EasyntDevice>{};
+    var expired = false;
+    if (isFinal != null) {
+      unawaited(_after(_verifyWindow).then((_) => expired = true));
+    }
+    var lastLook = false;
+    for (var round = 0; pending.isNotEmpty; round++) {
       if (_stopRequested) break;
-      await _findOnce(service, pending, settle);
+      if (round >= _verifyRounds) {
+        if (latest.isEmpty) break;
+        if (expired) {
+          if (lastLook) break;
+          lastLook = true;
+        }
+      }
+      // A round lasts at least [_verifyWait] when a stale reply may end it
+      // early, so the units are not asked again at once.
+      final roundOver = isFinal == null ? null : _after(_verifyWait);
+      final heardStale = await _findOnce(
+        service,
+        pending,
+        settle,
+        latest: latest,
+        isFinal: isFinal,
+      );
       if (!mounted) return;
+      if (heardStale && roundOver != null && pending.isNotEmpty) {
+        await _pause(roundOver);
+        if (!mounted) return;
+      }
     }
     for (final i in pending.values) {
-      settle(i, null);
+      settle(i, latest[i]);
     }
+  }
+
+  /// Waits for [until], or for Stop, which ends the wait like it ends a round.
+  Future<void> _pause(Future<void> until) {
+    final round = _round = Completer<void>();
+    unawaited(
+      until.then((_) {
+        if (!round.isCompleted) round.complete();
+      }),
+    );
+    return round.future;
   }
 
   /// One discovery round: each unit of [pending] (by upper case MAC) that
   /// replies before the wait ends, or before Stop, gets [settle]d and leaves
-  /// [pending]. Ends at once when [pending] is empty.
-  Future<void> _findOnce(
+  /// [pending], unless [isFinal] says its reply is not the one to settle on:
+  /// that reply is kept in [latest] and the unit stays. Ends at once when
+  /// every unit of [pending] was heard. Returns whether a reply was kept.
+  Future<bool> _findOnce(
     EasyntService service,
     Map<String, int> pending,
-    void Function(int i, EasyntDevice? fresh) settle,
-  ) async {
+    void Function(int i, EasyntDevice? fresh) settle, {
+    required Map<int, EasyntDevice> latest,
+    bool Function(int i, EasyntDevice fresh)? isFinal,
+  }) async {
     final round = _round = Completer<void>();
+    final heard = <String>{};
+    var kept = false;
     void finish() {
       if (!round.isCompleted) round.complete();
       _roundSub?.cancel();
@@ -465,19 +680,33 @@ class _EasyntBulkResultDialogState
         .listen(
           (d) {
             if (!mounted) return;
-            final i = pending.remove(d.mac.toUpperCase());
-            if (i != null) settle(i, d);
-            if (pending.isEmpty) finish();
+            final mac = d.mac.toUpperCase();
+            final i = pending[mac];
+            if (i != null) {
+              heard.add(mac);
+              if (isFinal == null || isFinal(i, d)) {
+                pending.remove(mac);
+                latest.remove(i);
+                settle(i, d);
+              } else {
+                latest[i] = d;
+                kept = true;
+              }
+            }
+            if (pending.keys.every(heard.contains)) finish();
           },
           onError: (Object _) => finish(),
           onDone: finish,
         );
     await round.future;
+    return kept;
   }
 
   @override
   Widget build(BuildContext context) {
     final showName = widget.jobs.any((j) => j.newName != null);
+    // The New IP column is there when some unit was given an address.
+    final showIp = widget.jobs.any((j) => j.network != null);
     return Dialog(
       clipBehavior: Clip.antiAlias,
       backgroundColor: DialogSurfaces.of(context).body,
@@ -512,8 +741,23 @@ class _EasyntBulkResultDialogState
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(child: _card(context, showName)),
+                        Expanded(
+                          child: _card(
+                            context,
+                            showName,
+                            showIp,
+                            compact:
+                                math.min(960, constraints.maxWidth) <
+                                kBulkResultCompactBelow,
+                          ),
+                        ),
                         const SizedBox(height: 14),
+                        // One line is reserved in every phase once addresses
+                        // are assigned, so the note under it never moves.
+                        if (showIp) ...[
+                          _CardLine(text: _cardLine),
+                          const SizedBox(height: 6),
+                        ],
                         const _Note(),
                       ],
                     ),
@@ -528,8 +772,18 @@ class _EasyntBulkResultDialogState
     );
   }
 
-  Widget _card(BuildContext context, bool showName) {
+  Widget _card(
+    BuildContext context,
+    bool showName,
+    bool showIp, {
+    required bool compact,
+  }) {
     final cs = Theme.of(context).colorScheme;
+    // The narrower columns only where the New IP column takes room from the
+    // Projector one.
+    final columns = compact && showIp
+        ? _ResultColumns.compact
+        : _ResultColumns.regular;
     return DialogCard(
       key: const ValueKey('bulk-result-card'),
       child: Column(
@@ -538,9 +792,12 @@ class _EasyntBulkResultDialogState
           _header(context),
           _TableRow(
             header: true,
+            columns: columns,
             showName: showName,
+            showIp: showIp,
             projector: const Text('Projector'),
             name: const Text('New name'),
+            ip: const Text('New IP'),
             mac: const Text('MAC'),
             result: const Text('Result'),
           ),
@@ -548,7 +805,8 @@ class _EasyntBulkResultDialogState
             child: ListView.builder(
               itemExtent: _rowHeight,
               itemCount: widget.jobs.length,
-              itemBuilder: (context, i) => _jobRow(context, i, showName, cs),
+              itemBuilder: (context, i) =>
+                  _jobRow(context, i, showName, showIp, columns, cs),
             ),
           ),
         ],
@@ -613,7 +871,14 @@ class _EasyntBulkResultDialogState
     ),
   );
 
-  Widget _jobRow(BuildContext context, int i, bool showName, ColorScheme cs) {
+  Widget _jobRow(
+    BuildContext context,
+    int i,
+    bool showName,
+    bool showIp,
+    _ResultColumns columns,
+    ColorScheme cs,
+  ) {
     final t = AppText.of(context);
     final job = widget.jobs[i];
     final row = _rows[i];
@@ -622,9 +887,24 @@ class _EasyntBulkResultDialogState
         row.outcome == EasyntRowOutcome.configured ||
         row.outcome == EasyntRowOutcome.noChange;
     final dim = t.body.copyWith(color: t.tertiary);
+    // The address the unit is at, or will be: dim until its own reply shows
+    // it. A unit whose address does not change has nothing to wait for.
+    final net = job.network;
+    final ip = row.fresh?.ipAddress ?? net?.ip ?? job.device.ipAddress ?? '';
+    final ipSettled =
+        net == null ||
+        row.outcome == EasyntRowOutcome.noChange ||
+        row.fresh?.ipAddress == net.ip;
     return _TableRow(
       key: ValueKey('bulk-result-row-${job.device.mac}'),
+      columns: columns,
       showName: showName,
+      showIp: showIp,
+      ip: _AddressText(
+        ip,
+        key: ValueKey('bulk-result-ip-${job.device.mac}'),
+        style: t.mono.copyWith(color: ipSettled ? t.primary : t.tertiary),
+      ),
       projector: NetworkProjectorCell(
         key: ValueKey('bulk-result-projector-${job.device.mac}'),
         name: job.device.name,
@@ -708,27 +988,64 @@ class _EasyntBulkResultDialogState
 
 const double _rowHeight = 44;
 const double _headerRowHeight = 32;
-const double _nameWidth = 130;
-const double _macWidth = 160;
-const double _resultWidth = 188;
 
-/// One line of the result table, the same four columns for the header and a
-/// unit. The New name column is there only when a rename was asked for.
+/// The result dialog is this wide (or less, in a small window) below which the
+/// table takes its narrower columns once the New IP column is there.
+const double kBulkResultCompactBelow = 800;
+
+/// The widths of the fixed columns of the result table; Projector takes what
+/// is left.
+class _ResultColumns {
+  const _ResultColumns({
+    required this.name,
+    required this.ip,
+    required this.mac,
+    required this.result,
+  });
+
+  static const regular = _ResultColumns(
+    name: 130,
+    ip: 150,
+    mac: 160,
+    result: 188,
+  );
+  static const compact = _ResultColumns(
+    name: 130,
+    ip: 150,
+    mac: 160,
+    result: 188,
+  );
+
+  final double name;
+  final double ip;
+  final double mac;
+  final double result;
+}
+
+/// One line of the result table, the same columns for the header and a unit.
+/// The New name column is there only when a rename was asked for, the New IP
+/// column only when addresses were assigned.
 class _TableRow extends StatelessWidget {
   const _TableRow({
     super.key,
     this.header = false,
+    required this.columns,
     required this.showName,
+    required this.showIp,
     required this.projector,
     required this.name,
+    required this.ip,
     required this.mac,
     required this.result,
   });
 
   final bool header;
+  final _ResultColumns columns;
   final bool showName;
+  final bool showIp;
   final Widget projector;
   final Widget name;
+  final Widget ip;
   final Widget mac;
   final Widget result;
 
@@ -749,9 +1066,10 @@ class _TableRow extends StatelessWidget {
     final line = Row(
       children: [
         cell(projector),
-        if (showName) cell(name, _nameWidth),
-        cell(mac, _macWidth),
-        cell(result, _resultWidth),
+        if (showName) cell(name, columns.name),
+        if (showIp) cell(ip, columns.ip),
+        cell(mac, columns.mac),
+        cell(result, columns.result),
       ],
     );
     return Container(
@@ -836,6 +1154,108 @@ class _Badge extends StatelessWidget {
           Icon(Icons.info_outline, size: 14, color: t.secondary),
         ],
       ),
+    );
+  }
+}
+
+/// An address in one line, the whole of it in a tooltip when it is cut.
+class _AddressText extends StatelessWidget {
+  const _AddressText(this.text, {super.key, required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final painter = TextPainter(
+          text: TextSpan(
+            text: text,
+            style: DefaultTextStyle.of(context).style.merge(style),
+          ),
+          maxLines: 1,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        final cut = painter.width > box.maxWidth;
+        painter.dispose();
+        return CustomTooltip(
+          message: text,
+          enabled: cut,
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style,
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The line above the note once addresses are assigned: what became of the
+/// project cards. Always one line high, so the note under it never moves; the
+/// icon is the amber warning when a card stayed where it was, the info icon
+/// otherwise. Cut at one line, the whole text in a tooltip.
+class _CardLine extends StatelessWidget {
+  const _CardLine({required this.text});
+
+  final String? text;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppText.of(context);
+    final text = this.text;
+    final stayed = text != null && text.contains('not updated');
+    return SizedBox(
+      key: const ValueKey('bulk-result-card-line'),
+      height: 18,
+      child: text == null
+          ? null
+          : Row(
+              children: [
+                Icon(
+                  stayed ? Icons.warning_amber_rounded : Icons.info_outline,
+                  size: 16,
+                  color: stayed
+                      ? AppStatusColors.of(context).warning
+                      : t.secondary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final painter = TextPainter(
+                        text: TextSpan(
+                          text: text,
+                          style: DefaultTextStyle.of(context).style
+                              .merge(t.description),
+                        ),
+                        maxLines: 1,
+                        textDirection: Directionality.of(context),
+                        textScaler: MediaQuery.textScalerOf(context),
+                      )..layout();
+                      final cut = painter.width > box.maxWidth;
+                      painter.dispose();
+                      return CustomTooltip(
+                        message: text,
+                        maxWidth: 420,
+                        enabled: cut,
+                        child: Text(
+                          text,
+                          key: const ValueKey('bulk-result-card-text'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.description,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }

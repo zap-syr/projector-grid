@@ -293,7 +293,7 @@ void main() {
       expect(find.text('Renames to PJ1'), findsOneWidget);
     });
 
-    testWidgets('Assign new IP addresses is there but off and disabled', (
+    testWidgets('Assign new IP addresses is there, off, and a live switch', (
       tester,
     ) async {
       await _open(tester, [_new(1), _new(2)]);
@@ -301,8 +301,9 @@ void main() {
       expect(find.text('Assign new IP addresses'), findsOneWidget);
       final sw = tester.widget<Switch>(_key('bulk-network-switch'));
       expect(sw.value, isFalse);
-      expect(sw.onChanged, isNull);
-      // No IP fields until stage 2.
+      // E9: the switch works (it was disabled until the IP step).
+      expect(sw.onChanged, isNotNull);
+      // Off, the card is only its head: no fields.
       expect(find.text('Starting IP'), findsNothing);
     });
 
@@ -514,11 +515,12 @@ void main() {
       // The refused row is all that shows; switch the filter off to see both.
       await tester.tap(_key('bulk-problems-switch'));
       await tester.pumpAndSettle();
-      final warning = AppStatusColors.of(tester.element(_dialog)).warning;
+      // K (E9): a refused name is red, as every row that blocks is.
+      final error = Theme.of(tester.element(_dialog)).colorScheme.error;
       Color? nameColor(int i, String name) =>
           tester.widget<Text>(_rowText(i, name)).style?.color;
-      expect(nameColor(1, 'pj1'), warning);
-      expect(nameColor(2, 'pj2'), isNot(warning));
+      expect(nameColor(1, 'pj1'), error);
+      expect(nameColor(2, 'pj2'), isNot(error));
 
       final marker = _key('bulk-review-marker-${_mac(1)}');
       expect(marker, findsOneWidget);
@@ -1313,11 +1315,14 @@ void _reviewTests() {
         await openProblems(tester);
         await tester.tap(_key('bulk-problems-switch'));
         await tester.pumpAndSettle();
-        expect(find.text('2 invalid'), findsOneWidget);
+        // K (E9): the rows that block are red, and the bar counts them as
+        // errors (it said "2 invalid" in the warning colour before).
+        expect(find.text('2 errors'), findsOneWidget);
         expect(find.text('all not set up'), findsOneWidget);
-        expect(_inRow(1, Icons.warning_amber_rounded), findsOneWidget);
-        expect(_inRow(2, Icons.warning_amber_rounded), findsNothing);
-        expect(_inRow(3, Icons.warning_amber_rounded), findsOneWidget);
+        expect(_inRow(1, Icons.error_outline), findsOneWidget);
+        expect(_inRow(2, Icons.error_outline), findsNothing);
+        expect(_inRow(3, Icons.error_outline), findsOneWidget);
+        expect(_inRow(1, Icons.warning_amber_rounded), findsNothing);
         expect(_canSubmit(tester), isFalse);
         // Back stays on.
         expect(tester.widget<TextButton>(_back).onPressed, isNotNull);

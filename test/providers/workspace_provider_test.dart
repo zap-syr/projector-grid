@@ -195,6 +195,47 @@ void main() {
       expect(c.read(workspaceProvider).first.ipAddress, '10.0.0.9');
     });
 
+    test('joinLastStep: several moves are one undo step', () {
+      final c = makeContainer(fake);
+      final ws = c.read(workspaceProvider.notifier);
+      ws.setNodes([
+        node('1', ip: '10.0.0.1'),
+        node('2', ip: '10.0.0.2'),
+        node('3', ip: '10.0.0.3'),
+      ]);
+
+      expect(ws.retargetIp('10.0.0.1', '10.0.0.11'), 1);
+      expect(ws.retargetIp('10.0.0.2', '10.0.0.12', joinLastStep: true), 1);
+      expect(ws.retargetIp('10.0.0.3', '10.0.0.13', joinLastStep: true), 1);
+      expect(c.read(workspaceProvider).map((n) => n.ipAddress), [
+        '10.0.0.11',
+        '10.0.0.12',
+        '10.0.0.13',
+      ]);
+
+      ws.undo();
+      expect(c.read(workspaceProvider).map((n) => n.ipAddress), [
+        '10.0.0.1',
+        '10.0.0.2',
+        '10.0.0.3',
+      ]);
+      expect(ws.canUndo, isFalse);
+      ws.redo();
+      expect(c.read(workspaceProvider).map((n) => n.ipAddress), [
+        '10.0.0.11',
+        '10.0.0.12',
+        '10.0.0.13',
+      ]);
+    });
+
+    test('joinLastStep with no card at the address takes no snapshot', () {
+      final c = makeContainer(fake);
+      final ws = c.read(workspaceProvider.notifier);
+      ws.setNodes([node('1', ip: '10.0.0.1')]);
+      expect(ws.retargetIp('10.0.0.7', '10.0.0.9', joinLastStep: true), 0);
+      expect(ws.canUndo, isFalse);
+    });
+
     test('no card at the address: nothing changes, no undo step', () {
       final c = makeContainer(fake);
       final ws = c.read(workspaceProvider.notifier);
