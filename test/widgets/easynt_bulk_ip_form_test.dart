@@ -224,6 +224,14 @@ void main() {
       expect(off.height, 70);
       expect(tester.getSize(_card).height, 265);
       expect(tester.getSize(_card).width, 632);
+      // The form fits the 680 x 672 dialog without scrolling.
+      expect(
+        tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position
+            .maxScrollExtent,
+        0,
+      );
     });
 
     testWidgets('Starting IP is empty, the mask is the PC\'s, the gateway '
@@ -445,7 +453,8 @@ void main() {
       final position = tester
           .state<ScrollableState>(find.byType(Scrollable).first)
           .position;
-      expect(position.maxScrollExtent, greaterThan(0));
+      // The board's count: 513 of content in a 430 px body.
+      expect(position.maxScrollExtent, 83);
       final viewport = tester.getRect(
         find.descendant(of: _dialog, matching: find.byType(Scrollable)).first,
       );
