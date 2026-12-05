@@ -1548,6 +1548,42 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     return ids.length;
   }
 
+  /// Moves each card in [newIpById] to its address, all in ONE undo step, and
+  /// returns how many moved; none: no snapshot is taken. The cards are named by
+  /// id, so the addresses may be exchanged between them (a swap, a shift by
+  /// one): the whole set is applied at once, never one card after another.
+  /// Projector Network Setup calls it once at the end of a bulk run for the
+  /// units that were seen at their new address. A card that is not in the
+  /// project or already has its address is left alone. Each moved card starts
+  /// as in [retargetIp].
+  int retargetCards(Map<String, String> newIpById) {
+    final moves = {
+      for (final n in state)
+        if (newIpById[n.id] case final ip? when ip != n.ipAddress) n.id: ip,
+    };
+    if (moves.isEmpty) return 0;
+    _saveSnapshot();
+    state = [
+      for (final n in state)
+        if (moves[n.id] case final ip?)
+          n.copyWith(
+            ipAddress: ip,
+            connectionStatus: ConnectionStatus.offline,
+            polled: false,
+            lastSeen: null,
+            serialNumber: '-',
+          )
+        else
+          n,
+    ];
+    moves.keys.forEach(_lastAnswer.remove);
+    _notifyStateChanged();
+    for (final n in state.where((n) => moves.containsKey(n.id))) {
+      _checkAndSetNodeStatus(n.id, n.ipAddress, n.port);
+    }
+    return moves.length;
+  }
+
   // Drops every id-keyed tracking entry a deleted node leaves behind —
   // otherwise _refreshingNodes/_lastNodeRefresh/_lastWebSignalWrite/
   // _lastWebSignalBaseline/_powerTransitionTimers only ever grow for the

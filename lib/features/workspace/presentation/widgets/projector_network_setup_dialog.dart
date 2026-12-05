@@ -301,6 +301,7 @@ class _ProjectorNetworkSetupDialogState
       context,
       devices: ticked,
       interfaceAddress: address,
+      foundUnits: _devices,
     );
     if (!mounted || result == null) return;
     _rememberLogins(confirmed: result.accounts, uncertain: result.uncertain);

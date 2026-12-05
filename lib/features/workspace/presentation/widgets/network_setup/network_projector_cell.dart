@@ -13,11 +13,16 @@ class NetworkProjectorCell extends StatelessWidget {
     required this.model,
     required this.ip,
     this.dim = false,
+    this.extraDetail,
   });
 
   final String name;
   final String model;
   final String? ip;
+
+  /// A third line for the tooltip only (the MAC, once its column is left out
+  /// for room): the tooltip is then on whether or not the cell is cut.
+  final String? extraDetail;
 
   /// A row that is not acted on (not set up, already in the project).
   final bool dim;
@@ -54,9 +59,12 @@ class NetworkProjectorCell extends StatelessWidget {
 
         return CustomTooltip(
           message: name,
-          detail: detail,
+          detail: extraDetail == null ? detail : '$detail\n$extraDetail',
           maxWidth: 340,
-          enabled: cut(name, nameStyle) || cut(detail, detailStyle),
+          enabled:
+              extraDetail != null ||
+              cut(name, nameStyle) ||
+              cut(detail, detailStyle),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,

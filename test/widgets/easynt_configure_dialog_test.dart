@@ -2653,6 +2653,118 @@ void main() {
       });
     });
 
+    group('QA-116 / UI-R-117 the Network settings switch', () {
+      bool on(WidgetTester tester) =>
+          tester.widget<Switch>(_key('configure-network-switch')).value;
+
+      testWidgets('QA-116 a held Space toggles the switch once, not with '
+          'every key repeat', (tester) async {
+        await _open(
+          tester,
+          FakeEasyntService(),
+          _notSetUp(),
+          window: const Size(800, 600),
+        );
+        await click(tester, _key('configure-password'));
+        await tester.pump();
+        await tabs(tester, 2);
+        expect(focused(), 'configure-network-switch');
+        expect(on(tester), isFalse);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
+        await tester.pump();
+        final seen = <bool>[on(tester)];
+        for (var i = 0; i < 15; i++) {
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.space);
+          await tester.pump(const Duration(milliseconds: 33));
+          seen.add(on(tester));
+        }
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(seen.toSet(), {true}, reason: 'the value after each repeat');
+        expect(on(tester), isTrue);
+      });
+
+      testWidgets('QA-116 a held Enter on the switch never toggles it again', (
+        tester,
+      ) async {
+        await _open(
+          tester,
+          FakeEasyntService(),
+          _notSetUp(),
+          window: const Size(800, 600),
+        );
+        await click(tester, _key('configure-password'));
+        await tester.pump();
+        await tabs(tester, 2);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        final first = on(tester);
+        for (var i = 0; i < 9; i++) {
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+          await tester.pump(const Duration(milliseconds: 33));
+        }
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(on(tester), first);
+      });
+
+      testWidgets('QA-116 a second press after the key was let go toggles '
+          'again', (tester) async {
+        await _open(
+          tester,
+          FakeEasyntService(),
+          _notSetUp(),
+          window: const Size(800, 600),
+        );
+        await click(tester, _key('configure-password'));
+        await tester.pump();
+        await tabs(tester, 2);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(on(tester), isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(on(tester), isFalse);
+      });
+
+      testWidgets('UI-R-117 a mouse click on the switch gives it the focus, '
+          'and Space then keeps it there', (tester) async {
+        await _open(
+          tester,
+          FakeEasyntService(),
+          _notSetUp(),
+          window: const Size(800, 600),
+        );
+        await tester.ensureVisible(_key('configure-network-switch'));
+        await tester.pump();
+        await click(tester, _key('configure-network-switch'));
+        await tester.pumpAndSettle();
+        expect(on(tester), isTrue);
+        expect(focused(), 'configure-network-switch');
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(on(tester), isFalse);
+        expect(focused(), 'configure-network-switch');
+      });
+
+      testWidgets('UI-R-117 a click after typing in a field takes the focus '
+          'off the field', (tester) async {
+        await _open(
+          tester,
+          FakeEasyntService(),
+          _notSetUp(),
+          window: const Size(800, 600),
+        );
+        await click(tester, _key('configure-password'));
+        await tester.pump();
+        await tester.ensureVisible(_key('configure-network-switch'));
+        await tester.pump();
+        await click(tester, _key('configure-network-switch'));
+        await tester.pumpAndSettle();
+        expect(focused(), 'configure-network-switch');
+      });
+    });
+
     group('UI-R-100 no field message outside the editing phase', () {
       testWidgets('UI-R-100 after a confirmed move the IP field does not warn '
           'about the unit\'s own card', (tester) async {

@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
 import 'package:projector_grid/features/workspace/domain/log_event.dart';
@@ -241,6 +242,93 @@ void main() {
       expect(n.powerStatus, PowerStatus.on);
       expect(n.intakeTemp, '45°C');
     });
+  });
+
+  group('retargetCards', () {
+    List<String> ips(ProviderContainer c) => [
+      for (final n in c.read(workspaceProvider)) n.ipAddress,
+    ];
+
+    test('QA-108 moves a set of cards by id in one undo step, a swap '
+        'included', () {
+      final c = makeContainer(fake);
+      final ws = c.read(workspaceProvider.notifier);
+      ws.setNodes([
+        node('1', ip: '10.0.0.1').copyWith(login: 'user1', password: 'pw1'),
+        node('2', ip: '10.0.0.2'),
+        node('3', ip: '10.0.0.3'),
+      ]);
+
+      // 1 and 2 swap places, 3 goes elsewhere.
+      expect(
+        ws.retargetCards({'1': '10.0.0.2', '2': '10.0.0.1', '3': '10.0.0.13'}),
+        3,
+      );
+      expect(ips(c), ['10.0.0.2', '10.0.0.1', '10.0.0.13']);
+      final first = c.read(workspaceProvider).first;
+      expect(first.login, 'user1');
+      expect(first.password, 'pw1');
+      expect(first.port, 1024);
+      expect(first.polled, isFalse);
+
+      ws.undo();
+      expect(ips(c), ['10.0.0.1', '10.0.0.2', '10.0.0.3']);
+      expect(ws.canUndo, isFalse);
+      ws.redo();
+      expect(ips(c), ['10.0.0.2', '10.0.0.1', '10.0.0.13']);
+    });
+
+    test('QA-110 a later call is a step of its own', () {
+      final c = makeContainer(fake);
+      final ws = c.read(workspaceProvider.notifier);
+      ws.setNodes([node('1', ip: '10.0.0.1'), node('2', ip: '10.0.0.2')]);
+      ws.retargetCards({'1': '10.0.0.11'});
+      ws.retargetCards({'2': '10.0.0.12'});
+      ws.undo();
+      expect(ips(c), ['10.0.0.11', '10.0.0.2']);
+      ws.undo();
+      expect(ips(c), ['10.0.0.1', '10.0.0.2']);
+      expect(ws.canUndo, isFalse);
+    });
+
+    test('an unknown id and a card already at its address are left, and a '
+        'call that moves nothing takes no snapshot', () {
+      final c = makeContainer(fake);
+      final ws = c.read(workspaceProvider.notifier);
+      ws.setNodes([node('1', ip: '10.0.0.1')]);
+      expect(ws.retargetCards({'9': '10.0.0.9', '1': '10.0.0.1'}), 0);
+      expect(ws.retargetCards({}), 0);
+      expect(ws.canUndo, isFalse);
+      expect(ips(c), ['10.0.0.1']);
+      expect(ws.retargetCards({'9': '10.0.0.9', '1': '10.0.0.5'}), 1);
+      expect(ips(c), ['10.0.0.5']);
+    });
+
+    test(
+      'QA-110 an undo keeps the live telemetry of every moved card',
+      () async {
+        final c = makeContainer(fake);
+        final ws = c.read(workspaceProvider.notifier);
+        ws.setNodes([node('1', ip: '10.0.0.1')]);
+        fake.reachable['10.0.0.9'] = true;
+        fake.pollResults['10.0.0.9'] = (
+          ProbeResult.online,
+          telemetry(intakeTemp: '0045/0113'),
+        );
+        ws.retargetCards({'1': '10.0.0.9'});
+        await pumpEventQueue();
+        expect(fake.polls.last, ('10.0.0.9', true));
+        final live = c.read(workspaceProvider).single;
+        expect(live.powerStatus, PowerStatus.on);
+
+        ws.undo();
+        final n = c.read(workspaceProvider).single;
+        expect(n.ipAddress, '10.0.0.1');
+        expect(n.powerStatus, PowerStatus.on);
+        expect(n.intakeTemp, isNotNull);
+        expect(n.intakeTemp, live.intakeTemp);
+      },
+    );
   });
 
   group('commands and optimistic updates', () {

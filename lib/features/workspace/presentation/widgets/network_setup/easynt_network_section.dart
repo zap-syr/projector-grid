@@ -4,9 +4,9 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/easynt_network_rules.dart';
 import '../../../domain/easynt_network_summary.dart';
 import '../common/dialog_parts.dart';
-import 'configure_text_field.dart';
 import 'field_message_popover.dart';
 import 'field_message_summary.dart';
+import 'network_field_cell.dart';
 
 /// The `Network settings` card of Configure projector: a switch row that is
 /// off until asked for (nothing about the network is sent while it is off),
@@ -102,12 +102,7 @@ class EasyntNetworkSection extends StatelessWidget {
   /// on, whose fields are dimmed and not checked.
   List<FieldMessage> _messagesOf(EasyntNetworkField field) {
     if (dhcp) return const [];
-    final error = errors[field];
-    if (error != null) return [FieldMessage(error, FieldMessageTone.error)];
-    return [
-      for (final w in warnings[field] ?? const <String>[])
-        FieldMessage(w, FieldMessageTone.warning),
-    ];
+    return fieldMessagesOf(errors[field], warnings[field] ?? const []);
   }
 
   @override
@@ -138,36 +133,12 @@ class EasyntNetworkSection extends StatelessWidget {
           children: [
             // The two switch rows are as tall as the board draws them (68 and
             // 56), whatever the switch's own tap target is.
-            Container(
-              height: 68,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              alignment: Alignment.center,
-              child: Row(
-                children: [
-                  const DialogIconTile(Icons.language),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    // Only as tall as its two lines, so the row's own
-                    // centring puts them level with the tile and switch.
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Network settings', style: t.cardTitle),
-                        Text(
-                          'IP address, subnet, gateway, DNS',
-                          style: t.description,
-                        ),
-                      ],
-                    ),
-                  ),
-                  Switch(
-                    key: const ValueKey('configure-network-switch'),
-                    value: on,
-                    onChanged: enabled ? onToggle : null,
-                  ),
-                ],
-              ),
+            NetworkSwitchHeader(
+              title: 'Network settings',
+              subtitle: 'IP address, subnet, gateway, DNS',
+              switchKey: const ValueKey('configure-network-switch'),
+              value: on,
+              onChanged: enabled ? onToggle : null,
             ),
             if (on) ...[
               Container(
@@ -259,41 +230,23 @@ class EasyntNetworkSection extends StatelessWidget {
   ) {
     final error = errors[field];
     final active = enabled && !dhcp;
-    final own = messages[field]!;
-    return FieldMessageAnchor(
-      key: messageKey(field),
+    return NetworkFieldCell(
+      anchorKey: messageKey(field),
       id: field,
-      controller: popovers,
+      label: _labels[field]!,
+      fieldKey: fieldKey(field),
+      controller: controllers[field]!,
       focusNode: focus[field]!,
-      messages: own,
+      popovers: popovers,
+      messages: messages[field]!,
+      hasError: error != null && !dhcp,
+      enabled: active,
+      dimmed: dhcp,
       alignEnd: _rightColumn.contains(field),
-      child: LabeledField(
-        label: _labels[field]!,
-        error: error != null && !dhcp,
-        disabled: dhcp,
-        child: ConfigureTextField(
-          fieldKey: fieldKey(field),
-          controller: controllers[field]!,
-          focusNode: focus[field]!,
-          enabled: active,
-          hasError: error != null && !dhcp,
-          mono: true,
-          statusSlot: true,
-          messages: own,
-          // No input filter: a paste such as `192.168.0.1/24` must not lose
-          // the `/` and read as another valid address. What is typed stays as
-          // typed and the check says it is not an address.
-          //
-          // Gateway and both DNS are optional, and empty means unset.
-          //
-          // A disabled field (DHCP, sending, a result) shows none: its dimmed
-          // values would read lighter than a placeholder in the tertiary
-          // colour.
-          hintText: _optional.contains(field) && active ? '0.0.0.0' : null,
-          onChanged: () => onEdited(field),
-          onSubmitted: onSubmitted,
-        ),
-      ),
+      // Gateway and both DNS are optional, and empty means unset.
+      hintText: _optional.contains(field) && active ? '0.0.0.0' : null,
+      onChanged: () => onEdited(field),
+      onSubmitted: onSubmitted,
     );
   }
 }
