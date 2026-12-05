@@ -11,6 +11,7 @@ import '../../domain/easynt_add_rules.dart';
 import '../../domain/easynt_device.dart';
 import '../../domain/easynt_packets.dart';
 import '../../domain/easynt_table.dart';
+import '../../domain/network_setup_selection.dart';
 import '../../domain/projector_node.dart';
 import '../providers/app_settings_provider.dart';
 import '../providers/easynt_service_provider.dart';
@@ -18,6 +19,7 @@ import '../providers/workspace_provider.dart';
 import 'add_projector/discover_tab.dart';
 import 'common/app_dropdown.dart';
 import 'common/dialog_parts.dart';
+import 'common/list_selection_controller.dart';
 import 'common/skeleton.dart';
 import 'dialog_title_bar.dart';
 import 'network_setup/easynt_add_dialog.dart';
@@ -72,7 +74,10 @@ class _ProjectorNetworkSetupDialogState
 
   /// What answered, by MAC (a unit answers once per scan).
   final Map<String, EasyntDevice> _found = {};
-  final Set<String> _selected = {};
+
+  /// The ticked rows (by MAC) and the Shift anchor.
+  final _sel = ListSelectionController();
+  Set<String> get _selected => _sel.selected;
 
   /// The logins this session set on units and the unit confirmed, by upper
   /// case MAC: what Add selected uses for them. In memory only, dropped with
@@ -101,6 +106,7 @@ class _ProjectorNetworkSetupDialogState
     _scan?.cancel();
     _ticker?.cancel();
     _pressLock?.cancel();
+    _sel.dispose();
     _elapsed.dispose();
     super.dispose();
   }
@@ -183,7 +189,7 @@ class _ProjectorNetworkSetupDialogState
       _phase = NetworkScanPhase.scanning;
       _error = null;
       _found.clear();
-      _selected.clear();
+      _sel.reset();
       _elapsed.value = 0;
     });
     _ticker = Timer.periodic(_tick, (timer) {
@@ -341,23 +347,58 @@ class _ProjectorNetworkSetupDialogState
     );
     if (!mounted || added == null || added.isEmpty) return;
     setState(
-      () => _selected.removeWhere((mac) => added.contains(addMacKey(mac))),
+      () => _sel.removeAll([
+        for (final mac in _selected)
+          if (added.contains(addMacKey(mac))) mac,
+      ]),
     );
   }
 
-  void _toggle(String mac, bool on) =>
-      setState(() => on ? _selected.add(mac) : _selected.remove(mac));
+  /// The rows' MACs as the table lists them, for a Shift range.
+  List<String> _tableOrder(String address) => [
+    for (final d in sortEasyntDevices(_devices, address)) d.mac,
+  ];
 
-  void _toggleAll(bool on) => setState(() {
-    _selected.clear();
-    if (on) _selected.addAll(selectableMacs(_devices));
-  });
+  /// A click or Space on a row; [range] is Shift.
+  void _onRowTap(String mac, bool range) {
+    final address = _scannedAddress;
+    if (address == null) return;
+    setState(
+      () => _sel.tap(
+        order: _tableOrder(address),
+        tickable: selectableMacs(_devices),
+        id: mac,
+        range: range,
+      ),
+    );
+  }
 
-  void _selectNotSetUp() => setState(() {
-    _selected
-      ..clear()
-      ..addAll(notSetUpSelectableMacs(_devices));
-  });
+  void _toggleAll() =>
+      setState(() => _sel.toggleHeader(selectableMacs(_devices)));
+
+  void _selectAll() => setState(() => _sel.selectAll(selectableMacs(_devices)));
+
+  void _clearSelection() => setState(_sel.clear);
+
+  /// A header menu line: the selection becomes exactly what it counts.
+  void _pickFilter(NetworkSelectFilter filter) {
+    final address = _scannedAddress;
+    if (address == null) return;
+    setState(
+      () => _sel.pick(
+        networkFilterMacs(filter, _devices, address, _projectIps()),
+      ),
+    );
+  }
+
+  /// The amber chip: one click ticks exactly the units it counts.
+  void _selectNotSetUp() => setState(
+    () => _sel.pick(notSetUpSelectableMacs(_devices), fromMenu: false),
+  );
+
+  Set<String> _projectIps() => {
+    for (final n in ref.read(workspaceProvider)) n.ipAddress,
+  };
 
   /// No interface to scan on: none is active, or the list could not be read.
   bool get _noNetwork =>
@@ -379,9 +420,8 @@ class _ProjectorNetworkSetupDialogState
     // project's IPs are watched so the count follows an add or an undo. The
     // joined string compares by value, so a telemetry tick does not rebuild.
     ref.watch(workspaceProvider.select(_projectIpsKey));
-    final projectIps = {
-      for (final n in ref.read(workspaceProvider)) n.ipAddress,
-    };
+    final projectIps = _projectIps();
+    final filterSets = networkFilterSets(devices, address ?? '', projectIps);
     final listedMacs = address == null
         ? <String>{}
         : addableMacs(devices, _selected, address);
@@ -448,8 +488,12 @@ class _ProjectorNetworkSetupDialogState
                           error: _error,
                           elapsedMs: _elapsed,
                           selected: _selected,
-                          onToggle: _toggle,
+                          filterSets: filterSets,
+                          onTap: _onRowTap,
                           onToggleAll: _toggleAll,
+                          onPickFilter: _pickFilter,
+                          onClear: _clearSelection,
+                          onSelectAll: _selectAll,
                           onSelectNotSetUp: _selectNotSetUp,
                           onConfigure: _configure,
                           onConfigureSelected: _configureSelected,

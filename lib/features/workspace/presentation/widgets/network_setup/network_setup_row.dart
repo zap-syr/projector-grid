@@ -1,36 +1,18 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/easynt_device.dart';
 import '../../../domain/easynt_table.dart';
+import '../common/selection_checkbox.dart';
 import '../common/status_pill.dart';
 import '../custom_tooltip.dart';
 import 'account_pill.dart';
 import 'network_setup_columns.dart';
 
-/// The checkbox of a unit row and of the header: no ink and no highlight of
-/// its own (the hover covers the whole row), except a keyboard focus ring.
-Widget networkCheckbox({
-  Key? key,
-  required bool? value,
-  required ValueChanged<bool?>? onChanged,
-  bool tristate = false,
-}) {
-  return Checkbox(
-    key: key,
-    value: value,
-    tristate: tristate,
-    onChanged: onChanged,
-    visualDensity: VisualDensity.compact,
-    overlayColor: WidgetStateProperty.resolveWith(
-      (states) =>
-          states.contains(WidgetState.focused) ? null : Colors.transparent,
-    ),
-  );
-}
-
 /// One discovered unit. A click anywhere on the row toggles its checkbox when
-/// the unit can be picked; the whole row lights on hover.
+/// the unit can be picked (Shift extends a range from the anchor); the whole
+/// row lights on hover.
 class NetworkSetupRow extends StatefulWidget {
   const NetworkSetupRow({
     super.key,
@@ -38,7 +20,7 @@ class NetworkSetupRow extends StatefulWidget {
     required this.interfaceAddress,
     required this.shared,
     required this.selected,
-    required this.onToggle,
+    required this.onTap,
     required this.onConfigure,
   });
 
@@ -50,7 +32,9 @@ class NetworkSetupRow extends StatefulWidget {
   /// Another unit reports the same IP.
   final bool shared;
   final bool selected;
-  final ValueChanged<bool> onToggle;
+
+  /// A click or Space; the flag is Shift held.
+  final void Function(bool range) onTap;
 
   /// The pencil: opens Configure projector for this unit.
   final VoidCallback onConfigure;
@@ -93,7 +77,9 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: selectable ? () => widget.onToggle(!widget.selected) : null,
+        onTap: selectable
+            ? () => widget.onTap(HardwareKeyboard.instance.isShiftPressed)
+            : null,
         child: Container(
           height: kNetworkRowHeight,
           decoration: BoxDecoration(
@@ -105,14 +91,15 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
             ),
           ),
           child: NetworkSetupRowLayout(
-            check: CustomTooltip(
-              message: 'Protocol ${d.protocol} is not supported yet',
-              enabled: !selectable,
-              child: networkCheckbox(
-                value: widget.selected,
-                onChanged: selectable
-                    ? (v) => widget.onToggle(v ?? false)
-                    : null,
+            check: Padding(
+              padding: const EdgeInsets.only(left: 6),
+              child: CustomTooltip(
+                message: 'Protocol ${d.protocol} is not supported yet',
+                enabled: !selectable,
+                child: SelectionCheckbox(
+                  value: widget.selected,
+                  onTap: selectable ? widget.onTap : null,
+                ),
               ),
             ),
             // The column flexes, so a long model or name can still be cut:

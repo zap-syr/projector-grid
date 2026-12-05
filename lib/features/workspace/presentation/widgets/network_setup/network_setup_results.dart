@@ -5,6 +5,7 @@ import '../../../../../core/services/easynt_service.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/easynt_device.dart';
 import '../../../domain/easynt_table.dart';
+import '../../../domain/network_setup_selection.dart';
 import '../common/dialog_parts.dart';
 import '../custom_tooltip.dart';
 import 'network_setup_table.dart';
@@ -47,8 +48,12 @@ class NetworkSetupResults extends StatelessWidget {
     required this.error,
     required this.elapsedMs,
     required this.selected,
-    required this.onToggle,
+    required this.filterSets,
+    required this.onTap,
     required this.onToggleAll,
+    required this.onPickFilter,
+    required this.onClear,
+    required this.onSelectAll,
     required this.onSelectNotSetUp,
     required this.onConfigure,
     required this.onConfigureSelected,
@@ -66,8 +71,16 @@ class NetworkSetupResults extends StatelessWidget {
   /// Milliseconds into the discovery window.
   final ValueListenable<int> elapsedMs;
   final Set<String> selected;
-  final void Function(String mac, bool on) onToggle;
-  final ValueChanged<bool> onToggleAll;
+
+  /// What each header menu line ticks, see `networkFilterSets`.
+  final Map<NetworkSelectFilter, Set<String>> filterSets;
+
+  /// A click or Space on a row; the flag is Shift held.
+  final void Function(String mac, bool range) onTap;
+  final VoidCallback onToggleAll;
+  final ValueChanged<NetworkSelectFilter> onPickFilter;
+  final VoidCallback onClear;
+  final VoidCallback onSelectAll;
   final VoidCallback onSelectNotSetUp;
 
   /// A row's pencil.
@@ -97,8 +110,12 @@ class NetworkSetupResults extends StatelessWidget {
         devices: devices,
         interfaceAddress: address ?? '',
         selected: selected,
-        onToggle: onToggle,
+        filterSets: filterSets,
+        onTap: onTap,
         onToggleAll: onToggleAll,
+        onPickFilter: onPickFilter,
+        onClear: onClear,
+        onSelectAll: onSelectAll,
         onConfigure: onConfigure,
       );
     } else if (address == null) {

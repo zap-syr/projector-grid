@@ -884,6 +884,9 @@ void main() {
       expect(_checked(tester, 'B8208E0000F5'), isTrue);
       expect(_checked(tester, 'B8208E0000F7'), isFalse);
 
+      // Past the double-click interval: the second click of a double click
+      // does nothing, a later one clears.
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(find.byKey(const ValueKey('network-select-all')));
       await tester.pump();
       expect(_footerText('0 selected'), findsOneWidget);
@@ -1501,6 +1504,10 @@ void main() {
       final one = tester.getRect(_key('network-configure'));
       expect(centreOffset(tester, 'network-configure').abs(), lessThan(1));
 
+      // One row ticked is the dash: the header clears it, the next click
+      // (after the double-click interval) ticks all.
+      await tester.tap(_key('network-select-all'));
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(_key('network-select-all'));
       await tester.pump();
       // (The widest state sits invisibly beside it, so look inside the key.)
