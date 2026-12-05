@@ -10,17 +10,26 @@ import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/services/easynt_service.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
+import 'package:projector_grid/features/workspace/domain/easynt_configure_rules.dart'
+    show kEasyntNotSeenMessage;
+import 'package:projector_grid/features/workspace/domain/easynt_network_rules.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_packets.dart';
 import 'package:projector_grid/features/workspace/domain/log_event.dart';
+import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/easynt_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/dialog_title_bar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/easynt_configure_dialog.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/easynt_fake_device.dart';
 import '../helpers/fake_easynt_service.dart';
+import '../helpers/fake_protocol_service.dart';
+import '../helpers/provider_harness.dart' show node;
 import '../helpers/test_config_dir.dart';
 
 const _iface = '192.168.0.5';
@@ -117,6 +126,8 @@ Future<_Popped> _open(
   EasyntDevice device, {
   ThemeData? theme,
   Size window = const Size(1600, 1000),
+  List<EasyntDevice> found = const [],
+  List<ProjectorNode> cards = const [],
 }) async {
   tester.view.physicalSize = window;
   tester.view.devicePixelRatio = 1.0;
@@ -125,7 +136,12 @@ Future<_Popped> _open(
   await tester.pumpWidget(const SizedBox());
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [easyntServiceProvider.overrideWithValue(fake)],
+      overrides: [
+        easyntServiceProvider.overrideWithValue(fake),
+        // A card that moves is checked on its new address: faked, so no
+        // socket is opened.
+        protocolServiceProvider.overrideWithValue(FakeProtocolService()),
+      ],
       child: MaterialApp(
         theme: theme ?? AppTheme.darkTheme,
         home: Scaffold(
@@ -136,6 +152,7 @@ Future<_Popped> _open(
                   context,
                   device: device,
                   interfaceAddress: _iface,
+                  foundUnits: found,
                 );
                 popped.done = true;
               },
@@ -146,6 +163,11 @@ Future<_Popped> _open(
       ),
     ),
   );
+  if (cards.isNotEmpty) {
+    ProviderScope.containerOf(tester.element(find.byType(Scaffold)))
+        .read(workspaceProvider.notifier)
+        .setNodes(cards);
+  }
   await tester.tap(find.text('open'));
   await tester.pumpAndSettle();
   return popped;
@@ -256,16 +278,16 @@ void main() {
       expect(_footerMessage(tester), 'Current login authenticates the change');
     });
 
-    testWidgets('Network settings is there but off and disabled', (
-      tester,
-    ) async {
+    testWidgets('Network settings is there, off, and closed', (tester) async {
       await _open(tester, FakeEasyntService(), _notSetUp());
 
       expect(find.text('Network settings'), findsOneWidget);
       expect(find.text('IP address, subnet, gateway, DNS'), findsOneWidget);
       final sw = tester.widget<Switch>(_key('configure-network-switch'));
       expect(sw.value, isFalse);
-      expect(sw.onChanged, isNull);
+      expect(sw.onChanged, isNotNull);
+      expect(_key('configure-net-ip'), findsNothing);
+      expect(find.text('Use DHCP'), findsNothing);
     });
 
     testWidgets('both themes build both kinds of unit at 800 x 600', (
@@ -1693,5 +1715,564 @@ void main() {
         expect(popped.result, isNull, reason: '$status');
       }
     });
+  });
+
+  group('network settings', () {
+    /// A set-up unit at .8 with a gateway and one DNS, so only its current
+    /// login is needed to send.
+    EasyntDevice unit({bool dhcp = false}) => easyntFakeDevice(
+      status: EasyntAccountStatus.setUp,
+      ip: '192.168.0.8',
+      gateway: '192.168.0.1',
+      dns1: '192.168.0.1',
+      dhcp: dhcp,
+    );
+
+    /// What the unit answers after its change.
+    EasyntDevice moved(String ip, {bool dhcp = false}) => easyntFakeDevice(
+      status: EasyntAccountStatus.setUp,
+      ip: ip,
+      gateway: '192.168.0.1',
+      dns1: '192.168.0.1',
+      dhcp: dhcp,
+    );
+
+    /// Taps a control of the scrolling body, scrolled into view first.
+    Future<void> tapVisible(WidgetTester tester, String key) async {
+      await tester.ensureVisible(_key(key));
+      await tester.pump();
+      await tester.tap(_key(key));
+    }
+
+    Future<void> switchOn(WidgetTester tester) async {
+      await tapVisible(tester, 'configure-network-switch');
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> typeNet(WidgetTester tester, String field, String text) =>
+        _type(tester, 'configure-net-$field', text);
+
+    String fieldText(WidgetTester tester, String field) =>
+        tester.widget<TextField>(_key('configure-net-$field')).controller!.text;
+
+    bool fieldEnabled(WidgetTester tester, String field) =>
+        tester.widget<TextField>(_key('configure-net-$field')).enabled ?? true;
+
+    /// The message under a field, or null when its slot is empty.
+    String? note(WidgetTester tester, String field) {
+      final texts = find.descendant(
+        of: _key('configure-net-$field-message'),
+        matching: find.byType(Text),
+      );
+      final shown = [
+        for (final e in texts.evaluate())
+          if ((e.widget as Text).data case final d? when !d.startsWith('M\n'))
+            d,
+      ];
+      return shown.isEmpty ? null : shown.join(' | ');
+    }
+
+    Future<_Popped> open(
+      WidgetTester tester,
+      FakeEasyntService fake, {
+      EasyntDevice? device,
+      List<EasyntDevice> found = const [],
+      List<ProjectorNode> cards = const [],
+      ThemeData? theme,
+      Size window = const Size(1600, 1000),
+    }) async {
+      final popped = await _open(
+        tester,
+        fake,
+        device ?? unit(),
+        found: found,
+        cards: cards,
+        theme: theme,
+        window: window,
+      );
+      await _fillCurrentAccount(tester);
+      return popped;
+    }
+
+    testWidgets('network settings off sends no network change', (tester) async {
+      final fake = FakeEasyntService(devices: [unit()]);
+      await open(tester, fake);
+      await _type(tester, 'configure-name', 'STAGE');
+      await _press(tester);
+
+      expect(fake.setCalls, hasLength(1));
+      expect(fake.setCalls.single.newName, 'STAGE');
+      expect(fake.setCalls.single.hasNetwork, isFalse);
+    });
+
+    testWidgets('network settings on but unchanged sends nothing and waits', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService();
+      await open(tester, fake);
+      await switchOn(tester);
+      expect(_canSubmit(tester), isFalse);
+
+      // Even with the switch on, an equal network is not a change.
+      await _type(tester, 'configure-name', 'STAGE');
+      await _press(tester);
+      expect(fake.setCalls.single.hasNetwork, isFalse);
+    });
+
+    testWidgets('network settings prefill from the unit', (tester) async {
+      await open(tester, FakeEasyntService());
+      await switchOn(tester);
+
+      expect(find.text('Use DHCP'), findsOneWidget);
+      for (final label in [
+        'IP address',
+        'Subnet mask',
+        'Gateway',
+        'DNS 1',
+        'DNS 2',
+      ]) {
+        expect(find.text(label), findsOneWidget, reason: label);
+      }
+      expect(fieldText(tester, 'ip'), '192.168.0.8');
+      expect(fieldText(tester, 'mask'), '255.255.255.0');
+      expect(fieldText(tester, 'gateway'), '192.168.0.1');
+      expect(fieldText(tester, 'dns1'), '192.168.0.1');
+      // DNS 2 is not set on the unit: empty, with the format as placeholder.
+      expect(fieldText(tester, 'dns2'), '');
+      expect(find.text('0.0.0.0'), findsOneWidget);
+      expect(tester.widget<Switch>(_key('configure-dhcp-switch')).value, false);
+      expect(fieldEnabled(tester, 'ip'), isTrue);
+    });
+
+    testWidgets('use dhcp dims the static fields and sends dhcp', (
+      tester,
+    ) async {
+      final fresh = moved('192.168.0.31', dhcp: true);
+      final fake = FakeEasyntService(devices: [fresh]);
+      await open(tester, fake);
+      await switchOn(tester);
+      await tapVisible(tester, 'configure-dhcp-switch');
+      await tester.pumpAndSettle();
+
+      for (final f in ['ip', 'mask', 'gateway', 'dns1', 'dns2']) {
+        expect(fieldEnabled(tester, f), isFalse, reason: f);
+      }
+      // The values stay as they were.
+      expect(fieldText(tester, 'ip'), '192.168.0.8');
+      expect(fieldText(tester, 'gateway'), '192.168.0.1');
+      expect(
+        find.text(
+          'The address comes from the DHCP server. '
+          'Discovery re-checks it by MAC.',
+        ),
+        findsOneWidget,
+      );
+
+      expect(_canSubmit(tester), isTrue);
+      await _press(tester);
+      final call = fake.setCalls.single;
+      expect(call.dhcp, isTrue);
+      expect(call.newIp, isNull);
+      expect(call.newSubnet, isNull);
+      expect(call.newGateway, isNull);
+      // The result names the address the unit got.
+      expect(
+        _footerMessage(tester),
+        'DHCP is on, the projector is at 192.168.0.31',
+      );
+    });
+
+    testWidgets('use dhcp when the unit is not found names nothing', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService(devices: []);
+      await open(tester, fake);
+      await switchOn(tester);
+      await tapVisible(tester, 'configure-dhcp-switch');
+      await tester.pumpAndSettle();
+      await _press(tester);
+
+      expect(fake.discoverAddresses, hasLength(4));
+      expect(_footerMessage(tester), kEasyntNotSeenMessage);
+    });
+
+    testWidgets('an invalid ip blocks configure and shows the error inline', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService();
+      await open(tester, fake);
+      await switchOn(tester);
+
+      await typeNet(tester, 'ip', '192.168.0.256');
+      expect(note(tester, 'ip'), kEasyntAddressError);
+      expect(_canSubmit(tester), isFalse);
+
+      await typeNet(tester, 'ip', '192.168.0.20');
+      expect(note(tester, 'ip'), isNull);
+      expect(_canSubmit(tester), isTrue);
+
+      await typeNet(tester, 'mask', '255.0.255.0');
+      expect(note(tester, 'mask'), kEasyntMaskError);
+      expect(_canSubmit(tester), isFalse);
+      await typeNet(tester, 'mask', '255.255.255.0');
+
+      await typeNet(tester, 'ip', '192.168.0.0');
+      expect(note(tester, 'ip'), 'This is the network address of the subnet');
+      expect(_canSubmit(tester), isFalse);
+      await typeNet(tester, 'ip', '192.168.0.255');
+      expect(note(tester, 'ip'), 'This is the broadcast address of the subnet');
+      expect(_canSubmit(tester), isFalse);
+
+      await typeNet(tester, 'ip', '192.168.0.20');
+      await typeNet(tester, 'dns1', '1.2.3');
+      expect(note(tester, 'dns1'), kEasyntAddressError);
+      expect(_canSubmit(tester), isFalse);
+
+      // Enter with a bad value sends nothing.
+      await tapVisible(tester, 'configure-net-dns1');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(fake.setCalls, isEmpty);
+    });
+
+    testWidgets('a message appears in its reserved line without a jump', (
+      tester,
+    ) async {
+      await open(tester, FakeEasyntService());
+      await switchOn(tester);
+      final before = {
+        for (final f in ['ip', 'mask', 'gateway', 'dns1', 'dns2'])
+          f: tester.getTopLeft(_key('configure-net-$f')),
+      };
+      final cardBefore = tester.getSize(_key('configure-network-card'));
+
+      await typeNet(tester, 'ip', '10.0.0.50');
+      await typeNet(tester, 'gateway', '172.16.0.1');
+      await typeNet(tester, 'dns2', '1.2.3');
+
+      expect(note(tester, 'ip'), kEasyntOtherSubnetWarning);
+      expect(note(tester, 'gateway'), kEasyntGatewayOutsideWarning);
+      expect(note(tester, 'dns2'), kEasyntAddressError);
+      for (final f in before.keys) {
+        expect(tester.getTopLeft(_key('configure-net-$f')), before[f]);
+      }
+      expect(tester.getSize(_key('configure-network-card')), cardBefore);
+    });
+
+    testWidgets('gateway outside the subnet warns but allows configure', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService(devices: [unit()]);
+      await open(tester, fake);
+      await switchOn(tester);
+
+      await typeNet(tester, 'gateway', '10.0.0.1');
+      expect(note(tester, 'gateway'), kEasyntGatewayOutsideWarning);
+      expect(_canSubmit(tester), isTrue);
+      await _press(tester);
+      expect(fake.setCalls.single.newGateway, '10.0.0.1');
+    });
+
+    testWidgets('an ip used by another found unit warns', (tester) async {
+      final other = easyntFakeDevice(
+        mac: 'B8208E0000F9',
+        model: 'PT-FAKE2',
+        ip: '192.168.0.30',
+      );
+      final fake = FakeEasyntService();
+      await open(tester, fake, found: [unit(), other]);
+      await switchOn(tester);
+
+      // The unit's own address in the list is not "in use".
+      expect(note(tester, 'ip'), isNull);
+      await typeNet(tester, 'ip', '192.168.0.30');
+      expect(note(tester, 'ip'), 'Also used by PT-FAKE2 (192.168.0.30)');
+      expect(_canSubmit(tester), isTrue);
+    });
+
+    testWidgets('an ip used by a project card warns, not the unit\'s own', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        FakeEasyntService(),
+        cards: [
+          node('1', ip: '192.168.0.8'),
+          node('2', ip: '192.168.0.40'),
+        ],
+      );
+      await switchOn(tester);
+      expect(note(tester, 'ip'), isNull);
+
+      await typeNet(tester, 'ip', '192.168.0.40');
+      expect(note(tester, 'ip'), 'Used by a projector in this project');
+      expect(_canSubmit(tester), isTrue);
+    });
+
+    testWidgets('another subnet shows the warning line under the ip', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService();
+      await open(tester, fake);
+      await switchOn(tester);
+
+      await typeNet(tester, 'ip', '10.0.0.50');
+      await typeNet(tester, 'gateway', '');
+      expect(note(tester, 'ip'), kEasyntOtherSubnetWarning);
+      expect(
+        tester.getTopLeft(find.text(kEasyntOtherSubnetWarning)).dy,
+        greaterThan(tester.getBottomLeft(_key('configure-net-ip')).dy),
+      );
+      expect(_canSubmit(tester), isTrue);
+      // The warning colour, not the error one.
+      final style = tester
+          .widget<Text>(find.text(kEasyntOtherSubnetWarning))
+          .style!;
+      final context = tester.element(_key('configure-net-ip'));
+      expect(style.color, AppStatusColors.of(context).warning);
+    });
+
+    testWidgets('both warnings under the ip fit its reserved lines', (
+      tester,
+    ) async {
+      final other = easyntFakeDevice(
+        mac: 'B8208E0000F9',
+        model: 'PT-FAKE2',
+        ip: '10.0.0.50',
+      );
+      await open(tester, FakeEasyntService(), found: [other]);
+      await switchOn(tester);
+      final gatewayTop = tester.getTopLeft(_key('configure-net-gateway'));
+
+      await typeNet(tester, 'ip', '10.0.0.50');
+      expect(
+        note(tester, 'ip'),
+        'Also used by PT-FAKE2 (10.0.0.50) | $kEasyntOtherSubnetWarning',
+      );
+      expect(tester.getTopLeft(_key('configure-net-gateway')), gatewayTop);
+    });
+
+    testWidgets('a confirmed ip change updates the project card in one undo '
+        'step and logs it', (tester) async {
+      final fresh = moved('192.168.0.20');
+      final fake = FakeEasyntService(devices: [fresh]);
+      final popped = await open(
+        tester,
+        fake,
+        cards: [
+          node('1', ip: '192.168.0.8'),
+          node('2', ip: '192.168.0.9'),
+        ],
+      );
+      await switchOn(tester);
+      await typeNet(tester, 'ip', '192.168.0.20');
+      await _press(tester);
+
+      // The SET carried the new address and the unit's own mask.
+      final call = fake.setCalls.single;
+      expect(call.newIp, '192.168.0.20');
+      expect(call.newSubnet, '255.255.255.0');
+      expect(call.dhcp, isFalse);
+
+      // The result stays in the dialog and says where the unit is.
+      expect(
+        _footerMessage(tester),
+        'The projector is now at 192.168.0.20. Project card updated',
+      );
+      expect(_key('configure-close'), findsOneWidget);
+      expect(popped.done, isFalse);
+
+      final c = _container(tester);
+      expect(c.read(workspaceProvider).map((n) => n.ipAddress), [
+        '192.168.0.20',
+        '192.168.0.9',
+      ]);
+      final messages = [for (final e in c.read(eventLogProvider)) e.message];
+      expect(
+        messages,
+        contains(
+          'Projector Network Setup: PT-FAKE1 IP changed from 192.168.0.8 to '
+          '192.168.0.20, project card updated',
+        ),
+      );
+      // The SET's own line names the change and nothing secret.
+      final setLine = messages.firstWhere((m) => m.startsWith('Configure'));
+      expect(setLine, contains('IP 192.168.0.8 -> 192.168.0.20'));
+      expect(setLine, isNot(contains(_currentPassword)));
+      expect(
+        messages.where((m) => m.contains('IP changed from')),
+        hasLength(1),
+      );
+
+      // One undo step brings the card back.
+      final ws = c.read(workspaceProvider.notifier);
+      ws.undo();
+      expect(c.read(workspaceProvider).map((n) => n.ipAddress), [
+        '192.168.0.8',
+        '192.168.0.9',
+      ]);
+      expect(ws.canUndo, isFalse);
+
+      await tester.tap(_key('configure-close'));
+      await tester.pumpAndSettle();
+      expect(popped.result!.device, same(fresh));
+    });
+
+    testWidgets('an ip change with no card at the old address still logs', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService(devices: [moved('192.168.0.20')]);
+      await open(tester, fake, cards: [node('1', ip: '192.168.0.9')]);
+      await switchOn(tester);
+      await typeNet(tester, 'ip', '192.168.0.20');
+      await _press(tester);
+
+      expect(_footerMessage(tester), 'The projector is now at 192.168.0.20');
+      final messages = [
+        for (final e in _container(tester).read(eventLogProvider)) e.message,
+      ];
+      expect(
+        messages,
+        contains(
+          'Projector Network Setup: PT-FAKE1 IP changed from 192.168.0.8 to '
+          '192.168.0.20',
+        ),
+      );
+      expect(
+        _container(tester).read(workspaceProvider.notifier).canUndo,
+        isFalse,
+      );
+    });
+
+    testWidgets('an ip change not found after the retries is not reported as '
+        'success', (tester) async {
+      // The unit keeps answering from its old address.
+      final fake = FakeEasyntService(devices: [unit()]);
+      final popped = await open(
+        tester,
+        fake,
+        cards: [node('1', ip: '192.168.0.8')],
+      );
+      await switchOn(tester);
+      await typeNet(tester, 'ip', '192.168.0.20');
+      await _press(tester);
+
+      expect(fake.discoverAddresses, hasLength(4));
+      expect(
+        _footerMessage(tester),
+        'Not found at 192.168.0.20 after the change.',
+      );
+      final c = _container(tester);
+      expect(c.read(workspaceProvider).single.ipAddress, '192.168.0.8');
+      expect(c.read(workspaceProvider.notifier).canUndo, isFalse);
+      expect([
+        for (final e in c.read(eventLogProvider)) e.message,
+      ], isNot(contains(contains('IP changed from'))));
+      expect(popped.done, isFalse);
+
+      // The row shows what the unit reports, not the asked address.
+      await tester.tap(_key('configure-close'));
+      await tester.pumpAndSettle();
+      expect(popped.result!.device!.ipAddress, '192.168.0.8');
+    });
+
+    testWidgets('an ip change with the unit silent is not success either', (
+      tester,
+    ) async {
+      final fake = FakeEasyntService(devices: []);
+      final popped = await open(
+        tester,
+        fake,
+        cards: [node('1', ip: '192.168.0.8')],
+      );
+      await switchOn(tester);
+      await typeNet(tester, 'ip', '192.168.0.20');
+      await _press(tester);
+
+      expect(
+        _footerMessage(tester),
+        'Not found at 192.168.0.20 after the change.',
+      );
+      expect(
+        _container(tester).read(workspaceProvider).single.ipAddress,
+        '192.168.0.8',
+      );
+      await tester.tap(_key('configure-close'));
+      await tester.pumpAndSettle();
+      expect(popped.result!.rescan, isTrue);
+    });
+
+    testWidgets('account and network go in one set', (tester) async {
+      final fake = FakeEasyntService(
+        devices: [moved('192.168.0.20').copyWith(name: 'FAKE01')],
+      );
+      await _open(tester, fake, easyntFakeDevice(ip: '192.168.0.8'));
+      await _fillNewAccount(tester);
+      await switchOn(tester);
+      await typeNet(tester, 'ip', '192.168.0.20');
+      await typeNet(tester, 'mask', '255.255.0.0');
+      await _press(tester);
+
+      expect(fake.setCalls, hasLength(1));
+      final call = fake.setCalls.single;
+      expect(call.newAccount!.id, _login);
+      expect(call.newIp, '192.168.0.20');
+      expect(call.newSubnet, '255.255.0.0');
+      expect(call.dhcp, isFalse);
+    });
+
+    testWidgets('the new password never reaches the log with a network '
+        'change', (tester) async {
+      final fake = FakeEasyntService(devices: [moved('192.168.0.20')]);
+      await _open(tester, fake, easyntFakeDevice(ip: '192.168.0.8'));
+      await _fillNewAccount(tester);
+      await switchOn(tester);
+      await typeNet(tester, 'ip', '192.168.0.20');
+      await _press(tester);
+
+      for (final e in _container(tester).read(eventLogProvider)) {
+        expect(e.message, isNot(contains(_password)));
+        expect(e.message, isNot(contains(_login)));
+      }
+    });
+
+    for (final (window, theme, name) in [
+      (const Size(1280, 720), AppTheme.darkTheme, 'dark 1280 x 720'),
+      (const Size(800, 600), AppTheme.darkTheme, 'dark 800 x 600'),
+      (const Size(1280, 720), AppTheme.lightTheme, 'light 1280 x 720'),
+      (const Size(800, 600), AppTheme.lightTheme, 'light 800 x 600'),
+    ]) {
+      testWidgets('the dialog keeps its size when network settings open '
+          '($name)', (tester) async {
+        await open(tester, FakeEasyntService(), theme: theme, window: window);
+        final dialog = tester.getRect(_dialog);
+        final title = tester.getRect(find.byType(DialogTitleBar));
+        final footer = tester.getRect(find.byType(DialogFooter));
+
+        await switchOn(tester);
+        expect(tester.takeException(), isNull);
+        expect(tester.getRect(_dialog), dialog);
+        expect(tester.getRect(find.byType(DialogTitleBar)), title);
+        expect(tester.getRect(find.byType(DialogFooter)), footer);
+
+        // The body scrolls instead of the dialog growing.
+        final scroll = tester.state<ScrollableState>(
+          find.descendant(of: _dialog, matching: find.byType(Scrollable)).first,
+        );
+        expect(scroll.position.maxScrollExtent, greaterThan(0));
+
+        // Every state with a message in it: still the same frame.
+        await typeNet(tester, 'ip', '10.0.0.50');
+        await tapVisible(tester, 'configure-dhcp-switch');
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(tester.getRect(_dialog), dialog);
+        expect(tester.getRect(find.byType(DialogTitleBar)), title);
+        expect(tester.getRect(find.byType(DialogFooter)), footer);
+        if (window.height >= 700) {
+          expect(dialog.height, lessThanOrEqualTo(window.height));
+        }
+      });
+    }
   });
 }

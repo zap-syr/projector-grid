@@ -9,19 +9,21 @@ import '../../../../../core/services/easynt_service.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/easynt_configure_rules.dart';
 import '../../../domain/easynt_device.dart';
+import '../../../domain/easynt_network_rules.dart';
 import '../../../domain/easynt_packets.dart';
 import '../../../domain/easynt_table.dart';
 import '../../../domain/log_event.dart';
 import '../../providers/easynt_service_provider.dart';
 import '../../providers/event_log_provider.dart';
+import '../../providers/workspace_provider.dart';
 import '../common/dialog_parts.dart';
 import '../custom_tooltip.dart';
 import '../dialog_title_bar.dart';
 import 'account_pill.dart';
 import 'configure_text_field.dart';
 import 'current_login_card.dart';
+import 'easynt_network_section.dart';
 import 'field_visits.dart';
-import 'network_settings_row.dart';
 import 'new_account_fields.dart';
 import 'press_lock.dart';
 import 'stable_size.dart';
@@ -57,14 +59,16 @@ class EasyntConfigureResult {
   final bool accountUncertain;
 }
 
-/// Tools, Projector Network Setup, a row's pencil: renames one unit and sets
-/// or changes its login. The only write path of the network setup; the SET
-/// goes out when Configure is pressed, once, and never retries on its own.
+/// Tools, Projector Network Setup, a row's pencil: renames one unit, sets or
+/// changes its login and, when asked, its network settings, all in one SET.
+/// The only write path of the network setup; the SET goes out when Configure
+/// is pressed, once, and never retries on its own.
 class EasyntConfigureDialog extends ConsumerStatefulWidget {
   const EasyntConfigureDialog({
     super.key,
     required this.device,
     required this.interfaceAddress,
+    this.foundUnits = const [],
   });
 
   final EasyntDevice device;
@@ -73,6 +77,9 @@ class EasyntConfigureDialog extends ConsumerStatefulWidget {
   /// through it, to the unit's MAC.
   final String interfaceAddress;
 
+  /// Every unit the scan found, to warn about an address another one has.
+  final List<EasyntDevice> foundUnits;
+
   /// Opens the dialog. The barrier stays dismissible: a route whose barrier
   /// is not drops Escape too once a mouse click moved focus off the dialog.
   /// The dialog itself ignores a barrier click right after it opened.
@@ -80,11 +87,13 @@ class EasyntConfigureDialog extends ConsumerStatefulWidget {
     BuildContext context, {
     required EasyntDevice device,
     required String interfaceAddress,
+    List<EasyntDevice> foundUnits = const [],
   }) => showDialog<EasyntConfigureResult>(
     context: context,
     builder: (_) => EasyntConfigureDialog(
       device: device,
       interfaceAddress: interfaceAddress,
+      foundUnits: foundUnits,
     ),
   );
 
@@ -106,7 +115,7 @@ enum _Phase {
   done,
 }
 
-enum _Tone { info, warning, error }
+enum _Tone { info, success, warning, error }
 
 class _Notice {
   const _Notice(this.text, this.tone, {this.busy = false});
@@ -134,6 +143,39 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   final _password = TextEditingController();
   final _currentLogin = TextEditingController();
   final _currentPassword = TextEditingController();
+
+  /// The network fields, prefilled from the unit's own reply (empty for a
+  /// field it has not set).
+  late final Map<EasyntNetworkField, TextEditingController> _net = {
+    EasyntNetworkField.ip: TextEditingController(
+      text: _prefill(_device.ipAddress),
+    ),
+    EasyntNetworkField.mask: TextEditingController(
+      text: _prefill(_device.subnetMask),
+    ),
+    EasyntNetworkField.gateway: TextEditingController(
+      text: _prefill(_device.gateway),
+    ),
+    EasyntNetworkField.dns1: TextEditingController(
+      text: _prefill(_device.dns1),
+    ),
+    EasyntNetworkField.dns2: TextEditingController(
+      text: _prefill(_device.dns2),
+    ),
+  };
+
+  /// `Network settings` is on: the section is open and its values are sent.
+  /// Off by default, and while off nothing about the network goes out.
+  var _networkOn = false;
+
+  /// `Use DHCP`, starting as the unit reports it.
+  late var _dhcp = _device.dhcp;
+
+  final _networkKey = GlobalKey();
+
+  /// An unset address (NUL in the reply, or all zeros) is an empty field.
+  static String _prefill(String? address) =>
+      address == null || address == '0.0.0.0' ? '' : address;
 
   /// The fields' focus and which of them were visited, by the names the
   /// messages use.
@@ -171,12 +213,13 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   void initState() {
     super.initState();
     _visits = FieldVisits(
-      fields: const [
+      fields: [
         'name',
         'login',
         'password',
         'currentLogin',
         'currentPassword',
+        for (final f in EasyntNetworkField.values) f.name,
       ],
       isActive: () => _phase == _Phase.idle,
       onChanged: () => setState(() {}),
@@ -202,6 +245,45 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
     currentPassword: _currentPassword.text,
   );
 
+  EasyntNetworkInput get _netInput => EasyntNetworkInput(
+    dhcp: _dhcp,
+    ip: _net[EasyntNetworkField.ip]!.text,
+    mask: _net[EasyntNetworkField.mask]!.text,
+    gateway: _net[EasyntNetworkField.gateway]!.text,
+    dns1: _net[EasyntNetworkField.dns1]!.text,
+    dns2: _net[EasyntNetworkField.dns2]!.text,
+  );
+
+  /// The problems of the network fields; nothing while the section is off.
+  EasyntNetworkCheck get _netCheck => _networkOn
+      ? checkEasyntNetwork(
+          _netInput,
+          EasyntNetworkContext(
+            device: _device,
+            interfaceAddress: widget.interfaceAddress,
+            foundUnits: widget.foundUnits,
+            // Read, not watched: the dialog is modal, and a card moving
+            // under it would only rebuild on every telemetry tick.
+            projectIps: [
+              for (final n in ref.read(workspaceProvider)) n.ipAddress,
+            ],
+          ),
+        )
+      : const EasyntNetworkCheck();
+
+  /// What the SET carries for the network: null while the section is off,
+  /// invalid, or asks for what the unit already has.
+  EasyntNetworkChange? get _netChange {
+    if (!_networkOn || !_netCheck.valid) return null;
+    final change = easyntNetworkChange(_netInput);
+    return easyntNetworkDiffers(change, _device) ? change : null;
+  }
+
+  /// Whether Configure may send: every field in order, and something to
+  /// send (the network counts as one when it differs from the unit's).
+  bool _canSend(EasyntConfigureCheck check) =>
+      check.valid && _netCheck.valid && (check.hasChange || _netChange != null);
+
   @override
   void dispose() {
     _visits.dispose();
@@ -215,10 +297,27 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
     _password.dispose();
     _currentLogin.dispose();
     _currentPassword.dispose();
+    for (final c in _net.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
   void _edited(String field) => setState(() => _visits.edited(field));
+
+  void _toggleNetwork(bool on) {
+    setState(() => _networkOn = on);
+    // The section opens below the fold: bring it into view without
+    // animating, so nothing slides under the pointer.
+    if (on) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final context = _networkKey.currentContext;
+        if (mounted && context != null) {
+          Scrollable.ensureVisible(context, duration: Duration.zero);
+        }
+      });
+    }
+  }
 
   /// What Close hands back right now.
   EasyntConfigureResult? get _closeResult => switch (_phase) {
@@ -250,13 +349,16 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
     // button has not repainted yet finds the SET already out.
     if (_phase != _Phase.idle || _pressLock.locked) return;
     final check = _check;
-    if (!check.canConfigure) {
+    if (!_canSend(check)) {
       setState(() => _visits.attempted = true);
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _scrollToFirstMessage(),
       );
       return;
     }
+    // Fixed now: the fields are disabled for the SET and the check, and what
+    // is verified afterwards is what went out.
+    final net = _netChange;
     _pressLock.lock();
     _focusBeforeSend = _visits.focused;
     _accountSent = check.newAccount != null;
@@ -278,9 +380,15 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
             currentAccount: check.currentAccount,
             newAccount: check.newAccount,
             newName: check.newName,
+            newIp: net?.ip,
+            newSubnet: net?.mask,
+            newGateway: net?.gateway,
+            newDns1: net?.dns1,
+            newDns2: net?.dns2,
+            dhcp: net?.dhcp,
           );
     } catch (e, stack) {
-      _thrown(check, e);
+      _thrown(check, net, e);
       // A SET is known to end in these three; anything else is a bug the
       // dialog survives (it is usable again) but the app's error handler must
       // still record.
@@ -295,8 +403,8 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
     _pressLock.lock();
 
     if (attempt.status == EasyntSetStatus.applied) {
-      _log(LogSeverity.success, check, 'applied');
-      unawaited(_verify(check));
+      _log(LogSeverity.success, check, net, 'applied');
+      unawaited(_verify(check, net));
       return;
     }
     final text = easyntSetOutcomeMessage(
@@ -309,6 +417,7 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
           ? LogSeverity.warning
           : LogSeverity.error,
       check,
+      net,
       text,
     );
     // Nobody can set the unit from this dialog any more once it has an
@@ -346,6 +455,7 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   void _scrollToFirstMessage() {
     if (!mounted) return;
     final check = _check;
+    final net = _netCheck;
     final fields = [
       if (_setUp) ...[
         ('currentLogin', check.currentLoginError, _currentLogin),
@@ -354,6 +464,8 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
       ('name', check.nameError, _name),
       ('login', check.loginError, _login),
       ('password', check.passwordError, _password),
+      for (final f in EasyntNetworkField.values)
+        (f.name, net.errors[f], _net[f]!),
     ];
     for (final (field, error, controller) in fields) {
       if (!_visits.messageShows(field, error, controller)) continue;
@@ -362,11 +474,15 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
     }
   }
 
-  void _thrown(EasyntConfigureCheck check, Object error) {
+  void _thrown(
+    EasyntConfigureCheck check,
+    EasyntNetworkChange? net,
+    Object error,
+  ) {
     if (!mounted) return;
     _pressLock.lock();
     final text = easyntThrownMessage(error);
-    _log(LogSeverity.error, check, text);
+    _log(LogSeverity.error, check, net, text);
     setState(() {
       _phase = _Phase.idle;
       _notice = _Notice(text, _Tone.error);
@@ -376,7 +492,12 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
 
   /// One entry per SET outcome: which unit, what was asked for and how it
   /// ended. The login and password never reach it.
-  void _log(LogSeverity severity, EasyntConfigureCheck check, String result) {
+  void _log(
+    LogSeverity severity,
+    EasyntConfigureCheck check,
+    EasyntNetworkChange? net,
+    String result,
+  ) {
     ref
         .read(eventLogProvider.notifier)
         .log(
@@ -389,6 +510,9 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
               accountSent: check.newAccount != null,
               wasSetUp: _setUp,
               result: result,
+              networkText: net == null
+                  ? null
+                  : easyntNetworkChangeText(net, _device.ipAddress),
             ),
             projectorIp: _device.ipAddress,
             projectorName: _device.model,
@@ -399,7 +523,15 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
   /// The unit's own answer says the SET went in; its next reply says what it
   /// now shows. The reply is what the row gets, so nothing is claimed beyond
   /// it.
-  Future<void> _verify(EasyntConfigureCheck check) async {
+  ///
+  /// A network change is confirmed the same way: a reply that shows the new
+  /// address (or DHCP) counts, one that still shows the old one is asked
+  /// again, since the unit may answer from its old address for a moment. The
+  /// project cards follow the unit only once it was seen at the new address.
+  Future<void> _verify(
+    EasyntConfigureCheck check,
+    EasyntNetworkChange? net,
+  ) async {
     setState(() {
       _phase = _Phase.verifying;
       _notice = const _Notice(
@@ -409,6 +541,8 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
       );
     });
     final service = ref.read(easyntServiceProvider);
+    // The latest reply that did not show the network change yet.
+    EasyntDevice? lastSeen;
     for (var round = 0; round < _verifyRounds; round++) {
       final fresh = await _findOnce(service);
       if (!mounted) return;
@@ -419,28 +553,96 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
         accountSent: check.newAccount != null,
         wasSetUp: _setUp,
       );
-      if (still == null) {
+      if (still != null) {
+        setState(() {
+          _phase = _Phase.done;
+          _doneResult = EasyntConfigureResult.updated(
+            fresh,
+            accountUncertain: check.newAccount != null,
+          );
+          _notice = _Notice(easyntMismatchMessage(still), _Tone.error);
+        });
+        return;
+      }
+      if (net == null) {
         Navigator.of(
           context,
         ).pop(EasyntConfigureResult.updated(fresh, account: check.newAccount));
         return;
       }
-      setState(() {
-        _phase = _Phase.done;
-        _doneResult = EasyntConfigureResult.updated(
-          fresh,
-          accountUncertain: check.newAccount != null,
-        );
-        _notice = _Notice(easyntMismatchMessage(still), _Tone.error);
-      });
+      if (!easyntNetworkShown(fresh, net)) {
+        lastSeen = fresh;
+        continue;
+      }
+      _networkConfirmed(check, net, fresh);
       return;
+    }
+    final seen = lastSeen;
+    setState(() {
+      _phase = _Phase.done;
+      // A unit seen at an address other than the asked one is shown as it
+      // reports itself; one never seen again asks for a scan.
+      _doneResult = seen != null
+          ? EasyntConfigureResult.updated(
+              seen,
+              accountUncertain: check.newAccount != null,
+            )
+          : EasyntConfigureResult.rescan(
+              accountUncertain: check.newAccount != null,
+            );
+      _notice = net == null
+          ? const _Notice(kEasyntNotSeenMessage, _Tone.warning)
+          : _Notice(easyntNetworkNotShownMessage(net, seen), _Tone.warning);
+    });
+  }
+
+  /// The unit was seen as asked: the result says where it is now, and when
+  /// its address changed the project cards that pointed at the old address
+  /// follow it (one undo step) and the event log says so once.
+  void _networkConfirmed(
+    EasyntConfigureCheck check,
+    EasyntNetworkChange net,
+    EasyntDevice fresh,
+  ) {
+    final oldIp = _device.ipAddress;
+    final newIp = fresh.ipAddress!;
+    final moved = oldIp != null && oldIp != newIp;
+    final cards = moved
+        ? ref.read(workspaceProvider.notifier).retargetIp(oldIp, newIp)
+        : 0;
+    if (moved) {
+      ref
+          .read(eventLogProvider.notifier)
+          .log(
+            LogEvent(
+              severity: LogSeverity.success,
+              type: LogEventType.command,
+              message: easyntIpChangedLogText(
+                model: _device.model,
+                oldIp: oldIp,
+                newIp: newIp,
+                cardsUpdated: cards,
+              ),
+              projectorIp: newIp,
+              projectorName: _device.model,
+            ),
+          );
     }
     setState(() {
       _phase = _Phase.done;
-      _doneResult = EasyntConfigureResult.rescan(
-        accountUncertain: check.newAccount != null,
+      _doneResult = EasyntConfigureResult.updated(
+        fresh,
+        account: check.newAccount,
       );
-      _notice = const _Notice(kEasyntNotSeenMessage, _Tone.warning);
+      _notice = _Notice(
+        easyntNetworkAppliedMessage(
+          dhcp: net.dhcp,
+          newIp: newIp,
+          moved: moved,
+          cardsUpdated: cards,
+        ),
+        _Tone.success,
+      );
     });
   }
 
@@ -516,6 +718,7 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
 
   Widget _body(BuildContext context, EasyntConfigureCheck check) {
     final nameError = _visits.shown('name', check.nameError, _name);
+    final netCheck = _netCheck;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -588,10 +791,26 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
           onSubmitted: _configure,
         ),
         const SizedBox(height: 16),
-        const NetworkSettingsRow(
-          title: 'Network settings',
-          subtitle: 'IP address, subnet, gateway, DNS',
-          switchKey: ValueKey('configure-network-switch'),
+        KeyedSubtree(
+          key: _networkKey,
+          child: EasyntNetworkSection(
+            on: _networkOn,
+            dhcp: _dhcp,
+            controllers: _net,
+            focus: {
+              for (final f in EasyntNetworkField.values) f: _focus[f.name]!,
+            },
+            errors: {
+              for (final f in EasyntNetworkField.values)
+                f: _visits.shown(f.name, netCheck.errors[f], _net[f]!),
+            },
+            warnings: netCheck.warnings,
+            enabled: _enabled,
+            onToggle: _toggleNetwork,
+            onDhcp: (on) => setState(() => _dhcp = on),
+            onEdited: (f) => _edited(f.name),
+            onSubmitted: _configure,
+          ),
         ),
       ],
     );
@@ -634,7 +853,7 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
               : FilledButton(
                   key: const ValueKey('configure-submit'),
                   style: _noFade,
-                  onPressed: _phase == _Phase.idle && check.canConfigure
+                  onPressed: _phase == _Phase.idle && _canSend(check)
                       ? _configure
                       : null,
                   child: Text(
@@ -657,6 +876,7 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
     final tone = notice?.tone ?? _Tone.info;
     final color = switch (tone) {
       _Tone.info => t.secondary,
+      _Tone.success => AppStatusColors.of(context).success,
       _Tone.warning => AppStatusColors.of(context).warning,
       _Tone.error => cs.error,
     };
@@ -677,6 +897,7 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
         switch ((notice, tone)) {
           (null, _) => Icons.lock_outline,
           (_, _Tone.error) => Icons.error_outline,
+          (_, _Tone.success) => Icons.check_circle_outline,
           (_, _Tone.warning) => Icons.warning_amber_rounded,
           _ => Icons.info_outline,
         },

@@ -258,6 +258,7 @@ class _ProjectorNetworkSetupDialogState
       context,
       device: device,
       interfaceAddress: address,
+      foundUnits: _devices,
     );
     if (!mounted || result == null) return;
     _rememberLogins(

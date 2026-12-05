@@ -112,6 +112,7 @@ class LabeledField extends StatelessWidget {
     required this.child,
     this.help,
     this.error = false,
+    this.disabled = false,
   });
 
   final String label;
@@ -121,9 +122,13 @@ class LabeledField extends StatelessWidget {
   /// Label in the error colour.
   final bool error;
 
+  /// Label in the disabled colour, for a field that is switched off.
+  final bool disabled;
+
   @override
   Widget build(BuildContext context) {
-    final style = AppText.of(context).label;
+    final t = AppText.of(context);
+    final style = t.label;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -132,6 +137,8 @@ class LabeledField extends StatelessWidget {
           label,
           style: error
               ? style.copyWith(color: Theme.of(context).colorScheme.error)
+              : disabled
+              ? style.copyWith(color: t.disabled)
               : style,
         ),
         const SizedBox(height: 6),
@@ -142,9 +149,9 @@ class LabeledField extends StatelessWidget {
   }
 }
 
-enum FieldHelpTone { muted, success, error }
+enum FieldHelpTone { muted, success, warning, error }
 
-/// One line under a field: plain help, a green check or an error.
+/// One line under a field: plain help, a green check, a warning or an error.
 class FieldHelp extends StatelessWidget {
   const FieldHelp(
     this.text, {
@@ -166,11 +173,13 @@ class FieldHelp extends StatelessWidget {
     final color = switch (tone) {
       FieldHelpTone.muted => cs.onSurfaceVariant,
       FieldHelpTone.success => AppStatusColors.of(context).success,
+      FieldHelpTone.warning => AppStatusColors.of(context).warning,
       FieldHelpTone.error => cs.error,
     };
     final icon = switch (tone) {
       FieldHelpTone.muted => null,
       FieldHelpTone.success => Icons.check,
+      FieldHelpTone.warning => Icons.warning_amber_rounded,
       FieldHelpTone.error => Icons.error_outline,
     };
     return Row(
