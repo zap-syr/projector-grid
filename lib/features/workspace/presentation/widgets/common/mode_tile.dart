@@ -252,7 +252,9 @@ class ModeTile extends StatelessWidget {
                   ),
                   Positioned(
                     top: 4,
-                    right: 4,
+                    // `99+` sits 2 px closer to the corner: room for it
+                    // beside the icon.
+                    right: _PartialCount.capped(count) ? 2 : 4,
                     child: IgnorePointer(child: _PartialCount(count)),
                   ),
                 ],
@@ -271,20 +273,27 @@ class _PartialCount extends StatelessWidget {
 
   final int count;
 
+  static const _maxShown = 99;
+
+  /// Above 99 the count reads `99+` (the tooltip and the list have the exact
+  /// split) in a tighter pill, so it stays clear of the tile's icon.
+  static bool capped(int count) => count > _maxShown;
+
   @override
   Widget build(BuildContext context) {
     final primary = Theme.of(context).colorScheme.primary;
+    final capped = _PartialCount.capped(count);
     return Container(
       constraints: const BoxConstraints(minWidth: 16),
       height: 16,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
+      padding: EdgeInsets.symmetric(horizontal: capped ? 1 : 4),
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: primary.withValues(alpha: 0.18),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Text(
-        '$count',
+        capped ? '$_maxShown+' : '$count',
         style: AppText.of(context).caption
             .copyWith(color: primary, fontWeight: FontWeight.w600, height: 1),
       ),
