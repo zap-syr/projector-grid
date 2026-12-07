@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../../core/services/panasonic_protocol_service.dart';
 import '../../../domain/easynt_add_rules.dart' show runLimited;
+import '../../../domain/geometry_values.dart';
 import '../../../domain/log_event.dart';
 import '../../../domain/multi_brightness.dart';
 import '../../../domain/operating_mode.dart';
@@ -56,6 +58,31 @@ class _Run {
   bool get finished => done >= total;
 }
 
+/// What a read of one projector came to: its values, or why it failed.
+class _Read {
+  _Read.ok({this.mode, required this.light, required this.max})
+    : failure = null,
+      code = null,
+      error = null;
+
+  _Read.failed(UnitResult this.failure, {this.code, this.error})
+    : mode = null,
+      light = null,
+      max = null;
+
+  final OperatingMode? mode;
+  final double? light;
+  final double? max;
+  final UnitResult? failure;
+  final String? code;
+
+  /// The type of what was thrown, when a call threw.
+  final String? error;
+}
+
+/// How a write came to an end.
+typedef _Written = ({UnitResult result, String? code, String? error});
+
 class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
   late List<BrightnessUnit> _units = [
     for (final n in widget.nodes) BrightnessUnit.of(n),
@@ -70,6 +97,8 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
   late final EventLogNotifier _log;
 
   // One per value, so a burst of - / + presses becomes one write per unit.
+  // Both flush together: Max goes out ahead of Light output, whichever timer
+  // runs out first.
   final _lightDebounce = Debouncer();
   final _maxDebounce = Debouncer();
   final _pendingLight = <String>{};
@@ -78,6 +107,10 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
   // Bumped on every mode pick, so a read for a mode already left does not
   // overwrite the levels of the current one.
   final _readSeq = <String, int>{};
+
+  // Presses made while a projector's levels in the new mode are not read
+  // yet: applied to the levels read, then sent with the other presses.
+  final _deferred = <String, DeferredPress>{};
 
   // The newest request to each projector, for Retry failed.
   final _lastRequest = <String, UnitRequest>{};
@@ -132,8 +165,7 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
     _closing = true;
     // Flush, not cancel: the last press before the cross still reaches the
     // projectors; the queues finish in the background.
-    _lightDebounce.flush();
-    _maxDebounce.flush();
+    _flushPending();
     _sentTimer?.cancel();
     _openLock.dispose();
     _pressLock.dispose();
@@ -159,6 +191,100 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
 
   // Reading.
 
+  /// A reply that is no value: no answer (a wrong login is told apart by what
+  /// the projector's card says: the service turns that handshake into no
+  /// answer), the login turned down, or a refusal with its code.
+  _Read? _replyFailure(String id, String? reply) {
+    if (reply == null) {
+      return _Read.failed(
+        _nodes[id]!.connectionStatus == ConnectionStatus.unauthorized
+            ? UnitResult.wrongLogin
+            : UnitResult.noReply,
+      );
+    }
+    if (reply == 'ERRA') return _Read.failed(UnitResult.wrongLogin);
+    if (PanasonicProtocolService.isErrorCode(reply)) {
+      return _Read.failed(UnitResult.refused, code: reply);
+    }
+    return null;
+  }
+
+  /// The levels [mode] holds: each mode keeps its own Light output, and a
+  /// User mode its own Max light output too.
+  Future<_Read> _readLevels(String id, OperatingMode mode) async {
+    final client = _clients[id]!;
+    final fixedMax = mode.fixedMaxLightOutput;
+    try {
+      final (lopi2, lopi3) = await (
+        _onWire(() => client.queryWithCode('QVX:LOPI2')),
+        fixedMax == null
+            ? _onWire(() => client.queryWithCode('QVX:LOPI3'))
+            : Future<String?>.value(),
+      ).wait;
+      final failure =
+          _replyFailure(id, lopi2) ??
+          (fixedMax == null ? _replyFailure(id, lopi3) : null);
+      if (failure != null) return failure;
+      final light = parseKeyedInt(lopi2, 'LOPI2');
+      final max = fixedMax == null ? parseKeyedInt(lopi3, 'LOPI3') : null;
+      if (light == null || (fixedMax == null && max == null)) {
+        return _Read.failed(UnitResult.noReply);
+      }
+      return _Read.ok(
+        mode: mode,
+        light: percentOfProtocol(light)
+            .clamp(lightMinPercent, lightMaxPercent)
+            .toDouble(),
+        max:
+            fixedMax ??
+            percentOfProtocol(max!)
+                .clamp(lightMinPercent, lightMaxPercent)
+                .toDouble(),
+      );
+    } catch (e) {
+      // A call that throws (the worker isolate restarted) is a failure like
+      // any other: the dialog must not wait for it for ever.
+      return _Read.failed(UnitResult.noReply, error: e.runtimeType.toString());
+    }
+  }
+
+  /// The mode and its levels.
+  Future<_Read> _readFresh(String id) async {
+    try {
+      final reply = await _onWire(
+        () => _clients[id]!.queryWithCode('QVX:OPEI1'),
+      );
+      final failure = _replyFailure(id, reply);
+      if (failure != null) return failure;
+      final raw = parseKeyedValue(reply, 'OPEI1');
+      if (raw == null) return _Read.failed(UnitResult.noReply);
+      return await _readLevels(id, OperatingMode.fromProtocol(raw));
+    } catch (e) {
+      return _Read.failed(UnitResult.noReply, error: e.runtimeType.toString());
+    }
+  }
+
+  void _logReadFailure(String id, _Read read) {
+    final node = _nodes[id]!;
+    final failure = read.failure!;
+    _log.log(
+      LogEvent(
+        severity: LogSeverity.warning,
+        type: LogEventType.command,
+        message: readFailureLogText(
+          failure,
+          code: read.code,
+          error: read.error,
+        ),
+        projectorIp: node.ipAddress,
+        projectorName: node.name,
+        nodeId: node.id,
+        groupKind: brightnessReadFailedKind,
+        groupDetail: failureWords(failure, code: read.code, error: read.error),
+      ),
+    );
+  }
+
   /// Reads [ids] (not more than [multiBrightnessConcurrency] at a time) and
   /// shows the skeleton until the first round is in.
   Future<void> _readAll(List<String> ids, {bool first = false}) async {
@@ -170,83 +296,37 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
         _readDone = 0;
       });
     }
-    await runLimited<void>([
-      for (final id in ids)
-        () => _queues[id]!.run(() async {
-          await _readUnit(id);
-          _apply(() => _readDone++);
-        }),
-    ], multiBrightnessConcurrency);
-    if (!mounted || _closing) return;
-    setState(() {
-      _loading = false;
-      _reading = false;
-    });
-  }
-
-  Future<void> _readUnit(String id) async {
-    final client = _clients[id]!;
-    final modeRaw = await _onWire(() => client.readValue('OPEI1'));
-    if (!mounted) return;
-    if (modeRaw == null) {
-      _setUnit(id, (u) => u.withReadFailed());
-      return;
+    try {
+      await runLimited<void>([
+        for (final id in ids)
+          () => _queues[id]!.run(() async {
+            final read = await _readFresh(id);
+            if (read.failure != null) _logReadFailure(id, read);
+            _apply(() {
+              _units = [
+                for (final u in _units)
+                  u.id != id
+                      ? u
+                      : read.failure != null
+                      ? u.withReadFailed(why: read.failure!, code: read.code)
+                      : u.withRead(
+                          mode: read.mode!,
+                          light: read.light!,
+                          max: read.max!,
+                        ),
+              ];
+              _readDone++;
+            });
+          }),
+      ], multiBrightnessConcurrency);
+    } finally {
+      if (mounted && !_closing) {
+        setState(() {
+          _loading = false;
+          _reading = false;
+        });
+      }
     }
-    final mode = OperatingMode.fromProtocol(modeRaw);
-    final levels = await _readLevels(id, mode);
-    if (!mounted) return;
-    if (levels == null) {
-      _setUnit(id, (u) => u.withReadFailed());
-      return;
-    }
-    _setUnit(
-      id,
-      (u) => u.withRead(mode: mode, light: levels.light, max: levels.max),
-    );
-  }
-
-  /// The levels [mode] holds: each mode keeps its own Light output, and a
-  /// User mode its own Max light output too. Null when a read got no answer.
-  Future<({double light, double max})?> _readLevels(
-    String id,
-    OperatingMode mode,
-  ) async {
-    final client = _clients[id]!;
-    final fixedMax = mode.fixedMaxLightOutput;
-    final (lopi2, lopi3) = await (
-      _onWire(() => client.readInt('LOPI2')),
-      fixedMax == null
-          ? _onWire(() => client.readInt('LOPI3'))
-          : Future<int?>.value(),
-    ).wait;
-    if (lopi2 == null || (fixedMax == null && lopi3 == null)) return null;
-    return (
-      light: percentOfProtocol(lopi2)
-          .clamp(lightMinPercent, lightMaxPercent)
-          .toDouble(),
-      max:
-          fixedMax ??
-          percentOfProtocol(lopi3!)
-              .clamp(lightMinPercent, lightMaxPercent)
-              .toDouble(),
-    );
-  }
-
-  /// After a mode write went through: the new mode's levels, unless another
-  /// pick has come since.
-  Future<void> _rereadLevels(UnitRequest r, int seq) async {
-    final mode = r.mode!;
-    final levels = await _readLevels(r.id, mode);
-    if (levels == null || _readSeq[r.id] != seq) return;
-    _setUnit(
-      r.id,
-      (u) => u.copyWith(
-        light: levels.light,
-        max: levels.max,
-        confirmedLight: levels.light,
-        confirmedMax: levels.max,
-      ),
-    );
   }
 
   // Writing.
@@ -273,45 +353,112 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
     }
   }
 
-  Future<void> _execute(UnitRequest r, _Run run, int seq) async {
+  /// Sends the commands of [r] one after another, to the first that fails.
+  Future<_Written> _write(UnitRequest r) async {
     final client = _clients[r.id]!;
     var result = UnitResult.sent;
+    String? code;
+    String? error;
     for (final cmd in r.commands) {
-      result = classifyWriteReply(
-        await _onWire(() => client.writeRawWithCode(cmd)),
-      );
+      try {
+        final reply = await _onWire(() => client.writeRawWithCode(cmd));
+        result = classifyWriteReply(reply);
+        code = failureCodeOf(reply);
+        if (reply == null &&
+            _nodes[r.id]!.connectionStatus == ConnectionStatus.unauthorized) {
+          result = UnitResult.wrongLogin;
+        }
+      } catch (e) {
+        result = UnitResult.noReply;
+        error = e.runtimeType.toString();
+      }
       if (result.failed) break;
     }
+    return (result: result, code: code, error: error);
+  }
+
+  void _logWriteFailure(UnitRequest r, _Written w) {
     final node = _nodes[r.id]!;
-    if (result.failed) {
-      // Also when the dialog is gone: the log is where it is told.
-      _log.log(
-        LogEvent(
-          severity: LogSeverity.warning,
-          type: LogEventType.command,
-          message: failureLogText(r, result),
-          projectorIp: node.ipAddress,
-          projectorName: node.name,
-          nodeId: node.id,
-          groupKind: brightnessFailedKind,
-          groupDetail: '${r.description}, ${result.reason}',
-        ),
-      );
-    }
+    // Also when the dialog is gone: the log is where it is told.
+    _log.log(
+      LogEvent(
+        severity: LogSeverity.warning,
+        type: LogEventType.command,
+        message: failureLogText(r, w.result, code: w.code, error: w.error),
+        projectorIp: node.ipAddress,
+        projectorName: node.name,
+        nodeId: node.id,
+        groupKind: brightnessFailedKind,
+        groupDetail:
+            '${r.description}, '
+            '${failureWords(w.result, code: w.code, error: w.error)}',
+      ),
+    );
+  }
+
+  /// One request of [run] is over, well or not.
+  void _countDone(_Run run, {required bool failed}) {
     run.done++;
-    if (result.failed) run.failed++;
-    _apply(() {
-      _units = [
-        for (final u in _units)
-          u.id != r.id
-              ? u
-              : result.failed
-              ? requestFailed(u, r, result)
-              : requestSucceeded(u, r),
-      ];
-    });
+    if (failed) run.failed++;
+    _apply(() {});
     if (run.finished && identical(_run, run)) _runFinished(run);
-    if (!result.failed && r.rereadLevels) await _rereadLevels(r, seq);
+  }
+
+  Future<void> _execute(UnitRequest r, _Run run, int seq) async {
+    final written = await _write(r);
+    if (written.result.failed) {
+      _logWriteFailure(r, written);
+      _deferred.remove(r.id);
+      _setUnit(
+        r.id,
+        (u) => requestFailed(u, r, written.result, code: written.code),
+      );
+      _countDone(run, failed: true);
+      return;
+    }
+    _setUnit(r.id, (u) => requestSucceeded(u, r));
+    if (!r.rereadLevels) {
+      _countDone(run, failed: false);
+      return;
+    }
+    // A mode switch is done when the levels of the new mode are read: until
+    // then the unit holds the old mode's levels, and a presses wait for them.
+    final read = await _readLevels(r.id, r.mode!);
+    if (_readSeq[r.id] != seq) {
+      // Another pick has come since: its own read decides.
+      _countDone(run, failed: false);
+      return;
+    }
+    if (read.failure != null) {
+      _logReadFailure(r.id, read);
+      _deferred.remove(r.id);
+      _setUnit(
+        r.id,
+        (u) => u.withReadFailed(why: read.failure!, code: read.code),
+      );
+      _countDone(run, failed: true);
+      return;
+    }
+    _setUnit(r.id, (u) => u.withLevels(light: read.light!, max: read.max!));
+    _applyDeferred(r.id);
+    _countDone(run, failed: false);
+  }
+
+  /// The presses that waited for [id]'s levels, applied to them and sent with
+  /// the other presses of the moment.
+  void _applyDeferred(String id) {
+    final d = _deferred.remove(id);
+    if (d == null || d.isEmpty) return;
+    _setUnit(id, (u) => applyDeferred(u, d));
+    final unit = _units.firstWhere((u) => u.id == id);
+    if (d.touchesMax && unit.mode?.isUserMode == true) _pendingMax.add(id);
+    if (d.touchesLight) _pendingLight.add(id);
+    _dropPulledLight([unit]);
+    if (_closing) {
+      _flushPending();
+    } else {
+      _lightDebounce.run(_flushPending);
+    }
   }
 
   void _runFinished(_Run run) {
@@ -323,9 +470,42 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
     });
   }
 
+  /// Sends what the - / + presses have collected: one request per projector
+  /// for its Max light output and Light output, Max first.
+  void _flushPending() {
+    _lightDebounce.cancel();
+    _maxDebounce.cancel();
+    final light = {..._pendingLight};
+    final max = {..._pendingMax};
+    _pendingLight.clear();
+    _pendingMax.clear();
+    _dispatch([
+      for (final u in _units)
+        if (u.ready && (light.contains(u.id) || max.contains(u.id)))
+          levelsRequest(
+            u,
+            light: light.contains(u.id),
+            max: max.contains(u.id),
+          ),
+    ]);
+  }
+
   // What the controls do.
 
-  Set<String> get _activeIds => {for (final u in activeUnits(_units)) u.id};
+  Set<String> get _readyIds => {
+    for (final u in _units)
+      if (u.ready) u.id,
+  };
+
+  /// The projectors that wait for the levels of a new mode: a press is kept
+  /// for them.
+  Iterable<String> get _awaitingIds => [
+    for (final u in _units)
+      if (u.active && u.awaiting) u.id,
+  ];
+
+  DeferredPress _deferredOf(String id) =>
+      _deferred.putIfAbsent(id, DeferredPress.new);
 
   void _pickMode(OperatingMode mode) {
     final active = activeUnits(_units);
@@ -336,35 +516,43 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
     }
     // A press still waiting belongs to the mode being left: it goes out
     // ahead of the switch and is saved there.
-    _lightDebounce.flush();
-    _maxDebounce.flush();
+    _flushPending();
     final after = setMode(_units, mode);
     for (final u in active) {
       _readSeq[u.id] = (_readSeq[u.id] ?? 0) + 1;
     }
     setState(() => _units = after);
-    _dispatch(requestsFor(after, _activeIds, modeRequest));
+    _dispatch(
+      requestsFor(
+        after,
+        {for (final u in active) u.id},
+        modeRequest,
+        awaiting: true,
+      ),
+    );
   }
 
   void _commitLight(double v) {
-    _lightDebounce.cancel();
+    // The slider's value replaces the presses still waiting; a raised Max
+    // among them goes first, or the value is refused.
     _pendingLight.clear();
+    _flushPending();
+    for (final id in _awaitingIds) {
+      _deferredOf(id).setLightTo(v);
+    }
     final after = setLight(_units, v);
     setState(() => _units = after);
-    _dispatch(requestsFor(after, _activeIds, lightRequest));
+    _dispatch(requestsFor(after, _readyIds, lightRequest));
   }
 
   void _shiftLight(int steps) {
+    for (final id in _awaitingIds) {
+      _deferredOf(id).stepLight(steps);
+    }
     final after = shiftLight(_units, steps);
     _pendingLight.addAll(changedIds(_units, after, (u) => u.light));
     setState(() => _units = after);
-    _lightDebounce.run(_flushLight);
-  }
-
-  void _flushLight() {
-    final ids = {..._pendingLight};
-    _pendingLight.clear();
-    _dispatch(requestsFor(_units, ids, lightRequest));
+    _lightDebounce.run(_flushPending);
   }
 
   /// A Light output press still waiting holds the old, higher value of a
@@ -379,24 +567,24 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
   void _commitMax(double v) {
     _maxDebounce.cancel();
     _pendingMax.clear();
+    for (final id in _awaitingIds) {
+      _deferredOf(id).setMaxTo(v);
+    }
     final after = setMax(_units, v);
     _dropPulledLight(after);
     setState(() => _units = after);
-    _dispatch(requestsFor(after, _activeIds, maxRequest));
+    _dispatch(requestsFor(after, _readyIds, maxRequest));
   }
 
   void _shiftMax(int steps) {
+    for (final id in _awaitingIds) {
+      _deferredOf(id).stepMax(steps);
+    }
     final after = shiftMax(_units, steps);
     _pendingMax.addAll(changedIds(_units, after, (u) => u.max));
     _dropPulledLight(after);
     setState(() => _units = after);
-    _maxDebounce.run(_flushMax);
-  }
-
-  void _flushMax() {
-    final ids = {..._pendingMax};
-    _pendingMax.clear();
-    _dispatch(requestsFor(_units, ids, maxRequest));
+    _maxDebounce.run(_flushPending);
   }
 
   /// A button that changes what it does when pressed (Retry failed goes,
@@ -465,10 +653,16 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
     }
     final failed = _failedCount;
     if (failed > 0) {
-      final readFailed = retryReadIds(_units).length;
+      final readFailed = _units
+          .where((u) => u.skip == null && u.read == UnitReadState.failed)
+          .length;
       return (
+        // Every projector that is not skipped counts, not the ones retried.
         text: run == null && readFailed == failed
-            ? readSummaryText(_readTotal, failed)
+            ? readSummaryText(
+                _units.where((u) => u.skip == null).length,
+                failed,
+              )
             : '${projectorsText(failed)} failed',
         tone: FooterTone.failed,
       );
@@ -483,7 +677,7 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
       _units.where((u) => u.skip == null && u.failed).length;
 
   bool get _canRetry =>
-      !_reading && (_run == null || _run!.finished) && _failedCount > 0;
+      !_reading && (_run == null || _run!.finished) && retryCount(_units) > 0;
 
   @override
   Widget build(BuildContext context) {
@@ -526,7 +720,8 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
                       loading: _loading,
                       subtitle: _loading ? null : modeHeading(units),
                       partial: counts,
-                      onSelected: _pickMode,
+                      // No projector to set: the tiles are built disabled.
+                      onSelected: active.isEmpty ? null : _pickMode,
                       tooltipOf: (m) => counts[m] == active.length
                           ? null
                           : setModeTooltip(m, active.length),
