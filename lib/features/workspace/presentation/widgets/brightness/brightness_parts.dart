@@ -69,10 +69,7 @@ class BrightnessCardHeading extends StatelessWidget {
           style: muted ? t.cardTitle.copyWith(color: t.secondary) : t.cardTitle,
         ),
         if (subtitle == null)
-          const Padding(
-            padding: EdgeInsets.only(top: 4),
-            child: SkeletonPulse(child: Skeleton(width: 160, height: 12)),
-          )
+          TextLineSkeleton(style: t.description)
         else
           Text(
             subtitle!,
@@ -252,7 +249,31 @@ class _PercentSliderState extends State<PercentSlider> {
   late double _value = _clamp(widget.value);
   bool _dragging = false;
 
+  // The slider's focus, for the ring of a Mixed slider: it has no thumb to
+  // show where the keys act.
+  final _focus = FocusNode();
+
   double get _upper => widget.cap ?? lightMaxPercent;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_refresh);
+    FocusManager.instance.addHighlightModeListener(_onHighlightMode);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeHighlightModeListener(_onHighlightMode);
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  void _onHighlightMode(FocusHighlightMode mode) => _refresh();
 
   double _clamp(double v) =>
       snapPercent(v).clamp(lightMinPercent, widget.cap ?? lightMaxPercent);
@@ -388,57 +409,80 @@ class _PercentSliderState extends State<PercentSlider> {
                   onStep: enabled && canDown ? (steps) => _step(-steps) : null,
                 ),
                 Expanded(
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      trackHeight: _trackHeight,
-                      padding: EdgeInsets.zero,
-                      trackShape: spread == null
-                          ? AppSliderTrackShape(limitFraction: capFraction)
-                          : SpreadTrackShape(
-                              limitFraction: capFraction,
-                              low: _fractionOf(spread.min),
-                              high: _fractionOf(spread.max),
-                              ticks: [
-                                for (final v in spread.values) _fractionOf(v),
-                              ],
+                  // Always a DecoratedBox, empty without a ring: a wrapper
+                  // that comes and goes would rebuild the slider and drop
+                  // its focus. The ring shows for keyboard focus only.
+                  child: DecoratedBox(
+                    key: const ValueKey('mixed-slider-focus-ring'),
+                    position: DecorationPosition.foreground,
+                    decoration:
+                        spread != null &&
+                            _focus.hasFocus &&
+                            FocusManager.instance.highlightMode ==
+                                FocusHighlightMode.traditional
+                        ? BoxDecoration(
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: Theme.of(context).colorScheme.primary,
+                              width: 2,
                             ),
-                      thumbShape: spread == null
-                          ? const RoundSliderThumbShape(
-                              enabledThumbRadius: 9,
-                              disabledThumbRadius: 9,
-                              elevation: 1,
-                            )
-                          : const _NoThumbShape(),
-                      overlayShape: const RoundSliderOverlayShape(
-                        overlayRadius: 16,
+                          )
+                        : const BoxDecoration(),
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        trackHeight: _trackHeight,
+                        padding: EdgeInsets.zero,
+                        trackShape: spread == null
+                            ? AppSliderTrackShape(limitFraction: capFraction)
+                            : SpreadTrackShape(
+                                limitFraction: capFraction,
+                                low: _fractionOf(spread.min),
+                                high: _fractionOf(spread.max),
+                                ticks: [
+                                  for (final v in spread.values) _fractionOf(v),
+                                ],
+                              ),
+                        thumbShape: spread == null
+                            ? const RoundSliderThumbShape(
+                                enabledThumbRadius: 9,
+                                disabledThumbRadius: 9,
+                                elevation: 1,
+                              )
+                            : const _NoThumbShape(),
+                        overlayShape: const RoundSliderOverlayShape(
+                          overlayRadius: 16,
+                        ),
+                        // No thumb, so no halo around the place it would be.
+                        overlayColor: spread == null
+                            ? null
+                            : Colors.transparent,
+                        tickMarkShape: SliderTickMarkShape.noTickMark,
                       ),
-                      // No thumb, so no halo around the place it would be.
-                      overlayColor: spread == null ? null : Colors.transparent,
-                      tickMarkShape: SliderTickMarkShape.noTickMark,
-                    ),
-                    // Full 8 to 100 range even under a cap, so the hatched
-                    // part shows where the ceiling sits; onChanged holds the
-                    // thumb at the cap.
-                    child: Slider(
-                      min: lightMinPercent,
-                      max: lightMaxPercent,
-                      divisions:
-                          ((lightMaxPercent - lightMinPercent) /
-                                  lightStepPercent)
-                              .round(),
-                      value: value,
-                      onChanged: enabled
-                          ? (v) {
-                              _dragging = true;
-                              setState(() => _value = _clamp(v));
-                            }
-                          : null,
-                      onChangeEnd: enabled
-                          ? (v) {
-                              _dragging = false;
-                              widget.onCommit(_clamp(v));
-                            }
-                          : null,
+                      // Full 8 to 100 range even under a cap, so the hatched
+                      // part shows where the ceiling sits; onChanged holds the
+                      // thumb at the cap.
+                      child: Slider(
+                        focusNode: _focus,
+                        min: lightMinPercent,
+                        max: lightMaxPercent,
+                        divisions:
+                            ((lightMaxPercent - lightMinPercent) /
+                                    lightStepPercent)
+                                .round(),
+                        value: value,
+                        onChanged: enabled
+                            ? (v) {
+                                _dragging = true;
+                                setState(() => _value = _clamp(v));
+                              }
+                            : null,
+                        onChangeEnd: enabled
+                            ? (v) {
+                                _dragging = false;
+                                widget.onCommit(_clamp(v));
+                              }
+                            : null,
+                      ),
                     ),
                   ),
                 ),
