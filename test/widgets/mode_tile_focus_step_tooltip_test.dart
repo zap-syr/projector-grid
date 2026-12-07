@@ -90,14 +90,14 @@ void main() {
       expect(tester.getRect(first), before);
       final size = before.size;
       final primary = Theme.of(tester.element(first)).colorScheme.primary;
-      // 2 px stroke, inside the rect: 2 px inset plus half the stroke, the
-      // tile's 10 px corner less that.
+      // 2 px stroke after a 2 px gap, outside the tile (2 to 4 px out): the
+      // centre line is 3 px out, the tile's 10 px corner plus that.
       expect(
         tester.renderObject(ringPaint(first)),
         paints..rrect(
           rrect: RRect.fromRectAndRadius(
-            (Offset.zero & size).deflate(3),
-            const Radius.circular(7),
+            (Offset.zero & size).inflate(3),
+            const Radius.circular(13),
           ),
           color: primary,
           strokeWidth: 2,
@@ -256,6 +256,36 @@ void main() {
         tester.getTopLeft(find.byType(TooltipBubble)).dy,
         greaterThan(tester.getBottomLeft(plus).dy),
       );
+    });
+
+    testWidgets('step button tooltip hides while pressed until the pointer '
+        'leaves', (tester) async {
+      await pumpSlider(tester);
+      final plus = find.byType(StepButton).last;
+      final g = await hover(tester, plus);
+      expect(find.byType(TooltipBubble), findsOneWidget);
+
+      await g.down(tester.getCenter(plus));
+      await tester.pump();
+      expect(find.byType(TooltipBubble), findsNothing);
+
+      // Held past the repeat delay, then released inside the button.
+      await tester.pump(StepButton.holdDelay);
+      await tester.pump(StepButton.repeatInterval * 5);
+      expect(find.byType(TooltipBubble), findsNothing);
+      await g.up();
+      await tester.pump();
+      expect(find.byType(TooltipBubble), findsNothing);
+      await g.moveBy(const Offset(1, 0));
+      await tester.pump();
+      expect(find.byType(TooltipBubble), findsNothing);
+
+      // Leaving and coming back shows it again.
+      await g.moveTo(Offset.zero);
+      await tester.pump();
+      await g.moveTo(tester.getCenter(plus));
+      await tester.pump();
+      expect(find.byType(TooltipBubble), findsOneWidget);
     });
 
     testWidgets('step button tooltip stays inside the dialog', (tester) async {
