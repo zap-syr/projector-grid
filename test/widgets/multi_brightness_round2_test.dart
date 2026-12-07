@@ -248,27 +248,27 @@ void main() {
     });
   });
 
-  group('UI-R-134 the Mixed slider shows keyboard focus', () {
-    bool sliderFocused() {
-      final context = FocusManager.instance.primaryFocus?.context;
-      return context != null &&
-          context.findAncestorWidgetOfExactType<Slider>() != null;
-    }
+  bool sliderFocused() {
+    final context = FocusManager.instance.primaryFocus?.context;
+    return context != null &&
+        context.findAncestorWidgetOfExactType<Slider>() != null;
+  }
 
+  Future<void> tabToSlider(WidgetTester tester) async {
+    for (var i = 0; i < 20 && !sliderFocused(); i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+    expect(sliderFocused(), isTrue);
+  }
+
+  group('UI-R-134 the Mixed slider shows keyboard focus', () {
     // The Light output card's: the first slider in the dialog.
     Finder ring() =>
         find.byKey(const ValueKey('mixed-slider-focus-ring')).first;
 
     BoxDecoration ringDecoration(WidgetTester tester) =>
         tester.widget<DecoratedBox>(ring()).decoration as BoxDecoration;
-
-    Future<void> tabToSlider(WidgetTester tester) async {
-      for (var i = 0; i < 20 && !sliderFocused(); i++) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-        await tester.pump();
-      }
-      expect(sliderFocused(), isTrue);
-    }
 
     testWidgets('a ring around the track by keyboard, none after a click', (
       tester,
@@ -649,6 +649,141 @@ void main() {
       await pumpFor(tester, 600);
       expect(find.byType(SentRightAwayNote), findsOneWidget);
       expect(find.byIcon(Icons.info_outline), findsOneWidget);
+    });
+  });
+
+  // QA-132: a key on a Mixed slider shifts each unit from its own value, as
+  // the - / + buttons do; only a pointer press sets one absolute value.
+  group('QA-132 keys on a Mixed slider shift each unit', () {
+    List<String> writesTo(String address) => [
+      for (final (i, cmd) in fake.sentRaw)
+        if (i == address && cmd.startsWith('VXX:')) cmd,
+    ];
+
+    Future<void> openMixed(
+      WidgetTester tester, {
+      int a = 500,
+      int b = 600,
+    }) async {
+      seed(ip(1), light: a);
+      seed(ip(2), light: b);
+      await openMulti(tester, [pn(1), pn(2)]);
+      expect(find.text('Mixed'), findsOneWidget);
+      await tabToSlider(tester);
+    }
+
+    testWidgets('Right sends 50.1 and 60.1, not one value for both', (
+      tester,
+    ) async {
+      await openMixed(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await pumpFor(tester, 800);
+      expect(writesTo(ip(1)), ['VXX:LOPI2=+00501']);
+      expect(writesTo(ip(2)), ['VXX:LOPI2=+00601']);
+      // Still Mixed: nothing made them equal.
+      expect(find.text('Mixed'), findsOneWidget);
+    });
+
+    testWidgets('Up and Down are Right and Left', (tester) async {
+      await openMixed(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await pumpFor(tester, 800);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await pumpFor(tester, 800);
+      expect(writesTo(ip(1)), ['VXX:LOPI2=+00501', 'VXX:LOPI2=+00499']);
+      expect(writesTo(ip(2)), ['VXX:LOPI2=+00601', 'VXX:LOPI2=+00599']);
+    });
+
+    testWidgets('Left clamps each unit at the minimum', (tester) async {
+      await openMixed(tester, a: 80, b: 100);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await pumpFor(tester, 800);
+      expect(writesTo(ip(1)), isEmpty, reason: 'already at 8.0%');
+      expect(writesTo(ip(2)), ['VXX:LOPI2=+00099']);
+    });
+
+    testWidgets('a held Right shifts with the debounce: one write each', (
+      tester,
+    ) async {
+      await openMixed(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+      expect(writesTo(ip(1)), isEmpty, reason: 'still inside the debounce');
+      await pumpFor(tester, 800);
+      expect(writesTo(ip(1)), ['VXX:LOPI2=+00505']);
+      expect(writesTo(ip(2)), ['VXX:LOPI2=+00605']);
+    });
+
+    testWidgets('Page Up, Page Down, Home and End do nothing', (tester) async {
+      await openMixed(tester);
+      for (final key in [
+        LogicalKeyboardKey.pageUp,
+        LogicalKeyboardKey.pageDown,
+        LogicalKeyboardKey.home,
+        LogicalKeyboardKey.end,
+      ]) {
+        await tester.sendKeyEvent(key);
+      }
+      await pumpFor(tester, 800);
+      expect(writesTo(ip(1)), isEmpty);
+      expect(writesTo(ip(2)), isEmpty);
+      expect(find.text('Mixed'), findsOneWidget);
+    });
+
+    testWidgets('a slider that is not Mixed keeps its keys', (tester) async {
+      seed(ip(1), light: 500);
+      seed(ip(2), light: 500);
+      await openMulti(tester, [pn(1), pn(2)]);
+      await tabToSlider(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await pumpFor(tester, 800);
+      expect(writesTo(ip(1)), ['VXX:LOPI2=+00501']);
+      expect(writesTo(ip(2)), ['VXX:LOPI2=+00501']);
+    });
+
+    testWidgets('a press on the track still sets one value for all', (
+      tester,
+    ) async {
+      await openMixed(tester);
+      final r = tester.getRect(find.byType(Slider).first);
+      await tester.tapAt(
+        Offset(r.left + 16 + (r.width - 32) * 0.5, r.center.dy),
+        kind: PointerDeviceKind.mouse,
+      );
+      await pumpFor(tester, 800);
+      final first = writesTo(ip(1)).single;
+      expect(writesTo(ip(2)).single, first);
+      expect(find.text('Mixed'), findsNothing);
+    });
+
+    testWidgets('Max light output, when Mixed, shifts each ceiling', (
+      tester,
+    ) async {
+      seed(ip(1), mode: '+00101', light: 500, max: 800);
+      seed(ip(2), mode: '+00101', light: 500, max: 900);
+      await openMulti(tester, [pn(1), pn(2)]);
+      final max = tester.getRect(find.byType(Slider).at(1));
+      for (var i = 0; i < 30; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        if (sliderFocused() &&
+            max.contains(FocusManager.instance.primaryFocus!.rect.center)) {
+          break;
+        }
+      }
+      expect(
+        max.contains(FocusManager.instance.primaryFocus!.rect.center),
+        isTrue,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await pumpFor(tester, 800);
+      expect(writesTo(ip(1)), ['VXX:LOPI3=+00801']);
+      expect(writesTo(ip(2)), ['VXX:LOPI3=+00901']);
     });
   });
 }

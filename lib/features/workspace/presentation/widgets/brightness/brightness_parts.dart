@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
@@ -251,7 +252,36 @@ class _PercentSliderState extends State<PercentSlider> {
 
   // The slider's focus, for the ring of a Mixed slider: it has no thumb to
   // show where the keys act.
-  final _focus = FocusNode();
+  late final _focus = FocusNode(onKeyEvent: _onKey);
+
+  /// Keys on a Mixed slider act as - / +: each projector moves from its own
+  /// value. The slider's own key handling would send the one value the hidden
+  /// thumb sits at (the lowest) to all of them. The page and end keys do
+  /// nothing there; a pointer press or drag still sets one value.
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (widget.mixed == null || _dragging || widget.onShift == null) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final up =
+        key == LogicalKeyboardKey.arrowRight ||
+        key == LogicalKeyboardKey.arrowUp;
+    final down =
+        key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowDown;
+    final jump =
+        key == LogicalKeyboardKey.pageUp ||
+        key == LogicalKeyboardKey.pageDown ||
+        key == LogicalKeyboardKey.home ||
+        key == LogicalKeyboardKey.end;
+    if (!up && !down && !jump) return KeyEventResult.ignored;
+    if (event is KeyUpEvent) return KeyEventResult.handled;
+    final locked = widget.locked || widget.loading;
+    if (locked) return KeyEventResult.handled;
+    if (up && (widget.canIncrease ?? true)) _step(1);
+    if (down && (widget.canDecrease ?? true)) _step(-1);
+    return KeyEventResult.handled;
+  }
 
   double get _upper => widget.cap ?? lightMaxPercent;
 
