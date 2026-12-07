@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/multi_brightness.dart'
+    show DeferredPress, applyDeferredLevels;
 import '../../domain/operating_mode.dart';
 import '../../domain/projector_node.dart';
 import '../providers/protocol_service_provider.dart';
@@ -49,6 +51,12 @@ class _BrightnessControlDialogState
   double _lightOutput = 100.0; // percentage 8 to 100
   double _maxLightOutput = 100.0; // percentage 8 to 100
 
+  // True from a mode pick until the new mode's levels are read: the values
+  // shown are the old mode's, so a press is kept in [_deferred] and applied
+  // to the levels read (as the dialog for several projectors does).
+  bool _awaiting = false;
+  DeferredPress _deferred = DeferredPress();
+
   @override
   void initState() {
     super.initState();
@@ -58,9 +66,10 @@ class _BrightnessControlDialogState
   @override
   void dispose() {
     // Flush, not cancel: the last press before the cross still reaches the
-    // projector.
-    _lightDebounce.flush();
+    // projector. Max first: a Light output above a raise still waiting is
+    // refused.
     _maxDebounce.flush();
+    _lightDebounce.flush();
     super.dispose();
   }
 
@@ -81,8 +90,8 @@ class _BrightnessControlDialogState
       _client.readInt('LOPI2'),
       fixedMax == null ? _client.readInt('LOPI3') : Future<int?>.value(),
     ).wait;
-    if (!mounted || seq != _readSeq) return;
-    setState(() {
+    if (seq != _readSeq) return;
+    void take() {
       if (lopi2 != null) {
         _lightOutput = percentOfProtocol(lopi2)
             .clamp(lightMinPercent, lightMaxPercent);
@@ -93,14 +102,65 @@ class _BrightnessControlDialogState
         _maxLightOutput = percentOfProtocol(lopi3)
             .clamp(lightMinPercent, lightMaxPercent);
       }
-    });
+    }
+
+    // Also after the dialog was closed: a press kept for these levels still
+    // has to reach the projector.
+    if (mounted) {
+      setState(take);
+    } else {
+      take();
+    }
+    _applyDeferred(mode);
+  }
+
+  /// The presses made while the levels of [mode] were being read, applied to
+  /// the levels read and sent (Max first).
+  void _applyDeferred(OperatingMode mode) {
+    _awaiting = false;
+    final d = _deferred;
+    _deferred = DeferredPress();
+    if (d.isEmpty) return;
+    final after = applyDeferredLevels(
+      (light: _lightOutput, max: _maxLightOutput),
+      d,
+      mode: mode,
+    );
+    void take() {
+      _lightOutput = after.light;
+      _maxLightOutput = after.max;
+    }
+
+    if (mounted) {
+      setState(take);
+    } else {
+      take();
+    }
+    // A closed dialog sends at once: there is no later flush.
+    void send() {
+      if (d.touchesMax && mode.isUserMode) {
+        _maxDebounce.run(() => _sendMaxLightOutput(after.max));
+      }
+      if (d.touchesLight) {
+        _lightDebounce.run(() => _sendLightOutput(after.light));
+      }
+    }
+
+    send();
+    if (!mounted) {
+      _maxDebounce.flush();
+      _lightDebounce.flush();
+    }
   }
 
   Future<void> _enqueue(Future<void> Function() op) =>
       _queue = _queue.then((_) => op());
 
-  Future<void> _sendLightOutput(double pct) =>
-      _enqueue(() => _client.writeInt('LOPI2', protocolOfPercent(pct)));
+  Future<void> _sendLightOutput(double pct) {
+    // A raise of Max still waiting goes first, or this value is refused.
+    _maxDebounce.flush();
+    return _enqueue(() => _client.writeInt('LOPI2', protocolOfPercent(pct)));
+  }
 
   Future<void> _sendMaxLightOutput(double pct) =>
       _enqueue(() => _client.writeInt('LOPI3', protocolOfPercent(pct)));
@@ -108,9 +168,13 @@ class _BrightnessControlDialogState
   void _selectMode(OperatingMode m) {
     final seq = ++_readSeq;
     // A press still waiting belongs to the mode being left: it goes out
-    // ahead of the switch and is saved there.
-    _lightDebounce.flush();
+    // ahead of the switch and is saved there. Max first.
     _maxDebounce.flush();
+    _lightDebounce.flush();
+    // A press kept for the levels of a mode left before they came is dropped:
+    // it never went out and those levels are no longer read.
+    _deferred = DeferredPress();
+    _awaiting = true;
     setState(() {
       _mode = m;
       final fixedMax = m.fixedMaxLightOutput;
@@ -134,6 +198,51 @@ class _BrightnessControlDialogState
       _lightDebounce.cancel();
     }
   });
+
+  int _tenthsBetween(double from, double to) =>
+      ((to - from) / lightStepPercent).round();
+
+  void _commitLight(double v) {
+    if (_awaiting) {
+      _deferred.setLightTo(v);
+      _setLightOutput(v);
+      return;
+    }
+    _lightDebounce.cancel();
+    _setLightOutput(v);
+    _sendLightOutput(v);
+  }
+
+  void _stepLight(double v) {
+    if (_awaiting) {
+      _deferred.stepLight(_tenthsBetween(_lightOutput, v));
+      _setLightOutput(v);
+      return;
+    }
+    _setLightOutput(v);
+    _lightDebounce.run(() => _sendLightOutput(v));
+  }
+
+  void _commitMax(double v) {
+    if (_awaiting) {
+      _deferred.setMaxTo(v);
+      setState(() => _maxLightOutput = v);
+      return;
+    }
+    _maxDebounce.cancel();
+    _setMaxLightOutput(v);
+    _sendMaxLightOutput(v);
+  }
+
+  void _stepMax(double v) {
+    if (_awaiting) {
+      _deferred.stepMax(_tenthsBetween(_maxLightOutput, v));
+      setState(() => _maxLightOutput = v);
+      return;
+    }
+    _setMaxLightOutput(v);
+    _maxDebounce.run(() => _sendMaxLightOutput(v));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -187,15 +296,8 @@ class _BrightnessControlDialogState
                       value: _lightOutput,
                       cap: lightCap,
                       loading: _loading,
-                      onCommit: (v) {
-                        _lightDebounce.cancel();
-                        _setLightOutput(v);
-                        _sendLightOutput(v);
-                      },
-                      onStep: (v) {
-                        _setLightOutput(v);
-                        _lightDebounce.run(() => _sendLightOutput(v));
-                      },
+                      onCommit: _commitLight,
+                      onStep: _stepLight,
                     ),
                     PercentSlider(
                       icon: Icons.vertical_align_top,
@@ -209,15 +311,8 @@ class _BrightnessControlDialogState
                       value: _maxLightOutput,
                       locked: !isUserMode,
                       loading: _loading,
-                      onCommit: (v) {
-                        _maxDebounce.cancel();
-                        _setMaxLightOutput(v);
-                        _sendMaxLightOutput(v);
-                      },
-                      onStep: (v) {
-                        _setMaxLightOutput(v);
-                        _maxDebounce.run(() => _sendMaxLightOutput(v));
-                      },
+                      onCommit: _commitMax,
+                      onStep: _stepMax,
                     ),
                   ],
                 ),
