@@ -60,17 +60,9 @@ class ColorCardHeading extends StatelessWidget {
                 style: t.cardTitle,
               ),
               if (subtitle == null)
-                // On a blank line of the same style, so the card keeps its
-                // height between loading and loaded.
-                Stack(
-                  alignment: Alignment.centerLeft,
-                  children: [
-                    Text(' ', style: t.description),
-                    const SkeletonPulse(
-                      child: Skeleton(width: 160, height: 12),
-                    ),
-                  ],
-                )
+                // The line the text will take, so the card keeps its height
+                // between loading and loaded.
+                TextLineSkeleton(style: t.description)
               else
                 Text(
                   // A space holds the line when there is nothing to say.
