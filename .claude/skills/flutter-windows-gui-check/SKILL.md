@@ -149,6 +149,66 @@ Write-Output "saved"
 Repeat step 3 (new coordinates each time, read off the latest screenshot) to walk through
 menus, open a dialog, toggle a control, etc. — whatever the change actually needs seen.
 
+### 4. Send keys (focus the Flutter view first)
+
+`AppActivate` brings the window to the front, but Win32 keyboard focus stays on the runner's
+top-level window, not on its `FLUTTERVIEW` child, so injected keys never reach Flutter (seen in
+the 2026-12-07 live round). After activating, attach this thread's input to the window's
+thread and `SetFocus` the child, in the same script that then sends the keys:
+
+```powershell
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class WinKeys {
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr after, string cls, string title);
+    [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr h);
+    [DllImport("user32.dll")] public static extern IntPtr GetFocus();
+    [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint type);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint f, UIntPtr e);
+}
+"@
+$p = Get-Process -Name "projector_grid" -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+$wshell = New-Object -ComObject wscript.shell
+$wshell.AppActivate($p.Id) | Out-Null
+Start-Sleep -Milliseconds 350
+
+$h = [WinKeys]::GetForegroundWindow()
+$fp = 0; [WinKeys]::GetWindowThreadProcessId($h, [ref]$fp) | Out-Null
+if ($fp -ne $p.Id) { throw "Foreground is PID $fp, not $($p.Id)" }
+
+# Keyboard focus to the Flutter view child (AppActivate leaves it on the runner window).
+$child = [WinKeys]::FindWindowEx($h, [IntPtr]::Zero, 'FLUTTERVIEW', [NullString]::Value)
+if ($child -ne [IntPtr]::Zero) {
+    $tp = 0; $tid = [WinKeys]::GetWindowThreadProcessId($h, [ref]$tp)
+    $me = [WinKeys]::GetCurrentThreadId()
+    [WinKeys]::AttachThreadInput($me, $tid, $true) | Out-Null
+    [WinKeys]::SetFocus($child) | Out-Null
+    $focusOk = ([WinKeys]::GetFocus() -eq $child)
+    [WinKeys]::AttachThreadInput($me, $tid, $false) | Out-Null
+}
+
+# A real key press by virtual-key code (0x27 = Right arrow): down, then up.
+function Key([byte]$vk) {
+    $scan = [byte][WinKeys]::MapVirtualKey($vk, 0)
+    [WinKeys]::keybd_event($vk, $scan, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 40
+    [WinKeys]::keybd_event($vk, $scan, 2, [UIntPtr]::Zero)   # 2 = KEYEVENTF_KEYUP
+}
+Key 0x27
+```
+
+Check `$focusOk` before trusting the result: if it is false, the keys went nowhere.
+
+**Keyboard layout is RU on the owner's machine.** Never send Ctrl+letter (Ctrl+A, Ctrl+Z, ...)
+with `SendKeys`: it maps letters through the active layout. Send real virtual keys with
+`keybd_event` instead: hold `0x11` (Ctrl) down, press the letter's VK (`0x41` for A), release
+Ctrl. A held key is a key down followed by repeated key downs, then one key up.
+
 ## Notes
 
 - This app has no headless/CI screenshot path — it's a real Win32 window, so this needs an
