@@ -100,7 +100,9 @@ class OperatingModeCard extends StatelessWidget {
   });
 
   final OperatingMode? selected;
-  final ValueChanged<OperatingMode> onSelected;
+
+  /// Null builds every tile disabled (no projector can be set).
+  final ValueChanged<OperatingMode>? onSelected;
 
   /// Null shows a skeleton line (the multi dialog: it may read `Mixed modes`
   /// once the reads are in).

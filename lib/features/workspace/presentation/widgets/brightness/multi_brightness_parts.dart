@@ -5,6 +5,7 @@ import '../../../domain/multi_brightness.dart';
 import '../common/dialog_parts.dart';
 import '../common/skeleton.dart';
 import '../custom_tooltip.dart';
+import '../network_setup/activation_key_guard.dart';
 
 /// The pieces only the dialog for several projectors has: the Projectors
 /// card with its list, and the footer line.
@@ -28,7 +29,6 @@ class ProjectorsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
-    final cs = Theme.of(context).colorScheme;
     return DialogCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -76,22 +76,7 @@ class ProjectorsCard extends StatelessWidget {
                           ],
                         ),
                       ),
-                      SizedBox(
-                        width: 32,
-                        height: 32,
-                        child: IconButton(
-                          padding: EdgeInsets.zero,
-                          iconSize: 20,
-                          color: cs.onSurfaceVariant,
-                          tooltip: open
-                              ? 'Hide the projector list'
-                              : 'Show the projector list',
-                          onPressed: loading ? null : onToggle,
-                          icon: Icon(
-                            open ? Icons.expand_less : Icons.expand_more,
-                          ),
-                        ),
-                      ),
+                      _Chevron(open: open, onToggle: loading ? null : onToggle),
                     ],
                   ),
                 ),
@@ -103,6 +88,46 @@ class ProjectorsCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The chevron that opens and closes the list. A held Space or Enter toggles
+/// it once per press: the key repeats are dropped before they reach the
+/// button.
+class _Chevron extends StatefulWidget {
+  const _Chevron({required this.open, required this.onToggle});
+
+  final bool open;
+  final VoidCallback? onToggle;
+
+  @override
+  State<_Chevron> createState() => _ChevronState();
+}
+
+class _ChevronState extends State<_Chevron> {
+  final _focus = FocusNode(onKeyEvent: ActivationKeyGuard.dropRepeats);
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 32,
+    height: 32,
+    child: IconButton(
+      focusNode: _focus,
+      padding: EdgeInsets.zero,
+      iconSize: 20,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+      tooltip: widget.open
+          ? 'Hide the projector list'
+          : 'Show the projector list',
+      onPressed: widget.onToggle,
+      icon: Icon(widget.open ? Icons.expand_less : Icons.expand_more),
+    ),
+  );
 }
 
 // 1fr, 72, 80, 124 at 560 wide: the first column is 178 px, which fits
@@ -254,9 +279,7 @@ class _ProjectorRow extends StatelessWidget {
         ),
         result: _CutText(
           tooltip: failed
-              ? unit.result == UnitResult.refused
-                    ? 'The projector refused the value'
-                    : 'The projector did not answer'
+              ? failureTooltip(unit.result, code: unit.failureCode)
               : null,
           icon: icon,
           iconColor: iconColor,
