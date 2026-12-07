@@ -220,6 +220,10 @@ class FakeProtocolService extends PanasonicProtocolService {
   /// What `scanNetwork` yields, in order (`{ip, name, status}`).
   final List<Map<String, dynamic>> scanResults = [];
 
+  /// Opt-in: when set, `scanNetwork` also yields what the test adds to it and
+  /// stays open until the test closes it (a scan that is still running).
+  StreamController<Map<String, dynamic>>? scanController;
+
   /// `(subnet, port, login)` of every `scanNetwork` call.
   final List<(String, int, String)> scans = [];
 
@@ -232,6 +236,8 @@ class FakeProtocolService extends PanasonicProtocolService {
   }) async* {
     scans.add((subnet, port, login));
     yield* Stream.fromIterable(scanResults);
+    final live = scanController;
+    if (live != null) yield* live.stream;
   }
 }
 
