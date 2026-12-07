@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../custom_tooltip.dart';
 import 'dashed_border.dart';
+import 'focus_ring.dart';
 
 /// One choice in a [ModeTileRow]: icon + label (+ an optional muted line).
 class ModeTileData<T> {
@@ -125,7 +126,7 @@ class ModeTileRow<T> extends StatelessWidget {
   }
 }
 
-class ModeTile extends StatelessWidget {
+class ModeTile extends StatefulWidget {
   const ModeTile({
     super.key,
     required this.icon,
@@ -156,7 +157,23 @@ class ModeTile extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
+  State<ModeTile> createState() => _ModeTileState();
+}
+
+class _ModeTileState extends State<ModeTile> {
+  static const double _radius = 10;
+
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
+    final icon = widget.icon;
+    final label = widget.label;
+    final detail = widget.detail;
+    final tooltip = widget.tooltip;
+    final iconAbove = widget.iconAbove;
+    final selected = widget.selected;
+    final onTap = widget.onTap;
     final cs = Theme.of(context).colorScheme;
     final t = AppText.of(context);
     final enabled = onTap != null;
@@ -179,7 +196,7 @@ class ModeTile extends StatelessWidget {
     final detailText = detail == null
         ? null
         : Text(
-            detail!,
+            detail,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: t.caption.copyWith(
@@ -211,11 +228,11 @@ class ModeTile extends StatelessWidget {
             ],
           );
 
-    final count = selected ? null : partialCount;
+    final count = selected ? null : widget.partialCount;
     final material = Material(
       color: selected ? cs.primaryContainer : cs.surfaceContainerHighest,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(_radius),
         // A partial tile's dashed outline is drawn over it, in place of
         // this border.
         side: count != null
@@ -228,8 +245,11 @@ class ModeTile extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        // The ring is the focus look; the InkWell's fill would compete.
+        focusColor: Colors.transparent,
+        onFocusChange: (f) => setState(() => _focused = f),
         child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+          padding: EdgeInsets.symmetric(horizontal: widget.horizontalPadding),
           child: content,
         ),
       ),
@@ -240,30 +260,37 @@ class ModeTile extends StatelessWidget {
       enabled: enabled,
       child: Opacity(
         opacity: enabled ? 1 : 0.45,
-        child: count == null
-            ? material
-            : Stack(
-                fit: StackFit.expand,
-                children: [
-                  DashedBorder(
-                    color: cs.primary,
-                    strokeWidth: 1.5,
-                    child: material,
-                  ),
-                  Positioned(
-                    top: 4,
-                    // `99+` sits 2 px closer to the corner: room for it
-                    // beside the icon.
-                    right: _PartialCount.capped(count) ? 2 : 4,
-                    child: IgnorePointer(child: _PartialCount(count)),
-                  ),
-                ],
-              ),
+        // Inset 2: a selected tile's own border is primary too, and the
+        // ring has to read against it.
+        child: FocusRing(
+          focused: _focused,
+          radius: _radius,
+          inset: 2,
+          child: count == null
+              ? material
+              : Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    DashedBorder(
+                      color: cs.primary,
+                      strokeWidth: 1.5,
+                      child: material,
+                    ),
+                    Positioned(
+                      top: 4,
+                      // `99+` sits 2 px closer to the corner: room for it
+                      // beside the icon.
+                      right: _PartialCount.capped(count) ? 2 : 4,
+                      child: IgnorePointer(child: _PartialCount(count)),
+                    ),
+                  ],
+                ),
+        ),
       ),
     );
     return tooltip == null
         ? tile
-        : CustomTooltip(message: tooltip!, child: tile);
+        : CustomTooltip(message: tooltip,child: tile);
   }
 }
 
