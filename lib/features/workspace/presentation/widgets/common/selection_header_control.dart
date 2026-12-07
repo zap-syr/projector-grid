@@ -6,6 +6,7 @@ import '../../../domain/list_selection.dart';
 import '../custom_tooltip.dart';
 import '../network_setup/activation_key_guard.dart';
 import '../network_setup/press_lock.dart';
+import 'focus_ring.dart';
 import 'menu_check_gutter.dart';
 import 'selection_checkbox.dart';
 import 'selection_list_scope.dart';
@@ -311,17 +312,6 @@ class _SelectionHeaderControlState<T> extends State<SelectionHeaderControl<T>> {
         : _hovered && enabled
         ? cs.onSurface.withValues(alpha: 0.08)
         : Colors.transparent;
-    // One focus look for both stops, a 2 px ring around that stop's own part
-    // of the shape, only while the keyboard is in use.
-    final keyboard =
-        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
-    BoxDecoration ring(bool focused) => focused && keyboard
-        ? BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: cs.primary, width: 2),
-          )
-        : const BoxDecoration();
-
     final checkbox = CustomTooltip(
       message: level == SelectionLevel.none
           ? 'Select all (${widget.all.count})'
@@ -411,14 +401,12 @@ class _SelectionHeaderControlState<T> extends State<SelectionHeaderControl<T>> {
           child: Row(
             children: [
               // 2 px of the shape, the 24 px checkbox: 26 in all.
-              // The ring is always a DecoratedBox, empty when there is none:
-              // a Container that gains a foreground decoration gains a
-              // widget, which would rebuild the checkbox and throw its focus
-              // back to the arrow the moment it arrives.
-              DecoratedBox(
+              // One focus look for both stops: a ring around that stop's own
+              // part of the shape.
+              FocusRing(
                 key: const ValueKey('selection-part-check'),
-                position: DecorationPosition.foreground,
-                decoration: ring(_checkFocused),
+                focused: _checkFocused,
+                radius: 8,
                 child: SizedBox(
                   width: 2 + kSelectionCheckboxSize,
                   height: _height,
@@ -439,10 +427,10 @@ class _SelectionHeaderControlState<T> extends State<SelectionHeaderControl<T>> {
                   ),
                 ),
               ),
-              DecoratedBox(
+              FocusRing(
                 key: const ValueKey('selection-part-arrow'),
-                position: DecorationPosition.foreground,
-                decoration: ring(_arrowFocused),
+                focused: _arrowFocused,
+                radius: 8,
                 child: SizedBox(
                   width: _width - 2 - kSelectionCheckboxSize,
                   height: _height,

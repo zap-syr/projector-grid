@@ -11,9 +11,11 @@ import 'package:projector_grid/features/workspace/presentation/providers/protoco
 import 'package:projector_grid/features/workspace/presentation/widgets/add_projector/discover_results.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/add_projector_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
 
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/focus_ring_probe.dart';
 import '../helpers/test_config_dir.dart';
 
 // Found order. The fourth is already in the project: it can never be ticked.
@@ -166,12 +168,8 @@ Future<void> _pick(WidgetTester tester, String label) async {
 }
 
 /// The focus ring of a part of the header control: null while it draws none.
-BoxDecoration? _ring(WidgetTester tester, String part) {
-  final d =
-      tester.widget<DecoratedBox>(find.byKey(ValueKey(part))).decoration
-          as BoxDecoration;
-  return d.border == null ? null : d;
-}
+FocusRing? _ring(WidgetTester tester, String part) =>
+    shownFocusRing(tester, find.byKey(ValueKey(part)));
 
 bool _focusIn(Finder target) {
   final focus = FocusManager.instance.primaryFocus?.context;
@@ -659,7 +657,7 @@ void main() {
     testWidgets('UI-R-128 the checkbox and the arrow have the same focus '
         'look, each around its own part', (tester) async {
       await _open(tester);
-      BoxDecoration? ring(String part) => _ring(tester, part);
+      FocusRing? ring(String part) => _ring(tester, part);
 
       await _tabTo(tester, _headerBox);
       final check = ring('selection-part-check');
@@ -670,7 +668,9 @@ void main() {
       final arrow = ring('selection-part-arrow');
       expect(arrow, isNotNull);
       expect(ring('selection-part-check'), isNull);
-      expect(arrow!.border, check!.border);
+      expect(arrow!.radius, check!.radius);
+      expect(arrow.outside, check.outside);
+      expect(arrow.distance, check.distance);
     });
   });
 
@@ -678,25 +678,20 @@ void main() {
     testWidgets('UI-R-130 a row checkbox shows the same ring as the header, '
         'no Material disc', (tester) async {
       await _open(tester);
-      BoxDecoration ringOf(String ip) {
-        final box = find
-            .ancestor(of: _checkbox(ip), matching: find.byType(DecoratedBox))
-            .first;
-        return tester.widget<DecoratedBox>(box).decoration as BoxDecoration;
-      }
+      FocusRing? ringOf(String ip) => shownFocusRing(tester, _checkbox(ip));
 
-      expect(ringOf(_ips[0]).border, isNull);
+      expect(ringOf(_ips[0]), isNull);
       await _tabTo(tester, _checkbox(_ips[0]));
       final ring = ringOf(_ips[0]);
-      expect(ring.border, isNotNull);
-      expect(ring.borderRadius, BorderRadius.circular(8));
+      expect(ring, isNotNull);
+      expect(ring!.radius, 8);
       expect(
         tester.widget<Checkbox>(_checkbox(_ips[0])).overlayColor?.resolve({
           WidgetState.focused,
         }),
         Colors.transparent,
       );
-      expect(ringOf(_ips[1]).border, isNull);
+      expect(ringOf(_ips[1]), isNull);
     });
 
     testWidgets('UI-R-131 a mouse click on another row takes the focus and '
@@ -710,19 +705,7 @@ void main() {
       await _click(tester, _row(_ips[2]));
       expect(_ticked(tester), {_ips[2]});
       expect(_focusIn(_checkbox(_ips[0])), isFalse);
-      final ring =
-          tester
-                  .widget<DecoratedBox>(
-                    find
-                        .ancestor(
-                          of: _checkbox(_ips[0]),
-                          matching: find.byType(DecoratedBox),
-                        )
-                        .first,
-                  )
-                  .decoration
-              as BoxDecoration;
-      expect(ring.border, isNull);
+      expect(shownFocusRing(tester, _checkbox(_ips[0])), isNull);
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pump();
       expect(_ticked(tester), {_ips[2]});

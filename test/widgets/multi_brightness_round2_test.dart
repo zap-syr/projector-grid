@@ -16,12 +16,14 @@ import 'package:projector_grid/features/workspace/presentation/widgets/brightnes
 import 'package:projector_grid/features/workspace/presentation/widgets/brightness/multi_brightness_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/brightness_control_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/mode_tile.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/skeleton.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/focus_ring_probe.dart';
 import '../helpers/test_config_dir.dart';
 
 /// Holds every answer until [gate] completes (the dialog stays in its
@@ -272,8 +274,7 @@ void main() {
     Finder ring() =>
         find.byKey(const ValueKey('mixed-slider-focus-ring')).first;
 
-    BoxDecoration ringDecoration(WidgetTester tester) =>
-        tester.widget<DecoratedBox>(ring()).decoration as BoxDecoration;
+    FocusRing? shown(WidgetTester tester) => shownFocusRing(tester, ring());
 
     testWidgets('a ring around the track by keyboard, none after a click', (
       tester,
@@ -283,15 +284,18 @@ void main() {
       await openMulti(tester, [pn(1), pn(2)]);
       expect(find.text('Mixed'), findsWidgets);
       // Not focused yet: the ring is there but draws nothing.
-      expect(ringDecoration(tester).border, isNull);
+      expect(shown(tester), isNull);
       await tabToSlider(tester);
       expect(
         FocusManager.instance.highlightMode,
         FocusHighlightMode.traditional,
       );
-      final border = ringDecoration(tester).border! as Border;
-      expect(border.top.width, 2);
-      expect(border.top.color, AppTheme.darkTheme.colorScheme.primary);
+      // Inside the track area, 2 px, radius 8, as before the shared ring.
+      final look = shown(tester)!;
+      expect(look.radius, 8);
+      expect(look.outside, isFalse);
+      expect(look.distance, 0);
+      expect(FocusRing.width, 2);
       // Around the track, not around the whole card.
       final slider = tester.getRect(find.byType(Slider).first);
       final box = tester.getRect(ring());
@@ -309,11 +313,11 @@ void main() {
       );
       await tester.pump();
       expect(sliderFocused(), isTrue);
-      expect(ringDecoration(tester).border, isNull);
+      expect(shown(tester), isNull);
       FocusManager.instance.highlightStrategy =
           FocusHighlightStrategy.alwaysTraditional;
       await tester.pump();
-      expect(ringDecoration(tester).border, isNotNull);
+      expect(shown(tester), isNotNull);
     });
 
     testWidgets('a mouse press on the track ends Mixed, so no ring', (
@@ -323,7 +327,7 @@ void main() {
       seed(ip(2), light: 620);
       await openMulti(tester, [pn(1), pn(2)]);
       await tabToSlider(tester);
-      expect(ringDecoration(tester).border, isNotNull);
+      expect(shown(tester), isNotNull);
       final r = tester.getRect(find.byType(Slider).first);
       await tester.tapAt(
         Offset(r.left + 16 + (r.width - 32) * 0.5, r.center.dy),
@@ -331,7 +335,7 @@ void main() {
       );
       await pumpFor(tester, 600);
       expect(find.text('Mixed'), findsNothing);
-      expect(ringDecoration(tester).border, isNull);
+      expect(shown(tester), isNull);
     });
   });
 

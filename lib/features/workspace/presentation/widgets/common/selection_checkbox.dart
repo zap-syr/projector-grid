@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../network_setup/activation_key_guard.dart';
+import 'focus_ring.dart';
 
 /// The side of the box a list's checkbox takes: the 18 px mark and 3 px
 /// around it, so a row checkbox at 6 px from the column edge draws its mark
@@ -70,19 +71,9 @@ class _SelectionCheckboxState extends State<SelectionCheckbox> {
   @override
   Widget build(BuildContext context) {
     final onTap = widget.onTap;
-    final cs = Theme.of(context).colorScheme;
-    final keyboard =
-        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
-    // Always a DecoratedBox, empty without a ring: a wrapper that comes and
-    // goes would rebuild the checkbox and throw its focus away.
-    return DecoratedBox(
-      position: DecorationPosition.foreground,
-      decoration: widget.focusRing && _focused && keyboard
-          ? BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: cs.primary, width: 2),
-            )
-          : const BoxDecoration(),
+    return FocusRing(
+      focused: widget.focusRing && _focused,
+      radius: 8,
       child: Focus(
         canRequestFocus: false,
         skipTraversal: true,
