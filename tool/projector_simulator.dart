@@ -106,6 +106,11 @@
 // count changed, and `new peak: <n>` the moment the peak rises.
 //   peak           prints the current count and the peak
 //   peak reset     starts the peak again from the current count
+//   latency <ms>   changes the reply delay while running
+// A client that connects and closes without a command (the app's reachability
+// check) is released at once. Write lines and in-flight lines start with a
+// HH:mm:ss.mmm timestamp.
+//   power <n|all> on|standby   same as the app's PON / POF (warm-up, cool-down)
 // --latency=<ms> delays every reply (default 0). The replies take ~1 ms
 // otherwise, so a burst rarely overlaps; use --latency=30 to measure it.
 //
@@ -231,6 +236,13 @@ class SimProjector {
         ? 'ER401'
         : 'NSGS1=NO SIGNAL';
   }
+
+  String get powerName => switch (power) {
+    1 => 'standby',
+    2 => 'turning on',
+    3 => 'on',
+    _ => 'cooling',
+  };
 
   void _powerTo(int transitional, int target, Duration delay) {
     power = transitional;
@@ -786,7 +798,7 @@ Future<void> main(List<String> args) async {
   Timer.periodic(const Duration(seconds: 1), (_) {
     if (_inFlight == printed) return;
     printed = _inFlight;
-    stdout.writeln('in flight: $_inFlight (peak $_peak)');
+    _log('in flight: $_inFlight (peak $_peak)');
   });
 
   stdin
@@ -899,6 +911,8 @@ const _help = '''
   mode <n|all> <normal|eco|quiet|user1|user2|user3>   operating mode (OPEI1)
   light <n|all> <percent>  Light output of the current mode, e.g. 72.5
   max <n|all> <percent>    Max light output (User modes only), e.g. 85
+  power <n|all> on|standby power on (PON, warms up) or off (POF, cools down)
+  latency <ms>             reply delay from now on
   peak [reset]             connections in flight now and the peak''';
 
 Future<void> _command(String line, List<SimProjector> projectors) async {
@@ -911,7 +925,13 @@ Future<void> _command(String line, List<SimProjector> projectors) async {
   }
   if (parts.first == 'peak') {
     if (parts.length > 1 && parts[1] == 'reset') _peak = _inFlight;
-    return stdout.writeln('in flight: $_inFlight (peak $_peak)');
+    return _log('in flight: $_inFlight (peak $_peak)');
+  }
+  if (parts.first == 'latency' && parts.length > 1) {
+    final ms = int.tryParse(parts[1]);
+    if (ms == null || ms < 0) return stdout.writeln('latency <ms>, e.g. 30');
+    replyLatency = Duration(milliseconds: ms);
+    return stdout.writeln('Reply latency $ms ms.');
   }
   if (parts.first == 'help' || parts.length < 2) return stdout.writeln(_help);
 
@@ -955,6 +975,15 @@ Future<void> _command(String line, List<SimProjector> projectors) async {
       );
     case 'warp':
       targets.forEach(_listWarp);
+      return;
+    case 'power' when parts.length > 2:
+      final how = parts[2];
+      if (how != 'on' && how != 'standby') return stdout.writeln(_help);
+      // The same PON / POF the app sends, so warm-up and cool-down apply.
+      for (final p in targets) {
+        p.reply(how == 'on' ? 'PON' : 'POF');
+        stdout.writeln('${p.ip}  power ${p.powerName}');
+      }
       return;
     case 'mode' when parts.length > 2:
       final m = SimMode.fromName(parts[2]);
@@ -1002,7 +1031,9 @@ void _listErrors(List<SimProjector> projectors) {
 void _listBrightness(List<SimProjector> projectors) {
   for (final p in projectors) {
     final login = p.login == null ? '' : '  login ${p.login}';
-    stdout.writeln('${p.ip}  ${p.brightness.describe()}$login');
+    stdout.writeln(
+      '${p.ip}  power ${p.powerName}  ${p.brightness.describe()}$login',
+    );
   }
 }
 
@@ -1020,9 +1051,20 @@ void _serve(Socket socket, SimProjector p) {
   _inFlight++;
   if (_inFlight > _peak) {
     _peak = _inFlight;
-    stdout.writeln('new peak: $_peak');
+    _log('new peak: $_peak');
   }
-  socket.done.then((_) {}, onError: (_) {}).whenComplete(() => _inFlight--);
+  // Counted down exactly once, whichever side closes first. socket.done only
+  // completes when OUR side closes, so a client that connects and leaves
+  // (the app's reachability check) is caught by the stream's onDone below.
+  var released = false;
+  void release() {
+    if (released) return;
+    released = true;
+    _inFlight--;
+    socket.destroy();
+  }
+
+  socket.done.then((_) {}, onError: (_) {}).whenComplete(release);
 
   final token = p.login == null ? null : _newToken();
   socket.add(
@@ -1042,49 +1084,64 @@ void _serve(Socket socket, SimProjector p) {
     });
   }
 
-  socket.listen((data) {
-    if (handled) return;
-    buffer.write(ascii.decode(data));
-    final content = buffer.toString();
-    final end = content.indexOf('\r');
-    if (end < 0) return;
-    handled = true;
-    var line = content.substring(0, end);
-    if (token == null) {
-      // Unprotected mode: the command arrives with a bare `00` header.
-      line = line.replaceFirst(RegExp('^00'), '');
-    } else {
-      // Protected mode: md5("<user>:<password>:<token>") and `00`, then the
-      // command. A wrong hash is a bare ERRA, without the `00` of a reply.
-      final hash = md5.convert(utf8.encode('${p.login}:${p.password}:$token'));
-      final prefix = '${hash}00';
-      if (!line.startsWith(prefix)) {
-        stdout.writeln('${p.ip}  wrong login or password -> ERRA');
-        return finish('ERRA');
+  socket.listen(
+    (data) {
+      if (handled) return;
+      buffer.write(ascii.decode(data));
+      final content = buffer.toString();
+      final end = content.indexOf('\r');
+      if (end < 0) return;
+      handled = true;
+      var line = content.substring(0, end);
+      if (token == null) {
+        // Unprotected mode: the command arrives with a bare `00` header.
+        line = line.replaceFirst(RegExp('^00'), '');
+      } else {
+        // Protected mode: md5("<user>:<password>:<token>") and `00`, then the
+        // command. A wrong hash is a bare ERRA, without the `00` of a reply.
+        final hash = md5.convert(
+          utf8.encode('${p.login}:${p.password}:$token'),
+        );
+        final prefix = '${hash}00';
+        if (!line.startsWith(prefix)) {
+          _log('${p.ip}  wrong login or password -> ERRA');
+          return finish('ERRA');
+        }
+        line = line.substring(prefix.length);
       }
-      line = line.substring(prefix.length);
-    }
-    // A binary command: `01` and the frame as hex. A projector without the
-    // Free Grid does not know it.
-    final binary = RegExp(r'^01((?:[0-9A-Fa-f]{2})+)$').firstMatch(line);
-    if (binary != null) {
-      final frame = warpHexToBytes(binary.group(1)!);
-      final warp = p.warp;
-      final answer = warp == null ? '00ERR1' : warp.handleBinary(frame);
-      stdout.writeln('${p.ip}  ${_describeFrame(frame, answer)}');
-      return finish(answer);
-    }
-    final cmd = line;
-    final reply = p.reply(cmd);
-    // Queries are left out: the poll cycle would drown the actual commands.
-    final brightnessQuery =
-        logBrightness &&
-        const ['QVX:OPEI1', 'QVX:LOPI2', 'QVX:LOPI3'].contains(cmd);
-    if (!cmd.startsWith('Q') || brightnessQuery) {
-      stdout.writeln('${p.ip}  $cmd -> $reply');
-    }
-    finish('00$reply');
-  }, onError: (_) {});
+      // A binary command: `01` and the frame as hex. A projector without the
+      // Free Grid does not know it.
+      final binary = RegExp(r'^01((?:[0-9A-Fa-f]{2})+)$').firstMatch(line);
+      if (binary != null) {
+        final frame = warpHexToBytes(binary.group(1)!);
+        final warp = p.warp;
+        final answer = warp == null ? '00ERR1' : warp.handleBinary(frame);
+        _log('${p.ip}  ${_describeFrame(frame, answer)}');
+        return finish(answer);
+      }
+      final cmd = line;
+      final reply = p.reply(cmd);
+      // Queries are left out: the poll cycle would drown the actual commands.
+      final brightnessQuery =
+          logBrightness &&
+          const ['QVX:OPEI1', 'QVX:LOPI2', 'QVX:LOPI3'].contains(cmd);
+      if (!cmd.startsWith('Q') || brightnessQuery) {
+        _log('${p.ip}  $cmd -> $reply');
+      }
+      finish('00$reply');
+    },
+    onError: (_) => release(),
+    onDone: release,
+    cancelOnError: true,
+  );
+}
+
+/// A console line prefixed with the local time, `HH:mm:ss.mmm`.
+void _log(String line) {
+  final t = DateTime.now();
+  String two(int n) => n.toString().padLeft(2, '0');
+  final ms = t.millisecond.toString().padLeft(3, '0');
+  stdout.writeln('${two(t.hour)}:${two(t.minute)}:${two(t.second)}.$ms  $line');
 }
 
 String _newToken() =>
