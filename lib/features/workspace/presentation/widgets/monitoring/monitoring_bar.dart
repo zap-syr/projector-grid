@@ -254,8 +254,9 @@ class _MonitoringBarState extends ConsumerState<MonitoringBar> {
   }
 
   // `SegmentedTabs` sizes itself; these mirror its metrics (12 px padding
-  // and a 1 px border per tab, a 16 px icon and a 6 px gap, 3 px padding
-  // and a 1 px border around the strip) only to pick a step.
+  // and a 1 px border per tab, a 16 px icon and a 6 px gap, the strip's
+  // inset and a 1 px border around it, [SegmentedTabs.gap] between tabs)
+  // only to pick a step.
 
   static double _tabsWidth(
     BuildContext context,
@@ -264,7 +265,8 @@ class _MonitoringBarState extends ConsumerState<MonitoringBar> {
   }) {
     final style = AppText.of(context).body
         .copyWith(fontWeight: FontWeight.w600);
-    var w = 8.0;
+    var w =
+        2 * (SegmentedTabs.inset + 1) + (labels.length - 1) * SegmentedTabs.gap;
     for (final label in labels) {
       w += 26 + (icons ? 22 : 0) + _textWidth(context, label, style);
     }
