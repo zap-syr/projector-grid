@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
@@ -134,6 +136,31 @@ const double _lightColumn = 75;
 const double _resultColumn = 126;
 const double _columnGap = 6;
 
+/// The dialog's width, and the room between its edge and the list's rows
+/// (the body padding of 24 and the row padding of 16).
+const double multiBrightnessDialogWidth = 560;
+const double _rowEdge = 24 + 16;
+const double _firstColumn =
+    multiBrightnessDialogWidth -
+    2 * _rowEdge -
+    _modeColumn -
+    _lightColumn -
+    _resultColumn -
+    3 * _columnGap;
+
+/// A tooltip is centred on its cell, so the widest one that stays inside the
+/// dialog (with the tooltip's 8 px margin) is twice the room from the cell's
+/// centre to the nearer edge; longer text wraps (QA-133).
+double _bubbleWidthAt(double centreX) =>
+    2 * math.min(centreX, multiBrightnessDialogWidth - centreX) - 16;
+
+final double _projectorTooltipWidth = _bubbleWidthAt(
+  _rowEdge + _firstColumn / 2,
+);
+final double _resultTooltipWidth = _bubbleWidthAt(
+  multiBrightnessDialogWidth - _rowEdge - _resultColumn / 2,
+);
+
 class _ProjectorList extends StatelessWidget {
   const _ProjectorList({required this.units});
 
@@ -260,6 +287,7 @@ class _ProjectorRow extends StatelessWidget {
       ),
       child: _Columns(
         projector: _CutText(
+          tooltipWidth: _projectorTooltipWidth,
           span: TextSpan(
             style: text,
             children: [
@@ -286,6 +314,7 @@ class _ProjectorRow extends StatelessWidget {
           ),
         ),
         result: _CutText(
+          tooltipWidth: _resultTooltipWidth,
           tooltip: failed
               ? failureTooltip(unit.result, code: unit.failureCode)
               : null,
@@ -311,9 +340,18 @@ class _ProjectorRow extends StatelessWidget {
 /// narrow, and then says the whole of it in a tooltip (the worst case,
 /// `PT-RQ25KE (192.168.100.200)`, must stay readable).
 class _CutText extends StatelessWidget {
-  const _CutText({required this.span, this.icon, this.iconColor, this.tooltip});
+  const _CutText({
+    required this.span,
+    required this.tooltipWidth,
+    this.icon,
+    this.iconColor,
+    this.tooltip,
+  });
 
   final TextSpan span;
+
+  /// The widest tooltip that stays inside the dialog (see [_bubbleWidthAt]).
+  final double tooltipWidth;
   final IconData? icon;
   final Color? iconColor;
 
@@ -353,7 +391,7 @@ class _CutText extends StatelessWidget {
         final message = tooltip ?? span.toPlainText();
         return CustomTooltip(
           message: message,
-          maxWidth: 420,
+          maxWidth: tooltipWidth,
           enabled: tooltip != null || cut,
           child: line,
         );

@@ -18,6 +18,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/brightnes
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/mode_tile.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/skeleton.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/fake_protocol_service.dart';
@@ -29,9 +30,13 @@ class _GateFake extends FakeProtocolService {
   Completer<void>? gate;
   final Set<String> failWrites = {};
 
+  /// Projectors whose reads get no answer.
+  final Set<String> failReads = {};
+
   Future<bool> _drop(String ip, String cmd) async {
     await gate?.future;
-    return cmd.startsWith('VXX:') && failWrites.contains(ip);
+    return (cmd.startsWith('VXX:') && failWrites.contains(ip)) ||
+        (cmd.startsWith('QVX:') && failReads.contains(ip));
   }
 
   @override
@@ -649,6 +654,72 @@ void main() {
       await pumpFor(tester, 600);
       expect(find.byType(SentRightAwayNote), findsOneWidget);
       expect(find.byIcon(Icons.info_outline), findsOneWidget);
+    });
+  });
+
+  // QA-133: a Result cell sits at the dialog's right edge; its tooltip is
+  // centred on it, so it must wrap rather than run past the dialog.
+  group('QA-133 the list tooltips stay inside the dialog', () {
+    Future<void> hover(WidgetTester tester, Finder f) async {
+      // The mouse is already on the screen from the earlier presses.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.moveTo(tester.getCenter(f));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    Future<void> openFailing(WidgetTester tester) async {
+      seed(ip(1));
+      seed(ip(2));
+      seed(ip(3), mode: '+00000');
+      fake.failReads.add(ip(2));
+      await openMulti(tester, [
+        pn(1),
+        pn(2, connection: ConnectionStatus.unauthorized),
+        pn(3, name: 'PT-RQ25KE', address: '192.168.100.200'),
+      ]);
+      await tapMouse(tester, find.byTooltip('Show the projector list'));
+      await pumpFor(tester, 600);
+    }
+
+    void insideDialog(WidgetTester tester) {
+      final bubble = tester.getRect(find.byType(TooltipBubble));
+      final dialog = dialogRect(tester);
+      expect(bubble.left, greaterThanOrEqualTo(dialog.left));
+      expect(bubble.right, lessThanOrEqualTo(dialog.right));
+    }
+
+    testWidgets('the Wrong login tooltip', (tester) async {
+      await openFailing(tester);
+      await hover(tester, find.text('Wrong login'));
+      expect(find.byType(TooltipBubble), findsOneWidget);
+      insideDialog(tester);
+    });
+
+    testWidgets('a refusal tooltip', (tester) async {
+      seed(ip(1));
+      seed(ip(2));
+      await openMulti(tester, [pn(1), pn(2)]);
+      fake.failWrites.add(ip(2));
+      final r = tester.getRect(find.byType(Slider).first);
+      await tester.tapAt(
+        Offset(r.left + 16 + (r.width - 32) * 0.5, r.center.dy),
+        kind: PointerDeviceKind.mouse,
+      );
+      await pumpFor(tester, 800);
+      await tapMouse(tester, find.byTooltip('Show the projector list'));
+      await pumpFor(tester, 600);
+      await hover(tester, find.textContaining('Failed, '));
+      expect(find.byType(TooltipBubble), findsOneWidget);
+      insideDialog(tester);
+    });
+
+    testWidgets('the first column', (tester) async {
+      await openFailing(tester);
+      await hover(tester, find.textContaining('PT-RQ25KE', findRichText: true));
+      // Not cut at this width: no tooltip is needed, and none sticks out.
+      if (find.byType(TooltipBubble).evaluate().isNotEmpty) {
+        insideDialog(tester);
+      }
     });
   });
 

@@ -715,7 +715,7 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
       // The frame is one height in every state; a window too short for it
       // takes what it has and the body scrolls.
       child: SizedBox(
-        width: 560,
+        width: multiBrightnessDialogWidth,
         height: MultiBrightnessDialog.height,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
