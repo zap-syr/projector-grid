@@ -276,6 +276,42 @@ void main() {
     expect(retryShown(tester), isFalse);
   });
 
+  testWidgets('a Light success after a Max failure keeps the line and Retry '
+      'for Max', (tester) async {
+    await pumpDialog(tester, mode: '+00101');
+    fake.rawResponses[max801] = null;
+    await pressMax(tester);
+    expect(find.text('Not sent: no reply'), findsOneWidget);
+
+    // Light output 50.1 goes through, Max never reached the projector.
+    await pressLight(tester);
+    expect(find.text('Not sent: no reply'), findsOneWidget);
+    expect(find.text(normal), findsNothing);
+    expect(retryShown(tester), isTrue);
+
+    // Retry sends only Max.
+    fake.rawResponses.remove(max801);
+    fake.sentRaw.clear();
+    await mouseTap(tester, retry());
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(writes(), [max801]);
+    expect(find.text(normal), findsOneWidget);
+    expect(retryShown(tester), isFalse);
+  });
+
+  testWidgets('a mode switch clears the failure line', (tester) async {
+    await pumpDialog(tester);
+    fake.rawResponses[light501] = null;
+    await pressLight(tester);
+    expect(find.text('Not sent: no reply'), findsOneWidget);
+
+    await mouseTap(tester, find.text('Eco'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Not sent: no reply'), findsNothing);
+    expect(find.text(normal), findsOneWidget);
+    expect(retryShown(tester), isFalse);
+  });
+
   testWidgets('the newest failure replaces the older line', (tester) async {
     await pumpDialog(tester, mode: '+00101');
     fake.rawResponses[light501] = null;

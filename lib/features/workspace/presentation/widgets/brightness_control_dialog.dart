@@ -267,11 +267,18 @@ class _BrightnessControlDialogState
       error = e.runtimeType.toString();
     }
     if (!result.failed) {
+      // A success clears what it sent: the other value may still be missing
+      // on the projector, so its line and Retry stay (with the words of the
+      // newest failure). A mode switch re-reads the levels, so it clears both.
       if (_failure != null) {
         _apply(() {
-          _failure = null;
-          _lightFailed = false;
-          _maxFailed = false;
+          if (r.light != null) _lightFailed = false;
+          if (r.max != null) _maxFailed = false;
+          if (r.mode != null) {
+            _lightFailed = false;
+            _maxFailed = false;
+          }
+          if (!_lightFailed && !_maxFailed) _failure = null;
         });
       }
       return;
