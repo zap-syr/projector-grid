@@ -110,6 +110,7 @@ class _StepButtonState extends State<StepButton> {
         enabled: widget.tooltip != null,
         placement: TooltipPlacement.bottom,
         insideDialog: true,
+        hideOnPress: true,
         child: SizedBox(
           width: 32,
           height: 32,

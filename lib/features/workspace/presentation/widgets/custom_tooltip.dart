@@ -53,6 +53,11 @@ class CustomTooltip extends StatefulWidget {
   /// the dialog's edge), not just inside the window.
   final bool insideDialog;
 
+  /// True hides the bubble on a pointer press and keeps it hidden until the
+  /// pointer leaves the child (a button whose value the bubble would cover
+  /// while it is held).
+  final bool hideOnPress;
+
   const CustomTooltip({
     super.key,
     required this.message,
@@ -66,6 +71,7 @@ class CustomTooltip extends StatefulWidget {
     this.enabled = true,
     this.pinned = false,
     this.insideDialog = false,
+    this.hideOnPress = false,
   });
 
   @override
@@ -79,8 +85,12 @@ class _CustomTooltipState extends State<CustomTooltip> {
   /// Whether the pointer is over the child.
   bool _hovering = false;
 
+  /// A press hid the bubble ([CustomTooltip.hideOnPress]); it stays hidden
+  /// until the pointer leaves.
+  bool _pressed = false;
+
   void _show() {
-    if (_entry != null || !mounted || !widget.enabled) return;
+    if (_entry != null || !mounted || !widget.enabled || _pressed) return;
     final box = _key.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return;
     final position = box.localToGlobal(Offset.zero);
@@ -213,9 +223,18 @@ class _CustomTooltipState extends State<CustomTooltip> {
       },
       onExit: (_) {
         _hovering = false;
+        _pressed = false;
         if (!widget.pinned) _hide();
       },
-      child: widget.child,
+      child: widget.hideOnPress
+          ? Listener(
+              onPointerDown: (_) {
+                _pressed = true;
+                _hide();
+              },
+              child: widget.child,
+            )
+          : widget.child,
     );
   }
 }
