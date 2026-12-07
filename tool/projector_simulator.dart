@@ -2,6 +2,8 @@
 //
 //   dart run tool/projector_simulator.dart [count] [--demo-errors]
 //                                         [--base=192.168.0.101]
+//                                         [--login=<n>:<user>:<password>]...
+//                                         [--latency=<ms>] [--log-brightness]
 //
 // Starts [count] (default 6, max 250) fake projectors on 127.0.0.1,
 // 127.0.0.2, … — each on the NTCONTROL port, unprotected (`NTCONTROL 0`) —
@@ -66,6 +68,47 @@
 // While offline the listener is closed, so even the app's bare TCP
 // reachability check fails, as with a pulled cable.
 //
+// Brightness Control (the single and the multi-select dialog): per projector,
+// the operating mode (OPEI1: +00000 normal, +00001 eco, +00021 quiet, +00101 to
+// +00103 user 1 to 3), Light output (LOPI2) and Max light output (LOPI3) in
+// tenths of a percent, 80 to 1000. Each mode keeps its own Light output, and
+// each User mode its own Max.
+//   Normal     Max fixed at 100%; LOPI3 answers ER401.
+//   Eco, Quiet Max fixed at 80%; LOPI3 answers ER401.
+//   User 1-3   Max is stored and writable (LOPI3).
+// A LOPI2 write above the mode's Max, or outside 80 to 1000, answers ER402 and
+// changes nothing; so does a LOPI3 write outside 80 to 1000, and an OPEI1 value
+// that is not one of the six. ASSUMPTION (not measured on hardware): lowering
+// Max below the stored Light output pulls that Light output down to the new Max.
+// Units start mixed so a multi-selection shows Mixed values: unit n starts in
+// the mode (n - 1) mod 6 of normal, eco, quiet, user1, user2, user3, with
+// levels seeded by n, and every third unit sits at its mode's ceiling.
+//   mode <n|all> <normal|eco|quiet|user1|user2|user3>
+//   light <n|all> <percent>   Light output in the unit's current mode, e.g. 72.5
+//   max <n|all> <percent>     Max light output (User modes only), e.g. 85
+//   list                      also shows mode, light and max of every unit
+// Console values go through the same checks as a wire write.
+// --log-brightness also prints the OPEI1 / LOPI2 / LOPI3 queries (they repeat
+// on every dialog open, so they are off by default; writes are always printed).
+//
+// Login, to test a wrong password (ERRA):
+//   --login=<n>:<user>:<password>   repeatable, e.g. --login=5:admin1:secret
+// Projector n then answers the protected handshake `NTCONTROL 1 <token>` (8 hex
+// chars, new per connection) as a real projector does, and expects every command
+// to start with md5("<user>:<password>:<token>") as 32 hex chars plus `00`. A
+// wrong hash is answered by a bare `ERRA` (no `00` prefix). The generated project
+// file carries the user and password of that card. Other projectors stay
+// unprotected.
+//
+// Connections in flight, across all projectors (the app must never hold more
+// than 8 at once during a burst): a connection counts from accept to close.
+// The console prints `in flight: <now> (peak <max>)` once a second when the
+// count changed, and `new peak: <n>` the moment the peak rises.
+//   peak           prints the current count and the peak
+//   peak reset     starts the peak again from the current count
+// --latency=<ms> delays every reply (default 0). The replies take ~1 ms
+// otherwise, so a burst rarely overlaps; use --latency=30 to measure it.
+//
 // Windows routes the whole 127.0.0.0/8 range to loopback out of the box;
 // macOS only has 127.0.0.1 — add aliases first:
 //   for i in $(seq 2 6); do sudo ifconfig lo0 alias 127.0.0.$i up; done
@@ -89,8 +132,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:projector_grid/core/services/warp_transfer.dart';
 import 'package:projector_grid/features/workspace/domain/warp_codec.dart';
 import 'package:projector_grid/features/workspace/domain/warp_control_grid.dart';
@@ -110,6 +155,14 @@ const Duration coolDown = Duration(seconds: 2);
 // 20 px horizontal / 40 px vertical gaps, origin 40,40).
 const double _cardWidth = 140;
 const double _cardHeight = 100;
+
+// Set from the command line in main().
+Duration replyLatency = Duration.zero;
+bool logBrightness = false;
+
+// Connections in flight across all projectors.
+int _inFlight = 0;
+int _peak = 0;
 
 class SimProjector {
   SimProjector(this.index, this.ip)
@@ -138,6 +191,12 @@ class SimProjector {
   String pattern = '00';
   String fadeIn;
   String fadeOut = '0.0';
+
+  /// Set by --login: the unit then uses the protected handshake.
+  String? login;
+  String? password;
+
+  late final BrightnessSim brightness = BrightnessSim(index);
 
   /// Active self-diagnosis codes, sent space-separated after `ERRS2=`.
   List<String> errors = [];
@@ -189,6 +248,8 @@ class SimProjector {
     if (blend != null) return blend;
     final geo = geometry.reply(cmd);
     if (geo != null) return geo;
+    final light = brightness.reply(cmd);
+    if (light != null) return light;
     if (cmd == 'QVX:MIDS1' && mids != null) return 'MIDS1=$mids';
     final warpReply = warp?.handleAscii(cmd);
     if (warpReply != null) return warpReply;
@@ -231,6 +292,130 @@ class SimProjector {
       // Anything else (lens moves, picture settings, …) is acknowledged.
       _ => cmd.startsWith('Q') ? 'ER401' : cmd,
     };
+  }
+}
+
+/// The operating modes of OPEI1 with their wire values.
+enum SimMode {
+  normal('+00000'),
+  eco('+00001'),
+  quiet('+00021'),
+  user1('+00101'),
+  user2('+00102'),
+  user3('+00103');
+
+  const SimMode(this.wire);
+  final String wire;
+
+  bool get isUser => this == user1 || this == user2 || this == user3;
+
+  /// Max light output the mode fixes (tenths of a percent), null in a User mode.
+  int? get fixedMax => switch (this) {
+    normal => 1000,
+    eco || quiet => 800,
+    user1 || user2 || user3 => null,
+  };
+
+  static SimMode? fromWire(String s) {
+    for (final m in values) {
+      if (m.wire == s) return m;
+    }
+    return null;
+  }
+
+  static SimMode? fromName(String s) {
+    for (final m in values) {
+      if (m.name == s.toLowerCase()) return m;
+    }
+    return null;
+  }
+}
+
+/// Brightness Control registers: OPEI1, LOPI2 (Light output) and LOPI3 (Max
+/// light output), see the header. Values are tenths of a percent.
+class BrightnessSim {
+  BrightnessSim(int index) {
+    mode = SimMode.values[(index - 1) % SimMode.values.length];
+    // Every third unit sits at the ceiling of each of its modes.
+    final atCeiling = index % 3 == 0;
+    for (final m in SimMode.values) {
+      if (m.isUser) {
+        userMax[m] = 1000 - ((index * 90 + m.index * 40) % 400);
+      }
+      final ceiling = maxOf(m);
+      light[m] = atCeiling
+          ? ceiling
+          : minLight +
+                ((index * 137 + m.index * 53) % (ceiling - minLight + 1));
+    }
+  }
+
+  static const int minLight = 80;
+  static const int maxLight = 1000;
+
+  late SimMode mode;
+  final light = <SimMode, int>{};
+  final userMax = <SimMode, int>{};
+
+  int maxOf(SimMode m) => m.fixedMax ?? userMax[m]!;
+
+  /// The reply, or null when [cmd] is not a brightness command.
+  String? reply(String cmd) {
+    switch (cmd) {
+      case 'QVX:OPEI1':
+        return 'OPEI1=${mode.wire}';
+      case 'QVX:LOPI2':
+        return 'LOPI2=${EdgeBlendSim._nt(light[mode]!)}';
+      case 'QVX:LOPI3':
+        return mode.isUser
+            ? 'LOPI3=${EdgeBlendSim._nt(userMax[mode]!)}'
+            : 'ER401';
+    }
+    if (!cmd.startsWith('VXX:')) return null;
+    final eq = cmd.indexOf('=');
+    if (eq < 0) return null;
+    final key = cmd.substring(4, eq);
+    final value = cmd.substring(eq + 1);
+    final error = switch (key) {
+      'OPEI1' => setMode(SimMode.fromWire(value)),
+      'LOPI2' => setLight(int.tryParse(value)),
+      'LOPI3' => setMax(int.tryParse(value)),
+      _ => 'none',
+    };
+    if (error == 'none') return null;
+    return error ?? '$key=$value';
+  }
+
+  /// Each setter returns null on success, else the error reply.
+  String? setMode(SimMode? m) {
+    if (m == null) return 'ER402';
+    mode = m;
+    return null;
+  }
+
+  String? setLight(int? n) {
+    if (n == null || n < minLight || n > maxLight || n > maxOf(mode)) {
+      return 'ER402';
+    }
+    light[mode] = n;
+    return null;
+  }
+
+  String? setMax(int? n) {
+    if (!mode.isUser) return 'ER401';
+    if (n == null || n < minLight || n > maxLight) return 'ER402';
+    userMax[mode] = n;
+    // ASSUMPTION: the projector pulls Light output down to a lowered Max.
+    if (light[mode]! > n) light[mode] = n;
+    return null;
+  }
+
+  static String percent(int tenths) => '${(tenths / 10).toStringAsFixed(1)}%';
+
+  String describe() {
+    final fixed = mode.fixedMax != null ? ' (fixed)' : '';
+    return 'mode ${mode.name}  light ${percent(light[mode]!)}  '
+        'max ${percent(maxOf(mode))}$fixed';
   }
 }
 
@@ -538,6 +723,34 @@ Future<void> main(List<String> args) async {
     }
   }
 
+  for (final a in args.where((a) => a.startsWith('--login='))) {
+    final parts = a.substring('--login='.length).split(':');
+    final n = int.tryParse(parts.first);
+    if (parts.length < 3 || n == null || n < 1 || n > count) {
+      stdout.writeln(
+        '--login needs <n>:<user>:<password> with n in 1-$count, '
+        'e.g. --login=5:admin1:secret',
+      );
+      exit(64);
+    }
+    projectors[n - 1]
+      ..login = parts[1]
+      ..password = parts.skip(2).join(':');
+  }
+  final latency = args.firstWhere(
+    (a) => a.startsWith('--latency='),
+    orElse: () => '--latency=0',
+  );
+  final latencyMs = int.tryParse(latency.substring('--latency='.length));
+  if (latencyMs == null || latencyMs < 0) {
+    stdout.writeln(
+      '--latency needs a number of milliseconds, e.g. --latency=30',
+    );
+    exit(64);
+  }
+  replyLatency = Duration(milliseconds: latencyMs);
+  logBrightness = args.contains('--log-brightness');
+
   await _seedWarp(projectors.first);
 
   for (final p in projectors) {
@@ -567,6 +780,14 @@ Future<void> main(List<String> args) async {
     ..writeln('Open in the app: ${project.path}')
     ..writeln('Type "help" for console commands. Ctrl+C to stop.\n');
   _listErrors(projectors);
+
+  // Once a second, only when the count moved since the last line.
+  var printed = 0;
+  Timer.periodic(const Duration(seconds: 1), (_) {
+    if (_inFlight == printed) return;
+    printed = _inFlight;
+    stdout.writeln('in flight: $_inFlight (peak $_peak)');
+  });
 
   stdin
       .transform(utf8.decoder)
@@ -674,14 +895,23 @@ const _help = '''
   list                     who reports what
   sig <n|all> off|on|blip  input signal gone, back, or gone for ~3.5 s
   net <n|all> off|on       network link down (no replies) or back
-  warp <n|all>             Free Grid memories: stored time, grid, table''';
+  warp <n|all>             Free Grid memories: stored time, grid, table
+  mode <n|all> <normal|eco|quiet|user1|user2|user3>   operating mode (OPEI1)
+  light <n|all> <percent>  Light output of the current mode, e.g. 72.5
+  max <n|all> <percent>    Max light output (User modes only), e.g. 85
+  peak [reset]             connections in flight now and the peak''';
 
 Future<void> _command(String line, List<SimProjector> projectors) async {
   final parts = line.split(RegExp(r'\s+'));
   if (line.isEmpty) return;
   if (parts.first == 'list') {
     _listErrors(projectors);
-    return _listOffline(projectors);
+    _listOffline(projectors);
+    return _listBrightness(projectors);
+  }
+  if (parts.first == 'peak') {
+    if (parts.length > 1 && parts[1] == 'reset') _peak = _inFlight;
+    return stdout.writeln('in flight: $_inFlight (peak $_peak)');
   }
   if (parts.first == 'help' || parts.length < 2) return stdout.writeln(_help);
 
@@ -726,6 +956,24 @@ Future<void> _command(String line, List<SimProjector> projectors) async {
     case 'warp':
       targets.forEach(_listWarp);
       return;
+    case 'mode' when parts.length > 2:
+      final m = SimMode.fromName(parts[2]);
+      for (final p in targets) {
+        final error = p.brightness.setMode(m);
+        stdout.writeln('${p.ip}  ${error ?? p.brightness.describe()}');
+      }
+      return;
+    case 'light' || 'max' when parts.length > 2:
+      final pct = double.tryParse(parts[2]);
+      final tenths = pct == null ? null : (pct * 10).round();
+      for (final p in targets) {
+        final b = p.brightness;
+        final error = parts.first == 'light'
+            ? b.setLight(tenths)
+            : b.setMax(tenths);
+        stdout.writeln('${p.ip}  ${error ?? b.describe()}');
+      }
+      return;
     case 'net' when parts.length > 2:
       final how = parts[2];
       if (how != 'off' && how != 'on') return stdout.writeln(_help);
@@ -751,6 +999,13 @@ void _listErrors(List<SimProjector> projectors) {
   stdout.writeln('The app picks these up on its next poll.');
 }
 
+void _listBrightness(List<SimProjector> projectors) {
+  for (final p in projectors) {
+    final login = p.login == null ? '' : '  login ${p.login}';
+    stdout.writeln('${p.ip}  ${p.brightness.describe()}$login');
+  }
+}
+
 void _listOffline(List<SimProjector> projectors) {
   final down = [for (final p in projectors.where((p) => p.offline)) p.ip];
   stdout.writeln(
@@ -761,36 +1016,79 @@ void _listOffline(List<SimProjector> projectors) {
 void _serve(Socket socket, SimProjector p) {
   // The app's reachability check connects and resets at once; on macOS the
   // greeting then fails with ECONNRESET, which would kill the simulator.
-  socket.done.catchError((_) {});
-  socket.add(ascii.encode('NTCONTROL 0\r'));
+  // A connection counts from accept until it is closed, by either side.
+  _inFlight++;
+  if (_inFlight > _peak) {
+    _peak = _inFlight;
+    stdout.writeln('new peak: $_peak');
+  }
+  socket.done.then((_) {}, onError: (_) {}).whenComplete(() => _inFlight--);
+
+  final token = p.login == null ? null : _newToken();
+  socket.add(
+    ascii.encode(token == null ? 'NTCONTROL 0\r' : 'NTCONTROL 1 $token\r'),
+  );
   final buffer = StringBuffer();
+  var handled = false;
+
+  // Sends [text] after the reply latency and closes.
+  void finish(String? text) {
+    Future<void>.delayed(replyLatency, () async {
+      try {
+        if (text != null) socket.add(ascii.encode('$text\r'));
+        await socket.flush();
+        await socket.close();
+      } catch (_) {}
+    });
+  }
+
   socket.listen((data) {
+    if (handled) return;
     buffer.write(ascii.decode(data));
     final content = buffer.toString();
     final end = content.indexOf('\r');
     if (end < 0) return;
+    handled = true;
+    var line = content.substring(0, end);
+    if (token == null) {
+      // Unprotected mode: the command arrives with a bare `00` header.
+      line = line.replaceFirst(RegExp('^00'), '');
+    } else {
+      // Protected mode: md5("<user>:<password>:<token>") and `00`, then the
+      // command. A wrong hash is a bare ERRA, without the `00` of a reply.
+      final hash = md5.convert(utf8.encode('${p.login}:${p.password}:$token'));
+      final prefix = '${hash}00';
+      if (!line.startsWith(prefix)) {
+        stdout.writeln('${p.ip}  wrong login or password -> ERRA');
+        return finish('ERRA');
+      }
+      line = line.substring(prefix.length);
+    }
     // A binary command: `01` and the frame as hex. A projector without the
     // Free Grid does not know it.
-    final binary = RegExp(r'^01((?:[0-9A-Fa-f]{2})+)$')
-        .firstMatch(content.substring(0, end));
+    final binary = RegExp(r'^01((?:[0-9A-Fa-f]{2})+)$').firstMatch(line);
     if (binary != null) {
       final frame = warpHexToBytes(binary.group(1)!);
       final warp = p.warp;
       final answer = warp == null ? '00ERR1' : warp.handleBinary(frame);
       stdout.writeln('${p.ip}  ${_describeFrame(frame, answer)}');
-      if (answer != null) socket.add(ascii.encode('$answer\r'));
-      unawaited(socket.flush().then((_) => socket.close()).catchError((_) {}));
-      return;
+      return finish(answer);
     }
-    // Unprotected mode: the command arrives with a bare `00` header.
-    final cmd = content.substring(0, end).replaceFirst(RegExp('^00'), '');
+    final cmd = line;
     final reply = p.reply(cmd);
     // Queries are left out: the poll cycle would drown the actual commands.
-    if (!cmd.startsWith('Q')) stdout.writeln('${p.ip}  $cmd -> $reply');
-    socket.add(ascii.encode('00$reply\r'));
-    unawaited(socket.flush().then((_) => socket.close()).catchError((_) {}));
+    final brightnessQuery =
+        logBrightness &&
+        const ['QVX:OPEI1', 'QVX:LOPI2', 'QVX:LOPI3'].contains(cmd);
+    if (!cmd.startsWith('Q') || brightnessQuery) {
+      stdout.writeln('${p.ip}  $cmd -> $reply');
+    }
+    finish('00$reply');
   }, onError: (_) {});
 }
+
+String _newToken() =>
+    Random().nextInt(1 << 32).toRadixString(16).padLeft(8, '0');
 
 Map<String, dynamic> _projectJson(List<SimProjector> projectors) => {
   'version': 2,
@@ -802,8 +1100,8 @@ Map<String, dynamic> _projectJson(List<SimProjector> projectors) => {
         'name': model,
         'ipAddress': p.ip,
         'port': port,
-        'login': '',
-        'password': '',
+        'login': p.login ?? '',
+        'password': p.password ?? '',
         'x': 40 + ((p.index - 1) % gridColumns) * (_cardWidth + 20),
         'y': 40 + ((p.index - 1) ~/ gridColumns) * (_cardHeight + 40),
       },
