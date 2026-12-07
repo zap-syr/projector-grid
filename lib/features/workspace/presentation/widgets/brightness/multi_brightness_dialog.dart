@@ -21,6 +21,7 @@ import '../dialog_title_bar.dart';
 import '../network_setup/press_lock.dart';
 import 'brightness_parts.dart';
 import 'multi_brightness_parts.dart';
+import 'retry_slot.dart';
 
 /// Brightness Control for several projectors at once: one dialog sets the
 /// operating mode, Light output and Max light output on all of them. The
@@ -132,6 +133,10 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
   final _openLock = PressLock(locked: true);
   final _pressLock = PressLock();
 
+  // Where the keyboard focus goes when Retry failed goes away under it: the
+  // dialog itself, never a control that writes to the projectors.
+  final _dialogFocus = FocusNode(debugLabel: 'Brightness dialog');
+
   static const _sentFor = Duration(seconds: 4);
 
   static const _bodyPadding = EdgeInsets.fromLTRB(24, 20, 24, 20);
@@ -171,6 +176,7 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
     _sentTimer?.cancel();
     _openLock.dispose();
     _pressLock.dispose();
+    _dialogFocus.dispose();
     super.dispose();
   }
 
@@ -598,7 +604,9 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
   }
 
   void _retryFailed() {
-    if (!_pressAllowed()) return;
+    // The button stays while it has the focus during a send (so the key does
+    // not fall on a control that writes): a press then does nothing.
+    if (_sending || !_pressAllowed()) return;
     final readIds = retryReadIds(_units);
     final requests = [
       for (final id in retryWriteIds(_units)) ?_lastRequest[id],
@@ -697,6 +705,9 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
   bool get _canRetry =>
       !_reading && (_run == null || _run!.finished) && retryCount(_units) > 0;
 
+  /// Reading or writing: Retry failed is not offered, not pressed.
+  bool get _sending => _reading || (_run != null && !_run!.finished);
+
   @override
   Widget build(BuildContext context) {
     final units = _units;
@@ -717,115 +728,120 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
       child: SizedBox(
         width: multiBrightnessDialogWidth,
         height: MultiBrightnessDialog.height,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            DialogTitleBar(
-              icon: Icons.brightness_6_outlined,
-              title: 'Brightness Control',
-              subtitle: multiTitleSubtitle(units),
-              plainSubtitle: true,
-            ),
-            Expanded(
-              child: DialogScrollBody(
-                padding: _bodyPadding,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 16,
-                  children: [
-                    OperatingModeCard(
-                      selected: commonMode(units),
-                      loading: _loading,
-                      subtitle: _loading ? null : modeHeading(units),
-                      partial: counts,
-                      // No projector to set: the tiles are built disabled.
-                      onSelected: active.isEmpty ? null : _pickMode,
-                      tooltipOf: (m) => counts[m] == active.length
-                          ? null
-                          : setModeTooltip(m, active.length),
-                    ),
-                    PercentSlider(
-                      icon: Icons.wb_sunny_outlined,
-                      title: 'Light output',
-                      subtitle: lightSubtitle(units),
-                      value: light?.min ?? lightMaxPercent,
-                      cap: sharedCap(units),
-                      loading: _loading,
-                      locked: active.isEmpty,
-                      lockLabel: 'Unavailable',
-                      mixed: lightMixed ? light : null,
-                      valueSlotWidth: 100,
-                      valueSlotKey: const ValueKey('value-slot-0'),
-                      canDecrease: canStepLightDown(units),
-                      canIncrease: canStepLightUp(units),
-                      decreaseTooltip: lightMixed
-                          ? 'Decrease each by 0.1%'
-                          : 'Decrease by 0.1%',
-                      increaseTooltip: lightMixed
-                          ? 'Increase each by 0.1%'
-                          : 'Increase by 0.1%',
-                      onCommit: _commitLight,
-                      onShift: _shiftLight,
-                    ),
-                    PercentSlider(
-                      icon: Icons.vertical_align_top,
-                      title: 'Max light output',
-                      subtitle: _loading ? '' : maxSubtitle(units),
-                      value: maxOpen
-                          ? maxLevels?.min ?? lightMaxPercent
-                          : lockedMax ?? lightMaxPercent,
-                      loading: _loading,
-                      locked: !maxOpen,
-                      lockLabel: active.isEmpty ? 'Unavailable' : 'User modes',
-                      mixed: maxMixed ? maxLevels : null,
-                      valueSlotWidth: 100,
-                      valueSlotKey: const ValueKey('value-slot-1'),
-                      canDecrease: canStepMaxDown(units),
-                      canIncrease: canStepMaxUp(units),
-                      decreaseTooltip: maxMixed
-                          ? 'Decrease each by 0.1%'
-                          : 'Decrease by 0.1%',
-                      increaseTooltip: maxMixed
-                          ? 'Increase each by 0.1%'
-                          : 'Increase by 0.1%',
-                      onCommit: _commitMax,
-                      onShift: _shiftMax,
-                    ),
-                    KeyedSubtree(
-                      key: _listKey,
-                      child: ProjectorsCard(
-                        units: units,
-                        open: _listOpen,
-                        onToggle: _toggleList,
-                        loading: _loading,
-                      ),
-                    ),
-                  ],
-                ),
+        child: Focus(
+          focusNode: _dialogFocus,
+          key: const ValueKey('brightness-dialog-focus'),
+          // Holds the focus when Retry failed goes away: no stop of its own.
+          skipTraversal: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DialogTitleBar(
+                icon: Icons.brightness_6_outlined,
+                title: 'Brightness Control',
+                subtitle: multiTitleSubtitle(units),
+                plainSubtitle: true,
               ),
-            ),
-            DialogFooter(
-              minHeight: DialogFooter.heightWithButton,
-              message: SentRightAwayNote(text: footer.text, tone: footer.tone),
-              actions: [
-                // Always in place: Retry failed appears without moving the
-                // line beside it.
-                ExcludeFocus(
-                  excluding: !_canRetry,
-                  child: Visibility(
-                    visible: _canRetry,
-                    maintainSize: true,
-                    maintainAnimation: true,
-                    maintainState: true,
-                    child: TextButton(
-                      onPressed: _retryFailed,
-                      child: const Text('Retry failed'),
-                    ),
+              Expanded(
+                child: DialogScrollBody(
+                  padding: _bodyPadding,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 16,
+                    children: [
+                      OperatingModeCard(
+                        selected: commonMode(units),
+                        loading: _loading,
+                        subtitle: _loading ? null : modeHeading(units),
+                        partial: counts,
+                        // No projector to set: the tiles are built disabled.
+                        onSelected: active.isEmpty ? null : _pickMode,
+                        tooltipOf: (m) => counts[m] == active.length
+                            ? null
+                            : setModeTooltip(m, active.length),
+                      ),
+                      PercentSlider(
+                        icon: Icons.wb_sunny_outlined,
+                        title: 'Light output',
+                        subtitle: lightSubtitle(units),
+                        value: light?.min ?? lightMaxPercent,
+                        cap: sharedCap(units),
+                        loading: _loading,
+                        locked: active.isEmpty,
+                        lockLabel: 'Unavailable',
+                        mixed: lightMixed ? light : null,
+                        valueSlotWidth: 100,
+                        valueSlotKey: const ValueKey('value-slot-0'),
+                        canDecrease: canStepLightDown(units),
+                        canIncrease: canStepLightUp(units),
+                        decreaseTooltip: lightMixed
+                            ? 'Decrease each by 0.1%'
+                            : 'Decrease by 0.1%',
+                        increaseTooltip: lightMixed
+                            ? 'Increase each by 0.1%'
+                            : 'Increase by 0.1%',
+                        onCommit: _commitLight,
+                        onShift: _shiftLight,
+                      ),
+                      PercentSlider(
+                        icon: Icons.vertical_align_top,
+                        title: 'Max light output',
+                        subtitle: _loading ? '' : maxSubtitle(units),
+                        value: maxOpen
+                            ? maxLevels?.min ?? lightMaxPercent
+                            : lockedMax ?? lightMaxPercent,
+                        loading: _loading,
+                        locked: !maxOpen,
+                        lockLabel: active.isEmpty
+                            ? 'Unavailable'
+                            : 'User modes',
+                        mixed: maxMixed ? maxLevels : null,
+                        valueSlotWidth: 100,
+                        valueSlotKey: const ValueKey('value-slot-1'),
+                        canDecrease: canStepMaxDown(units),
+                        canIncrease: canStepMaxUp(units),
+                        decreaseTooltip: maxMixed
+                            ? 'Decrease each by 0.1%'
+                            : 'Decrease by 0.1%',
+                        increaseTooltip: maxMixed
+                            ? 'Increase each by 0.1%'
+                            : 'Increase by 0.1%',
+                        onCommit: _commitMax,
+                        onShift: _shiftMax,
+                      ),
+                      KeyedSubtree(
+                        key: _listKey,
+                        child: ProjectorsCard(
+                          units: units,
+                          open: _listOpen,
+                          onToggle: _toggleList,
+                          loading: _loading,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ),
-          ],
+              ),
+              DialogFooter(
+                minHeight: DialogFooter.heightWithButton,
+                message: SentRightAwayNote(
+                  text: footer.text,
+                  tone: footer.tone,
+                ),
+                actions: [
+                  // Always in place: Retry failed appears without moving the
+                  // line beside it.
+                  RetrySlot(
+                    label: 'Retry failed',
+                    visible: _canRetry,
+                    sending: _sending,
+                    onPressed: _retryFailed,
+                    fallbackFocus: _dialogFocus,
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
