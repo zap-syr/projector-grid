@@ -541,6 +541,7 @@ class _GeometryCorrectionDialogState
       return LayoutBuilder(
         builder: (context, constraints) => GeometryOffState(
           tier: _tier,
+          showFreeGrid: _freeGridAvailable,
           compact:
               GeometrySplit.leftWidth(constraints.maxWidth) <
               GeometrySplit.compactBelow,

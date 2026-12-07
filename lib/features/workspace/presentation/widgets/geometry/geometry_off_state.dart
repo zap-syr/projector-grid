@@ -4,6 +4,7 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/geometry_modes.dart';
 import '../../../domain/geometry_values.dart';
 import '../common/dialog_parts.dart';
+import 'geometry_mode_tiles.dart';
 
 /// Off (§7.2): an empty state filling the body: what geometry correction
 /// is, one small card per mode, and the Quad Pixel Drive note.
@@ -12,27 +13,42 @@ class GeometryOffState extends StatelessWidget {
     super.key,
     required this.tier,
     required this.compact,
+    required this.showFreeGrid,
   });
 
   final QuadPixelTier tier;
   final bool compact;
 
+  /// The Free Grid card goes with the Free Grid tile: shown exactly when the
+  /// tile shows.
+  final bool showFreeGrid;
+
   static const _modes = [
     (
       GeometryMode.keystone,
+      'keystone',
       'Fixes an image tilted up, down or to the side. Angles, balance and '
           'lens throw ratio.',
     ),
     (
       GeometryMode.curved,
+      'curved',
       'For curved screens. Arc, keystone and balance, with the aspect ratio '
           'kept.',
     ),
     (
       GeometryMode.corner,
+      'corner',
       'Moves each corner on its own. Linearity and pincushion for the edges.',
     ),
   ];
+
+  static const _freeGridMode = (
+    GeometryModeTiles.freeGridTile,
+    'free-grid',
+    'Shapes the image point by point on a grid. Bezier edges, memories PC-1 '
+        'to PC-3.',
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -67,9 +83,17 @@ class GeometryOffState extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: compact ? 8 : 10,
             children: [
-              for (final (mode, line) in _modes)
+              for (final (mode, name, line) in [
+                ..._modes,
+                if (showFreeGrid) _freeGridMode,
+              ])
                 Expanded(
-                  child: _ModeCard(mode: mode, line: line, compact: compact),
+                  child: _ModeCard(
+                    key: ValueKey('geometry-off-mode-card-$name'),
+                    mode: mode,
+                    line: line,
+                    compact: compact,
+                  ),
                 ),
             ],
           ),
@@ -102,6 +126,7 @@ class GeometryOffState extends StatelessWidget {
 
 class _ModeCard extends StatelessWidget {
   const _ModeCard({
+    super.key,
     required this.mode,
     required this.line,
     required this.compact,
@@ -140,7 +165,12 @@ class _ModeCard extends StatelessWidget {
             ),
           ),
           Text(
-            mode.label,
+            // Four cards in a narrow row: the tiles' own short words.
+            mode == GeometryModeTiles.freeGridTile
+                ? GeometryModeTiles.freeGridLabel
+                : compact
+                ? mode.shortLabel
+                : mode.label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: t.body.copyWith(fontWeight: FontWeight.w600),
@@ -190,6 +220,7 @@ class _ModeSketchPainter extends CustomPainter {
           Offset(46, 30),
           Offset(8, 32),
         ], true),
+      GeometryMode.pc1 => Path()..addPolygon(_gridOutline, true),
       _ =>
         Path()..addPolygon(const [
           Offset(12, 4),
@@ -207,6 +238,7 @@ class _ModeSketchPainter extends CustomPainter {
         ..strokeWidth = 1.6
         ..strokeJoin = StrokeJoin.round,
     );
+    if (mode == GeometryMode.pc1) _paintGrid(canvas);
     if (mode == GeometryMode.corner) {
       for (final p in const [
         Offset(10, 6),
@@ -215,6 +247,46 @@ class _ModeSketchPainter extends CustomPainter {
         Offset(8, 32),
       ]) {
         canvas.drawCircle(p, 2.4, Paint()..color = image);
+      }
+    }
+  }
+
+  /// The warped 4 x 3 grid of the Free Grid sketch: its twelve points,
+  /// row by row, and the outline through the edge ones.
+  static const _gridPoints = [
+    [Offset(9, 6), Offset(22, 5), Offset(35, 6), Offset(48, 4.5)],
+    [Offset(7.5, 18), Offset(21, 17.5), Offset(35.5, 19), Offset(49.5, 17.5)],
+    [Offset(8, 31), Offset(21.5, 32), Offset(34.5, 30.5), Offset(47, 31.5)],
+  ];
+  static const _gridOutline = [
+    Offset(9, 6),
+    Offset(22, 5),
+    Offset(35, 6),
+    Offset(48, 4.5),
+    Offset(49.5, 17.5),
+    Offset(47, 31.5),
+    Offset(34.5, 30.5),
+    Offset(21.5, 32),
+    Offset(8, 31),
+    Offset(7.5, 18),
+  ];
+
+  void _paintGrid(Canvas canvas) {
+    final line = Paint()
+      ..color = image.withValues(alpha: 0.7)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    // The middle row and the two inner columns.
+    canvas.drawPath(Path()..addPolygon(_gridPoints[1], false), line);
+    for (var c = 1; c <= 2; c++) {
+      canvas.drawPath(
+        Path()..addPolygon([for (final row in _gridPoints) row[c]], false),
+        line,
+      );
+    }
+    for (final row in _gridPoints) {
+      for (final p in row) {
+        canvas.drawCircle(p, 1.6, Paint()..color = image);
       }
     }
   }
