@@ -96,6 +96,9 @@ String codeWords(String code) => switch (code) {
   'ERR4' => 'not available now',
   'ERR5' => 'bad command',
   'ER401' => 'not possible in this state',
+  // An extended write (`VXX:`) the projector turns down as out of range for
+  // its mode or limit: nothing changed (a Light output above the ceiling).
+  'ER402' => 'value out of range',
   _ => 'refused',
 };
 
@@ -113,7 +116,9 @@ String failureTooltip(UnitResult failure, {String? code}) => switch (failure) {
   UnitResult.wrongLogin =>
     'The login of this projector is wrong: edit the projector to set it',
   UnitResult.refused =>
-    code == null || codeWords(code) == 'refused'
+    code == 'ER402'
+        ? "The value is out of range for the projector's current mode or limit"
+        : code == null || codeWords(code) == 'refused'
         ? 'The projector refused the value'
         : 'The projector refused the value: ${codeWords(code)}',
   _ => 'The projector did not answer',
@@ -810,8 +815,8 @@ String failureLogText(
   String? code,
   String? error,
 }) =>
-    'Brightness Control: ${r.description} not sent '
-    '(${failureWords(failure, code: code, error: error)})';
+    'Brightness Control: ${r.description} not sent: '
+    '${failureWords(failure, code: code, error: error)}';
 
 /// Reads that failed fold into one row as well.
 const brightnessReadFailedKind = LogGroupKind(
@@ -821,5 +826,5 @@ const brightnessReadFailedKind = LogGroupKind(
 
 /// What the event log says about a projector whose levels could not be read.
 String readFailureLogText(UnitResult failure, {String? code, String? error}) =>
-    'Brightness Control: current values not read '
-    '(${failureWords(failure, code: code, error: error)})';
+    'Brightness Control: current values not read: '
+    '${failureWords(failure, code: code, error: error)}';

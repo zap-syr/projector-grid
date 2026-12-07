@@ -673,7 +673,7 @@ void main() {
       final r = lightRequest(unit(1, light: 70));
       expect(
         failureLogText(r, UnitResult.noReply),
-        'Brightness Control: Light output 70.0% not sent (no reply)',
+        'Brightness Control: Light output 70.0% not sent: no reply',
       );
       expect(
         modeRequest(setMode([unit(1)], OperatingMode.user1).single).description,
@@ -830,7 +830,7 @@ void main() {
       expect(failureWords(UnitResult.refused, code: 'ERR3'), 'busy (ERR3)');
       expect(
         failureWords(UnitResult.refused, code: 'ER402'),
-        'refused (ER402)',
+        'value out of range (ER402)',
       );
       expect(
         failureWords(UnitResult.refused, code: 'ERR4'),
@@ -847,7 +847,35 @@ void main() {
           UnitResult.refused,
           code: 'ERR3',
         ),
-        'Brightness Control: Light output 54.0% not sent (busy (ERR3))',
+        'Brightness Control: Light output 54.0% not sent: busy (ERR3)',
+      );
+      // QA-134: no parentheses inside parentheses, and ER402 in words.
+      expect(
+        failureLogText(
+          lightRequest(unit(1, light: 54)),
+          UnitResult.refused,
+          code: 'ER402',
+        ),
+        'Brightness Control: Light output 54.0% not sent: '
+        'value out of range (ER402)',
+      );
+      expect(
+        failureLogText(
+          lightRequest(unit(1, light: 54)),
+          UnitResult.noReply,
+          error: 'StateError',
+        ),
+        'Brightness Control: Light output 54.0% not sent: '
+        'no reply (StateError)',
+      );
+      expect(
+        failureLogText(lightRequest(unit(1, light: 54)), UnitResult.wrongLogin),
+        'Brightness Control: Light output 54.0% not sent: wrong login',
+      );
+      expect(
+        readFailureLogText(UnitResult.refused, code: 'ERR4'),
+        'Brightness Control: current values not read: '
+        'not available now (ERR4)',
       );
       expect(
         failureTooltip(UnitResult.refused, code: 'ERR3'),
@@ -855,7 +883,7 @@ void main() {
       );
       expect(
         failureTooltip(UnitResult.refused, code: 'ER402'),
-        'The projector refused the value',
+        "The value is out of range for the projector's current mode or limit",
       );
       expect(failureTooltip(UnitResult.noReply), contains('did not answer'));
       expect(failureTooltip(UnitResult.wrongLogin), contains('login'));

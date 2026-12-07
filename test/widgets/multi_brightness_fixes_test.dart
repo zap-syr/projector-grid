@@ -575,7 +575,16 @@ void main() {
         isTrue,
         reason: '$messages',
       );
-      expect(messages.any((m) => m.contains('refused (ER402)')), isTrue);
+      expect(
+        messages.any((m) => m.endsWith('not sent: busy (ERR3)')),
+        isTrue,
+        reason: '$messages',
+      );
+      expect(
+        messages.any((m) => m.endsWith('not sent: value out of range (ER402)')),
+        isTrue,
+        reason: '$messages',
+      );
       // In the list: the words, never the code.
       await tapMouse(tester, find.byTooltip('Show the projector list'));
       await tester.pump();
@@ -585,6 +594,16 @@ void main() {
           (w) =>
               w is CustomTooltip &&
               w.message == 'The projector refused the value: busy',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is CustomTooltip &&
+              w.message ==
+                  "The value is out of range for the projector's current "
+                      'mode or limit',
         ),
         findsOneWidget,
       );

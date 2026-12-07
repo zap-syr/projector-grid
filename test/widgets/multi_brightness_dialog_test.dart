@@ -706,7 +706,7 @@ void main() {
       expect(log, hasLength(1));
       expect(log.single.projectorIp, ip(2));
       expect(log.single.message, contains('Light output'));
-      expect(log.single.message, contains('refused'));
+      expect(log.single.message, contains('value out of range (ER402)'));
       expect(log.single.message, isNot(contains('panasonic')));
     });
 
