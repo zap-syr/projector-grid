@@ -260,12 +260,14 @@ class _ModeTileState extends State<ModeTile> {
       enabled: enabled,
       child: Opacity(
         opacity: enabled ? 1 : 0.45,
-        // Inset 2: a selected tile's own border is primary too, and the
-        // ring has to read against it.
+        // Around the tile after a 2 px gap: a selected tile's own border is
+        // primary too, and a ring on the tile would merge with it. Painted
+        // outside the Material, so its clip does not cut it.
         child: FocusRing(
           focused: _focused,
           radius: _radius,
-          inset: 2,
+          outside: true,
+          distance: 2,
           child: count == null
               ? material
               : Stack(
