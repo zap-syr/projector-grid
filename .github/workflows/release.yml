@@ -23,7 +23,9 @@ jobs:
       - name: Extract version from tag
         id: version
         shell: bash
-        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
+        run: |
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
+          echo "BUILD_NUMBER=$(sed -n 's/^version:.*+\([0-9][0-9]*\).*/\1/p' pubspec.yaml)" >> $GITHUB_OUTPUT
 
       - name: Extract release notes
         shell: bash
@@ -55,7 +57,7 @@ jobs:
           npm run build
 
       - name: Build Windows
-        run: flutter build windows --release --build-name=${{ steps.version.outputs.VERSION }}
+        run: flutter build windows --release --build-name=${{ steps.version.outputs.VERSION }} --build-number=${{ steps.version.outputs.BUILD_NUMBER }}
 
       - name: Install Inno Setup
         run: choco install innosetup --yes
@@ -80,7 +82,9 @@ jobs:
 
       - name: Extract version from tag
         id: version
-        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
+        run: |
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
+          echo "BUILD_NUMBER=$(sed -n 's/^version:.*+\([0-9][0-9]*\).*/\1/p' pubspec.yaml)" >> $GITHUB_OUTPUT
 
       - name: Extract release notes
         run: |
@@ -111,7 +115,7 @@ jobs:
           npm run build
 
       - name: Build macOS
-        run: flutter build macos --release --build-name=${{ steps.version.outputs.VERSION }}
+        run: flutter build macos --release --build-name=${{ steps.version.outputs.VERSION }} --build-number=${{ steps.version.outputs.BUILD_NUMBER }}
 
       - name: Create DMG
         run: |
