@@ -637,4 +637,197 @@ void main() {
       );
     });
   });
+
+  group('after a mode pick (QA-124, QA-125)', () {
+    test('a unit waits for its levels: no press is applied to it', () {
+      final picked = setMode(units(2, light: 70), OperatingMode.eco);
+      expect(picked.every((u) => u.awaiting && u.active && !u.ready), isTrue);
+      expect(setLight(picked, 90).map((u) => u.light), [70, 70]);
+      expect(shiftLight(picked, 5).map((u) => u.light), [70, 70]);
+      expect(setMax(picked, 50).map((u) => u.max), [80, 80]);
+      expect(
+        requestsFor(picked, {'n1', 'n2'}, lightRequest),
+        isEmpty,
+        reason: 'no request from the old mode\'s level',
+      );
+      expect(
+        requestsFor(picked, {'n1'}, modeRequest, awaiting: true),
+        hasLength(1),
+      );
+    });
+
+    test('the levels read end the wait and are what the unit holds', () {
+      final u = setMode([
+        unit(1, light: 70),
+      ], OperatingMode.eco).single.withLevels(light: 50, max: 80);
+      expect(u.awaiting, isFalse);
+      expect(u.light, 50);
+      expect(u.confirmedLight, 50);
+      expect(u.ready, isTrue);
+    });
+
+    test('presses made while waiting are applied to the levels read', () {
+      final press = DeferredPress()
+        ..stepLight(-1)
+        ..stepLight(-2);
+      final u = unit(1, light: 50);
+      expect(applyDeferred(u, press).light, 49.7);
+      press.setLightTo(60);
+      expect(press.lightSteps, 0, reason: 'the slider replaces the steps');
+      expect(applyDeferred(u, press).light, 60);
+      press.stepLight(5);
+      expect(applyDeferred(u, press).light, 60.5);
+    });
+
+    test('a slider value is held at the new mode\'s ceiling', () {
+      final press = DeferredPress()..setLightTo(95);
+      final eco = unit(1, mode: OperatingMode.eco, light: 50);
+      expect(applyDeferred(eco, press).light, 80);
+    });
+
+    test('Max is applied before Light output, and pulls it down', () {
+      final press = DeferredPress()
+        ..setMaxTo(60)
+        ..stepLight(1);
+      final u = unit(1, mode: OperatingMode.user1, light: 70, max: 90);
+      final after = applyDeferred(u, press);
+      expect(after.max, 60);
+      expect(after.light, 60, reason: '70 pulled to 60, +0.1 held at 60');
+      expect(press.touchesMax && press.touchesLight, isTrue);
+      expect(DeferredPress().isEmpty, isTrue);
+    });
+
+    test('a failed mode write ends the wait, the mode and Max go back', () {
+      final u = setMode([unit(1)], OperatingMode.eco).single;
+      final failed = requestFailed(u, modeRequest(u), UnitResult.noReply);
+      expect(failed.awaiting, isFalse);
+      expect(failed.mode, OperatingMode.normal);
+    });
+
+    test('a read that fails after the switch takes the unit out', () {
+      final u = setMode([unit(1)], OperatingMode.eco).single;
+      final failed = u.withReadFailed();
+      expect(failed.awaiting, isFalse);
+      expect(failed.active, isFalse);
+      expect(setLight([failed], 90).single.light, 50);
+      expect(retryReadIds([failed]), ['n1']);
+    });
+
+    test('the summary has nobody to set once every unit is out', () {
+      final out = [
+        BrightnessUnit(
+          id: 'n1',
+          ip: '192.168.0.1',
+          model: 'RZ34K',
+          skip: SkipReason.standby,
+        ),
+      ];
+      expect(modeHeading(out), 'No projector can be set');
+      expect(modeHeading(units(2)), 'User modes unlock Max light output');
+    });
+  });
+
+  group('Max first (QA-126)', () {
+    final u = unit(1, mode: OperatingMode.user1, light: 80, max: 80);
+
+    test('one request holds both, Max command first', () {
+      final raised = shiftMax(shiftLight([u], 0), 5).single;
+      final lighter = shiftLight([raised], 5).single;
+      final r = levelsRequest(lighter, light: true, max: true);
+      expect(r.commands, ['VXX:LOPI3=+00805', 'VXX:LOPI2=+00805']);
+      expect(r.max, 80.5);
+      expect(r.light, 80.5);
+      expect(r.description, 'Max light output 80.5%, Light output 80.5%');
+    });
+
+    test('a Light output a lowered Max has pulled down needs no LOPI2', () {
+      final lowered = setMax([u], 60).single;
+      final r = levelsRequest(lowered, light: true, max: true);
+      expect(r.commands, ['VXX:LOPI3=+00600']);
+      expect(r.light, 60);
+    });
+
+    test('the single requests are the same with one flag', () {
+      expect(lightRequest(u).commands, ['VXX:LOPI2=+00800']);
+      expect(maxRequest(u).commands, ['VXX:LOPI3=+00800']);
+    });
+  });
+
+  group('failures keep their reason (QA-129)', () {
+    test('ERRA is the login turned down, other codes are refusals', () {
+      expect(classifyWriteReply('ERRA'), UnitResult.wrongLogin);
+      expect(classifyWriteReply('ERR3'), UnitResult.refused);
+      expect(failureCodeOf('ERR3'), 'ERR3');
+      expect(failureCodeOf('ERRA'), isNull);
+      expect(failureCodeOf('LOPI2=+00500'), isNull);
+      expect(failureCodeOf(null), isNull);
+    });
+
+    test('a wrong login is a failure that Retry failed does not offer', () {
+      final read = BrightnessUnit(
+        id: 'n1',
+        ip: '192.168.0.1',
+        model: 'RZ34K',
+      ).withReadFailed(why: UnitResult.wrongLogin);
+      final written = requestFailed(
+        unit(2),
+        lightRequest(unit(2)),
+        UnitResult.wrongLogin,
+      );
+      expect(read.failed && written.failed, isTrue);
+      expect(retryReadIds([read]), isEmpty);
+      expect(retryWriteIds([written]), isEmpty);
+      expect(retryCount([read, written, unit(3)]), 0);
+      expect(rowResult(read).text, 'Wrong login');
+      expect(rowResult(read).tone, RowTone.failed);
+    });
+
+    test('the log words and the tooltip words', () {
+      expect(failureWords(UnitResult.refused, code: 'ERR3'), 'busy (ERR3)');
+      expect(
+        failureWords(UnitResult.refused, code: 'ER402'),
+        'refused (ER402)',
+      );
+      expect(
+        failureWords(UnitResult.refused, code: 'ERR4'),
+        'not available now (ERR4)',
+      );
+      expect(failureWords(UnitResult.wrongLogin), 'wrong login');
+      expect(
+        failureWords(UnitResult.noReply, error: 'StateError'),
+        'no reply (StateError)',
+      );
+      expect(
+        failureLogText(
+          lightRequest(unit(1, light: 54)),
+          UnitResult.refused,
+          code: 'ERR3',
+        ),
+        'Brightness Control: Light output 54.0% not sent (busy (ERR3))',
+      );
+      expect(
+        failureTooltip(UnitResult.refused, code: 'ERR3'),
+        'The projector refused the value: busy',
+      );
+      expect(
+        failureTooltip(UnitResult.refused, code: 'ER402'),
+        'The projector refused the value',
+      );
+      expect(failureTooltip(UnitResult.noReply), contains('did not answer'));
+      expect(failureTooltip(UnitResult.wrongLogin), contains('login'));
+    });
+
+    test('the code stays with the failed unit, a success clears it', () {
+      final r = lightRequest(unit(1));
+      final failed = requestFailed(
+        unit(1),
+        r,
+        UnitResult.refused,
+        code: 'ERR3',
+      );
+      expect(failed.failureCode, 'ERR3');
+      expect(requestSucceeded(failed, r).failureCode, isNull);
+      expect(requestRepeated(failed, r).failureCode, isNull);
+    });
+  });
 }

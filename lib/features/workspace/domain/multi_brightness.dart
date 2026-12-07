@@ -53,23 +53,115 @@ enum UnitResult {
   none,
   sent,
   noReply,
-  refused;
+  refused,
+  wrongLogin;
 
-  bool get failed => this == noReply || this == refused;
+  bool get failed => this == noReply || this == refused || this == wrongLogin;
+
+  /// Sending again can help: not so for a login that is wrong, which stays
+  /// wrong until the projector is edited.
+  bool get retryable => failed && this != wrongLogin;
 
   /// For the Result column and the event log.
   String get reason => switch (this) {
     noReply => 'no reply',
     refused => 'refused',
+    wrongLogin => 'wrong login',
     _ => '',
   };
 }
 
-/// What a projector's reply to a write says. `null` is a transport failure.
+/// What a projector's reply to a write says. `null` is a transport failure;
+/// `ERRA` is the projector turning the login down.
 UnitResult classifyWriteReply(String? reply) {
   if (reply == null) return UnitResult.noReply;
+  if (reply == 'ERRA') return UnitResult.wrongLogin;
   if (PanasonicProtocolService.isErrorCode(reply)) return UnitResult.refused;
   return UnitResult.sent;
+}
+
+/// The reply code of a refused request (`ER402`), null for anything else.
+String? failureCodeOf(String? reply) =>
+    reply != null &&
+        reply != 'ERRA' &&
+        PanasonicProtocolService.isErrorCode(reply)
+    ? reply
+    : null;
+
+/// What an `ERxxx` reply says, in words (`NTCONTROL` error table).
+String codeWords(String code) => switch (code) {
+  'ERR1' => 'command not supported',
+  'ERR2' => 'out of range',
+  'ERR3' => 'busy',
+  'ERR4' => 'not available now',
+  'ERR5' => 'bad command',
+  'ER401' => 'not possible in this state',
+  _ => 'refused',
+};
+
+/// Why a request failed, for the event log: the words and the code, or what
+/// threw (`busy (ERR3)`, `wrong login`, `no reply (StateError)`).
+String failureWords(UnitResult failure, {String? code, String? error}) =>
+    switch (failure) {
+      UnitResult.refused when code != null => '${codeWords(code)} ($code)',
+      UnitResult.noReply when error != null => 'no reply ($error)',
+      _ => failure.reason,
+    };
+
+/// A Result cell's tooltip for a failure, in words and no codes.
+String failureTooltip(UnitResult failure, {String? code}) => switch (failure) {
+  UnitResult.wrongLogin =>
+    'The login of this projector is wrong: edit the projector to set it',
+  UnitResult.refused =>
+    code == null || codeWords(code) == 'refused'
+        ? 'The projector refused the value'
+        : 'The projector refused the value: ${codeWords(code)}',
+  _ => 'The projector did not answer',
+};
+
+/// Presses made while a unit's levels are being read after a mode pick: they
+/// are applied to the levels read, not to the old mode's.
+class DeferredPress {
+  double? lightSet;
+  int lightSteps = 0;
+  double? maxSet;
+  int maxSteps = 0;
+
+  bool get isEmpty =>
+      lightSet == null && lightSteps == 0 && maxSet == null && maxSteps == 0;
+
+  bool get touchesLight => lightSet != null || lightSteps != 0;
+  bool get touchesMax => maxSet != null || maxSteps != 0;
+
+  /// The slider: one value; steps before it no longer count.
+  void setLightTo(double v) {
+    lightSet = v;
+    lightSteps = 0;
+  }
+
+  void stepLight(int steps) => lightSteps += steps;
+
+  void setMaxTo(double v) {
+    maxSet = v;
+    maxSteps = 0;
+  }
+
+  void stepMax(int steps) => maxSteps += steps;
+}
+
+/// [u] (with the levels of its new mode just read) after [d]: Max first,
+/// then Light output, which a lowered Max has already brought down.
+BrightnessUnit applyDeferred(BrightnessUnit u, DeferredPress d) {
+  var v = u;
+  if (d.maxSet != null) v = _withMax(v, d.maxSet!);
+  if (d.maxSteps != 0) v = _withMax(v, v.max + d.maxSteps * lightStepPercent);
+  if (d.lightSet != null) v = v.copyWith(light: v.clampLight(d.lightSet!));
+  if (d.lightSteps != 0) {
+    v = v.copyWith(
+      light: v.clampLight(v.light + d.lightSteps * lightStepPercent),
+    );
+  }
+  return v;
 }
 
 /// One projector as the dialog holds it. [mode], [light] and [max] are what
@@ -90,6 +182,8 @@ class BrightnessUnit {
     this.confirmedLight = lightMaxPercent,
     this.confirmedMax = lightMaxPercent,
     this.result = UnitResult.none,
+    this.failureCode,
+    this.awaiting = false,
   });
 
   factory BrightnessUnit.of(ProjectorNode node) => BrightnessUnit(
@@ -112,8 +206,19 @@ class BrightnessUnit {
   final double confirmedMax;
   final UnitResult result;
 
+  /// The reply code of the refusal in [result] (`ERR3`), for words in the
+  /// tooltip and the log; never shown as it is.
+  final String? failureCode;
+
+  /// A mode was just picked and the levels of the new mode are not read yet:
+  /// the levels shown are the old mode's, so no press is applied to them.
+  final bool awaiting;
+
   /// Read, not skipped: the controls act on it.
   bool get active => skip == null && read == UnitReadState.ok && mode != null;
+
+  /// Active and with its levels known: a press can be applied to it now.
+  bool get ready => active && !awaiting;
 
   /// A read or a write to it failed.
   bool get failed => result.failed;
@@ -151,6 +256,8 @@ class BrightnessUnit {
     double? confirmedLight,
     double? confirmedMax,
     UnitResult? result,
+    Object? failureCode = _keep,
+    bool? awaiting,
   }) => BrightnessUnit(
     id: id,
     ip: ip,
@@ -164,6 +271,10 @@ class BrightnessUnit {
     confirmedLight: confirmedLight ?? this.confirmedLight,
     confirmedMax: confirmedMax ?? this.confirmedMax,
     result: result ?? this.result,
+    failureCode: identical(failureCode, _keep)
+        ? this.failureCode
+        : failureCode as String?,
+    awaiting: awaiting ?? this.awaiting,
   );
 
   /// Values just read from the projector.
@@ -186,11 +297,32 @@ class BrightnessUnit {
     result: UnitResult.none,
   );
 
-  /// A read that got no answer: it is listed as failed and left out of what
-  /// the controls act on.
-  BrightnessUnit withReadFailed() =>
-      copyWith(read: UnitReadState.failed, result: UnitResult.noReply);
+  /// The levels of the mode it is in, read after a mode pick: both what is
+  /// shown and what the projector holds.
+  BrightnessUnit withLevels({required double light, required double max}) =>
+      copyWith(
+        light: light,
+        max: max,
+        confirmedLight: light,
+        confirmedMax: max,
+        awaiting: false,
+      );
+
+  /// A read that failed ([why] says how): it is listed as failed and left out
+  /// of what the controls act on, until a read of it succeeds. What it held
+  /// before is not trusted any more.
+  BrightnessUnit withReadFailed({
+    UnitResult why = UnitResult.noReply,
+    String? code,
+  }) => copyWith(
+    read: UnitReadState.failed,
+    result: why,
+    failureCode: code,
+    awaiting: false,
+  );
 }
+
+const Object _keep = Object();
 
 List<BrightnessUnit> activeUnits(Iterable<BrightnessUnit> units) => [
   for (final u in units)
@@ -285,20 +417,21 @@ bool canStepMaxDown(Iterable<BrightnessUnit> units) =>
     activeUnits(units).any((u) => u.max > lightMinPercent + _tolerance);
 
 // Changes. Each returns the units as they are after it; units that are not
-// active are never touched.
+// active are never touched, nor are units still waiting for the levels of a
+// new mode (their presses are kept as a [DeferredPress]).
 
-List<BrightnessUnit> _mapActive(
+List<BrightnessUnit> _mapReady(
   List<BrightnessUnit> units,
   BrightnessUnit Function(BrightnessUnit u) change,
-) => [for (final u in units) u.active ? change(u) : u];
+) => [for (final u in units) u.ready ? change(u) : u];
 
 /// The slider: one value on every unit, each held at its own ceiling.
 List<BrightnessUnit> setLight(List<BrightnessUnit> units, double v) =>
-    _mapActive(units, (u) => u.copyWith(light: u.clampLight(v)));
+    _mapReady(units, (u) => u.copyWith(light: u.clampLight(v)));
 
 /// - / +: every unit moves [steps] tenths from its own value.
 List<BrightnessUnit> shiftLight(List<BrightnessUnit> units, int steps) =>
-    _mapActive(
+    _mapReady(
       units,
       (u) =>
           u.copyWith(light: u.clampLight(u.light + steps * lightStepPercent)),
@@ -312,18 +445,25 @@ BrightnessUnit _withMax(BrightnessUnit u, double v) {
 }
 
 List<BrightnessUnit> setMax(List<BrightnessUnit> units, double v) =>
-    _mapActive(units, (u) => _withMax(u, v));
+    _mapReady(units, (u) => _withMax(u, v));
 
 List<BrightnessUnit> shiftMax(List<BrightnessUnit> units, int steps) =>
-    _mapActive(units, (u) => _withMax(u, u.max + steps * lightStepPercent));
+    _mapReady(units, (u) => _withMax(u, u.max + steps * lightStepPercent));
 
 /// A mode pick: every unit goes to [mode]; a mode with a fixed Max shows it
-/// at once, the levels follow once they are read.
+/// at once. The levels shown stay the old mode's until they are read, and a
+/// unit waits for them ([BrightnessUnit.awaiting]).
 List<BrightnessUnit> setMode(List<BrightnessUnit> units, OperatingMode mode) =>
-    _mapActive(
-      units,
-      (u) => u.copyWith(mode: mode, max: mode.fixedMaxLightOutput ?? u.max),
-    );
+    [
+      for (final u in units)
+        u.active
+            ? u.copyWith(
+                mode: mode,
+                max: mode.fixedMaxLightOutput ?? u.max,
+                awaiting: true,
+              )
+            : u,
+    ];
 
 /// The ids of units whose value in [after] differs from [before], by [pick].
 Set<String> changedIds(
@@ -363,23 +503,37 @@ class UnitRequest {
   /// What the request sets, for the event log: `Light output 70.0%`.
   String get description {
     if (mode != null) return 'Operating mode ${mode!.label}';
-    if (max != null) return 'Max light output ${max!.toStringAsFixed(1)}%';
-    return 'Light output ${light!.toStringAsFixed(1)}%';
+    return [
+      if (max != null) 'Max light output ${max!.toStringAsFixed(1)}%',
+      if (light != null) 'Light output ${light!.toStringAsFixed(1)}%',
+    ].join(', ');
   }
 }
 
-UnitRequest lightRequest(BrightnessUnit u) => UnitRequest(
+/// Light output and / or Max light output of [u] as they are shown. With both
+/// the Max goes first: the projector refuses a Light output above its Max,
+/// and a lowered Max brings the Light output down itself, so Max first is
+/// safe both ways. A Max that pulled the Light output down needs no LOPI2.
+UnitRequest levelsRequest(
+  BrightnessUnit u, {
+  required bool light,
+  required bool max,
+}) => UnitRequest(
   id: u.id,
-  commands: ['VXX:LOPI2=${formatNtInt(protocolOfPercent(u.light))}'],
-  light: u.light,
+  commands: [
+    if (max) 'VXX:LOPI3=${formatNtInt(protocolOfPercent(u.max))}',
+    if (light && !(max && u.pulledDown))
+      'VXX:LOPI2=${formatNtInt(protocolOfPercent(u.light))}',
+  ],
+  max: max ? u.max : null,
+  light: light || (max && u.pulledDown) ? u.light : null,
 );
 
-UnitRequest maxRequest(BrightnessUnit u) => UnitRequest(
-  id: u.id,
-  commands: ['VXX:LOPI3=${formatNtInt(protocolOfPercent(u.max))}'],
-  max: u.max,
-  light: u.pulledDown ? u.light : null,
-);
+UnitRequest lightRequest(BrightnessUnit u) =>
+    levelsRequest(u, light: true, max: false);
+
+UnitRequest maxRequest(BrightnessUnit u) =>
+    levelsRequest(u, light: false, max: true);
 
 UnitRequest modeRequest(BrightnessUnit u) => UnitRequest(
   id: u.id,
@@ -389,14 +543,17 @@ UnitRequest modeRequest(BrightnessUnit u) => UnitRequest(
   rereadLevels: true,
 );
 
-/// The requests for [ids], in the order of [units].
+/// The requests for [ids], in the order of [units]. A unit waiting for the
+/// levels of a new mode gets none, unless [awaiting] (the mode request
+/// itself).
 List<UnitRequest> requestsFor(
   List<BrightnessUnit> units,
   Set<String> ids,
-  UnitRequest Function(BrightnessUnit u) build,
-) => [
+  UnitRequest Function(BrightnessUnit u) build, {
+  bool awaiting = false,
+}) => [
   for (final u in units)
-    if (u.active && ids.contains(u.id)) build(u),
+    if ((awaiting ? u.active : u.ready) && ids.contains(u.id)) build(u),
 ];
 
 /// The request went through: its values are what the projector holds now.
@@ -405,19 +562,24 @@ BrightnessUnit requestSucceeded(BrightnessUnit u, UnitRequest r) => u.copyWith(
   confirmedLight: r.light,
   confirmedMax: r.max,
   result: UnitResult.sent,
+  failureCode: null,
 );
 
 /// The request failed: a value still the one asked for goes back to what the
-/// projector holds (a newer press stays).
+/// projector holds (a newer press stays). A failed mode switch no longer
+/// waits for levels: the unit is in the mode it was.
 BrightnessUnit requestFailed(
   BrightnessUnit u,
   UnitRequest r,
-  UnitResult failure,
-) => u.copyWith(
+  UnitResult failure, {
+  String? code,
+}) => u.copyWith(
   mode: r.mode != null && u.mode == r.mode ? u.confirmedMode : null,
   light: r.light != null && _same(u.light, r.light!) ? u.confirmedLight : null,
   max: r.max != null && _same(u.max, r.max!) ? u.confirmedMax : null,
   result: failure,
+  failureCode: code,
+  awaiting: r.rereadLevels ? false : null,
 );
 
 /// Sending [r] again: the unit shows what is asked once more.
@@ -426,19 +588,28 @@ BrightnessUnit requestRepeated(BrightnessUnit u, UnitRequest r) => u.copyWith(
   light: r.light,
   max: r.max,
   result: UnitResult.none,
+  failureCode: null,
+  awaiting: r.rereadLevels ? true : null,
 );
 
 /// Projectors the footer's Retry failed writes to again: a write failed on
-/// them. Read failures are [retryReadIds].
+/// them. Read failures are [retryReadIds]. A wrong login is neither: sending
+/// again with the same login cannot help.
 List<String> retryWriteIds(List<BrightnessUnit> units) => [
   for (final u in units)
-    if (u.skip == null && u.read == UnitReadState.ok && u.result.failed) u.id,
+    if (u.skip == null && u.read == UnitReadState.ok && u.result.retryable)
+      u.id,
 ];
 
 List<String> retryReadIds(List<BrightnessUnit> units) => [
   for (final u in units)
-    if (u.skip == null && u.read == UnitReadState.failed) u.id,
+    if (u.skip == null && u.read == UnitReadState.failed && u.result.retryable)
+      u.id,
 ];
+
+/// How many units Retry failed would go to.
+int retryCount(List<BrightnessUnit> units) =>
+    retryWriteIds(units).length + retryReadIds(units).length;
 
 // Words.
 
@@ -464,7 +635,9 @@ String setModeTooltip(OperatingMode mode, int projectors) =>
     'Set ${mode.label} on $projectors';
 
 /// The Operating mode card's line.
-String modeHeading(List<BrightnessUnit> units) => modeCounts(units).length > 1
+String modeHeading(List<BrightnessUnit> units) => activeUnits(units).isEmpty
+    ? 'No projector can be set'
+    : modeCounts(units).length > 1
     ? 'Mixed modes, a pick sets it on all'
     : 'User modes unlock Max light output';
 
@@ -554,7 +727,12 @@ enum RowTone { none, sent, limited, failed, skipped }
     );
   }
   if (u.failed) {
-    return (tone: RowTone.failed, text: 'Failed, ${u.result.reason}');
+    return (
+      tone: RowTone.failed,
+      text: u.result == UnitResult.wrongLogin
+          ? 'Wrong login'
+          : 'Failed, ${u.result.reason}',
+    );
   }
   if (u.atCeiling) {
     return (
@@ -609,6 +787,24 @@ const brightnessFailedKind = LogGroupKind(
   'Brightness not sent',
 );
 
-/// What the event log says about one projector's failed request.
-String failureLogText(UnitRequest r, UnitResult failure) =>
-    'Brightness Control: ${r.description} not sent (${failure.reason})';
+/// What the event log says about one projector's failed request: what was
+/// asked and why it did not go (never a login or a password).
+String failureLogText(
+  UnitRequest r,
+  UnitResult failure, {
+  String? code,
+  String? error,
+}) =>
+    'Brightness Control: ${r.description} not sent '
+    '(${failureWords(failure, code: code, error: error)})';
+
+/// Reads that failed fold into one row as well.
+const brightnessReadFailedKind = LogGroupKind(
+  'brightness-read-failed',
+  'Brightness not read',
+);
+
+/// What the event log says about a projector whose levels could not be read.
+String readFailureLogText(UnitResult failure, {String? code, String? error}) =>
+    'Brightness Control: current values not read '
+    '(${failureWords(failure, code: code, error: error)})';
