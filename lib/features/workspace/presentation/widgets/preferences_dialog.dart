@@ -16,6 +16,7 @@ import '../providers/osc_provider.dart';
 import '../providers/web_clients_provider.dart';
 import '../providers/web_server_provider.dart';
 import '../providers/workspace_provider.dart';
+import 'common/segmented_tabs.dart';
 import 'dialog_title_bar.dart';
 import 'settings_dropdown.dart';
 import 'settings_rows.dart';
@@ -359,24 +360,22 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
         children: [
           SettingsRow(
             label: 'Theme',
-            control: SegmentedButton<ThemeMode>(
-              segments: const [
-                ButtonSegment(
+            control: SegmentedTabs<ThemeMode>(
+              expand: false,
+              tabs: const [
+                SegmentedTab(
                   value: ThemeMode.light,
-                  label: Text('Light'),
-                  icon: Icon(Icons.light_mode),
+                  label: 'Light',
+                  icon: Icons.light_mode,
                 ),
-                ButtonSegment(
+                SegmentedTab(
                   value: ThemeMode.dark,
-                  label: Text('Dark'),
-                  icon: Icon(Icons.dark_mode),
+                  label: 'Dark',
+                  icon: Icons.dark_mode,
                 ),
               ],
-              selected: {_selectedTheme},
-              showSelectedIcon: false,
-              onSelectionChanged: (selection) {
-                setState(() => _selectedTheme = selection.first);
-              },
+              selected: _selectedTheme,
+              onChanged: (mode) => setState(() => _selectedTheme = mode),
             ),
           ),
         ],
@@ -451,14 +450,15 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
     AlertNotifyScope value,
     bool enabled,
     ValueChanged<AlertNotifyScope> onChanged,
-  ) => SegmentedButton<AlertNotifyScope>(
-    segments: const [
-      ButtonSegment(value: AlertNotifyScope.critical, label: Text('Critical')),
-      ButtonSegment(value: AlertNotifyScope.all, label: Text('All')),
+  ) => SegmentedTabs<AlertNotifyScope>(
+    expand: false,
+    enabled: enabled,
+    tabs: const [
+      SegmentedTab(value: AlertNotifyScope.critical, label: 'Critical'),
+      SegmentedTab(value: AlertNotifyScope.all, label: 'All'),
     ],
-    selected: {value},
-    showSelectedIcon: false,
-    onSelectionChanged: enabled ? (s) => onChanged(s.first) : null,
+    selected: value,
+    onChanged: onChanged,
   );
 
   Widget _buildAlerts() => Column(

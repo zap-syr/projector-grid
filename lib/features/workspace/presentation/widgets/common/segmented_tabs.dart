@@ -59,12 +59,20 @@ class SegmentedTabs<T> extends StatelessWidget {
   /// grouping switch, in a 52 px header).
   final bool iconOnly;
 
-  /// A 32 px strip of text tabs, 26 px each, for a row of a controls card
+  /// A 32 px strip of text tabs, 24 px each, for a row of a controls card
   /// (the Free grid's PC-1 / PC-2 / PC-3).
   final bool dense;
 
   /// False dims the strip and takes its clicks away.
   final bool enabled;
+
+  /// Space between neighbouring tabs: their edges (the raised border, the
+  /// hover and press fill) never touch, in any state.
+  static const double gap = 3;
+
+  /// Space between the tabs and the track's inner edge, on all four sides
+  /// and in every size of strip. Equal to [gap].
+  static const double inset = 3;
 
   bool get _short => iconOnly || dense;
   double get _height => _short ? 32 : 40;
@@ -75,7 +83,7 @@ class SegmentedTabs<T> extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final strip = Container(
       height: _height,
-      padding: EdgeInsets.all(dense ? 2 : 3),
+      padding: const EdgeInsets.all(inset),
       decoration: BoxDecoration(
         color: cs.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(_short ? 10 : 12),
@@ -83,6 +91,7 @@ class SegmentedTabs<T> extends StatelessWidget {
       ),
       child: Row(
         mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+        spacing: gap,
         children: [
           for (final t in tabs)
             if (expand) Expanded(child: _tab(context, t)) else _tab(context, t),
