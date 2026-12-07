@@ -16,11 +16,13 @@ import '../providers/selection_provider.dart';
 import '../../domain/card_layout.dart';
 import '../../domain/command_source.dart';
 import '../../domain/edge_blend_pair.dart';
+import '../../domain/multi_brightness.dart' show brightnessTargets;
 import '../../domain/projector_node.dart';
 import '../../domain/projector_group.dart';
 import 'projector_card.dart';
 import 'edit_projector_dialog.dart';
 import 'color_correction_dialog.dart';
+import 'brightness/multi_brightness_dialog.dart';
 import 'brightness_control_dialog.dart';
 import 'edge_blending/edge_blending_dialog.dart';
 import 'geometry_correction_dialog.dart';
@@ -1210,12 +1212,24 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                                                 );
                                               },
                                               onBrightnessControl: () {
+                                                final targets =
+                                                    brightnessTargets(
+                                                      node,
+                                                      ref.read(
+                                                        selectionProvider,
+                                                      ),
+                                                      nodes,
+                                                    );
                                                 showDialog(
                                                   context: context,
                                                   builder: (_) =>
-                                                      BrightnessControlDialog(
-                                                        node: node,
-                                                      ),
+                                                      targets.length > 1
+                                                      ? MultiBrightnessDialog(
+                                                          nodes: targets,
+                                                        )
+                                                      : BrightnessControlDialog(
+                                                          node: node,
+                                                        ),
                                                 );
                                               },
                                               onGeometryCorrection: () {

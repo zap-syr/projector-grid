@@ -84,16 +84,14 @@ class _BrightnessControlDialogState
     if (!mounted || seq != _readSeq) return;
     setState(() {
       if (lopi2 != null) {
-        _lightOutput = percentOfProtocol(
-          lopi2,
-        ).clamp(lightMinPercent, lightMaxPercent);
+        _lightOutput = percentOfProtocol(lopi2)
+            .clamp(lightMinPercent, lightMaxPercent);
       }
       if (fixedMax != null) {
         _maxLightOutput = fixedMax;
       } else if (lopi3 != null) {
-        _maxLightOutput = percentOfProtocol(
-          lopi3,
-        ).clamp(lightMinPercent, lightMaxPercent);
+        _maxLightOutput = percentOfProtocol(lopi3)
+            .clamp(lightMinPercent, lightMaxPercent);
       }
     });
   }

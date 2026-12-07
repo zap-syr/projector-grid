@@ -192,8 +192,9 @@ class PercentSlider extends StatefulWidget {
   /// Slider released: send now.
   final ValueChanged<double> onCommit;
 
-  /// - / + pressed: the new value, for the parent to debounce.
-  final ValueChanged<double> onStep;
+  /// - / + pressed: the new value, for the parent to debounce. Null where
+  /// [onShift] does it.
+  final ValueChanged<double>? onStep;
 
   /// Several projectors: their values differ. Null when they are equal or
   /// there is one.
@@ -223,7 +224,7 @@ class PercentSlider extends StatefulWidget {
     required this.subtitle,
     required this.value,
     required this.onCommit,
-    required this.onStep,
+    this.onStep,
     this.cap,
     this.locked = false,
     this.loading = false,
@@ -264,7 +265,8 @@ class _PercentSliderState extends State<PercentSlider> {
       shift(steps);
       return;
     }
-    widget.onStep(_value = _clamp(_value + steps * lightStepPercent));
+    _value = _clamp(_value + steps * lightStepPercent);
+    widget.onStep?.call(_value);
   }
 
   @override

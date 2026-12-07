@@ -285,11 +285,8 @@ class _PartialCount extends StatelessWidget {
       ),
       child: Text(
         '$count',
-        style: AppText.of(context).caption.copyWith(
-          color: primary,
-          fontWeight: FontWeight.w600,
-          height: 1,
-        ),
+        style: AppText.of(context).caption
+            .copyWith(color: primary, fontWeight: FontWeight.w600, height: 1),
       ),
     );
   }
