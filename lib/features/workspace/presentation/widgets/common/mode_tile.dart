@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../custom_tooltip.dart';
+import 'dashed_border.dart';
 
 /// One choice in a [ModeTileRow]: icon + label (+ an optional muted line).
 class ModeTileData<T> {
@@ -13,9 +14,19 @@ class ModeTileData<T> {
     this.detail,
     this.gapBefore = false,
     this.enabled = true,
+    this.tooltip,
+    this.partialCount,
   });
 
   final T value;
+
+  /// Shown on hover when the tile does not already carry a tooltip of its
+  /// own (the full label of a shortened one).
+  final String? tooltip;
+
+  /// How many of several selected projectors are in this mode while they
+  /// differ: a dashed outline and the count in the corner. Null for none.
+  final int? partialCount;
 
   /// False dims this tile alone (the other modes while a write runs).
   final bool enabled;
@@ -92,7 +103,10 @@ class ModeTileRow<T> extends StatelessWidget {
                     label: short && t.shortLabel != null
                         ? t.shortLabel!
                         : t.label,
-                    tooltip: short && t.shortLabel != null ? t.label : null,
+                    tooltip: short && t.shortLabel != null
+                        ? t.label
+                        : t.tooltip,
+                    partialCount: t.partialCount,
                     detail: t.detail,
                     iconAbove: iconAbove,
                     horizontalPadding: horizontalPadding,
@@ -122,12 +136,18 @@ class ModeTile extends StatelessWidget {
     this.tooltip,
     this.iconAbove = true,
     this.horizontalPadding = 10,
+    this.partialCount,
   });
 
   final IconData icon;
   final String label;
   final String? detail;
   final String? tooltip;
+
+  /// Some of several projectors are in this mode: the border is a dashed
+  /// outline drawn over the tile (no size change) and the count sits in the
+  /// top right corner.
+  final int? partialCount;
   final bool selected;
   final bool iconAbove;
   final double horizontalPadding;
@@ -191,34 +211,86 @@ class ModeTile extends StatelessWidget {
             ],
           );
 
+    final count = selected ? null : partialCount;
+    final material = Material(
+      color: selected ? cs.primaryContainer : cs.surfaceContainerHighest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        // A partial tile's dashed outline is drawn over it, in place of
+        // this border.
+        side: count != null
+            ? BorderSide.none
+            : BorderSide(
+                color: selected ? cs.primary : cs.outlineVariant,
+                width: selected ? 2 : 1,
+              ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+          child: content,
+        ),
+      ),
+    );
     final tile = Semantics(
       button: true,
       selected: selected,
       enabled: enabled,
       child: Opacity(
         opacity: enabled ? 1 : 0.45,
-        child: Material(
-          color: selected ? cs.primaryContainer : cs.surfaceContainerHighest,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: BorderSide(
-              color: selected ? cs.primary : cs.outlineVariant,
-              width: selected ? 2 : 1,
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-              child: content,
-            ),
-          ),
-        ),
+        child: count == null
+            ? material
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  DashedBorder(
+                    color: cs.primary,
+                    strokeWidth: 1.5,
+                    child: material,
+                  ),
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: IgnorePointer(child: _PartialCount(count)),
+                  ),
+                ],
+              ),
       ),
     );
     return tooltip == null
         ? tile
         : CustomTooltip(message: tooltip!, child: tile);
+  }
+}
+
+/// The count in a partial tile's corner: primary on a soft primary pill.
+class _PartialCount extends StatelessWidget {
+  const _PartialCount(this.count);
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    return Container(
+      constraints: const BoxConstraints(minWidth: 16),
+      height: 16,
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: primary.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        '$count',
+        style: AppText.of(context).caption.copyWith(
+          color: primary,
+          fontWeight: FontWeight.w600,
+          height: 1,
+        ),
+      ),
+    );
   }
 }
