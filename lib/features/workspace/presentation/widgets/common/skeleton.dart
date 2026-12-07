@@ -24,6 +24,40 @@ class Skeleton extends StatelessWidget {
   }
 }
 
+/// A pulsing bar that stands in for one line of text in [style]: the box is as
+/// high as that line, the bar centred in it, so a card keeps its height when
+/// the text arrives (a bar of its own height is shorter than a line).
+class TextLineSkeleton extends StatelessWidget {
+  const TextLineSkeleton({
+    super.key,
+    required this.style,
+    this.width = 160,
+    this.barHeight = 12,
+  });
+
+  final TextStyle style;
+  final double width;
+  final double barHeight;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    alignment: Alignment.centerLeft,
+    children: [
+      // The line the text will take, laid out and not drawn.
+      Visibility(
+        visible: false,
+        maintainSize: true,
+        maintainAnimation: true,
+        maintainState: true,
+        child: Text(' ', maxLines: 1, style: style),
+      ),
+      SkeletonPulse(
+        child: Skeleton(width: width, height: barHeight),
+      ),
+    ],
+  );
+}
+
 /// Pulses the opacity of its subtree (one animation for all [Skeleton]s in
 /// it, not one per block).
 class SkeletonPulse extends StatefulWidget {
