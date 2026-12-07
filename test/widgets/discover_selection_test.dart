@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -40,11 +42,20 @@ Future<FakeProtocolService> _open(
   Size window = const Size(1600, 1000),
   ThemeData? theme,
   bool mouseOpen = false,
+  // A scan that stays open: results are fed through `fake.scanController`.
+  bool live = false,
+  void Function(List<Map<String, dynamic>>)? onAdd,
 }) async {
   tester.view.physicalSize = window;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
   final fake = FakeProtocolService()..scanResults.addAll(scan ?? _scan());
+  if (live) {
+    fake.scanController = StreamController<Map<String, dynamic>>();
+    addTearDown(() {
+      if (!fake.scanController!.isClosed) fake.scanController!.close();
+    });
+  }
   await tester.pumpWidget(
     ProviderScope(
       overrides: [protocolServiceProvider.overrideWithValue(fake)],
@@ -57,7 +68,7 @@ Future<FakeProtocolService> _open(
                 context: context,
                 builder: (_) => AddProjectorDialog(
                   existingIps: const [_inProject],
-                  onAddProjectors: (_) {},
+                  onAddProjectors: onAdd ?? (_) {},
                   loadInterfaces: () async => [
                     (name: 'Ethernet', address: '192.168.0.5'),
                   ],
@@ -78,7 +89,12 @@ Future<FakeProtocolService> _open(
   await tester.tap(find.text('Discover'), kind: kind);
   await tester.pumpAndSettle();
   await tester.tap(find.widgetWithText(FilledButton, 'Scan'), kind: kind);
-  await tester.pumpAndSettle();
+  // A running scan animates, so it never settles.
+  if (live) {
+    await tester.pump(const Duration(milliseconds: 100));
+  } else {
+    await tester.pumpAndSettle();
+  }
   return fake;
 }
 
@@ -96,7 +112,10 @@ Finder _menuItem(String label) => find.widgetWithText(MenuItemButton, label);
 
 Set<String> _ticked(WidgetTester tester) => {
   for (final ip in _ips)
-    if (tester.widget<Checkbox>(_checkbox(ip)).value ?? false) ip,
+    // A row the scan has not found yet has no checkbox.
+    if (_checkbox(ip).evaluate().isNotEmpty &&
+        (tester.widget<Checkbox>(_checkbox(ip)).value ?? false))
+      ip,
 };
 
 bool? _headerValue(WidgetTester tester) => tester
@@ -722,6 +741,187 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.byType(AddProjectorDialog), findsNothing);
+    });
+  });
+
+  group('QA-123 a selection change during a scan', () {
+    // A running scan animates and never settles: step the clock instead.
+    Future<void> step(WidgetTester tester) =>
+        tester.pump(const Duration(milliseconds: 300));
+
+    Future<void> found(
+      WidgetTester tester,
+      FakeProtocolService fake,
+      List<int> indexes,
+    ) async {
+      for (final i in indexes) {
+        fake.scanController!.add(_scan()[i]);
+        await step(tester);
+      }
+    }
+
+    Future<void> endScan(WidgetTester tester, FakeProtocolService fake) async {
+      await fake.scanController!.close();
+      await step(tester);
+      await step(tester);
+    }
+
+    Future<void> pickLive(WidgetTester tester, String label) async {
+      await _click(tester, _arrow);
+      await step(tester);
+      await tester.tap(_menuItem(label), kind: PointerDeviceKind.mouse);
+      await step(tester);
+      await _pastDoubleClick(tester);
+    }
+
+    Future<void> ctrlA(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+    }
+
+    FilledButton addButton(WidgetTester tester) => tester.widget<FilledButton>(
+      find.byKey(const ValueKey('dialog-footer-action')),
+    );
+
+    testWidgets('untouched, every projector found is ticked', (tester) async {
+      final fake = await _open(tester, scan: const [], live: true);
+      await found(tester, fake, [0, 1]);
+      await found(tester, fake, [2, 3, 4]);
+      expect(_ticked(tester), newOnes);
+      expect(_footerText('4 of 4 new selected'), findsOneWidget);
+      expect(addButton(tester).onPressed, isNull); // still scanning
+      await endScan(tester, fake);
+      expect(addButton(tester).onPressed, isNotNull);
+    });
+
+    testWidgets('Clear selection keeps later projectors unticked', (
+      tester,
+    ) async {
+      List<Map<String, dynamic>>? added;
+      final fake = await _open(
+        tester,
+        scan: const [],
+        live: true,
+        onAdd: (list) => added = list,
+      );
+      await found(tester, fake, [0, 1]);
+      expect(_ticked(tester).length, 2);
+      await pickLive(tester, 'Clear selection');
+      await found(tester, fake, [2, 3, 4]);
+      expect(_ticked(tester), isEmpty);
+      expect(_footerText('0 of 4 new selected'), findsOneWidget);
+      await endScan(tester, fake);
+      expect(_ticked(tester), isEmpty);
+      expect(_footerText('0 of 4 new selected'), findsOneWidget);
+      expect(addButton(tester).onPressed, isNull);
+      await _click(tester, _row(_ips[2]));
+      expect(addButton(tester).onPressed, isNotNull);
+      await tester.tap(
+        find.byKey(const ValueKey('dialog-footer-action')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect([for (final p in added!) p['ip']], [_ips[2]]);
+    });
+
+    testWidgets('Online keeps a Wrong login projector found later unticked '
+        'and keeps its check', (tester) async {
+      List<Map<String, dynamic>>? added;
+      final fake = await _open(
+        tester,
+        scan: const [],
+        live: true,
+        onAdd: (list) => added = list,
+      );
+      await found(tester, fake, [0, 1]);
+      await pickLive(tester, 'Online');
+      await found(tester, fake, [2, 3, 4]);
+      expect(_ticked(tester), {_ips[0], _ips[1]});
+      expect(_footerText('2 of 4 new selected'), findsOneWidget);
+      await _click(tester, _arrow);
+      await step(tester);
+      expect(
+        find.descendant(
+          of: _menuItem('Online'),
+          matching: find.byIcon(Icons.check),
+        ),
+        findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await step(tester);
+      await endScan(tester, fake);
+      expect(_ticked(tester), {_ips[0], _ips[1]});
+      expect(addButton(tester).onPressed, isNotNull);
+      await tester.tap(
+        find.byKey(const ValueKey('dialog-footer-action')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect([for (final p in added!) p['ip']], [_ips[0], _ips[1]]);
+    });
+
+    testWidgets('a row click keeps later projectors unticked', (tester) async {
+      final fake = await _open(tester, scan: const [], live: true);
+      await found(tester, fake, [0, 1]);
+      await _click(tester, _row(_ips[0])); // unticks it
+      await found(tester, fake, [2, 3, 4]);
+      expect(_ticked(tester), {_ips[1]});
+      expect(_footerText('1 of 4 new selected'), findsOneWidget);
+      await endScan(tester, fake);
+      expect(_ticked(tester), {_ips[1]});
+      expect(addButton(tester).onPressed, isNotNull);
+    });
+
+    testWidgets('Ctrl+A keeps later projectors unticked', (tester) async {
+      final fake = await _open(tester, scan: const [], live: true);
+      await found(tester, fake, [0, 1, 3]);
+      // A click on the row already in the project takes the focus into the
+      // list and changes nothing, so it must not stop later ones ticking.
+      await _click(tester, _row(_inProject));
+      await found(tester, fake, [2]);
+      expect(_ticked(tester), {_ips[0], _ips[1], _ips[2]});
+      await ctrlA(tester);
+      await found(tester, fake, [4]);
+      expect(_ticked(tester), {_ips[0], _ips[1], _ips[2]});
+      expect(_footerText('3 of 4 new selected'), findsOneWidget);
+      await endScan(tester, fake);
+      expect(_ticked(tester), {_ips[0], _ips[1], _ips[2]});
+    });
+
+    testWidgets('the header checkbox keeps later projectors unticked', (
+      tester,
+    ) async {
+      final fake = await _open(tester, scan: const [], live: true);
+      await found(tester, fake, [0, 1]);
+      await _click(tester, _headerBox); // everything ticked, so it clears
+      await found(tester, fake, [2, 3, 4]);
+      expect(_ticked(tester), isEmpty);
+      expect(_footerText('0 of 4 new selected'), findsOneWidget);
+      await endScan(tester, fake);
+      expect(addButton(tester).onPressed, isNull);
+    });
+
+    testWidgets('Scan again after a changed selection ticks every new one '
+        'again', (tester) async {
+      final fake = await _open(tester, scan: const [], live: true);
+      await found(tester, fake, [0, 1]);
+      await pickLive(tester, 'Clear selection');
+      await found(tester, fake, [2]);
+      await endScan(tester, fake);
+      expect(_ticked(tester), isEmpty);
+      fake.scanController = StreamController<Map<String, dynamic>>();
+      addTearDown(fake.scanController!.close);
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'Scan again'),
+        kind: PointerDeviceKind.mouse,
+      );
+      await step(tester);
+      await found(tester, fake, [0, 1]);
+      await found(tester, fake, [2, 3, 4]);
+      expect(_ticked(tester), newOnes);
+      expect(_footerText('4 of 4 new selected'), findsOneWidget);
     });
   });
 }

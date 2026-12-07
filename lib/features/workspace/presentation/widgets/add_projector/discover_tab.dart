@@ -132,8 +132,9 @@ class _DiscoverTabState extends ConsumerState<DiscoverTab> {
             final p = DiscoveredProjector.fromScan(result);
             setState(() {
               _found.add(p);
-              // Every new projector starts ticked, as the scan finds it.
-              if (!widget.existingIps.contains(p.ip)) _sel.add(p.ip);
+              // A new projector starts ticked as the scan finds it, until the
+              // user changes the selection during this scan.
+              if (!widget.existingIps.contains(p.ip)) _sel.addFound(p.ip);
             });
           },
           onDone: () {

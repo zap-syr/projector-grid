@@ -19,6 +19,11 @@ class ListSelectionController {
   final _rowLock = PressLock();
   String? _lastClickedId;
 
+  // Set by every user change that really ran, cleared by [reset]. Rows that
+  // arrive later ([addFound]) then stay unticked, so a Clear or a filter keeps
+  // meaning what it said.
+  var _userChanged = false;
+
   Set<String> get selected => _value.selected;
   String? get anchor => _value.anchor;
 
@@ -45,12 +50,15 @@ class ListSelectionController {
       clicked: id,
       range: range,
     );
+    // A click on a row that cannot be ticked changed nothing.
+    if (tickable.contains(id)) _userChanged = true;
   }
 
   /// The header checkbox's click.
   void toggleHeader(Set<String> tickable) {
     if (_headerLock.locked) return;
     _headerLock.lock();
+    _userChanged = true;
     _value = rules.toggleHeader(tickable: tickable, selected: selected);
   }
 
@@ -59,25 +67,35 @@ class ListSelectionController {
   /// chip), which has no menu closing under the pointer.
   void pick(Set<String> matching, {bool fromMenu = true}) {
     if (fromMenu) _pickLock.lock();
+    _userChanged = true;
     _value = rules.applyFilter(matching);
   }
 
   /// Ctrl+A (Cmd+A): every tickable row, no lock (no menu closed under the
   /// pointer).
-  void selectAll(Set<String> tickable) => _value = rules.applyFilter(tickable);
+  void selectAll(Set<String> tickable) {
+    _userChanged = true;
+    _value = rules.applyFilter(tickable);
+  }
 
   /// The menu's Clear selection.
   void clear() {
     _pickLock.lock();
+    _userChanged = true;
     _value = rules.kNoSelection;
   }
 
-  /// A rescan: nothing ticked, no anchor.
-  void reset() => _value = rules.kNoSelection;
+  /// A rescan: nothing ticked, no anchor, and the user has changed nothing yet.
+  void reset() {
+    _userChanged = false;
+    _value = rules.kNoSelection;
+  }
 
-  /// Ticks [id] without touching the anchor: Discover ticks each new
-  /// projector as the scan finds it.
-  void add(String id) {
+  /// Ticks [id], a row a scan has just found, without touching the anchor.
+  /// Only while the user has not changed the selection since the last
+  /// [reset]: after that a found row comes in unticked.
+  void addFound(String id) {
+    if (_userChanged) return;
     _value = (selected: {..._value.selected, id}, anchor: _value.anchor);
   }
 
