@@ -290,7 +290,7 @@ class _ModeTileState extends State<ModeTile> {
     );
     return tooltip == null
         ? tile
-        : CustomTooltip(message: tooltip,child: tile);
+        : CustomTooltip(message: tooltip, child: tile);
   }
 }
 
