@@ -154,19 +154,51 @@ class DeferredPress {
   void stepMax(int steps) => maxSteps += steps;
 }
 
-/// [u] (with the levels of its new mode just read) after [d]: Max first,
-/// then Light output, which a lowered Max has already brought down.
-BrightnessUnit applyDeferred(BrightnessUnit u, DeferredPress d) {
-  var v = u;
-  if (d.maxSet != null) v = _withMax(v, d.maxSet!);
-  if (d.maxSteps != 0) v = _withMax(v, v.max + d.maxSteps * lightStepPercent);
-  if (d.lightSet != null) v = v.copyWith(light: v.clampLight(d.lightSet!));
-  if (d.lightSteps != 0) {
-    v = v.copyWith(
-      light: v.clampLight(v.light + d.lightSteps * lightStepPercent),
-    );
+/// The levels of one projector in its mode: Light output and Max light output.
+typedef BrightnessLevels = ({double light, double max});
+
+/// [levels] of [mode] (just read) after [d]: Max first, then Light output,
+/// which a lowered Max has already brought down. Shared by the dialog for one
+/// projector and the one for several.
+BrightnessLevels applyDeferredLevels(
+  BrightnessLevels levels,
+  DeferredPress d, {
+  required OperatingMode mode,
+}) {
+  var light = levels.light;
+  var max = levels.max;
+  void setMax(double v) {
+    // Only a User mode has a Max of its own.
+    if (!mode.isUserMode) return;
+    max = snapPercent(v).clamp(lightMinPercent, lightMaxPercent).toDouble();
+    // Light output can't be above its ceiling: brought down with it.
+    if (light > max) light = max;
   }
-  return v;
+
+  double clampLight(double v) =>
+      snapPercent(v)
+          .clamp(lightMinPercent, mode.fixedMaxLightOutput ?? max)
+          .toDouble();
+
+  if (d.maxSet != null) setMax(d.maxSet!);
+  if (d.maxSteps != 0) setMax(max + d.maxSteps * lightStepPercent);
+  if (d.lightSet != null) light = clampLight(d.lightSet!);
+  if (d.lightSteps != 0) {
+    light = clampLight(light + d.lightSteps * lightStepPercent);
+  }
+  return (light: light, max: max);
+}
+
+/// [u] (with the levels of its new mode just read) after [d].
+BrightnessUnit applyDeferred(BrightnessUnit u, DeferredPress d) {
+  final mode = u.mode;
+  if (mode == null) return u;
+  final after = applyDeferredLevels(
+    (light: u.light, max: u.max),
+    d,
+    mode: mode,
+  );
+  return u.copyWith(light: after.light, max: after.max);
 }
 
 /// One projector as the dialog holds it. [mode], [light] and [max] are what
