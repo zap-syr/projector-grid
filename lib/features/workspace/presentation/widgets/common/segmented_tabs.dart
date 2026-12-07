@@ -45,6 +45,7 @@ class SegmentedTabs<T> extends StatelessWidget {
     this.expand = true,
     this.iconOnly = false,
     this.dense = false,
+    this.short,
     this.enabled = true,
   });
 
@@ -55,9 +56,15 @@ class SegmentedTabs<T> extends StatelessWidget {
   /// Tabs share the full width; otherwise each takes its own width.
   final bool expand;
 
-  /// A 32 px strip of icons, each label in a tooltip (the alerts panel's
-  /// grouping switch, in a 52 px header).
+  /// Icons only, each label in a tooltip and as the semantics label. Also a
+  /// 32 px strip unless [short] says otherwise (the alerts panel's grouping
+  /// switch, in a 52 px header).
   final bool iconOnly;
+
+  /// Overrides whether the strip is the 32 px one; null follows [iconOnly]
+  /// and [dense]. False keeps the 40 px strip with icon-only tabs (the
+  /// Monitoring bar's compact step).
+  final bool? short;
 
   /// A 32 px strip of text tabs, 24 px each, for a row of a controls card
   /// (the Free grid's PC-1 / PC-2 / PC-3).
@@ -74,7 +81,18 @@ class SegmentedTabs<T> extends StatelessWidget {
   /// and in every size of strip. Equal to [gap].
   static const double inset = 3;
 
-  bool get _short => iconOnly || dense;
+  /// Horizontal padding of an icon-only tab in the 40 px strip: the same as
+  /// a text tab's, so the tab is 16 + 2 x 12 wide plus its 1 px borders.
+  static const double tallIconPadding = 12;
+
+  /// The padding of a tab's content on each side, by strip kind.
+  double get _tabPadding => iconOnly
+      ? (_short ? 8 : tallIconPadding)
+      : dense
+      ? 10
+      : 12;
+
+  bool get _short => short ?? (iconOnly || dense);
   double get _height => _short ? 32 : 40;
   double get _tabRadius => _short ? 8 : 9;
 
@@ -125,17 +143,17 @@ class SegmentedTabs<T> extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
+          // In dark the theme's hover fill is almost the selected tab's
+          // raised step; half its alpha keeps the selected tab the
+          // brightest shape. Light keeps the theme's own hover.
+          hoverColor: theme.brightness == Brightness.dark
+              ? theme.hoverColor.withValues(alpha: theme.hoverColor.a / 2)
+              : null,
           borderRadius: BorderRadius.circular(_tabRadius),
           onTap: isSelected || !enabled ? null : () => onChanged(t.value),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
-            padding: EdgeInsets.symmetric(
-              horizontal: iconOnly
-                  ? 8
-                  : dense
-                  ? 10
-                  : 12,
-            ),
+            padding: EdgeInsets.symmetric(horizontal: _tabPadding),
             alignment: Alignment.center,
             // No shadow: a BoxShadow paints a blurred filled box under the
             // whole tab, which showed through as a dark flash while the fill

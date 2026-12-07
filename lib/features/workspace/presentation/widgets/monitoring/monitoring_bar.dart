@@ -41,6 +41,16 @@ class MonitoringBar extends ConsumerStatefulWidget {
 
   static const double height = 56;
 
+  /// The estimated widths the step thresholds use, for a test to compare
+  /// with the rendered strips.
+  @visibleForTesting
+  static double estimatedDensityWidth(BuildContext context, bool compact) =>
+      _MonitoringBarState._densityWidth(context, compact);
+
+  @visibleForTesting
+  static double estimatedViewWidth(BuildContext context, bool compact) =>
+      _MonitoringBarState._viewWidth(context, compact);
+
   @override
   ConsumerState<MonitoringBar> createState() => _MonitoringBarState();
 }
@@ -216,15 +226,17 @@ class _MonitoringBarState extends ConsumerState<MonitoringBar> {
               tabs: [
                 SegmentedTab(
                   value: MonitoringCardDensity.compact,
-                  label: compact ? '' : 'Compact',
+                  label: 'Compact',
                   icon: compact ? Icons.view_comfy_outlined : null,
                 ),
                 SegmentedTab(
                   value: MonitoringCardDensity.extended,
-                  label: compact ? '' : 'Extended',
+                  label: 'Extended',
                   icon: compact ? Icons.view_module_outlined : null,
                 ),
               ],
+              iconOnly: compact,
+              short: false,
               selected: density,
               onChanged: view.setCardDensity,
             ),
@@ -237,15 +249,17 @@ class _MonitoringBarState extends ConsumerState<MonitoringBar> {
           tabs: [
             SegmentedTab(
               value: MonitoringViewMode.table,
-              label: compact ? '' : 'Table',
+              label: 'Table',
               icon: Icons.table_rows_outlined,
             ),
             SegmentedTab(
               value: MonitoringViewMode.cards,
-              label: compact ? '' : 'Cards',
+              label: 'Cards',
               icon: Icons.grid_view_outlined,
             ),
           ],
+          iconOnly: compact,
+          short: false,
           selected: mode,
           onChanged: view.setMode,
         ),
@@ -255,27 +269,36 @@ class _MonitoringBarState extends ConsumerState<MonitoringBar> {
 
   // `SegmentedTabs` sizes itself; these mirror its metrics (12 px padding
   // and a 1 px border per tab, a 16 px icon and a 6 px gap, the strip's
-  // inset and a 1 px border around it, [SegmentedTabs.gap] between tabs)
+  // inset and a 1 px border around it, [SegmentedTabs.gap] between tabs;
+  // an icon-only tab is the icon alone in [SegmentedTabs.tallIconPadding])
   // only to pick a step.
 
   static double _tabsWidth(
     BuildContext context,
     List<String> labels, {
     required bool icons,
+    bool iconOnly = false,
   }) {
     final style = AppText.of(context).body
         .copyWith(fontWeight: FontWeight.w600);
     var w =
         2 * (SegmentedTabs.inset + 1) + (labels.length - 1) * SegmentedTabs.gap;
     for (final label in labels) {
-      w += 26 + (icons ? 22 : 0) + _textWidth(context, label, style);
+      w += iconOnly
+          ? 2 + 2 * SegmentedTabs.tallIconPadding + 16
+          : 26 + (icons ? 22 : 0) + _textWidth(context, label, style);
     }
     return w;
   }
 
   static double _densityWidth(BuildContext context, bool compact) {
     final strip = compact
-        ? _tabsWidth(context, const ['', ''], icons: true)
+        ? _tabsWidth(
+            context,
+            const ['Compact', 'Extended'],
+            icons: true,
+            iconOnly: true,
+          )
         : _tabsWidth(context, const ['Compact', 'Extended'], icons: false);
     // The column chooser shares the slot; the slot is the wider of the two.
     return strip > 48 ? strip : 48;
@@ -283,8 +306,9 @@ class _MonitoringBarState extends ConsumerState<MonitoringBar> {
 
   static double _viewWidth(BuildContext context, bool compact) => _tabsWidth(
     context,
-    compact ? const ['', ''] : const ['Table', 'Cards'],
+    const ['Table', 'Cards'],
     icons: true,
+    iconOnly: compact,
   );
 }
 
