@@ -134,6 +134,8 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
 
   static const _sentFor = Duration(seconds: 4);
 
+  static const _bodyPadding = EdgeInsets.fromLTRB(24, 20, 24, 20);
+
   @override
   void initState() {
     super.initState();
@@ -610,12 +612,24 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
     if (!_pressAllowed()) return;
     setState(() => _listOpen = !_listOpen);
     if (!_listOpen) return;
-    // The body scrolls so the card's header is at the top; the frame stays.
+    // The body scrolls so the card sits one body padding under the top (its
+    // border and corners show), as far as the scroll goes; the frame stays.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final context = _listKey.currentContext;
-      if (mounted && context != null) {
-        Scrollable.ensureVisible(context, alignment: 0);
-      }
+      final card = _listKey.currentContext?.findRenderObject();
+      final scrollable = _listKey.currentContext == null
+          ? null
+          : Scrollable.maybeOf(_listKey.currentContext!);
+      final body = scrollable?.context.findRenderObject();
+      if (!mounted || card is! RenderBox || body is! RenderBox) return;
+      final position = scrollable!.position;
+      final cardTop = card.localToGlobal(Offset.zero).dy;
+      final bodyTop = body.localToGlobal(Offset.zero).dy;
+      position.jumpTo(
+        (position.pixels + cardTop - bodyTop - _bodyPadding.top).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
     });
   }
 
@@ -667,6 +681,10 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
         tone: FooterTone.failed,
       );
     }
+    // Every projector skipped: nothing can go out, so no promise that it does.
+    if (_units.every((u) => u.skip != null)) {
+      return (text: nothingToSendText(_units), tone: FooterTone.note);
+    }
     return (
       text: 'Changes are sent to the projectors right away',
       tone: FooterTone.note,
@@ -710,7 +728,7 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
             ),
             Expanded(
               child: DialogScrollBody(
-                padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                padding: _bodyPadding,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 16,
@@ -788,7 +806,7 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
             ),
             DialogFooter(
               minHeight: DialogFooter.heightWithButton,
-              message: MultiFooterNote(text: footer.text, tone: footer.tone),
+              message: SentRightAwayNote(text: footer.text, tone: footer.tone),
               actions: [
                 // Always in place: Retry failed appears without moving the
                 // line beside it.

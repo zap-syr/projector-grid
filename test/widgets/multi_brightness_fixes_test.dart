@@ -13,7 +13,7 @@ import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/brightness/multi_brightness_dialog.dart';
-import 'package:projector_grid/features/workspace/presentation/widgets/brightness/multi_brightness_parts.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/mode_tile.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/skeleton.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/step_buttons.dart';
@@ -255,7 +255,7 @@ void main() {
   }
 
   String footer(WidgetTester tester) =>
-      tester.widget<MultiFooterNote>(find.byType(MultiFooterNote)).text;
+      tester.widget<SentRightAwayNote>(find.byType(SentRightAwayNote)).text!;
 
   bool retryVisible(WidgetTester tester) => tester
       .widget<Visibility>(

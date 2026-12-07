@@ -331,6 +331,23 @@ void main() {
       );
     });
 
+    test(
+      'UI-R-143: with no unit in a User mode the standing line, no count',
+      () {
+        final mixed = [
+          ...units(3),
+          for (var i = 4; i <= 6; i++) unit(i, mode: OperatingMode.eco),
+        ];
+        expect(maxSubtitle(mixed), 'Only in User 1, 2 or 3 mode');
+        // One unit in a User mode: how far the selection is from it shows.
+        final one = [...mixed, unit(7, mode: OperatingMode.user1)];
+        expect(
+          maxSubtitle(one),
+          'Only when all are in a User mode (1 of 7 are)',
+        );
+      },
+    );
+
     test('lowering it brings a Light output above it down', () {
       final after = setMax(user, 65);
       expect(after.map((u) => u.max), [65, 65]);
@@ -533,6 +550,33 @@ void main() {
       expect(
         runSummaryText(total: 1, failed: 0, done: 1, running: false),
         'Sent to 1 projector',
+      );
+    });
+
+    test('UI-R-136: nothing to send says why, never "sent right away"', () {
+      BrightnessUnit skipped(int n, SkipReason why) => BrightnessUnit(
+        id: 'n$n',
+        ip: '192.168.0.$n',
+        model: 'RZ34K',
+        skip: why,
+      );
+      expect(
+        nothingToSendText([
+          skipped(1, SkipReason.offline),
+          skipped(2, SkipReason.standby),
+        ]),
+        'Nothing to send, all are offline or in standby',
+      );
+      expect(
+        nothingToSendText([skipped(1, SkipReason.offline)]),
+        'Nothing to send, all are offline',
+      );
+      expect(
+        nothingToSendText([
+          skipped(1, SkipReason.standby),
+          skipped(2, SkipReason.standby),
+        ]),
+        'Nothing to send, all are in standby',
       );
     });
 

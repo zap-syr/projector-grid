@@ -683,6 +683,8 @@ String maxSubtitle(List<BrightnessUnit> units) {
         : 'Only in User 1, 2 or 3 mode';
   }
   final user = active.where((u) => u.mode!.isUserMode).length;
+  // None in a User mode: a count of 0 says nothing, the rule does.
+  if (user == 0) return 'Only in User 1, 2 or 3 mode';
   return 'Only when all are in a User mode ($user of ${active.length} are)';
 }
 
@@ -762,6 +764,19 @@ List<BrightnessUnit> listOrder(List<BrightnessUnit> units) {
 /// The footer line while reading.
 String readingText(int done, int total) =>
     'Reading current values, $done of $total projectors';
+
+/// The footer line when every projector is skipped: nothing can go out, so it
+/// does not promise that changes are sent.
+String nothingToSendText(List<BrightnessUnit> units) {
+  final offline = units.any((u) => u.skip == SkipReason.offline);
+  final standby = units.any((u) => u.skip == SkipReason.standby);
+  final why = offline && standby
+      ? 'offline or in standby'
+      : offline
+      ? 'offline'
+      : 'in standby';
+  return 'Nothing to send, all are $why';
+}
 
 /// The footer line after the reads, when some failed.
 String readSummaryText(int total, int failed) =>

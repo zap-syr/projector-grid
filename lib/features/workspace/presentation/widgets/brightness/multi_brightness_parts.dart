@@ -60,12 +60,7 @@ class ProjectorsCard extends StatelessWidget {
                               style: t.cardTitle,
                             ),
                             if (loading)
-                              const Padding(
-                                padding: EdgeInsets.only(top: 4),
-                                child: SkeletonPulse(
-                                  child: Skeleton(width: 160, height: 12),
-                                ),
-                              )
+                              TextLineSkeleton(style: t.description)
                             else
                               Text(
                                 projectorsSubtitle(units),
@@ -130,12 +125,14 @@ class _ChevronState extends State<_Chevron> {
   );
 }
 
-// 1fr, 72, 80, 124 at 560 wide: the first column is 178 px, which fits
-// `RQ25KE (192.168.100.200)`.
-const double _modeColumn = 72;
-const double _lightColumn = 80;
-const double _resultColumn = 124;
-const double _columnGap = 8;
+// 1fr, 50, 75, 126 and three gaps of 6 at 560 wide: the first column is 211
+// px, which holds `PT-RQ25KE (192.168.100.200)` (about 207), the Result
+// column `Skipped (in standby)` (about 125), the Mode column `Normal` (about
+// 49) and the Light output column its header (about 75).
+const double _modeColumn = 50;
+const double _lightColumn = 75;
+const double _resultColumn = 126;
+const double _columnGap = 6;
 
 class _ProjectorList extends StatelessWidget {
   const _ProjectorList({required this.units});
@@ -231,7 +228,16 @@ class _ProjectorRow extends StatelessWidget {
       color: skipped ? t.disabled : t.secondary,
     );
     final active = unit.active;
-    final cell = skipped ? t.disabled : t.secondary;
+    // As the app's other lists: what only tells rows apart (Mode, as the
+    // Network Setup table's model and serial columns) is secondary, the value
+    // acted on (Light output, as the Monitoring table's values) is primary.
+    // A failed row still holds its old value: secondary.
+    final modeColor = skipped ? t.disabled : t.secondary;
+    final lightColor = skipped
+        ? t.disabled
+        : failed
+        ? t.secondary
+        : t.primary;
     final model = unit.model.isEmpty || unit.model == unit.ip
         ? null
         : unit.model;
@@ -240,7 +246,9 @@ class _ProjectorRow extends StatelessWidget {
       RowTone.failed => (Icons.error_outline, cs.error),
       RowTone.sent => (Icons.check_circle_outline, colors.success),
       RowTone.limited => (Icons.vertical_align_top, t.secondary),
-      RowTone.skipped => (Icons.remove_circle_outline, t.disabled),
+      // No icon: the text is the longest cell of the list and the row is
+      // dimmed and last already.
+      RowTone.skipped => (null, null),
       RowTone.none => (null, null),
     };
 
@@ -267,13 +275,13 @@ class _ProjectorRow extends StatelessWidget {
           active ? unit.mode!.label : '-',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: t.description.copyWith(color: cell),
+          style: t.body.copyWith(color: modeColor),
         ),
         light: Text(
           active ? '${unit.light.toStringAsFixed(1)}%' : '-',
           maxLines: 1,
-          style: t.description.copyWith(
-            color: cell,
+          style: t.body.copyWith(
+            color: lightColor,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
@@ -301,7 +309,7 @@ class _ProjectorRow extends StatelessWidget {
 
 /// One line of text that is cut with an ellipsis when the column is too
 /// narrow, and then says the whole of it in a tooltip (the worst case,
-/// `RQ25KE (192.168.100.200)`, must stay readable).
+/// `PT-RQ25KE (192.168.100.200)`, must stay readable).
 class _CutText extends StatelessWidget {
   const _CutText({required this.span, this.icon, this.iconColor, this.tooltip});
 
@@ -350,60 +358,6 @@ class _CutText extends StatelessWidget {
           child: line,
         );
       },
-    );
-  }
-}
-
-/// How the footer line reads.
-enum FooterTone { note, working, done, failed }
-
-/// The footer's message: a note, the progress of reads and writes, or the
-/// outcome of the newest action.
-class MultiFooterNote extends StatelessWidget {
-  const MultiFooterNote({super.key, required this.text, required this.tone});
-
-  final String text;
-  final FooterTone tone;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final colors = AppStatusColors.of(context);
-    return Row(
-      children: [
-        // One 16 px box for the spinner and the icons, so the text does not
-        // shift between them.
-        switch (tone) {
-          FooterTone.working => const SizedBox.square(
-            dimension: 16,
-            child: Center(
-              child: SizedBox.square(
-                dimension: 14,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            ),
-          ),
-          FooterTone.note => Icon(
-            Icons.info_outline,
-            size: 16,
-            color: cs.onSurfaceVariant,
-          ),
-          FooterTone.done => Icon(
-            Icons.check_circle_outline,
-            size: 16,
-            color: colors.success,
-          ),
-          FooterTone.failed => Icon(
-            Icons.error_outline,
-            size: 16,
-            color: cs.error,
-          ),
-        },
-        const SizedBox(width: 8),
-        Flexible(
-          child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
-        ),
-      ],
     );
   }
 }

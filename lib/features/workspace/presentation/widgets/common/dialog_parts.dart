@@ -461,22 +461,44 @@ class DialogFooter extends StatelessWidget {
   }
 }
 
+/// How a footer line reads: a standing note, work going on, an outcome that
+/// went well or one that did not.
+enum FooterTone { note, working, done, failed }
+
 /// The footer line of dialogs that send every change at once: an info icon
 /// and "Changes are sent to the projector right away", or, while [loading],
 /// a small spinner and "Reading current values from the projector…".
+///
+/// A dialog with lines of its own (several projectors: progress, the outcome
+/// of the newest action) passes [text] and [tone]; the icon box, the gap and
+/// the text stay this widget's.
 class SentRightAwayNote extends StatelessWidget {
-  const SentRightAwayNote({super.key, this.loading = false});
+  const SentRightAwayNote({
+    super.key,
+    this.loading = false,
+    this.text,
+    this.tone,
+  });
 
   final bool loading;
 
+  /// Replaces the standing text.
+  final String? text;
+
+  /// The look of the line; [FooterTone.working] while [loading], else
+  /// [FooterTone.note], when null.
+  final FooterTone? tone;
+
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final look = tone ?? (loading ? FooterTone.working : FooterTone.note);
     return Row(
       children: [
         // The spinner sits in the icon's 16 px box, so the text doesn't
-        // shift when loading ends.
-        if (loading)
-          const SizedBox.square(
+        // shift when it gives way to an icon.
+        switch (look) {
+          FooterTone.working => const SizedBox.square(
             dimension: 16,
             child: Center(
               child: SizedBox.square(
@@ -484,19 +506,30 @@ class SentRightAwayNote extends StatelessWidget {
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
             ),
-          )
-        else
-          Icon(
+          ),
+          FooterTone.note => Icon(
             Icons.info_outline,
             size: 16,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            color: cs.onSurfaceVariant,
           ),
+          FooterTone.done => Icon(
+            Icons.check_circle_outline,
+            size: 16,
+            color: AppStatusColors.of(context).success,
+          ),
+          FooterTone.failed => Icon(
+            Icons.error_outline,
+            size: 16,
+            color: cs.error,
+          ),
+        },
         const SizedBox(width: 8),
         Flexible(
           child: Text(
-            loading
-                ? 'Reading current values from the projector'
-                : 'Changes are sent to the projector right away',
+            text ??
+                (loading
+                    ? 'Reading current values from the projector'
+                    : 'Changes are sent to the projector right away'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -534,43 +567,61 @@ class DialogScrollBody extends StatefulWidget {
 class _DialogScrollBodyState extends State<DialogScrollBody> {
   final _controller = ScrollController();
 
+  // Whether the content is larger than the viewport, from the scroll
+  // metrics: the thumb rests on the body then, so a cut-off card or list says
+  // there is more (the soft fades alone are easy to miss).
+  bool _overflows = false;
+
   @override
   void dispose() {
     _controller.dispose();
     super.dispose();
   }
 
+  bool _onMetrics(ScrollMetrics m) {
+    final overflows = m.maxScrollExtent > m.minScrollExtent + 0.5;
+    if (overflows != _overflows) setState(() => _overflows = overflows);
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final padding = widget.padding ?? const EdgeInsets.all(24);
     final fill = widget.fill;
-    return Scrollbar(
-      controller: _controller,
-      child: ScrollFade(
-        child: fill == null
-            ? SingleChildScrollView(
-                controller: _controller,
-                padding: padding,
-                child: widget.child,
-              )
-            : CustomScrollView(
-                controller: _controller,
-                slivers: [
-                  SliverPadding(
-                    padding: padding.copyWith(bottom: widget.fillGap),
-                    sliver: SliverToBoxAdapter(child: widget.child),
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
+        child: Scrollbar(
+          controller: _controller,
+          thumbVisibility: _overflows,
+          child: ScrollFade(
+            child: fill == null
+                ? SingleChildScrollView(
+                    controller: _controller,
+                    padding: padding,
+                    child: widget.child,
+                  )
+                : CustomScrollView(
+                    controller: _controller,
+                    slivers: [
+                      SliverPadding(
+                        padding: padding.copyWith(bottom: widget.fillGap),
+                        sliver: SliverToBoxAdapter(child: widget.child),
+                      ),
+                      // The padding goes inside: SliverFillRemaining under a
+                      // SliverPadding still fills to the very bottom.
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Padding(
+                          padding: padding.copyWith(top: 0),
+                          child: fill,
+                        ),
+                      ),
+                    ],
                   ),
-                  // The padding goes inside: SliverFillRemaining under a
-                  // SliverPadding still fills to the very bottom.
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: Padding(
-                      padding: padding.copyWith(top: 0),
-                      child: fill,
-                    ),
-                  ),
-                ],
-              ),
+          ),
+        ),
       ),
     );
   }
