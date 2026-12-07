@@ -108,6 +108,11 @@ String ip(int n) => '192.168.0.$n';
 
 String lopi(int tenths) => '+${tenths.toString().padLeft(5, '0')}';
 
+/// The - / + buttons show their text in the app's CustomTooltip, which
+/// `find.byTooltip` (Material Tooltip) does not see.
+Finder stepTooltip(String message) =>
+    find.byWidgetPredicate((w) => w is CustomTooltip && w.message == message);
+
 void main() {
   useTempConfigDir();
   // Real widths and heights: the frame's one height depends on them.
@@ -407,7 +412,7 @@ void main() {
       expect(find.text('Mixed'), findsNothing);
       expect(find.text('Sent when you release the slider'), findsOneWidget);
       expect(find.text('All 3 in Normal at 85.0%'), findsOneWidget);
-      expect(find.byTooltip('Decrease by 0.1%'), findsWidgets);
+      expect(stepTooltip('Decrease by 0.1%'), findsWidgets);
     });
 
     testWidgets('different values read Mixed with the range under it', (
@@ -423,8 +428,8 @@ void main() {
         find.text('Slider sets one value, - / + shift each'),
         findsOneWidget,
       );
-      expect(find.byTooltip('Decrease each by 0.1%'), findsOneWidget);
-      expect(find.byTooltip('Increase each by 0.1%'), findsOneWidget);
+      expect(stepTooltip('Decrease each by 0.1%'), findsOneWidget);
+      expect(stepTooltip('Increase each by 0.1%'), findsOneWidget);
       expect(find.text('3 different values'), findsOneWidget);
     });
 

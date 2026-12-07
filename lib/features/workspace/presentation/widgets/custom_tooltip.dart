@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_theme.dart';
@@ -48,6 +49,10 @@ class CustomTooltip extends StatefulWidget {
   /// keyboard focus and a keyboard has no hover.
   final bool pinned;
 
+  /// True keeps the bubble inside the enclosing dialog's edges (a button at
+  /// the dialog's edge), not just inside the window.
+  final bool insideDialog;
+
   const CustomTooltip({
     super.key,
     required this.message,
@@ -60,6 +65,7 @@ class CustomTooltip extends StatefulWidget {
     this.maxWidth = _maxBubbleWidth,
     this.enabled = true,
     this.pinned = false,
+    this.insideDialog = false,
   });
 
   @override
@@ -79,6 +85,7 @@ class _CustomTooltipState extends State<CustomTooltip> {
     if (box == null || !box.hasSize) return;
     final position = box.localToGlobal(Offset.zero);
     final size = box.size;
+    final bounds = widget.insideDialog ? _dialogBounds() : null;
 
     _entry = OverlayEntry(
       builder: (_) => CustomMultiChildLayout(
@@ -86,6 +93,7 @@ class _CustomTooltipState extends State<CustomTooltip> {
           anchorPosition: position,
           anchorSize: size,
           placement: widget.placement,
+          bounds: bounds,
         ),
         children: [
           LayoutId(
@@ -120,6 +128,37 @@ class _CustomTooltipState extends State<CustomTooltip> {
       ),
     );
     Overlay.of(context).insert(_entry!);
+  }
+
+  /// The global rect of the enclosing [Dialog]'s surface (its Material, not
+  /// the inset around it), or null outside a dialog.
+  Rect? _dialogBounds() {
+    Element? dialog;
+    context.visitAncestorElements((e) {
+      if (e.widget is Dialog) {
+        dialog = e;
+        return false;
+      }
+      return true;
+    });
+    RenderBox? surface;
+    void find(Element e) {
+      if (surface != null) return;
+      final ro = e.renderObject;
+      if (e != dialog &&
+          (ro is RenderPhysicalShape || ro is RenderPhysicalModel)) {
+        surface = ro as RenderBox;
+        return;
+      }
+      e.visitChildren(find);
+    }
+
+    final d = dialog;
+    if (d == null) return null;
+    d.visitChildren(find);
+    final s = surface;
+    if (s == null || !s.attached || !s.hasSize) return null;
+    return s.localToGlobal(Offset.zero) & s.size;
   }
 
   void _hide() {
@@ -399,17 +438,22 @@ class _TooltipLayoutDelegate extends MultiChildLayoutDelegate {
   // Beside a menu line: past the menu's own inset and border.
   static const double _sideGap = 12.0;
 
+  /// The dialog surface the bubble stays inside horizontally; null clamps to
+  /// the window only. Not used by [TooltipPlacement.right].
+  final Rect? bounds;
+
   _TooltipLayoutDelegate({
     required this.anchorPosition,
     required this.anchorSize,
     required this.placement,
+    this.bounds,
   });
 
   @override
   void performLayout(Size size) {
     final bubble = layoutChild(
       _TooltipSlot.bubble,
-      BoxConstraints(maxWidth: size.width - _margin * 2),
+      BoxConstraints(maxWidth: (bounds?.width ?? size.width) - _margin * 2),
     );
 
     if (placement == TooltipPlacement.right) {
@@ -449,9 +493,11 @@ class _TooltipLayoutDelegate extends MultiChildLayoutDelegate {
     }
 
     final centerX = anchorPosition.dx + anchorSize.width / 2;
+    final minLeft = (bounds?.left ?? 0) + _margin;
+    final maxLeft = (bounds?.right ?? size.width) - bubble.width - _margin;
     final left = (centerX - bubble.width / 2).clamp(
-      _margin,
-      size.width - bubble.width - _margin,
+      minLeft,
+      maxLeft < minLeft ? minLeft : maxLeft,
     );
     // The room each side of the anchor has for the arrow and the bubble.
     final roomAbove = anchorPosition.dy - _gap - _arrowSize.height - _margin;
@@ -499,5 +545,6 @@ class _TooltipLayoutDelegate extends MultiChildLayoutDelegate {
   bool shouldRelayout(_TooltipLayoutDelegate old) =>
       old.anchorPosition != anchorPosition ||
       old.anchorSize != anchorSize ||
-      old.placement != placement;
+      old.placement != placement ||
+      old.bounds != bounds;
 }
