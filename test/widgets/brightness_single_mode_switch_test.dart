@@ -79,8 +79,14 @@ class _SimFake extends FakeProtocolService {
   Duration latency = Duration.zero;
   final List<(String, String)> sent = [];
 
+  /// Light output queries throw (the worker isolate died).
+  bool throwOnLightRead = false;
+
   Future<String?> _wire(String ip, String cmd, {required bool keep}) async {
     sent.add((ip, cmd));
+    if (throwOnLightRead && cmd == 'QVX:LOPI2') {
+      throw StateError('Worker isolate exited unexpectedly');
+    }
     if (latency > Duration.zero) await Future<void>.delayed(latency);
     final sim = sims[ip];
     if (sim == null) return null;
@@ -284,6 +290,29 @@ void main() {
       await pumpFor(tester, 3000);
       expect(shown('49.8'), findsOneWidget);
       expect(sim(1).currentLight, 498);
+      await finish(tester);
+    });
+
+    testWidgets('a level read that throws ends the wait, a later press is '
+        'sent', (tester) async {
+      fake.latency = const Duration(milliseconds: 100);
+      seed(1, light: {_normal: 700, _eco: 500});
+      await openSingle(tester, wait: 2000);
+      fake.throwOnLightRead = true;
+      await tapMouse(tester, find.text('Eco'));
+      await tester.pump(const Duration(milliseconds: 20));
+      await tapMouse(tester, stepButton(0));
+      await pumpFor(tester, 1500);
+      // The throw is reported, not swallowed.
+      expect(
+        tester.takeException(),
+        isA<ParallelWaitError<Object?, Object?>>(),
+      );
+      fake.throwOnLightRead = false;
+      await tapMouse(tester, stepButton(0));
+      await pumpFor(tester, 2000);
+      // The kept press went out on the values shown, and so did the later one.
+      expect(writes().last, 'VXX:LOPI2=+00698');
       await finish(tester);
     });
 

@@ -86,10 +86,28 @@ class _BrightnessControlDialogState
   /// the read was asked for.
   Future<void> _readLevels(OperatingMode mode, int seq) async {
     final fixedMax = mode.fixedMaxLightOutput;
-    final (lopi2, lopi3) = await (
-      _client.readInt('LOPI2'),
-      fixedMax == null ? _client.readInt('LOPI3') : Future<int?>.value(),
-    ).wait;
+    int? lopi2;
+    int? lopi3;
+    try {
+      (lopi2, lopi3) = await (
+        _client.readInt('LOPI2'),
+        fixedMax == null ? _client.readInt('LOPI3') : Future<int?>.value(),
+      ).wait;
+    } catch (e, stack) {
+      // A call that throws (the worker isolate restarted) must not leave the
+      // dialog waiting for levels for ever, nor kill the write queue: it is
+      // reported, the wait ends and the presses kept go out as for no reply.
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: e,
+          stack: stack,
+          library: 'brightness control',
+          context: ErrorDescription('while reading the levels of $mode'),
+        ),
+      );
+      if (seq == _readSeq) _applyDeferred(mode, levelsRead: false);
+      return;
+    }
     if (seq != _readSeq) return;
     void take() {
       if (lopi2 != null) {
@@ -111,21 +129,25 @@ class _BrightnessControlDialogState
     } else {
       take();
     }
-    _applyDeferred(mode);
+    _applyDeferred(
+      mode,
+      levelsRead: lopi2 != null && (fixedMax != null || lopi3 != null),
+    );
   }
 
   /// The presses made while the levels of [mode] were being read, applied to
   /// the levels read and sent (Max first).
-  void _applyDeferred(OperatingMode mode) {
+  void _applyDeferred(OperatingMode mode, {required bool levelsRead}) {
     _awaiting = false;
     final d = _deferred;
     _deferred = DeferredPress();
     if (d.isEmpty) return;
-    final after = applyDeferredLevels(
-      (light: _lightOutput, max: _maxLightOutput),
-      d,
-      mode: mode,
-    );
+    // Without a read the values shown already include the presses (they were
+    // shown as they were made): applied again they would count twice.
+    final shownLevels = (light: _lightOutput, max: _maxLightOutput);
+    final after = levelsRead
+        ? applyDeferredLevels(shownLevels, d, mode: mode)
+        : shownLevels;
     void take() {
       _lightOutput = after.light;
       _maxLightOutput = after.max;
