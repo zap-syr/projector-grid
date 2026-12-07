@@ -1,17 +1,30 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/geometry_values.dart' show formatNtInt;
+import '../../domain/log_event.dart';
 import '../../domain/multi_brightness.dart'
-    show DeferredPress, applyDeferredLevels;
+    show
+        DeferredPress,
+        UnitRequest,
+        UnitResult,
+        applyDeferredLevels,
+        brightnessFailedKind,
+        classifyWriteReply,
+        failureCodeOf,
+        failureLogText,
+        failureWords,
+        notSentText;
 import '../../domain/operating_mode.dart';
 import '../../domain/projector_node.dart';
+import '../providers/event_log_provider.dart';
 import '../providers/protocol_service_provider.dart';
 import 'brightness/brightness_parts.dart';
-import 'command_failure_notice.dart';
 import 'common/debouncer.dart';
 import 'common/dialog_parts.dart';
 import 'common/projector_settings_client.dart';
 import 'dialog_title_bar.dart';
+import 'network_setup/press_lock.dart';
 
 class BrightnessControlDialog extends ConsumerStatefulWidget {
   final ProjectorNode node;
@@ -28,10 +41,28 @@ class _BrightnessControlDialogState
   late final _client = ProjectorSettingsClient(
     service: ref.read(protocolServiceProvider),
     node: widget.node,
-    onFailure: (cmd) {
-      if (mounted) notifyCommandFailure(context, cmd);
-    },
+    // A failed write is told in the footer and the event log (from `_write`),
+    // never in a SnackBar.
+    onFailure: (_) {},
   );
+
+  // The log notifier outlives the dialog, so a write finishing after the
+  // dialog was closed can still log its failure (`ref` cannot be read then).
+  late final EventLogNotifier _log;
+
+  // The second click of a double click on Retry does nothing (K1).
+  final _pressLock = PressLock();
+
+  // The newest failed send, for the footer: its line, and whether Retry can
+  // help (not so for a wrong login, nor for a mode switch).
+  ({String text, bool retryable})? _failure;
+
+  // Which values failed, so Retry sends them again (Max first).
+  bool _lightFailed = false;
+  bool _maxFailed = false;
+
+  // A Retry is on the wire: it is not offered again until it is over.
+  bool _retrying = false;
 
   // One per value, so a burst of - / + presses becomes one write each.
   final _lightDebounce = Debouncer();
@@ -60,6 +91,7 @@ class _BrightnessControlDialogState
   @override
   void initState() {
     super.initState();
+    _log = ref.read(eventLogProvider.notifier);
     _loadValues();
   }
 
@@ -70,6 +102,7 @@ class _BrightnessControlDialogState
     // refused.
     _maxDebounce.flush();
     _lightDebounce.flush();
+    _pressLock.dispose();
     super.dispose();
   }
 
@@ -181,11 +214,114 @@ class _BrightnessControlDialogState
   Future<void> _sendLightOutput(double pct) {
     // A raise of Max still waiting goes first, or this value is refused.
     _maxDebounce.flush();
-    return _enqueue(() => _client.writeInt('LOPI2', protocolOfPercent(pct)));
+    return _enqueue(
+      () => _write(
+        UnitRequest(
+          id: widget.node.id,
+          commands: ['VXX:LOPI2=${formatNtInt(protocolOfPercent(pct))}'],
+          light: pct,
+        ),
+      ),
+    );
   }
 
-  Future<void> _sendMaxLightOutput(double pct) =>
-      _enqueue(() => _client.writeInt('LOPI3', protocolOfPercent(pct)));
+  Future<void> _sendMaxLightOutput(double pct) => _enqueue(
+    () => _write(
+      UnitRequest(
+        id: widget.node.id,
+        commands: ['VXX:LOPI3=${formatNtInt(protocolOfPercent(pct))}'],
+        max: pct,
+      ),
+    ),
+  );
+
+  /// Updates the state, or just the fields once the dialog is closed and the
+  /// queue is still finishing.
+  void _apply(VoidCallback change) {
+    if (mounted) {
+      setState(change);
+    } else {
+      change();
+    }
+  }
+
+  /// Sends [r] and tells how it went: a success clears the failure line, a
+  /// failure replaces it (the newest outcome is what the footer says) and is
+  /// written to the event log, also after the dialog was closed.
+  Future<void> _write(UnitRequest r) async {
+    var result = UnitResult.sent;
+    String? code;
+    String? error;
+    try {
+      final reply = await _client.writeRawWithCode(r.commands.single);
+      result = classifyWriteReply(reply);
+      code = failureCodeOf(reply);
+      if (reply == null &&
+          widget.node.connectionStatus == ConnectionStatus.unauthorized) {
+        result = UnitResult.wrongLogin;
+      }
+    } catch (e) {
+      // A call that throws (the worker isolate restarted) is a failure like
+      // any other: the queue must go on.
+      result = UnitResult.noReply;
+      error = e.runtimeType.toString();
+    }
+    if (!result.failed) {
+      if (_failure != null) {
+        _apply(() {
+          _failure = null;
+          _lightFailed = false;
+          _maxFailed = false;
+        });
+      }
+      return;
+    }
+    _log.log(
+      LogEvent(
+        severity: LogSeverity.warning,
+        type: LogEventType.command,
+        message: failureLogText(r, result, code: code, error: error),
+        projectorIp: widget.node.ipAddress,
+        projectorName: widget.node.name,
+        nodeId: widget.node.id,
+        groupKind: brightnessFailedKind,
+        groupDetail:
+            '${r.description}, '
+            '${failureWords(result, code: code, error: error)}',
+      ),
+    );
+    _apply(() {
+      _failure = (
+        text: notSentText(result, code: code),
+        // A mode switch is not resent: the next pick is.
+        retryable: result.retryable && r.mode == null,
+      );
+      if (r.light != null) _lightFailed = true;
+      if (r.max != null) _maxFailed = true;
+    });
+  }
+
+  /// Sends what failed again, as it is shown now (the last value asked for):
+  /// Max first, as everywhere, then Light output.
+  void _retry() {
+    if (_pressLock.locked || _retrying || _awaiting || _loading) return;
+    _pressLock.lock();
+    final max = _maxFailed && _mode.isUserMode;
+    final light = _lightFailed;
+    if (!max && !light) return;
+    setState(() => _retrying = true);
+    // What is shown is what was last asked for: a press still waiting in a
+    // debounce is covered by it.
+    if (max) {
+      _maxDebounce.cancel();
+      _sendMaxLightOutput(_maxLightOutput);
+    }
+    if (light) {
+      _lightDebounce.cancel();
+      _sendLightOutput(_lightOutput);
+    }
+    _enqueue(() async => _apply(() => _retrying = false));
+  }
 
   void _selectMode(OperatingMode m) {
     final seq = ++_readSeq;
@@ -202,7 +338,18 @@ class _BrightnessControlDialogState
       final fixedMax = m.fixedMaxLightOutput;
       if (fixedMax != null) _maxLightOutput = fixedMax;
     });
-    _enqueue(() => _client.writeRaw('VXX:OPEI1=${m.protocolValue}'));
+    // What failed before is in the mode being left: Retry no longer owns it.
+    _lightFailed = false;
+    _maxFailed = false;
+    _enqueue(
+      () => _write(
+        UnitRequest(
+          id: widget.node.id,
+          commands: ['VXX:OPEI1=${m.protocolValue}'],
+          mode: m,
+        ),
+      ),
+    );
     // The projector reports the new mode's values as soon as it has
     // acknowledged OPEI1 (checked on hardware), so no delay before reading.
     _enqueue(() => _readLevels(m, seq));
@@ -269,6 +416,12 @@ class _BrightnessControlDialogState
   @override
   Widget build(BuildContext context) {
     final isUserMode = _mode.isUserMode;
+    final failure = _failure;
+    final canRetry =
+        failure != null &&
+        failure.retryable &&
+        (_lightFailed || _maxFailed) &&
+        !_loading;
     // Light output can't go past Max light output: the projector refuses it
     // (ER402), also where the mode fixes Max (80% in Eco and Quiet).
     final lightCap = _maxLightOutput < lightMaxPercent ? _maxLightOutput : null;
@@ -340,7 +493,32 @@ class _BrightnessControlDialogState
                 ),
               ),
             ),
-            DialogFooter(message: SentRightAwayNote(loading: _loading)),
+            DialogFooter(
+              // Room for Retry in every state, so the footer never changes
+              // height when it comes.
+              minHeight: DialogFooter.heightWithButton,
+              message: failure == null
+                  ? SentRightAwayNote(loading: _loading)
+                  : SentRightAwayNote(
+                      text: failure.text,
+                      tone: FooterTone.failed,
+                    ),
+              actions: [
+                ExcludeFocus(
+                  excluding: !canRetry,
+                  child: Visibility(
+                    visible: canRetry,
+                    maintainSize: true,
+                    maintainAnimation: true,
+                    maintainState: true,
+                    child: TextButton(
+                      onPressed: _retrying ? null : _retry,
+                      child: const Text('Retry'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),

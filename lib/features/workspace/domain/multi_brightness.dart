@@ -111,6 +111,12 @@ String failureWords(UnitResult failure, {String? code, String? error}) =>
       _ => failure.reason,
     };
 
+/// The footer line of the dialog for one projector after a send failed:
+/// `Not sent: no reply`, `Not sent: value out of range (ER402)`. The words are
+/// the ones the log and the several-projector dialog use.
+String notSentText(UnitResult failure, {String? code}) =>
+    'Not sent: ${failureWords(failure, code: code)}';
+
 /// A Result cell's tooltip for a failure, in words and no codes.
 String failureTooltip(UnitResult failure, {String? code}) => switch (failure) {
   UnitResult.wrongLogin =>
