@@ -42,8 +42,8 @@ class ProjectorsCard extends StatelessWidget {
               onTap: loading ? null : onToggle,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 11, 12, 11),
-                child: SizedBox(
-                  height: 38,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 38),
                   child: Row(
                     spacing: 14,
                     children: [

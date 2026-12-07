@@ -16,6 +16,7 @@ import '../common/dialog_parts.dart';
 import '../common/projector_settings_client.dart';
 import '../common/serial_queue.dart';
 import '../dialog_title_bar.dart';
+import '../network_setup/press_lock.dart';
 import 'brightness_parts.dart';
 import 'multi_brightness_parts.dart';
 
@@ -35,8 +36,9 @@ class MultiBrightnessDialog extends ConsumerStatefulWidget {
   final List<ProjectorNode> nodes;
 
   /// One height in every state (loading, filled, list open): the body
-  /// scrolls instead. A cap too, so a short window shrinks it.
-  static const double height = 686;
+  /// scrolls instead. The four cards and the footer fit it exactly with the
+  /// list closed. A cap too, so a short window shrinks it.
+  static const double height = 690;
 
   @override
   ConsumerState<MultiBrightnessDialog> createState() =>
@@ -92,6 +94,11 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
   Timer? _sentTimer;
   final _listKey = GlobalKey();
 
+  // The second click of a double click does nothing (K1): not on the dialog
+  // that has just opened under the pointer, nor on a button that changed.
+  final _openLock = PressLock(locked: true);
+  final _pressLock = PressLock();
+
   static const _sentFor = Duration(seconds: 4);
 
   @override
@@ -128,6 +135,8 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
     _lightDebounce.flush();
     _maxDebounce.flush();
     _sentTimer?.cancel();
+    _openLock.dispose();
+    _pressLock.dispose();
     super.dispose();
   }
 
@@ -320,8 +329,11 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
 
   void _pickMode(OperatingMode mode) {
     final active = activeUnits(_units);
-    // The selected tile: nothing to do.
-    if (active.isEmpty || commonMode(_units) == mode) return;
+    // The selected tile: nothing to do. Nor does the second click of the
+    // double click that opened the dialog under the pointer.
+    if (_openLock.locked || active.isEmpty || commonMode(_units) == mode) {
+      return;
+    }
     // A press still waiting belongs to the mode being left: it goes out
     // ahead of the switch and is saved there.
     _lightDebounce.flush();
@@ -387,7 +399,16 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
     _dispatch(requestsFor(_units, ids, maxRequest));
   }
 
+  /// A button that changes what it does when pressed (Retry failed goes,
+  /// Show becomes Hide) ignores the second click of a double click.
+  bool _pressAllowed() {
+    if (_openLock.locked || _pressLock.locked) return false;
+    _pressLock.lock();
+    return true;
+  }
+
   void _retryFailed() {
+    if (!_pressAllowed()) return;
     final readIds = retryReadIds(_units);
     final requests = [
       for (final id in retryWriteIds(_units)) ?_lastRequest[id],
@@ -398,6 +419,7 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
   }
 
   void _toggleList() {
+    if (!_pressAllowed()) return;
     setState(() => _listOpen = !_listOpen);
     if (!_listOpen) return;
     // The body scrolls so the card's header is at the top; the frame stays.
@@ -520,6 +542,7 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
                       lockLabel: 'Unavailable',
                       mixed: lightMixed ? light : null,
                       valueSlotWidth: 100,
+                      valueSlotKey: const ValueKey('value-slot-0'),
                       canDecrease: canStepLightDown(units),
                       canIncrease: canStepLightUp(units),
                       decreaseTooltip: lightMixed
@@ -543,6 +566,7 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
                       lockLabel: active.isEmpty ? 'Unavailable' : 'User modes',
                       mixed: maxMixed ? maxLevels : null,
                       valueSlotWidth: 100,
+                      valueSlotKey: const ValueKey('value-slot-1'),
                       canDecrease: canStepMaxDown(units),
                       canIncrease: canStepMaxUp(units),
                       decreaseTooltip: maxMixed

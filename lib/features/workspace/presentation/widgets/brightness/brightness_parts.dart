@@ -214,6 +214,9 @@ class PercentSlider extends StatefulWidget {
   /// same slot. Null sizes it by the widest value, as for one projector.
   final double? valueSlotWidth;
 
+  /// Names the value slot, for tests of its size.
+  final Key? valueSlotKey;
+
   /// The pill of a locked card.
   final String lockLabel;
 
@@ -235,6 +238,7 @@ class PercentSlider extends StatefulWidget {
     this.decreaseTooltip = 'Decrease by 0.1%',
     this.increaseTooltip = 'Increase by 0.1%',
     this.valueSlotWidth,
+    this.valueSlotKey,
     this.lockLabel = 'User modes',
   });
 
@@ -343,6 +347,7 @@ class _PercentSliderState extends State<PercentSlider> {
         // The slot keeps one width and height for a value, `Mixed` and its
         // range, so the heading beside it never reflows.
         ? SizedBox(
+            key: widget.valueSlotKey,
             width: slot,
             height: 38,
             child: Align(alignment: Alignment.centerRight, child: valueSlot),
