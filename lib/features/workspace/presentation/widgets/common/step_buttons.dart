@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
+import '../custom_tooltip.dart';
 
 /// The − / + buttons either side of a value slider (Brightness, Kelvin):
 /// − in a muted red, + in a muted green, so they don't read as the card's
@@ -102,28 +103,36 @@ class _StepButtonState extends State<StepButton> {
         _stop();
         _pointerDown = false;
       },
-      child: SizedBox(
-        width: 32,
-        height: 32,
-        child: IconButton(
-          padding: EdgeInsets.zero,
-          tooltip: widget.tooltip,
-          onPressed: onStep == null
-              ? null
-              : () {
-                  if (!_pointerDown) onStep(1);
-                },
-          style: IconButton.styleFrom(
-            backgroundColor: color.withValues(alpha: 0.14),
-            foregroundColor: color,
-            disabledBackgroundColor: Theme.of(context).colorScheme.onSurface
-                .withValues(alpha: 0.05),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
+      // Below the button and inside the dialog: the - at a dialog's left
+      // edge and the + at its right would otherwise reach past it.
+      child: CustomTooltip(
+        message: widget.tooltip ?? '',
+        enabled: widget.tooltip != null,
+        placement: TooltipPlacement.bottom,
+        insideDialog: true,
+        hideOnPress: true,
+        child: SizedBox(
+          width: 32,
+          height: 32,
+          child: IconButton(
+            padding: EdgeInsets.zero,
+            onPressed: onStep == null
+                ? null
+                : () {
+                    if (!_pointerDown) onStep(1);
+                  },
+            style: IconButton.styleFrom(
+              backgroundColor: color.withValues(alpha: 0.14),
+              foregroundColor: color,
+              disabledBackgroundColor: Theme.of(context).colorScheme.onSurface
+                  .withValues(alpha: 0.05),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+              side: BorderSide(color: color.withValues(alpha: 0.35)),
             ),
-            side: BorderSide(color: color.withValues(alpha: 0.35)),
+            icon: Icon(widget.plus ? Icons.add : Icons.remove, size: 18),
           ),
-          icon: Icon(widget.plus ? Icons.add : Icons.remove, size: 18),
         ),
       ),
     );

@@ -422,6 +422,7 @@ class AppTheme {
           ],
         ),
         textStyle: TextStyle(
+          fontFamily: fontFamily,
           color: colorScheme.onSurface,
           fontSize: 12.5,
           fontWeight: FontWeight.w600,

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../custom_tooltip.dart';
+import 'focus_ring.dart';
 
 class SegmentedTab<T> {
   const SegmentedTab({
@@ -140,105 +141,138 @@ class SegmentedTabs<T> extends StatelessWidget {
       selected: isSelected,
       button: true,
       label: content == null && !iconOnly ? null : t.label,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          // In dark the theme's hover fill is almost the selected tab's
-          // raised step; half its alpha keeps the selected tab the
-          // brightest shape. Light keeps the theme's own hover.
-          hoverColor: theme.brightness == Brightness.dark
-              ? theme.hoverColor.withValues(alpha: theme.hoverColor.a / 2)
-              : null,
-          borderRadius: BorderRadius.circular(_tabRadius),
-          onTap: isSelected || !enabled ? null : () => onChanged(t.value),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            padding: EdgeInsets.symmetric(horizontal: _tabPadding),
-            alignment: Alignment.center,
-            // No shadow: a BoxShadow paints a blurred filled box under the
-            // whole tab, which showed through as a dark flash while the fill
-            // of the tab being left faded out. A border lifts the selected
-            // tab instead; every tab has one (transparent when not selected)
-            // so the width never changes, and both fade to the same colour at
-            // zero alpha rather than to null.
-            decoration: BoxDecoration(
-              color: isSelected ? raised : raised.withValues(alpha: 0),
-              borderRadius: BorderRadius.circular(_tabRadius),
-              border: Border.all(
-                color: isSelected
-                    ? cs.outlineVariant
-                    : cs.outlineVariant.withValues(alpha: 0),
+      child: _RingedTab(
+        radius: _tabRadius,
+        builder: (onFocusChange) => Material(
+          color: Colors.transparent,
+          child: InkWell(
+            // The ring is the focus look; a focus fill would only add a
+            // second shape (in dark it read brighter than the selected tab).
+            focusColor: Colors.transparent,
+            onFocusChange: onFocusChange,
+            // In dark the theme's hover fill is almost the selected tab's
+            // raised step; half its alpha keeps the selected tab the
+            // brightest shape. Light keeps the theme's own hover.
+            hoverColor: theme.brightness == Brightness.dark
+                ? theme.hoverColor.withValues(alpha: theme.hoverColor.a / 2)
+                : null,
+            borderRadius: BorderRadius.circular(_tabRadius),
+            onTap: isSelected || !enabled ? null : () => onChanged(t.value),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              padding: EdgeInsets.symmetric(horizontal: _tabPadding),
+              alignment: Alignment.center,
+              // No shadow: a BoxShadow paints a blurred filled box under the
+              // whole tab, which showed through as a dark flash while the fill
+              // of the tab being left faded out. A border lifts the selected
+              // tab instead; every tab has one (transparent when not selected)
+              // so the width never changes, and both fade to the same colour at
+              // zero alpha rather than to null.
+              decoration: BoxDecoration(
+                color: isSelected ? raised : raised.withValues(alpha: 0),
+                borderRadius: BorderRadius.circular(_tabRadius),
+                border: Border.all(
+                  color: isSelected
+                      ? cs.outlineVariant
+                      : cs.outlineVariant.withValues(alpha: 0),
+                ),
               ),
-            ),
-            child: content != null
-                ? ExcludeSemantics(child: content(context, isSelected))
-                : iconOnly
-                ? Icon(t.icon, size: 16, color: fg)
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (t.icon != null) ...[
-                        Icon(t.icon, size: 16, color: fg),
-                        const SizedBox(width: 6),
-                      ],
-                      Flexible(
-                        child: Text(
-                          t.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: text.body.copyWith(
-                            color: fg,
-                            fontWeight: isSelected
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                      if (t.marker != null) ...[
-                        const SizedBox(width: 6),
-                        // Same size shown or not, so the label stays put.
-                        SizedBox.square(
-                          dimension: 6,
-                          child: t.marker!
-                              ? DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: AppStatusColors.of(context).warning,
-                                    shape: BoxShape.circle,
-                                  ),
-                                )
-                              : null,
-                        ),
-                      ],
-                      if (t.pill != null) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isSelected
-                                ? cs.primaryContainer
-                                : cs.surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
+              child: content != null
+                  ? ExcludeSemantics(child: content(context, isSelected))
+                  : iconOnly
+                  ? Icon(t.icon, size: 16, color: fg)
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (t.icon != null) ...[
+                          Icon(t.icon, size: 16, color: fg),
+                          const SizedBox(width: 6),
+                        ],
+                        Flexible(
                           child: Text(
-                            t.pill!,
-                            style: text.caption.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: isSelected
-                                  ? cs.onPrimaryContainer
-                                  : cs.onSurfaceVariant,
+                            t.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.body.copyWith(
+                              color: fg,
+                              fontWeight: isSelected
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
                             ),
                           ),
                         ),
+                        if (t.marker != null) ...[
+                          const SizedBox(width: 6),
+                          // Same size shown or not, so the label stays put.
+                          SizedBox.square(
+                            dimension: 6,
+                            child: t.marker!
+                                ? DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: AppStatusColors.of(context)
+                                          .warning,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  )
+                                : null,
+                          ),
+                        ],
+                        if (t.pill != null) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? cs.primaryContainer
+                                  : cs.surfaceContainerHigh,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              t.pill!,
+                              style: text.caption.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: isSelected
+                                    ? cs.onPrimaryContainer
+                                    : cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
-                  ),
+                    ),
+            ),
           ),
         ),
       ),
     );
     return iconOnly ? CustomTooltip(message: t.label, child: tab) : tab;
+  }
+}
+
+/// A tab with the shared focus ring on its own shape, inside it (the track is
+/// only 3 px away), so no tab or strip changes size.
+class _RingedTab extends StatefulWidget {
+  const _RingedTab({required this.radius, required this.builder});
+
+  final double radius;
+  final Widget Function(ValueChanged<bool> onFocusChange) builder;
+
+  @override
+  State<_RingedTab> createState() => _RingedTabState();
+}
+
+class _RingedTabState extends State<_RingedTab> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return FocusRing(
+      focused: _focused,
+      radius: widget.radius,
+      child: widget.builder((f) => setState(() => _focused = f)),
+    );
   }
 }
