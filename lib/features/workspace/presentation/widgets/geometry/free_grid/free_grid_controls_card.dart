@@ -12,6 +12,7 @@ import '../../../../domain/warp_session_state.dart';
 import '../../../providers/app_settings_provider.dart';
 import '../../../providers/free_grid_edit_provider.dart';
 import '../../common/dialog_parts.dart';
+import '../../common/focus_ring.dart';
 import '../../common/segmented_tabs.dart';
 import '../../common/skeleton.dart';
 import '../../custom_tooltip.dart';
@@ -766,7 +767,7 @@ class _ColorRow extends StatefulWidget {
   State<_ColorRow> createState() => _ColorRowState();
 }
 
-class _ColorRowState extends State<_ColorRow> with FreeGridKeyboardHighlight {
+class _ColorRowState extends State<_ColorRow> {
   final _focus = FocusNode(debugLabel: 'overlay color');
   bool _focused = false;
 
@@ -809,7 +810,6 @@ class _ColorRowState extends State<_ColorRow> with FreeGridKeyboardHighlight {
 
   @override
   Widget build(BuildContext context) {
-    final keyboard = _focused && keyboardHighlight;
     return Focus(
       focusNode: _focus,
       canRequestFocus: widget.onChanged != null,
@@ -818,7 +818,7 @@ class _ColorRowState extends State<_ColorRow> with FreeGridKeyboardHighlight {
       child: _ColorRowView(
         rgb: widget.rgb,
         dimmed: widget.dimmed,
-        keyboardFocus: keyboard,
+        focused: _focused,
         onChanged: widget.onChanged,
       ),
     );
@@ -829,13 +829,13 @@ class _ColorRowView extends StatelessWidget {
   const _ColorRowView({
     required this.rgb,
     required this.dimmed,
-    required this.keyboardFocus,
+    required this.focused,
     required this.onChanged,
   });
 
   final int rgb;
   final bool dimmed;
-  final bool keyboardFocus;
+  final bool focused;
   final ValueChanged<int>? onChanged;
 
   @override
@@ -851,47 +851,61 @@ class _ColorRowView extends StatelessWidget {
             width: 54,
             child: Text('Color', style: t.body.copyWith(color: t.secondary)),
           ),
-          for (final c in freeGridOverlayColors)
-            CustomTooltip(
-              message: c.name,
-              child: Semantics(
-                button: true,
-                selected: c.rgb == rgb,
-                label: c.name,
-                child: GestureDetector(
-                  key: ValueKey('free-grid-swatch-${c.name}'),
-                  behavior: HitTestBehavior.opaque,
-                  // The chosen colour does nothing when tapped again.
-                  onTap: enabled && c.rgb != rgb
-                      ? () => onChanged!(c.rgb)
-                      : null,
-                  child: Container(
-                    width: 22,
-                    height: 22,
-                    decoration: BoxDecoration(
-                      color: c.color,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: cs.outline),
-                      // A 2 px ring and, over it, a 2 px gap in the card
-                      // colour: the last shadow is the top one, so the ring
-                      // goes first.
-                      boxShadow: c.rgb == rgb
-                          ? [
-                              BoxShadow(
-                                color: keyboardFocus ? cs.primary : t.primary,
-                                spreadRadius: 4,
-                              ),
-                              BoxShadow(
-                                color: DialogSurfaces.of(context).card,
-                                spreadRadius: 2,
-                              ),
-                            ]
-                          : null,
+          // The focus ring goes around the strip, a gap past the chosen
+          // swatch's own ring (4 px out); the swatches stay where they are.
+          FocusRing(
+            focused: focused,
+            radius: 8,
+            outside: true,
+            distance: 5,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 6,
+              children: [
+                for (final c in freeGridOverlayColors)
+                  CustomTooltip(
+                    message: c.name,
+                    child: Semantics(
+                      button: true,
+                      selected: c.rgb == rgb,
+                      label: c.name,
+                      child: GestureDetector(
+                        key: ValueKey('free-grid-swatch-${c.name}'),
+                        behavior: HitTestBehavior.opaque,
+                        // The chosen colour does nothing when tapped again.
+                        onTap: enabled && c.rgb != rgb
+                            ? () => onChanged!(c.rgb)
+                            : null,
+                        child: Container(
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(
+                            color: c.color,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: cs.outline),
+                            // A 2 px ring and, over it, a 2 px gap in the card
+                            // colour: the last shadow is the top one, so the
+                            // ring goes first.
+                            boxShadow: c.rgb == rgb
+                                ? [
+                                    BoxShadow(
+                                      color: t.primary,
+                                      spreadRadius: 4,
+                                    ),
+                                    BoxShadow(
+                                      color: DialogSurfaces.of(context).card,
+                                      spreadRadius: 2,
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
+              ],
             ),
+          ),
         ],
       ),
     );

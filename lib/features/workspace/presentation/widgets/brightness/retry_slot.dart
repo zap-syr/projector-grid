@@ -43,7 +43,7 @@ class _RetrySlotState extends State<RetrySlot> {
 
   // Keyboard focus only: a click also focuses the button, and that user is
   // watching the footer line, not the key.
-  bool get _keyboardFocused => _focus.hasFocus && !FocusRing.pointerHidden;
+  bool get _keyboardFocused => _focus.hasFocus && FocusRing.keyboardDriven;
 
   bool _showing(RetrySlot w) => w.sending ? _keyboardFocused : w.visible;
 
