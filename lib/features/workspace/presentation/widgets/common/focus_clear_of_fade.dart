@@ -1,0 +1,103 @@
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'focus_ring.dart';
+import 'scroll_fade.dart';
+
+/// Scrolls a control that takes keyboard focus inside [child] clear of the
+/// [ScrollFade]s of the scroll view around this widget, and of the part of
+/// its [FocusRing] painted outside the control.
+///
+/// Flutter's own scroll on focus stops when the control's box touches the
+/// viewport edge: the fade then covers it and the viewport clips the ring.
+/// This keeps [margin] free at the top and bottom edge, and does nothing
+/// when the control is already clear of both. Only keyboard focus scrolls: a
+/// click on a control the user can see must not move the list.
+class FocusClearOfFade extends StatefulWidget {
+  const FocusClearOfFade({
+    super.key,
+    required this.child,
+    this.ringOutside = 7,
+  });
+
+  final Widget child;
+
+  /// How far a focused control's ring is painted past its box.
+  final double ringOutside;
+
+  /// What is kept free between the viewport edge and the focused control: the
+  /// fade, the ring and a few px of air.
+  double get margin => ScrollFade.defaultExtent + ringOutside + 4;
+
+  @override
+  State<FocusClearOfFade> createState() => _FocusClearOfFadeState();
+}
+
+class _FocusClearOfFadeState extends State<FocusClearOfFade> {
+  final _scope = FocusNode(
+    debugLabel: 'focus clear of fade',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_onFocusChange);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_onFocusChange);
+    _scope.dispose();
+    super.dispose();
+  }
+
+  void _onFocusChange() {
+    final node = FocusManager.instance.primaryFocus;
+    if (node == null || node.context == null) return;
+    if (!FocusRing.keyboardDriven || !node.ancestors.contains(_scope)) return;
+    // After the traversal's own scroll and this frame's layout.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      final context = node.context;
+      if (!mounted || context == null || !node.hasPrimaryFocus) return;
+      scrollClearOfFade(context, margin: widget.margin);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    focusNode: _scope,
+    canRequestFocus: false,
+    skipTraversal: true,
+    child: widget.child,
+  );
+}
+
+/// Scrolls the vertical scroll view around [context] so the widget keeps
+/// [margin] px free at both viewport edges. Does nothing when it already
+/// does, or when the target is out of the scroll range's reach.
+void scrollClearOfFade(BuildContext context, {required double margin}) {
+  final scrollable = Scrollable.maybeOf(context);
+  final object = context.findRenderObject();
+  if (scrollable == null ||
+      object == null ||
+      scrollable.axisDirection != AxisDirection.down) {
+    return;
+  }
+  final viewport = scrollable.context.findRenderObject();
+  if (object is! RenderBox || viewport is! RenderBox) return;
+  final position = scrollable.position;
+  final top = object.localToGlobal(Offset.zero, ancestor: viewport).dy;
+  final bottom = top + object.size.height;
+  var target = position.pixels;
+  if (top < margin) {
+    target += top - margin;
+  } else if (bottom > viewport.size.height - margin) {
+    target += bottom - (viewport.size.height - margin);
+  }
+  target = target.clamp(position.minScrollExtent, position.maxScrollExtent);
+  if ((target - position.pixels).abs() < 0.5) return;
+  position.jumpTo(target);
+}

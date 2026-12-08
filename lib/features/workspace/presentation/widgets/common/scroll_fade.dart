@@ -4,7 +4,14 @@ import 'package:material_ui/material_ui.dart';
 /// more content past them, so a list that continues says so. Wrap the
 /// scrollable directly: the fade follows its [ScrollNotification]s.
 class ScrollFade extends StatefulWidget {
-  const ScrollFade({super.key, required this.child, this.extent = 24});
+  const ScrollFade({
+    super.key,
+    required this.child,
+    this.extent = defaultExtent,
+  });
+
+  /// The fade's height unless a scroll view asks for another.
+  static const double defaultExtent = 24;
 
   final Widget child;
 

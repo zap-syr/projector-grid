@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../../core/theme/app_theme.dart';
+import '../../common/focus_ring.dart';
 import '../../custom_tooltip.dart';
 
 /// The icons of the Free grid editor, in one place so the selection actions
@@ -32,30 +33,6 @@ class FreeGridIcons {
   static const IconData info = Icons.info_outline;
   static const IconData warning = Icons.warning_amber_rounded;
   static const IconData error = Icons.error_outline;
-}
-
-/// Tells a state whether the keyboard is what moves focus now: a focus ring
-/// shows for keyboard focus only, and it has to appear when a key is pressed
-/// while the widget already has focus from a click.
-mixin FreeGridKeyboardHighlight<T extends StatefulWidget> on State<T> {
-  bool get keyboardHighlight =>
-      FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
-
-  @override
-  void initState() {
-    super.initState();
-    FocusManager.instance.addHighlightModeListener(_onHighlightMode);
-  }
-
-  @override
-  void dispose() {
-    FocusManager.instance.removeHighlightModeListener(_onHighlightMode);
-    super.dispose();
-  }
-
-  void _onHighlightMode(FocusHighlightMode mode) {
-    if (mounted) setState(() {});
-  }
 }
 
 /// Control or Command: the key that zooms with the wheel and adds to a
@@ -112,9 +89,25 @@ class FreeGridIconButton extends StatefulWidget {
   State<FreeGridIconButton> createState() => _FreeGridIconButtonState();
 }
 
-class _FreeGridIconButtonState extends State<FreeGridIconButton>
-    with FreeGridKeyboardHighlight {
+class _FreeGridIconButtonState extends State<FreeGridIconButton> {
   bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // The pinned tooltip follows the keyboard, as the ring does.
+    FocusRing.listen(_onSignal);
+  }
+
+  @override
+  void dispose() {
+    FocusRing.unlisten(_onSignal);
+    super.dispose();
+  }
+
+  void _onSignal() {
+    if (mounted) setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -122,7 +115,7 @@ class _FreeGridIconButtonState extends State<FreeGridIconButton>
     final w = widget;
     final enabled = w.onPressed != null;
     // The ring shows for keyboard focus only: a click leaves none.
-    final ring = _focused && keyboardHighlight;
+    final ring = _focused && FocusRing.keyboardDriven;
     final cs = Theme.of(context).colorScheme;
     final toggle = w.toggle;
     final on = toggle == FreeGridToggle.on;
@@ -144,45 +137,48 @@ class _FreeGridIconButtonState extends State<FreeGridIconButton>
         mixed: mixed ? true : null,
         child: SizedBox.square(
           dimension: w.size,
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: ring
-                    ? t.primary
-                    : mixed
-                    ? cs.primary
-                    : Colors.transparent,
-                width: ring ? 2 : 1.5,
+          // The ring is the one focus look; it paints over the mixed
+          // toggle's outline and nothing is laid out for it.
+          child: FocusRing(
+            focused: _focused,
+            radius: w.size / 2,
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: mixed ? cs.primary : Colors.transparent,
+                  width: 1.5,
+                ),
               ),
-            ),
-            child: Material(
-              type: on ? MaterialType.canvas : MaterialType.transparency,
-              color: on ? cs.primaryContainer : null,
-              shape: on ? const CircleBorder() : null,
-              child: InkResponse(
-                onTap: w.onPressed,
-                onFocusChange: (focused) => setState(() => _focused = focused),
-                containedInkWell: true,
-                customBorder: const CircleBorder(),
-                splashFactory: NoSplash.splashFactory,
-                highlightColor: Colors.transparent,
-                hoverColor: t.primary.withValues(alpha: 0.08),
-                focusColor: t.primary.withValues(alpha: 0.2),
-                child: Center(
-                  child: RotatedBox(
-                    quarterTurns: w.quarterTurns,
-                    child: Icon(
-                      w.icon,
-                      size: w.iconSize,
-                      color: !enabled
-                          ? t.disabled
-                          : on
-                          ? cs.onPrimaryContainer
-                          : mixed
-                          ? cs.primary
-                          : t.secondary,
+              child: Material(
+                type: on ? MaterialType.canvas : MaterialType.transparency,
+                color: on ? cs.primaryContainer : null,
+                shape: on ? const CircleBorder() : null,
+                child: InkResponse(
+                  onTap: w.onPressed,
+                  onFocusChange: (focused) =>
+                      setState(() => _focused = focused),
+                  containedInkWell: true,
+                  customBorder: const CircleBorder(),
+                  splashFactory: NoSplash.splashFactory,
+                  highlightColor: Colors.transparent,
+                  hoverColor: t.primary.withValues(alpha: 0.08),
+                  focusColor: Colors.transparent,
+                  child: Center(
+                    child: RotatedBox(
+                      quarterTurns: w.quarterTurns,
+                      child: Icon(
+                        w.icon,
+                        size: w.iconSize,
+                        color: !enabled
+                            ? t.disabled
+                            : on
+                            ? cs.onPrimaryContainer
+                            : mixed
+                            ? cs.primary
+                            : t.secondary,
+                      ),
                     ),
                   ),
                 ),
@@ -220,12 +216,29 @@ class _FreeGridLinkState extends State<FreeGridLink> {
   bool _focus = false;
 
   @override
+  void initState() {
+    super.initState();
+    // The focus underline hides after a mouse press, as the rings do.
+    FocusRing.listen(_onSignal);
+  }
+
+  @override
+  void dispose() {
+    FocusRing.unlisten(_onSignal);
+    super.dispose();
+  }
+
+  void _onSignal() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return FocusableActionDetector(
       mouseCursor: SystemMouseCursors.click,
       onShowHoverHighlight: (v) => setState(() => _hover = v),
-      onShowFocusHighlight: (v) => setState(() => _focus = v),
+      onFocusChange: (v) => setState(() => _focus = v),
       actions: {
         ActivateIntent: CallbackAction<ActivateIntent>(
           onInvoke: (_) {
@@ -244,7 +257,7 @@ class _FreeGridLinkState extends State<FreeGridLink> {
             style: widget.style.copyWith(
               color: cs.primary,
               fontWeight: FontWeight.w600,
-              decoration: _hover || _focus
+              decoration: _hover || (_focus && FocusRing.keyboardDriven)
                   ? TextDecoration.underline
                   : TextDecoration.none,
               decorationColor: cs.primary,

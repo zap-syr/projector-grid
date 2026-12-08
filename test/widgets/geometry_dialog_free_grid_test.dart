@@ -23,6 +23,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/warp_ba
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/mode_tile.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/segmented_tabs.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/skeleton.dart';
@@ -2489,7 +2490,22 @@ void main() {
           0x00,
           0xFF,
         ], reason: 'Magenta');
-        // While the keyboard has the row, the chosen swatch's ring is primary.
+        // While the keyboard has the row, the strip wears the shared focus
+        // ring and the chosen swatch keeps its own onSurface ring.
+        final strip = find.ancestor(
+          of: find.byKey(const ValueKey('free-grid-swatch-Magenta')),
+          matching: find.byType(FocusRing),
+        );
+        expect(
+          tester
+              .widget<CustomPaint>(
+                find
+                    .descendant(of: strip, matching: find.byType(CustomPaint))
+                    .first,
+              )
+              .foregroundPainter,
+          isNotNull,
+        );
         final swatch = tester.widget<Container>(
           find
               .descendant(
@@ -2505,7 +2521,7 @@ void main() {
             tester.element(
               find.byKey(const ValueKey('free-grid-swatch-Magenta')),
             ),
-          ).colorScheme.primary,
+          ).colorScheme.onSurface,
         );
       });
 
@@ -2704,16 +2720,23 @@ void main() {
     ) async {
       _seed(fake, WarpSlot.pc1, _gridTable());
       await openDialog(tester, mode: 3);
-      Color ring() {
-        final box = tester.widget<DecoratedBox>(
-          find
-              .descendant(of: reloadButton, matching: find.byType(DecoratedBox))
-              .first,
-        );
-        return (box.decoration as BoxDecoration).border!.top.color;
-      }
+      bool ring() =>
+          tester
+              .widget<CustomPaint>(
+                find
+                    .descendant(
+                      of: find.descendant(
+                        of: reloadButton,
+                        matching: find.byType(FocusRing),
+                      ),
+                      matching: find.byType(CustomPaint),
+                    )
+                    .first,
+              )
+              .foregroundPainter !=
+          null;
 
-      expect(ring().a, 0, reason: 'no ring at rest');
+      expect(ring(), isFalse, reason: 'no ring at rest');
       for (var i = 0; i < 40; i++) {
         await tab(tester);
         final context = FocusManager.instance.primaryFocus?.context;
@@ -2729,7 +2752,7 @@ void main() {
           break;
         }
       }
-      expect(ring().a, 1, reason: 'a solid ring with the keyboard on it');
+      expect(ring(), isTrue, reason: 'a ring with the keyboard on it');
     });
 
     dialogTest('Fit movable range has its own icon, the tile keeps grid_on', (
@@ -2752,6 +2775,199 @@ void main() {
       expect(tester.widget<ModeTile>(tileOf('Free Grid')).icon, Icons.grid_on);
     });
   });
+
+  // The overlay colour row wears the shared focus ring (UI-R-160).
+  for (final theme in [AppTheme.darkTheme, AppTheme.lightTheme]) {
+    group('the colour row focus ring, ${theme.brightness.name}', () {
+      Finder strip() => find.ancestor(
+        of: find.byKey(const ValueKey('free-grid-swatch-Red')),
+        matching: find.byType(FocusRing),
+      );
+
+      bool shown(WidgetTester tester) =>
+          tester
+              .widget<CustomPaint>(
+                find
+                    .descendant(of: strip(), matching: find.byType(CustomPaint))
+                    .first,
+              )
+              .foregroundPainter !=
+          null;
+
+      List<Rect> swatches(WidgetTester tester) => [
+        for (final n in ['White', 'Red', 'Green', 'Blue', 'Yellow'])
+          tester.getRect(find.byKey(ValueKey('free-grid-swatch-$n'))),
+      ];
+
+      Future<void> focusRow(WidgetTester tester) async {
+        for (var i = 0; i < 60; i++) {
+          await tab(tester);
+          if (FocusManager.instance.primaryFocus?.debugLabel ==
+              'overlay color') {
+            return;
+          }
+        }
+        fail('Tab never reached the colour row');
+      }
+
+      dialogTest('ring on keyboard focus, none after a click, back on a key', (
+        tester,
+      ) async {
+        _seed(fake, WarpSlot.pc1, _gridTable());
+        await openDialog(tester, mode: 3, theme: theme);
+        final before = swatches(tester);
+        final stripSize = tester.getSize(strip());
+        expect(shown(tester), isFalse);
+
+        await focusRow(tester);
+        expect(shown(tester), isTrue);
+        final ring = tester.widget<FocusRing>(strip());
+        expect(ring.radius, 8);
+        expect(ring.outside, isTrue);
+        // The ring is laid around exactly the seven swatches, and nothing
+        // moved for it.
+        final all = [
+          for (final c in [
+            'White',
+            'Red',
+            'Green',
+            'Blue',
+            'Yellow',
+            'Cyan',
+            'Magenta',
+          ])
+            tester.getRect(find.byKey(ValueKey('free-grid-swatch-$c'))),
+        ];
+        final box = tester.getRect(strip());
+        expect(box.left, all.first.left);
+        expect(box.right, all.last.right);
+        expect(box.height, 22);
+        expect(swatches(tester), before);
+        expect(tester.getSize(strip()), stripSize);
+
+        // The chosen swatch keeps its own onSurface ring.
+        final green = tester.widget<Container>(
+          find
+              .descendant(
+                of: find.byKey(const ValueKey('free-grid-swatch-Green')),
+                matching: find.byType(Container),
+              )
+              .first,
+        );
+        expect(
+          (green.decoration! as BoxDecoration).boxShadow!.first.color,
+          theme.colorScheme.onSurface,
+        );
+
+        // A mouse press anywhere hides the ring until the next key.
+        await tester.tapAt(
+          tester.getTopLeft(find.byKey(freeGridControlsCardKey)) +
+              const Offset(3, 3),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        expect(shown(tester), isFalse);
+        await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+        expect(FocusManager.instance.primaryFocus?.debugLabel, isNotNull);
+        expect(shown(tester), isTrue);
+        expect(swatches(tester), before);
+      });
+
+      dialogTest('colour row focus ring is full strength while the overlay '
+          'is off', (tester) async {
+        _seed(fake, WarpSlot.pc1, _gridTable());
+        await openDialog(tester, mode: 3, theme: theme);
+        await focusRow(tester);
+        expect(shown(tester), isTrue);
+        // Nothing around the ring dims it: no Opacity under 1 above it.
+        final above = tester.widgetList<Opacity>(
+          find.ancestor(of: strip(), matching: find.byType(Opacity)),
+        );
+        expect(above.where((o) => o.opacity < 1), isEmpty);
+        // The label and the swatches are still at 38 %.
+        double opacityOf(Finder f) => tester
+            .widgetList<Opacity>(
+              find.ancestor(of: f, matching: find.byType(Opacity)),
+            )
+            .map((o) => o.opacity)
+            .reduce((a, b) => a * b);
+        expect(opacityOf(find.text('Color')), 0.38);
+        expect(
+          opacityOf(find.byKey(const ValueKey('free-grid-swatch-Red'))),
+          0.38,
+        );
+      });
+
+      dialogTest('colour row scrolls clear of the fade on Tab at 800 x 600', (
+        tester,
+      ) async {
+        _seed(fake, WarpSlot.pc1, _gridTable());
+        await openDialog(
+          tester,
+          mode: 3,
+          theme: theme,
+          size: const Size(800, 600),
+        );
+        await focusRow(tester);
+        await tester.pump();
+        final scrollable = find
+            .ancestor(of: strip(), matching: find.byType(Scrollable))
+            .first;
+        final position = tester.state<ScrollableState>(scrollable).position;
+        expect(
+          position.maxScrollExtent,
+          greaterThan(0),
+          reason: 'the card scrolls at this size',
+        );
+        final viewport = tester.getRect(scrollable);
+        final ring = tester.getRect(strip()).inflate(7);
+        expect(ring.bottom, lessThanOrEqualTo(viewport.bottom - 24));
+        if (position.pixels > position.minScrollExtent) {
+          expect(ring.top, greaterThanOrEqualTo(viewport.top + 24));
+        }
+      });
+
+      dialogTest('colour row that is already clear does not scroll on focus', (
+        tester,
+      ) async {
+        _seed(fake, WarpSlot.pc1, _gridTable());
+        await openDialog(
+          tester,
+          mode: 3,
+          theme: theme,
+          size: const Size(800, 600),
+        );
+        final scrollable = find
+            .ancestor(of: strip(), matching: find.byType(Scrollable))
+            .first;
+        final position = tester.state<ScrollableState>(scrollable).position;
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pump();
+        final viewport = tester.getRect(scrollable);
+        final ring = tester.getRect(strip()).inflate(7);
+        expect(ring.bottom, lessThanOrEqualTo(viewport.bottom - 24));
+        expect(ring.top, greaterThanOrEqualTo(viewport.top + 24));
+        final before = position.pixels;
+
+        // A key brings the keyboard look; then the row takes focus.
+        await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+        final node = tester
+            .widget<Focus>(
+              find.byWidgetPredicate(
+                (w) => w is Focus && w.focusNode?.debugLabel == 'overlay color',
+              ),
+            )
+            .focusNode!;
+        node.requestFocus();
+        await tester.pump();
+        await tester.pump();
+        expect(node.hasPrimaryFocus, isTrue);
+        expect(position.pixels, before);
+      });
+    });
+  }
 
   // ----------------------------------------------------------------- themes
 

@@ -32,6 +32,22 @@ class FocusRing extends StatefulWidget {
 
   static const double width = 2;
 
+  /// True while the keyboard is what moves focus: a ring shows then. False
+  /// from a pointer press until the next key press (whatever has the focus got
+  /// it from the mouse and wears no focus look). Only kept up to date while a
+  /// ring or a listener from [listen] is mounted.
+  static bool get keyboardDriven =>
+      !_FocusRingSignal.hidden &&
+      FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+
+  /// Calls [listener] when a pointer press or a key press flips
+  /// [keyboardDriven]. Pair with [unlisten].
+  static void listen(VoidCallback listener) =>
+      _FocusRingSignal.attach(listener);
+
+  static void unlisten(VoidCallback listener) =>
+      _FocusRingSignal.detach(listener);
+
   final bool focused;
   final double radius;
   final bool outside;
@@ -64,10 +80,7 @@ class _FocusRingState extends State<FocusRing> {
 
   @override
   Widget build(BuildContext context) {
-    final show =
-        widget.focused &&
-        !_FocusRingSignal.hidden &&
-        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+    final show = widget.focused && FocusRing.keyboardDriven;
     // Always a CustomPaint, painting nothing without a ring: a wrapper that
     // comes and goes would rebuild the child and drop its focus.
     return CustomPaint(
