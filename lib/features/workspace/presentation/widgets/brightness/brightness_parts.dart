@@ -5,6 +5,7 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/multi_brightness.dart';
 import '../../../domain/operating_mode.dart';
 import '../common/dialog_parts.dart';
+import '../common/focus_ring.dart';
 import '../common/lock_pill.dart';
 import '../common/mode_tile.dart';
 import '../common/skeleton.dart';
@@ -289,12 +290,10 @@ class _PercentSliderState extends State<PercentSlider> {
   void initState() {
     super.initState();
     _focus.addListener(_refresh);
-    FocusManager.instance.addHighlightModeListener(_onHighlightMode);
   }
 
   @override
   void dispose() {
-    FocusManager.instance.removeHighlightModeListener(_onHighlightMode);
     _focus.dispose();
     super.dispose();
   }
@@ -302,8 +301,6 @@ class _PercentSliderState extends State<PercentSlider> {
   void _refresh() {
     if (mounted) setState(() {});
   }
-
-  void _onHighlightMode(FocusHighlightMode mode) => _refresh();
 
   double _clamp(double v) =>
       snapPercent(v).clamp(lightMinPercent, widget.cap ?? lightMaxPercent);
@@ -439,25 +436,12 @@ class _PercentSliderState extends State<PercentSlider> {
                   onStep: enabled && canDown ? (steps) => _step(-steps) : null,
                 ),
                 Expanded(
-                  // Always a DecoratedBox, empty without a ring: a wrapper
-                  // that comes and goes would rebuild the slider and drop
-                  // its focus. The ring shows for keyboard focus only.
-                  child: DecoratedBox(
+                  // The ring around the track area, for keyboard focus on a
+                  // Mixed slider only.
+                  child: FocusRing(
                     key: const ValueKey('mixed-slider-focus-ring'),
-                    position: DecorationPosition.foreground,
-                    decoration:
-                        spread != null &&
-                            _focus.hasFocus &&
-                            FocusManager.instance.highlightMode ==
-                                FocusHighlightMode.traditional
-                        ? BoxDecoration(
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: Theme.of(context).colorScheme.primary,
-                              width: 2,
-                            ),
-                          )
-                        : const BoxDecoration(),
+                    focused: spread != null && _focus.hasFocus,
+                    radius: 8,
                     child: SliderTheme(
                       data: SliderTheme.of(context).copyWith(
                         trackHeight: _trackHeight,
