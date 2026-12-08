@@ -2873,6 +2873,99 @@ void main() {
         expect(shown(tester), isTrue);
         expect(swatches(tester), before);
       });
+
+      dialogTest('colour row focus ring is full strength while the overlay '
+          'is off', (tester) async {
+        _seed(fake, WarpSlot.pc1, _gridTable());
+        await openDialog(tester, mode: 3, theme: theme);
+        await focusRow(tester);
+        expect(shown(tester), isTrue);
+        // Nothing around the ring dims it: no Opacity under 1 above it.
+        final above = tester.widgetList<Opacity>(
+          find.ancestor(of: strip(), matching: find.byType(Opacity)),
+        );
+        expect(above.where((o) => o.opacity < 1), isEmpty);
+        // The label and the swatches are still at 38 %.
+        double opacityOf(Finder f) => tester
+            .widgetList<Opacity>(
+              find.ancestor(of: f, matching: find.byType(Opacity)),
+            )
+            .map((o) => o.opacity)
+            .reduce((a, b) => a * b);
+        expect(opacityOf(find.text('Color')), 0.38);
+        expect(
+          opacityOf(find.byKey(const ValueKey('free-grid-swatch-Red'))),
+          0.38,
+        );
+      });
+
+      dialogTest('colour row scrolls clear of the fade on Tab at 800 x 600', (
+        tester,
+      ) async {
+        _seed(fake, WarpSlot.pc1, _gridTable());
+        await openDialog(
+          tester,
+          mode: 3,
+          theme: theme,
+          size: const Size(800, 600),
+        );
+        await focusRow(tester);
+        await tester.pump();
+        final scrollable = find
+            .ancestor(of: strip(), matching: find.byType(Scrollable))
+            .first;
+        final position = tester.state<ScrollableState>(scrollable).position;
+        expect(
+          position.maxScrollExtent,
+          greaterThan(0),
+          reason: 'the card scrolls at this size',
+        );
+        final viewport = tester.getRect(scrollable);
+        final ring = tester.getRect(strip()).inflate(7);
+        expect(ring.bottom, lessThanOrEqualTo(viewport.bottom - 24));
+        if (position.pixels > position.minScrollExtent) {
+          expect(ring.top, greaterThanOrEqualTo(viewport.top + 24));
+        }
+      });
+
+      dialogTest('colour row that is already clear does not scroll on focus', (
+        tester,
+      ) async {
+        _seed(fake, WarpSlot.pc1, _gridTable());
+        await openDialog(
+          tester,
+          mode: 3,
+          theme: theme,
+          size: const Size(800, 600),
+        );
+        final scrollable = find
+            .ancestor(of: strip(), matching: find.byType(Scrollable))
+            .first;
+        final position = tester.state<ScrollableState>(scrollable).position;
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pump();
+        final viewport = tester.getRect(scrollable);
+        final ring = tester.getRect(strip()).inflate(7);
+        expect(ring.bottom, lessThanOrEqualTo(viewport.bottom - 24));
+        expect(ring.top, greaterThanOrEqualTo(viewport.top + 24));
+        final before = position.pixels;
+
+        // A key brings the keyboard look; then the row takes focus.
+        await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+        final node = tester
+            .widget<Focus>(
+              find.byWidgetPredicate(
+                (w) => w is Focus && w.focusNode?.debugLabel == 'overlay color',
+              ),
+            )
+            .focusNode!;
+        node.requestFocus();
+        await tester.pump();
+        await tester.pump();
+        expect(node.hasPrimaryFocus, isTrue);
+        expect(position.pixels, before);
+      });
     });
   }
 

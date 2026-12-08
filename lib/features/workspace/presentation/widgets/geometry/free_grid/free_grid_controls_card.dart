@@ -12,6 +12,7 @@ import '../../../../domain/warp_session_state.dart';
 import '../../../providers/app_settings_provider.dart';
 import '../../../providers/free_grid_edit_provider.dart';
 import '../../common/dialog_parts.dart';
+import '../../common/focus_clear_of_fade.dart';
 import '../../common/focus_ring.dart';
 import '../../common/segmented_tabs.dart';
 import '../../common/skeleton.dart';
@@ -155,17 +156,21 @@ class FreeGridControlsCard extends StatelessWidget {
       key: freeGridControlsCardKey,
       child: DialogScrollBody(
         padding: const EdgeInsets.fromLTRB(14, 2, 14, 2),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final (i, g) in groups.indexed) ...[
-              if (i > 0) divider,
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: g,
-              ),
+        // A row that takes keyboard focus must not end under the fade or
+        // with its ring clipped by the viewport.
+        child: FocusClearOfFade(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, g) in groups.indexed) ...[
+                if (i > 0) divider,
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: g,
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -843,21 +848,27 @@ class _ColorRowView extends StatelessWidget {
     final t = AppText.of(context);
     final cs = Theme.of(context).colorScheme;
     final enabled = onChanged != null;
-    return Opacity(
-      opacity: dimmed || !enabled ? 0.38 : 1,
-      child: _Row(
-        children: [
-          SizedBox(
-            width: 54,
+    final opacity = dimmed || !enabled ? 0.38 : 1.0;
+    return _Row(
+      children: [
+        // The dimming sits on the label and on the swatches, not on the
+        // row: the focus ring stays at full strength.
+        SizedBox(
+          width: 54,
+          child: Opacity(
+            opacity: opacity,
             child: Text('Color', style: t.body.copyWith(color: t.secondary)),
           ),
-          // The focus ring goes around the strip, a gap past the chosen
-          // swatch's own ring (4 px out); the swatches stay where they are.
-          FocusRing(
-            focused: focused,
-            radius: 8,
-            outside: true,
-            distance: 5,
+        ),
+        // The focus ring goes around the strip, a gap past the chosen
+        // swatch's own ring (4 px out); the swatches stay where they are.
+        FocusRing(
+          focused: focused,
+          radius: 8,
+          outside: true,
+          distance: 5,
+          child: Opacity(
+            opacity: opacity,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               spacing: 6,
@@ -906,8 +917,8 @@ class _ColorRowView extends StatelessWidget {
               ],
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
