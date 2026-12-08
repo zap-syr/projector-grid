@@ -62,7 +62,11 @@ class _FocusClearOfFadeState extends State<FocusClearOfFade> {
     SchedulerBinding.instance.addPostFrameCallback((_) {
       final context = node.context;
       if (!mounted || context == null || !node.hasPrimaryFocus) return;
-      scrollClearOfFade(context, margin: widget.margin);
+      scrollClearOfFade(
+        context,
+        margin: widget.margin,
+        below: FocusClearBelow.of(context),
+      );
     });
   }
 
@@ -75,10 +79,36 @@ class _FocusClearOfFadeState extends State<FocusClearOfFade> {
   );
 }
 
+/// Marks [extent] px under the controls inside [child] that must be clear of
+/// the bottom fade together with a focused control (the scale row under a
+/// slider). Only [FocusClearOfFade]'s bottom edge reads it.
+class FocusClearBelow extends InheritedWidget {
+  const FocusClearBelow({
+    super.key,
+    required this.extent,
+    required super.child,
+  });
+
+  final double extent;
+
+  /// The extent that applies to [context]; 0 outside a [FocusClearBelow].
+  static double of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<FocusClearBelow>()?.extent ?? 0;
+
+  @override
+  bool updateShouldNotify(FocusClearBelow oldWidget) =>
+      extent != oldWidget.extent;
+}
+
 /// Scrolls the vertical scroll view around [context] so the widget keeps
-/// [margin] px free at both viewport edges. Does nothing when it already
-/// does, or when the target is out of the scroll range's reach.
-void scrollClearOfFade(BuildContext context, {required double margin}) {
+/// [margin] px free at both viewport edges, [below] more px of related
+/// content at the bottom one. Does nothing when it already does, or when the
+/// target is out of the scroll range's reach.
+void scrollClearOfFade(
+  BuildContext context, {
+  required double margin,
+  double below = 0,
+}) {
   final scrollable = Scrollable.maybeOf(context);
   final object = context.findRenderObject();
   if (scrollable == null ||
@@ -90,7 +120,7 @@ void scrollClearOfFade(BuildContext context, {required double margin}) {
   if (object is! RenderBox || viewport is! RenderBox) return;
   final position = scrollable.position;
   final top = object.localToGlobal(Offset.zero, ancestor: viewport).dy;
-  final bottom = top + object.size.height;
+  final bottom = top + object.size.height + below;
   var target = position.pixels;
   if (top < margin) {
     target += top - margin;

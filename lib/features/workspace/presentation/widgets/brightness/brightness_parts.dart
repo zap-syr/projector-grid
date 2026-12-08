@@ -5,6 +5,7 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/multi_brightness.dart';
 import '../../../domain/operating_mode.dart';
 import '../common/dialog_parts.dart';
+import '../common/focus_clear_of_fade.dart';
 import '../common/focus_ring.dart';
 import '../common/lock_pill.dart';
 import '../common/mode_tile.dart';
@@ -32,6 +33,9 @@ const double _trackHeight = 6;
 /// How far the Mixed slider's focus ring stands out from the track box on the
 /// left and the right.
 const double _ringOutset = 4;
+
+/// Between a slider and the scale row under it.
+const double _scaleGap = 6;
 
 /// The Mixed band is `primary` blended onto the card by this much: an opaque
 /// even tone over the track and the card, stronger in light where the track is
@@ -552,9 +556,13 @@ class _PercentSliderState extends State<PercentSlider> {
             opacity: locked ? 0.45 : 1,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 6,
+              spacing: _scaleGap,
               children: [
-                sliderRow,
+                // The scale under the slider scrolls clear of the fade with it.
+                FocusClearBelow(
+                  extent: _scaleGap + BrightnessScale.height,
+                  child: sliderRow,
+                ),
                 BrightnessScale(capFraction: capFraction, cap: cap),
               ],
             ),
@@ -698,6 +706,8 @@ class BrightnessScale extends StatelessWidget {
   final double? capFraction;
   final double? cap;
 
+  static const double height = 16;
+
   // Step button (32) + gap (12): the scale lines up with the track.
   static const double _inset = 44;
 
@@ -711,7 +721,7 @@ class BrightnessScale extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: _inset),
       child: SizedBox(
-        height: 16,
+        height: height,
         child: LayoutBuilder(
           builder: (context, constraints) => Stack(
             clipBehavior: Clip.none,

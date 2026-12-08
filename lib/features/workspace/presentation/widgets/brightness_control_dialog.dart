@@ -24,6 +24,7 @@ import 'brightness/brightness_parts.dart';
 import 'brightness/retry_slot.dart';
 import 'common/debouncer.dart';
 import 'common/dialog_parts.dart';
+import 'common/focus_clear_of_fade.dart';
 import 'common/projector_settings_client.dart';
 import 'custom_tooltip.dart';
 import 'dialog_title_bar.dart';
@@ -516,45 +517,49 @@ class _BrightnessControlDialogState
               Flexible(
                 child: DialogScrollBody(
                   padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 16,
-                    children: [
-                      OperatingModeCard(
-                        selected: _mode,
-                        loading: _loading,
-                        subtitle: 'User modes unlock Max light output',
-                        onSelected: _selectMode,
-                      ),
-                      // A self-contained widget: it tracks its own value
-                      // while the thumb is being dragged, so a drag only
-                      // rebuilds this card instead of the whole dialog.
-                      PercentSlider(
-                        icon: Icons.wb_sunny_outlined,
-                        title: 'Light output',
-                        subtitle: lightSubtitle,
-                        value: _lightOutput,
-                        cap: lightCap,
-                        loading: _loading,
-                        onCommit: _commitLight,
-                        onStep: _stepLight,
-                      ),
-                      PercentSlider(
-                        icon: Icons.vertical_align_top,
-                        title: 'Max light output',
-                        subtitle: isUserMode
-                            ? 'Ceiling for Light output in this User mode'
-                            : lightCap != null
-                            ? 'Fixed at ${formatPercent(lightCap)}% in '
-                                  '${_mode.label} mode'
-                            : 'Only in User 1, 2 or 3 mode',
-                        value: _maxLightOutput,
-                        locked: !isUserMode,
-                        loading: _loading,
-                        onCommit: _commitMax,
-                        onStep: _stepMax,
-                      ),
-                    ],
+                  // A control that takes keyboard focus must not end under
+                  // the fade or with its ring clipped by the viewport.
+                  child: FocusClearOfFade(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 16,
+                      children: [
+                        OperatingModeCard(
+                          selected: _mode,
+                          loading: _loading,
+                          subtitle: 'User modes unlock Max light output',
+                          onSelected: _selectMode,
+                        ),
+                        // A self-contained widget: it tracks its own value
+                        // while the thumb is being dragged, so a drag only
+                        // rebuilds this card instead of the whole dialog.
+                        PercentSlider(
+                          icon: Icons.wb_sunny_outlined,
+                          title: 'Light output',
+                          subtitle: lightSubtitle,
+                          value: _lightOutput,
+                          cap: lightCap,
+                          loading: _loading,
+                          onCommit: _commitLight,
+                          onStep: _stepLight,
+                        ),
+                        PercentSlider(
+                          icon: Icons.vertical_align_top,
+                          title: 'Max light output',
+                          subtitle: isUserMode
+                              ? 'Ceiling for Light output in this User mode'
+                              : lightCap != null
+                              ? 'Fixed at ${formatPercent(lightCap)}% in '
+                                    '${_mode.label} mode'
+                              : 'Only in User 1, 2 or 3 mode',
+                          value: _maxLightOutput,
+                          locked: !isUserMode,
+                          loading: _loading,
+                          onCommit: _commitMax,
+                          onStep: _stepMax,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
