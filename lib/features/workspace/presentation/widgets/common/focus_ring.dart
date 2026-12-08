@@ -18,6 +18,10 @@ import 'package:material_ui/material_ui.dart';
 /// Material's `clipBehavior`) may sit between the two; clips further out must
 /// leave `distance + 2` px of room.
 ///
+/// [horizontalOutset] widens the ring by that much on the left and on the
+/// right only, same height: for a control whose content reaches its box's
+/// ends (a slider's end dots), so the ring frames it with a gap.
+///
 /// Pair it with a control whose own focus fill is switched off, so the ring is
 /// the one focus look.
 class FocusRing extends StatefulWidget {
@@ -28,6 +32,7 @@ class FocusRing extends StatefulWidget {
     required this.child,
     this.outside = false,
     this.distance = 0,
+    this.horizontalOutset = 0,
   });
 
   static const double width = 2;
@@ -52,6 +57,7 @@ class FocusRing extends StatefulWidget {
   final double radius;
   final bool outside;
   final double distance;
+  final double horizontalOutset;
   final Widget child;
 
   @override
@@ -90,6 +96,7 @@ class _FocusRingState extends State<FocusRing> {
               radius: widget.radius,
               outside: widget.outside,
               distance: widget.distance,
+              horizontalOutset: widget.horizontalOutset,
             )
           : null,
       child: widget.child,
@@ -146,21 +153,29 @@ class _RingPainter extends CustomPainter {
     required this.radius,
     required this.outside,
     required this.distance,
+    required this.horizontalOutset,
   });
 
   final Color color;
   final double radius;
   final bool outside;
   final double distance;
+  final double horizontalOutset;
 
   @override
   void paint(Canvas canvas, Size size) {
     // The stroke is centred on the path: half a width off the inner edge
     // puts all of it on the wanted side.
     final d = distance + FocusRing.width / 2;
-    final rect = outside
+    final base = outside
         ? (Offset.zero & size).inflate(d)
         : (Offset.zero & size).deflate(d);
+    final rect = Rect.fromLTRB(
+      base.left - horizontalOutset,
+      base.top,
+      base.right + horizontalOutset,
+      base.bottom,
+    );
     final r = outside ? radius + d : (radius - d).clamp(0.0, double.infinity);
     canvas.drawRRect(
       RRect.fromRectAndRadius(rect, Radius.circular(r)),
@@ -176,5 +191,6 @@ class _RingPainter extends CustomPainter {
       old.color != color ||
       old.radius != radius ||
       old.outside != outside ||
-      old.distance != distance;
+      old.distance != distance ||
+      old.horizontalOutset != horizontalOutset;
 }
