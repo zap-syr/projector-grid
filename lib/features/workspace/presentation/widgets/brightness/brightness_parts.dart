@@ -29,6 +29,16 @@ extension OperatingModeIcon on OperatingMode {
 /// Shared by the slider and the scale under it, which places `Max` by it.
 const double _trackHeight = 6;
 
+/// How far the Mixed slider's focus ring stands out from the track box on the
+/// left and the right.
+const double _ringOutset = 4;
+
+/// The Mixed band is `primary` blended onto the card by this much: an opaque
+/// even tone over the track and the card, stronger in light where the track is
+/// paler.
+const double _bandBlendDark = 0.40;
+const double _bandBlendLight = 0.50;
+
 class BrightnessCard extends StatelessWidget {
   const BrightnessCard({super.key, required this.child, this.muted = false});
 
@@ -337,6 +347,11 @@ class _PercentSliderState extends State<PercentSlider> {
     // Mixed until the user presses the track: then it is one value, shown
     // as for a single projector.
     final spread = _dragging ? null : widget.mixed;
+    // What the Mixed band is blended onto: the fill of the card the slider
+    // sits on (a locked card has the darker one).
+    final surfaces = DialogSurfaces.of(context);
+    final card = locked ? surfaces.editor : surfaces.card;
+    final lightTheme = Theme.of(context).brightness == Brightness.light;
 
     final iconTile = DialogIconTile(widget.icon, muted: locked);
 
@@ -442,6 +457,10 @@ class _PercentSliderState extends State<PercentSlider> {
                     key: const ValueKey('mixed-slider-focus-ring'),
                     focused: spread != null && _focus.hasFocus,
                     radius: 8,
+                    // The end dots at 8% and 100% reach past the track's
+                    // ends: the ring clears them. It is only painted, so the
+                    // slider and the - / + buttons stay where they are.
+                    horizontalOutset: _ringOutset,
                     child: SliderTheme(
                       data: SliderTheme.of(context).copyWith(
                         trackHeight: _trackHeight,
@@ -452,9 +471,10 @@ class _PercentSliderState extends State<PercentSlider> {
                                 limitFraction: capFraction,
                                 low: _fractionOf(spread.min),
                                 high: _fractionOf(spread.max),
-                                ticks: [
-                                  for (final v in spread.values) _fractionOf(v),
-                                ],
+                                card: card,
+                                bandBlend: lightTheme
+                                    ? _bandBlendLight
+                                    : _bandBlendDark,
                               ),
                         thumbShape: spread == null
                             ? const RoundSliderThumbShape(
@@ -575,20 +595,34 @@ class _NoThumbShape extends SliderComponentShape {
 }
 
 /// The track of several projectors with different values: filled up to the
-/// lowest, a lighter band up to the highest and a tick for each distinct
-/// value. The slider's value sits at the lowest, so the fill is the base's.
+/// lowest, one band from the lowest to the highest and a dot at each end. The
+/// slider's value sits at the lowest, so the fill is the base's. Nothing marks
+/// the levels in between, however many projectors there are, and the dots are
+/// only drawn: a press anywhere still reaches the slider.
 class SpreadTrackShape extends AppSliderTrackShape {
   const SpreadTrackShape({
     super.limitFraction,
     required this.low,
     required this.high,
-    required this.ticks,
+    required this.card,
+    required this.bandBlend,
   });
 
   /// Fractions of the range.
   final double low;
   final double high;
-  final List<double> ticks;
+
+  /// The fill of the card under the slider: the band is `primary` blended onto
+  /// it by [bandBlend] (opaque, so it reads as one tone over the track and the
+  /// card), and the dots get a ring of it.
+  final Color card;
+  final double bandBlend;
+
+  /// The band is this much higher than the track, proud by half of it on each
+  /// side; the dot is a ring of [_dotHalo] around a [_dotRadius] core.
+  static const double bandHeight = 10;
+  static const double _dotRadius = 4;
+  static const double _dotHalo = 6;
 
   @override
   void paint(
@@ -633,21 +667,22 @@ class SpreadTrackShape extends AppSliderTrackShape {
       isDiscrete: true,
     );
     final canvas = context.canvas;
-    canvas.drawRect(
-      Rect.fromLTRB(xOf(low), rect.top, xOf(high), rect.bottom),
-      Paint()..color = active.withValues(alpha: 0.4),
+    final y = rect.center.dy;
+    final lowX = xOf(low);
+    final highX = xOf(high);
+    // No minimum length: close levels give a short band under their dots.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTRB(lowX, y - bandHeight / 2, highX, y + bandHeight / 2),
+        const Radius.circular(bandHeight / 2),
+      ),
+      Paint()..color = Color.lerp(card, active, bandBlend)!,
     );
-    final tick = Paint()
-      ..color = active
-      ..strokeWidth = 2
-      ..strokeCap = StrokeCap.round;
-    for (final f in ticks) {
-      final x = xOf(f);
-      canvas.drawLine(
-        Offset(x, rect.top - 4),
-        Offset(x, rect.bottom + 4),
-        tick,
-      );
+    final halo = Paint()..color = card;
+    final core = Paint()..color = active;
+    for (final x in [lowX, highX]) {
+      canvas.drawCircle(Offset(x, y), _dotHalo, halo);
+      canvas.drawCircle(Offset(x, y), _dotRadius, core);
     }
   }
 }
