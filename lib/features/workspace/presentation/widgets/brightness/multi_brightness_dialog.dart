@@ -15,6 +15,7 @@ import '../../providers/protocol_service_provider.dart';
 import '../common/concurrency_gate.dart';
 import '../common/debouncer.dart';
 import '../common/dialog_parts.dart';
+import '../common/focus_clear_of_fade.dart';
 import '../common/projector_settings_client.dart';
 import '../common/serial_queue.dart';
 import '../dialog_title_bar.dart';
@@ -745,80 +746,84 @@ class _MultiBrightnessDialogState extends ConsumerState<MultiBrightnessDialog> {
               Expanded(
                 child: DialogScrollBody(
                   padding: _bodyPadding,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 16,
-                    children: [
-                      OperatingModeCard(
-                        selected: commonMode(units),
-                        loading: _loading,
-                        subtitle: _loading ? null : modeHeading(units),
-                        partial: counts,
-                        // No projector to set: the tiles are built disabled.
-                        onSelected: active.isEmpty ? null : _pickMode,
-                        tooltipOf: (m) => counts[m] == active.length
-                            ? null
-                            : setModeTooltip(m, active.length),
-                      ),
-                      PercentSlider(
-                        icon: Icons.wb_sunny_outlined,
-                        title: 'Light output',
-                        subtitle: lightSubtitle(units),
-                        value: light?.min ?? lightMaxPercent,
-                        cap: sharedCap(units),
-                        loading: _loading,
-                        locked: active.isEmpty,
-                        lockLabel: 'Unavailable',
-                        mixed: lightMixed ? light : null,
-                        valueSlotWidth: 100,
-                        valueSlotKey: const ValueKey('value-slot-0'),
-                        canDecrease: canStepLightDown(units),
-                        canIncrease: canStepLightUp(units),
-                        decreaseTooltip: lightMixed
-                            ? 'Decrease each by 0.1%'
-                            : 'Decrease by 0.1%',
-                        increaseTooltip: lightMixed
-                            ? 'Increase each by 0.1%'
-                            : 'Increase by 0.1%',
-                        onCommit: _commitLight,
-                        onShift: _shiftLight,
-                      ),
-                      PercentSlider(
-                        icon: Icons.vertical_align_top,
-                        title: 'Max light output',
-                        subtitle: _loading ? '' : maxSubtitle(units),
-                        value: maxOpen
-                            ? maxLevels?.min ?? lightMaxPercent
-                            : lockedMax ?? lightMaxPercent,
-                        loading: _loading,
-                        locked: !maxOpen,
-                        lockLabel: active.isEmpty
-                            ? 'Unavailable'
-                            : 'User modes',
-                        mixed: maxMixed ? maxLevels : null,
-                        valueSlotWidth: 100,
-                        valueSlotKey: const ValueKey('value-slot-1'),
-                        canDecrease: canStepMaxDown(units),
-                        canIncrease: canStepMaxUp(units),
-                        decreaseTooltip: maxMixed
-                            ? 'Decrease each by 0.1%'
-                            : 'Decrease by 0.1%',
-                        increaseTooltip: maxMixed
-                            ? 'Increase each by 0.1%'
-                            : 'Increase by 0.1%',
-                        onCommit: _commitMax,
-                        onShift: _shiftMax,
-                      ),
-                      KeyedSubtree(
-                        key: _listKey,
-                        child: ProjectorsCard(
-                          units: units,
-                          open: _listOpen,
-                          onToggle: _toggleList,
+                  // A control that takes keyboard focus must not end under
+                  // the fade or with its ring clipped by the viewport.
+                  child: FocusClearOfFade(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 16,
+                      children: [
+                        OperatingModeCard(
+                          selected: commonMode(units),
                           loading: _loading,
+                          subtitle: _loading ? null : modeHeading(units),
+                          partial: counts,
+                          // No projector to set: the tiles are built disabled.
+                          onSelected: active.isEmpty ? null : _pickMode,
+                          tooltipOf: (m) => counts[m] == active.length
+                              ? null
+                              : setModeTooltip(m, active.length),
                         ),
-                      ),
-                    ],
+                        PercentSlider(
+                          icon: Icons.wb_sunny_outlined,
+                          title: 'Light output',
+                          subtitle: lightSubtitle(units),
+                          value: light?.min ?? lightMaxPercent,
+                          cap: sharedCap(units),
+                          loading: _loading,
+                          locked: active.isEmpty,
+                          lockLabel: 'Unavailable',
+                          mixed: lightMixed ? light : null,
+                          valueSlotWidth: 100,
+                          valueSlotKey: const ValueKey('value-slot-0'),
+                          canDecrease: canStepLightDown(units),
+                          canIncrease: canStepLightUp(units),
+                          decreaseTooltip: lightMixed
+                              ? 'Decrease each by 0.1%'
+                              : 'Decrease by 0.1%',
+                          increaseTooltip: lightMixed
+                              ? 'Increase each by 0.1%'
+                              : 'Increase by 0.1%',
+                          onCommit: _commitLight,
+                          onShift: _shiftLight,
+                        ),
+                        PercentSlider(
+                          icon: Icons.vertical_align_top,
+                          title: 'Max light output',
+                          subtitle: _loading ? '' : maxSubtitle(units),
+                          value: maxOpen
+                              ? maxLevels?.min ?? lightMaxPercent
+                              : lockedMax ?? lightMaxPercent,
+                          loading: _loading,
+                          locked: !maxOpen,
+                          lockLabel: active.isEmpty
+                              ? 'Unavailable'
+                              : 'User modes',
+                          mixed: maxMixed ? maxLevels : null,
+                          valueSlotWidth: 100,
+                          valueSlotKey: const ValueKey('value-slot-1'),
+                          canDecrease: canStepMaxDown(units),
+                          canIncrease: canStepMaxUp(units),
+                          decreaseTooltip: maxMixed
+                              ? 'Decrease each by 0.1%'
+                              : 'Decrease by 0.1%',
+                          increaseTooltip: maxMixed
+                              ? 'Increase each by 0.1%'
+                              : 'Increase by 0.1%',
+                          onCommit: _commitMax,
+                          onShift: _shiftMax,
+                        ),
+                        KeyedSubtree(
+                          key: _listKey,
+                          child: ProjectorsCard(
+                            units: units,
+                            open: _listOpen,
+                            onToggle: _toggleList,
+                            loading: _loading,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
