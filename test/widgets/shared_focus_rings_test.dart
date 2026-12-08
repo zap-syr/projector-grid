@@ -164,10 +164,20 @@ void main() {
         expect(draws, hasLength(1));
         final args = draws.single.invocation.positionalArguments;
         // Centre line of the old 2 px inside border: outer radius 8, inner 6.
+        // Only the Mixed slider's stands 4 px out on each side (its end dots
+        // reach the track's ends, UI-R-159), never taller.
+        final out = label == 'the Mixed slider' ? 4.0 : 0.0;
+        expect(shown.horizontalOutset, out);
+        final inside = (Offset.zero & box).deflate(1);
         expect(
           args[0],
           RRect.fromRectAndRadius(
-            (Offset.zero & box).deflate(1),
+            Rect.fromLTRB(
+              inside.left - out,
+              inside.top,
+              inside.right + out,
+              inside.bottom,
+            ),
             const Radius.circular(7),
           ),
         );
