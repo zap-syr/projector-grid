@@ -576,6 +576,9 @@ class _BrightnessControlDialogState
                         child: CustomTooltip(
                           message: '${failure.what} not sent',
                           detail: failure.reason,
+                          // The short line sits near the dialog's left edge:
+                          // keep the bubble on the dialog surface.
+                          insideDialog: true,
                           child: SentRightAwayNote(
                             text: failure.text,
                             tone: FooterTone.failed,

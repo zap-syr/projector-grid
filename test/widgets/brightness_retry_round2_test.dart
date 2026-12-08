@@ -12,6 +12,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/brightnes
 import 'package:projector_grid/features/workspace/presentation/widgets/brightness_control_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/step_buttons.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/fake_protocol_service.dart';
@@ -65,8 +66,10 @@ void main() {
     WidgetTester tester, {
     ThemeData? theme,
     String mode = '+00000',
+    Size size = const Size(1280, 900),
+    ConnectionStatus status = ConnectionStatus.connected,
   }) async {
-    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     fake.rawResponses.addAll({
@@ -79,7 +82,7 @@ void main() {
         overrides: [protocolServiceProvider.overrideWithValue(fake)],
         child: MaterialApp(
           theme: theme ?? AppTheme.darkTheme,
-          home: const Scaffold(
+          home: Scaffold(
             body: BrightnessControlDialog(
               node: ProjectorNode(
                 id: '1',
@@ -87,6 +90,7 @@ void main() {
                 ipAddress: '10.0.0.1',
                 x: 0,
                 y: 0,
+                connectionStatus: status,
               ),
             ),
           ),
@@ -390,6 +394,49 @@ void main() {
       expect(find.text('50.0%', findRichText: true), findsWidgets);
       expect(find.text('50.1%', findRichText: true), findsNothing);
     });
+  });
+
+  group('the failure line tooltip stays inside the dialog (UI-R-161)', () {
+    for (final theme in [AppTheme.darkTheme, AppTheme.lightTheme]) {
+      for (final size in const [Size(800, 600), Size(1280, 900)]) {
+        for (final status in [
+          ConnectionStatus.connected,
+          ConnectionStatus.unauthorized,
+        ]) {
+          testWidgets(
+            'failure line tooltip stays inside the dialog: '
+            '${theme.brightness.name}, ${size.width.toInt()}, ${status.name}',
+            (tester) async {
+              await pumpSingle(
+                tester,
+                theme: theme,
+                size: size,
+                status: status,
+              );
+              fake.rawResponses[light501] = null;
+              await pressLight(tester);
+              final line = status == ConnectionStatus.unauthorized
+                  ? 'Not sent: wrong login'
+                  : 'Not sent: no reply';
+              await hover(tester, find.text(line));
+              expect(find.byType(TooltipBubble), findsOneWidget);
+              final surface = tester.getRect(
+                find
+                    .descendant(
+                      of: find.byType(Dialog),
+                      matching: find.byType(PhysicalShape),
+                    )
+                    .first,
+              );
+              final bubble = tester.getRect(find.byType(TooltipBubble));
+              // The 8 px inset the step buttons' bubbles keep.
+              expect(bubble.left, greaterThanOrEqualTo(surface.left + 8));
+              expect(bubble.right, lessThanOrEqualTo(surface.right - 8));
+            },
+          );
+        }
+      }
+    }
   });
 
   group('the light theme', () {
