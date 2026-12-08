@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../common/focus_ring.dart';
+
 /// The Retry button of the Brightness footers. It always keeps its place, and
 /// it never lets the keyboard focus fall on a control that writes to the
 /// projector: when it goes away while it has the focus, the focus moves to
@@ -25,9 +27,10 @@ class RetrySlot extends StatefulWidget {
   /// Where the focus goes when the button goes away under it.
   final FocusNode fallbackFocus;
 
-  /// A send is on the wire: the button stays while it has the focus (it is
-  /// not pressed again meanwhile, that is [onPressed]'s to ignore), so a
-  /// keyboard user never sees it vanish under the key.
+  /// A send is on the wire: the button is hidden unless it has the keyboard
+  /// focus (it is not pressed again meanwhile, that is [onPressed]'s to
+  /// ignore), so a keyboard user never sees it vanish under the key. It comes
+  /// back through [visible] when something fails again.
   final bool sending;
 
   @override
@@ -38,11 +41,19 @@ class _RetrySlotState extends State<RetrySlot> {
   final _focus = FocusNode(debugLabel: 'Retry');
   late bool _shown;
 
-  bool _showing(RetrySlot w) => w.visible || (w.sending && _focus.hasFocus);
+  // Keyboard focus only: a click also focuses the button, and that user is
+  // watching the footer line, not the key.
+  bool get _keyboardFocused => _focus.hasFocus && !FocusRing.pointerHidden;
+
+  bool _showing(RetrySlot w) => w.sending ? _keyboardFocused : w.visible;
+
+  // Keeps the pointer-press state current while this slot is on screen.
+  static void _noop() {}
 
   @override
   void initState() {
     super.initState();
+    FocusRing.listen(_noop);
     _shown = _showing(widget);
   }
 
@@ -60,6 +71,7 @@ class _RetrySlotState extends State<RetrySlot> {
 
   @override
   void dispose() {
+    FocusRing.unlisten(_noop);
     _focus.dispose();
     super.dispose();
   }

@@ -213,6 +213,43 @@ void main() {
       expect(writes(), [light501, light501, light501]);
     });
 
+    testWidgets('a mouse click on Retry hides it during the send (UI-R-158)', (
+      tester,
+    ) async {
+      await pumpSingle(tester);
+      fake.rawResponses[light501] = null;
+      await pressLight(tester);
+      expect(retryShown(tester, 'Retry'), isTrue);
+      final slot = tester.getRect(retry('Retry'));
+
+      fake.hold = Completer<void>();
+      await mouseTap(tester, retry('Retry'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Sending again'), findsOneWidget);
+      expect(retryShown(tester, 'Retry'), isFalse);
+      // Its place is kept, so nothing beside it moves.
+      expect(tester.getRect(retry('Retry')), slot);
+
+      // Failed again: Retry is back.
+      fake.hold!.complete();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Not sent: no reply'), findsOneWidget);
+      expect(retryShown(tester, 'Retry'), isTrue);
+
+      // A click while it goes through: hidden, then gone for good.
+      fake.rawResponses.remove(light501);
+      fake.hold = Completer<void>();
+      // Past the press lock of a double click.
+      await tester.pump(const Duration(milliseconds: 600));
+      await mouseTap(tester, retry('Retry'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(retryShown(tester, 'Retry'), isFalse);
+      fake.hold!.complete();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text(normal), findsOneWidget);
+      expect(retryShown(tester, 'Retry'), isFalse);
+    });
+
     testWidgets('the footer keeps its rect while sending', (tester) async {
       await pumpSingle(tester);
       fake.rawResponses[light501] = null;
@@ -388,6 +425,73 @@ void main() {
       connectionStatus: ConnectionStatus.connected,
       powerStatus: PowerStatus.on,
     );
+
+    testWidgets('a mouse click on Retry failed hides it during the send, '
+        'it is gone after success (UI-R-158)', (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      for (final n in [1, 2]) {
+        fake.rawResponsesByIp['192.168.0.$n'] = {
+          'QVX:OPEI1': 'OPEI1=+00000',
+          'QVX:LOPI2': 'LOPI2=+00500',
+          'QVX:LOPI3': 'LOPI3=+01000',
+        };
+      }
+      fake.rawResponsesByIp['192.168.0.2']![light501] = null;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [protocolServiceProvider.overrideWithValue(fake)],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) =>
+                        MultiBrightnessDialog(nodes: [pn(1), pn(2)]),
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      for (var t = 0; t < 600; t += 50) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await mouseTap(tester, stepButton(1));
+      await tester.pump(pastDebounce);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(retryShown(tester, 'Retry failed'), isTrue);
+
+      fake.hold = Completer<void>();
+      await mouseTap(tester, retry('Retry failed'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Sending to 1 projector, 0 done'), findsOneWidget);
+      expect(retryShown(tester, 'Retry failed'), isFalse);
+
+      // Failed again: it comes back.
+      fake.hold!.complete();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(retryShown(tester, 'Retry failed'), isTrue);
+
+      // Goes through: hidden while sending, gone after.
+      fake.rawResponsesByIp['192.168.0.2']!.remove(light501);
+      fake.hold = Completer<void>();
+      // Past the press lock of a double click.
+      await tester.pump(const Duration(milliseconds: 600));
+      await mouseTap(tester, retry('Retry failed'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(retryShown(tester, 'Retry failed'), isFalse);
+      fake.hold!.complete();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(retryShown(tester, 'Retry failed'), isFalse);
+    });
 
     testWidgets('the button stays during the send, and the focus ends on the '
         'dialog, not on a control', (tester) async {

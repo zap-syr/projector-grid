@@ -32,6 +32,18 @@ class FocusRing extends StatefulWidget {
 
   static const double width = 2;
 
+  /// True from a pointer press until the next key press: whatever has the
+  /// focus then got it from the mouse, and wears no focus look. Only kept up
+  /// to date while a ring or a listener from [listen] is mounted.
+  static bool get pointerHidden => _FocusRingSignal.hidden;
+
+  /// Calls [listener] whenever [pointerHidden] changes. Pair with [unlisten].
+  static void listen(VoidCallback listener) =>
+      _FocusRingSignal.attach(listener);
+
+  static void unlisten(VoidCallback listener) =>
+      _FocusRingSignal.detach(listener);
+
   final bool focused;
   final double radius;
   final bool outside;
