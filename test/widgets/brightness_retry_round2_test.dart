@@ -237,10 +237,36 @@ void main() {
       fake.rawResponses[light501] = null;
       await pressLight(tester);
       await hover(tester, find.text('Not sent: no reply'));
-      expect(
-        find.text('Light output 50.1%: The projector did not answer'),
-        findsOneWidget,
-      );
+      expect(find.text('Light output 50.1% not sent'), findsOneWidget);
+      expect(find.text('The projector did not answer'), findsOneWidget);
+    });
+
+    testWidgets('the bubble is anchored on the text, not the empty footer', (
+      tester,
+    ) async {
+      await pumpSingle(tester);
+      fake.rawResponses[light501] = null;
+      await pressLight(tester);
+      final text = tester.getRect(find.text('Not sent: no reply'));
+      final button = tester.getRect(retry('Retry'));
+
+      // The empty footer between the text and Retry shows nothing.
+      final gap = Offset((text.right + button.left) / 2, text.center.dy);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.moveTo(gap);
+      await tester.pump();
+      expect(find.text('Light output 50.1% not sent'), findsNothing);
+
+      // Over the text: title and detail, the arrow on the text.
+      await mouse.moveTo(text.center);
+      await tester.pump();
+      final title = find.text('Light output 50.1% not sent');
+      expect(title, findsOneWidget);
+      expect(find.text('The projector did not answer'), findsOneWidget);
+      final bubble = tester.getRect(title);
+      expect(bubble.bottom, lessThan(text.top));
+      expect((bubble.center.dx - text.center.dx).abs(), lessThan(120));
+      expect(bubble.left, lessThan(text.right));
     });
 
     testWidgets('the tooltip of a refused value uses the range wording', (
@@ -250,10 +276,10 @@ void main() {
       fake.rawResponses[light501] = 'ER402';
       await pressLight(tester);
       await hover(tester, find.text('Not sent: value out of range (ER402)'));
+      expect(find.text('Light output 50.1% not sent'), findsOneWidget);
       expect(
         find.text(
-          "Light output 50.1%: The value is out of range for the projector's "
-          'current mode or limit',
+          "The value is out of range for the projector's current mode or limit",
         ),
         findsOneWidget,
       );
@@ -265,10 +291,8 @@ void main() {
       await mouseTap(tester, find.text('Eco'));
       await tester.pump(const Duration(milliseconds: 300));
       await hover(tester, find.text('Not sent: no reply'));
-      expect(
-        find.text('Operating mode Eco: The projector did not answer'),
-        findsOneWidget,
-      );
+      expect(find.text('Operating mode Eco not sent'), findsOneWidget);
+      expect(find.text('The projector did not answer'), findsOneWidget);
     });
 
     testWidgets('a failed mode switch puts back the mode the projector '

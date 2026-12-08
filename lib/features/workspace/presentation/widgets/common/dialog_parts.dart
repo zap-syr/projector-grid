@@ -478,9 +478,14 @@ class SentRightAwayNote extends StatelessWidget {
     this.loading = false,
     this.text,
     this.tone,
+    this.shrink = false,
   });
 
   final bool loading;
+
+  /// The line is only as wide as its icon and text (a hover target that does
+  /// not reach across the empty footer).
+  final bool shrink;
 
   /// Replaces the standing text.
   final String? text;
@@ -494,6 +499,7 @@ class SentRightAwayNote extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final look = tone ?? (loading ? FooterTone.working : FooterTone.note);
     return Row(
+      mainAxisSize: shrink ? MainAxisSize.min : MainAxisSize.max,
       children: [
         // The spinner sits in the icon's 16 px box, so the text doesn't
         // shift when it gives way to an icon.

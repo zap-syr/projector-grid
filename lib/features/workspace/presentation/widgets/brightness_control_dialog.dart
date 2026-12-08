@@ -57,9 +57,9 @@ class _BrightnessControlDialogState
   final _pressLock = PressLock();
 
   // The newest failed send, for the footer: its line, what was not sent and
-  // why (the tooltip), and whether Retry can help (not so for a wrong login,
-  // nor for a mode switch).
-  ({String text, String tooltip, bool retryable})? _failure;
+  // why (the tooltip's title and detail), and whether Retry can help (not so
+  // for a wrong login, nor for a mode switch).
+  ({String text, String what, String reason, bool retryable})? _failure;
 
   // Which values failed, so Retry sends them again (Max first).
   bool _lightFailed = false;
@@ -313,7 +313,8 @@ class _BrightnessControlDialogState
         text: notSentText(result, code: code),
         // What was asked and why it did not go, in the words of the several-
         // projector dialog's Result tooltip (no codes).
-        tooltip: '${r.description}: ${failureTooltip(result, code: code)}',
+        what: r.description,
+        reason: failureTooltip(result, code: code),
         // A mode switch is not resent: the next pick is.
         retryable: result.retryable && r.mode == null,
       );
@@ -568,11 +569,18 @@ class _BrightnessControlDialogState
                         text: 'Sending again',
                         tone: FooterTone.working,
                       )
-                    : CustomTooltip(
-                        message: failure.tooltip,
-                        child: SentRightAwayNote(
-                          text: failure.text,
-                          tone: FooterTone.failed,
+                    // Only the icon and text answer the pointer, not the empty
+                    // footer up to Retry: the bubble points at the words.
+                    : Align(
+                        alignment: Alignment.centerLeft,
+                        child: CustomTooltip(
+                          message: '${failure.what} not sent',
+                          detail: failure.reason,
+                          child: SentRightAwayNote(
+                            text: failure.text,
+                            tone: FooterTone.failed,
+                            shrink: true,
+                          ),
                         ),
                       ),
                 actions: [
