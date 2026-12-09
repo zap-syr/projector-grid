@@ -22,9 +22,10 @@
 //     to false (2f needs no earlier phase).
 //   Phase 2g (probeWChannel, interactive): what the W in the W,R,G,B black
 //     level tuples does. Writes visible levels and asks you what the screen
-//     and the OSD show. Also asks which EBMI1 value is which Black Level Mode. Needs a black
-//     input signal and someone watching the screen; type answers at the
-//     prompts. Set the other probe* flags to false to run it alone.
+//     and the OSD show. Also asks which EBMI1 value is which Black Level
+//     Mode. Needs a black input signal and someone watching the screen; type
+//     answers at the prompts. Set the other probe* flags to false to run it
+//     alone.
 //   Phase 2h (probeBlackZonesFlag, interactive): whether a disabled edge's
 //     overlapped and border levels still show. Same setup as 2g.
 //
@@ -451,9 +452,9 @@ Reg enableReg(int i) =>
 
 /// What Phase 2a' left open:
 /// does an edge's own Start count against the opposite edge's zone, can the
-/// two zone-end lines cross once Starts are non-zero, and does enabling either edge
-/// change any of it. Each finding prints the candidate rules' predictions so
-/// the measured ceiling can be matched to one.
+/// two zone-end lines cross once Starts are non-zero, and does enabling
+/// either edge change any of it. Each finding prints the candidate rules'
+/// predictions so the measured ceiling can be matched to one.
 Future<void> probeOppositeEdges() async {
   header('Phase 2f — start / width vs the opposite edge, enabled vs not');
   for (final (a, b) in [(0, 1), (2, 3)]) {
