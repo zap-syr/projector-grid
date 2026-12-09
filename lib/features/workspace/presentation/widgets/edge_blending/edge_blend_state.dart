@@ -37,7 +37,7 @@ class EdgeSettings {
 
   /// The black border width, measured from the zone end (Start + Width).
   /// Kept here, not with the levels: it moves the edge's border line, which
-  /// bounds every value of the opposite edge on both tabs (§8).
+  /// bounds every value of the opposite edge on both tabs.
   final int border;
 
   const EdgeSettings({
@@ -122,7 +122,7 @@ class EdgeBlendState {
       );
 
   /// The slider ceiling for [part] of [edge] given every other current value
-  /// (§8 "Limits rule": border lines never cross). A disabled edge counts
+  /// (the no-crossing rule: border lines never cross). A disabled edge counts
   /// with its stored values, which come back when it's enabled. Values set
   /// elsewhere may already break the rule; the ceiling then stays at the
   /// current value so touching it doesn't jump, it can only go down.

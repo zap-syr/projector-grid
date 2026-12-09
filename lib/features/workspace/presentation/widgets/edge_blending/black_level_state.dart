@@ -21,9 +21,8 @@ enum BlackLevelMode {
 }
 
 /// The channels the dialog edits. The wire tuple also carries W, which does
-/// nothing to the image: it is only the OSD's "all channels" slider (§8 "W
-/// channel"), written so the OSD shows the same values (see
-/// [RgbwLevel.withChannel]).
+/// nothing to the image: it is only the OSD's "all channels" slider, written
+/// so the OSD shows the same values (see [RgbwLevel.withChannel]).
 enum RgbChannel { r, g, b }
 
 /// Where a black level lives: the non-overlapped area, the black border, or
@@ -73,7 +72,7 @@ const Rgbw _black = (w: 0, r: 0, g: 0, b: 0);
 class RgbwLevel {
   final Rgbw value;
 
-  /// R, G and B move together. The projector doesn't enforce it (§8), the
+  /// R, G and B move together. The projector doesn't enforce it, the
   /// dialog does: see [withChannel].
   final bool interlocked;
 

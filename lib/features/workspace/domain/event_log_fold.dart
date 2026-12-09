@@ -2,7 +2,7 @@ import 'event_log_rows.dart';
 import 'log_event.dart';
 
 /// A lens step joins the run when it comes less than this after the
-/// previous step (plan §7k.2).
+/// previous step.
 const Duration lensRunGap = Duration(seconds: 3);
 
 /// Events of several projectors fold into a group within this of the
@@ -103,7 +103,7 @@ bool _sameEvent(LogEvent a, LogEvent b) =>
     a.oscSender == b.oscSender &&
     _projectorKey(a) == _projectorKey(b);
 
-/// Folds [rows] (newest first) as the log shows them (plan §7k.2), each
+/// Folds [rows] (newest first) as the log shows them, each
 /// folded row in the place of its newest event:
 /// - **Lens runs**: Lens Shift steps to the same target from the same
 ///   source, each less than [lensRunGap] after the previous; any other row

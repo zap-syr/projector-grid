@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 /// - [zeroFraction]: where 0 sits on the track (0.5 for `-127 to 127`). The
 ///   active fill runs from there to the thumb and a tick marks the zero.
 /// - [limitFraction]: a stop below the track's max (Brightness: Max light
-///   output in a User mode; Edge Blending: the §8 limits). The track past it
+///   output in a User mode; Edge Blending: its limits). The track past it
 ///   is hatched and a tick marks it.
 class AppSliderTrackShape extends RoundedRectSliderTrackShape {
   const AppSliderTrackShape({this.zeroFraction, this.limitFraction});

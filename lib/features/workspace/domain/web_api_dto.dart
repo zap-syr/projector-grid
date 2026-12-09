@@ -301,7 +301,7 @@ List<Json> _options(Map<String, String> byCode) => [
   for (final e in byCode.entries) {'code': e.key, 'label': e.value},
 ];
 
-/// The reply to `POST /api/actions` — the §10 summary, with the Event Log's
+/// The reply to `POST /api/actions`: the summary, with the Event Log's
 /// one-line text for the page's toast.
 Json dispatchResultJson(DispatchResult r) {
   Json ref(ProjectorNode n) => {'id': n.id, 'name': n.name};

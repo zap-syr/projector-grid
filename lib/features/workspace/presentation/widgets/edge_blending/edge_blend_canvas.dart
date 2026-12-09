@@ -61,11 +61,11 @@ class BlendCanvasSide {
 /// this canvas' layer.
 ///
 /// With [blackTab] it's the Black Level tab's canvas instead: each level
-/// drawn where the projector applies it (§8 "Black level zones"), and one
+/// drawn where the projector applies it, and one
 /// handle per edge on its border line that moves the border width
 /// ([EdgePart.border]).
 ///
-/// Two [sides] are pair mode (plan §9): both rasters on one fixed scale,
+/// Two [sides] are pair mode: both rasters on one fixed scale,
 /// overlapping by the facing edges' Start + Width + Start so the two ramps
 /// land on the same pixels; the [active] one is drawn normally, the other
 /// dimmed on top of it, and a pill by each raster switches between them.
@@ -101,7 +101,7 @@ class EdgeBlendCanvas extends StatefulWidget {
   final bool compact;
   final EdgeSelection? selection;
 
-  /// The limit a drag or arrow stops at; defaults to the side's own §8
+  /// The limit a drag or arrow stops at; defaults to the side's own
   /// limit (a linked Width also has to fit the other projector).
   final int Function(int side, BlendEdge edge, EdgePart part)? maxFor;
   final ValueChanged<int>? onActivate;
@@ -196,7 +196,7 @@ class _EdgeBlendCanvasState extends State<EdgeBlendCanvas> {
   }
 
   /// A disabled edge has no handles on either tab: the projector accepts its
-  /// border width, but a disabled edge has no border band (§8).
+  /// border width, but a disabled edge has no border band.
   bool _hasHandles(int side, BlendEdge edge) =>
       _editable(side) && widget.sides[side].state![edge].enabled;
 
@@ -896,7 +896,7 @@ class _RasterBox {
 
 /// How far in from [edge] the line [part]'s handle sits on: Start, the zone
 /// end (Start + Width), or the border line (the border width from the zone
-/// end, §8).
+/// end).
 int _handleUnits(EdgeBlendState state, BlendEdge edge, EdgePart part) =>
     switch (part) {
       EdgePart.start => state[edge].start,
@@ -1084,7 +1084,7 @@ class _EdgeBlendPainter extends CustomPainter {
     }
   }
 
-  /// The levels where the projector applies them (§8 "Black level zones"):
+  /// The levels where the projector applies them:
   /// the non-overlapped level over the whole raster, then per enabled edge
   /// black up to Start, the overlapped level to the zone end and overlapped
   /// + border (hatched) to the border line. Drawn the same in both Black

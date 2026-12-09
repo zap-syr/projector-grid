@@ -70,7 +70,7 @@ class _RemotePreviewDialogState extends ConsumerState<RemotePreviewDialog> {
   ProjectorGroup? _groupOf(ProjectorNode n) =>
       n.groupId != null ? widget.groups[n.groupId] : null;
 
-  // ── Pre-show (§4.3) ──────────────────────────────────────────────────────
+  // Pre-show
 
   // Shared with a web page previewing the same projector (preShowProvider).
   PreShowState _preShow(ProjectorNode n) => ref.watch(preShowProvider(n.id));

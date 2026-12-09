@@ -6,9 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/app_theme.dart';
 import 'common/dialog_parts.dart';
 
-// The value field next to a slider (72×32, visual rules §4: the one field
-// below 40 px, so a row of sliders stays compact), with integrated up/down
-// stepper buttons.
+// The value field next to a slider (72 x 32: the one field below
+// 40 px, so a row of sliders stays compact), with integrated up/down stepper
+// buttons.
 // Commits via Enter or focus loss; auto-selects text on focus so the user can
 // overwrite immediately. Pass autofocus: true to request focus on first build.
 class SleekStepperInput extends StatefulWidget {

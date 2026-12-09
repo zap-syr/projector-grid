@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/app_theme.dart';
 import 'custom_tooltip.dart';
 
-/// One item of the status bar (plan §7l.1): a 28 px flat button, radius 8,
+/// One item of the status bar: a 28 px flat button, radius 8,
 /// a light fill on hover and while [pressed]. [onTap] null makes it plain
 /// (Updated); [dimmed] greys it out in place and takes the click away (a
 /// count at 0).

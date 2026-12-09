@@ -6,7 +6,7 @@ import '../common/skeleton.dart';
 import 'geometry_parts.dart';
 
 /// Where the drawing goes while a mode's values are read: a spinner and
-/// what is happening, in place of the drawing (§7.6).
+/// what is happening, in place of the drawing.
 class GeometryLoadingView extends StatelessWidget {
   const GeometryLoadingView({
     super.key,

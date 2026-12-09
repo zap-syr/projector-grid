@@ -4,8 +4,8 @@ import 'ip_sort.dart';
 import 'log_event.dart';
 
 /// One row of the event log: a single event, a command sent to several
-/// projectors with its projector lines folded under it (plan §7k.3), or
-/// events folded together (§7k.2): repeats, groups across projectors and
+/// projectors with its projector lines folded under it, or
+/// events folded together: repeats, groups across projectors and
 /// lens nudges.
 sealed class LogRow {
   const LogRow();

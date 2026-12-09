@@ -1,4 +1,4 @@
-/// How the Monitoring view is laid out (§7i of the redesign plan): Table or
+/// How the Monitoring view is laid out: Table or
 /// Cards, the cards' density, Group by, the table's columns and sort, and
 /// the collapsed groups. Remembered between sessions in its own file; the
 /// table's density and fit-to-width are in `AppSettings`. It also seeds a

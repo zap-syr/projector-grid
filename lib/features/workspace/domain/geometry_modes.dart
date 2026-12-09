@@ -5,7 +5,7 @@ library;
 import 'geometry_values.dart';
 import 'warp_codec.dart';
 
-/// The Off state's Quad Pixel Drive note by tier (§7.2), after the bold
+/// The Off state's Quad Pixel Drive note by tier, after the bold
 /// *Quad Pixel Drive*; null when the model has none.
 String? quadPixelDriveNote(QuadPixelTier tier) => switch (tier) {
   QuadPixelTier.a =>

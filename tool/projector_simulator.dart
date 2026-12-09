@@ -18,7 +18,7 @@
 // Every command is printed as it arrives.
 //
 // Edge Blending / Black Level (the Edge Blending dialog): every register in
-// its wire family, with the plan's §8 limits answered by ER402. Projector 1
+// its wire family, with the app's limits answered by ER402. Projector 1
 // starts blended on Left/Right with non-zero black levels and border widths;
 // the others start at the RQ25K factory values (mode Off, all levels 0).
 //
@@ -543,7 +543,7 @@ class EdgeBlendSim {
     return null;
   }
 
-  /// Sets [key] if the whole state still fits the §8 rules, else keeps the
+  /// Sets [key] if the whole state still fits the limits, else keeps the
   /// old value.
   bool _write(Map<String, int> regs, String key, int n) {
     final old = regs[key]!;

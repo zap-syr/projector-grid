@@ -274,7 +274,7 @@ void main() {
         expect(side.blend[BlendEdge.left].width, 192);
       });
 
-      // W is written so the OSD shows the same values (§8 "W channel").
+      // W is written so the OSD shows the same values.
       test('an interlocked level is written as V,V,V,V', () async {
         side.previewLevel(LevelSlot.border, RgbChannel.g, 12);
         side.commitLevel(LevelSlot.border);

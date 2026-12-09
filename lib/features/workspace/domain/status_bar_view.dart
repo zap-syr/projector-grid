@@ -14,7 +14,7 @@ const double statusBarGap = 16;
 
 /// How much more room than [statusBarGap] a narrow bar waits for before it
 /// is full again, so a width or a value right at the edge doesn't flicker
-/// (as the toolbar, §7f.2).
+/// (as the toolbar does).
 const double statusBarHysteresis = 40;
 
 /// Whether the status bar is narrow (icons and counts, the names in

@@ -10,10 +10,10 @@ import 'color_swatches.dart';
 const double _trackHeight = 6;
 
 /// Custom color temperature: the value large on the right, the large slider
-/// (visual rules §6a) on the blackbody gradient between − / +, a scale, and
-/// the preset chips. − / + and presets report through [onStep] and
-/// [onPreset] for the parent to debounce; a drag reports every position to
-/// [onChanged] and its release to [onCommit].
+/// on the blackbody gradient between - / +, a scale, and the preset chips.
+/// - / + and presets report through [onStep] and [onPreset] for the parent
+/// to debounce; a drag reports every position to [onChanged] and its release
+/// to [onCommit].
 class KelvinCard extends StatelessWidget {
   const KelvinCard({
     super.key,

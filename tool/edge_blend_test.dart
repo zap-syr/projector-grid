@@ -50,9 +50,9 @@ const bool probeLimits = false; // binary-search Start/Width/Border ceilings
 const bool probeRgbw = false; // RGBW round-trip + Interlocked behavior
 const bool probeModeOff = false; // which registers answer while EDBI0 = Off
 const bool probeQpd = false; // limits with Quad Pixel Drive on vs off
-// Superseded: the app uses a stricter no-crossing rule (plan §8).
+// Superseded: the app uses a stricter no-crossing rule.
 const bool probeOpposite = false; // start/width vs the opposite edge, enable
-// 2g and 2h answered by hand on the RQ25K (plan §8, 2026-10-14).
+// 2g and 2h answered by hand on the RQ25K (2026-10-14).
 const bool probeWChannel = false; // what W does (interactive, needs a viewer)
 const bool probeBlackZonesFlag = false; // levels on a disabled edge (viewer)
 

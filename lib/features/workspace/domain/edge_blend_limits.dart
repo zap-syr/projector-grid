@@ -11,7 +11,7 @@ import 'geometry_values.dart';
 typedef EdgeBlendRaster = ({int h, int v});
 
 /// The blend raster is a property of the model tier, not of the Quad Pixel
-/// Drive toggle (§8: limits identical with QPD on and off). An unknown or
+/// Drive toggle (the limits are identical with QPD on and off). An unknown or
 /// unreadable model gets the WUXGA raster, the smallest one.
 EdgeBlendRaster edgeBlendRasterFor(String model) =>
     switch (quadPixelTierFor(model)) {
@@ -27,7 +27,7 @@ int edgeBlendSpan(EdgeBlendRaster raster, BlendEdge edge) =>
 
 /// How far in from its raster edge an edge's border line sits: the black
 /// border is measured from the zone end (Start + Width), not from the
-/// raster edge (§8 "Black level zones").
+/// raster edge.
 int blendLineDepth({
   required int start,
   required int width,
@@ -35,8 +35,8 @@ int blendLineDepth({
 }) => start + width + border;
 
 /// The ceiling of one of an edge's Start, Width or Border: an
-/// edge's border line never passes the opposite edge's (§8 "Limits rule"),
-/// so the value gets what the span leaves after [oppositeLine] and the
+/// edge's border line never passes the opposite edge's (the no-crossing
+/// rule), so the value gets what the span leaves after [oppositeLine] and the
 /// edge's own other two values ([ownRest]). The projector itself lets the
 /// lines cross; this rule implies every limit it enforces.
 int maxBlendValue({

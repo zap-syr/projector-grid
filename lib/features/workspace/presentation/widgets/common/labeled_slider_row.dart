@@ -4,7 +4,7 @@ import '../../../../../core/theme/app_theme.dart';
 import '../sleek_stepper_input.dart';
 import 'slider_tracks.dart';
 
-/// The thin slider of visual rules §6a: an optional label on the left, the
+/// The thin slider: an optional label on the left, the
 /// slider (track 2, thumb r6) in [color] and the 32 px value field on the
 /// right, synced both ways. Shared by Geometry, Color Correction and Edge
 /// Blending. Passing null for both callbacks disables the row.
@@ -57,7 +57,7 @@ class LabeledSliderRow extends StatelessWidget {
   /// symmetric around 0).
   final double? zeroFraction;
 
-  /// A stop below [max] that moves with other values (Edge Blending's §8
+  /// A stop below [max] that moves with other values (Edge Blending's
   /// limits). The slider keeps the full range and the caller clamps its
   /// value; the track past it is hatched, and the field gets it as its max,
   /// or its own text would run past.

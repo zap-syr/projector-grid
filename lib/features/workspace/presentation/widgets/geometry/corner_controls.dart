@@ -10,7 +10,7 @@ import 'corner_row.dart';
 import 'geometry_parts.dart';
 import 'geometry_settings.dart';
 
-/// The Corner Correction controls card (§7.5): the four corners with their
+/// The Corner Correction controls card: the four corners with their
 /// H / V fields, then Linearity and pincushion with Auto / Manual.
 class CornerControls extends StatelessWidget {
   const CornerControls({

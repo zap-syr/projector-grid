@@ -17,7 +17,7 @@ enum SeverityPillKind {
   };
 }
 
-/// A count of alerts of one kind (plan §7l.3): critical red, warning amber,
+/// A count of alerts of one kind: critical red, warning amber,
 /// recovered green. [filled] (a tinted fill and a filled icon) while some
 /// are unacknowledged, outlined once all are. Shared by the status bar and
 /// the alerts panels' headers, so a count reads the same everywhere.

@@ -5,7 +5,7 @@ import 'log_event.dart';
 // column starts in one place; a longer target pushes only its own line.
 const _whoWidth = 28;
 
-/// Turns Event Log events into lines of the event log file (ROADMAP §6). A
+/// Turns Event Log events into lines of the event log file. A
 /// command to several projectors is written compactly: a line only for each
 /// projector that failed or was skipped, and the summary with the counts,
 /// so a show day's lens steps on 100 projectors don't bury what went wrong.

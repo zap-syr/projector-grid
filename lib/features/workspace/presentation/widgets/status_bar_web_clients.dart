@@ -9,7 +9,7 @@ import 'custom_tooltip.dart';
 import 'preferences_dialog.dart';
 import 'status_bar_item.dart';
 
-/// The status bar's Web Access item (plan §7l.4), shown while the server
+/// The status bar's Web Access item, shown while the server
 /// runs: a green globe and how many browsers have the page open, with the
 /// operators among them; *Web 0* with a grey globe when none is. Only open
 /// pages count; a session whose page is closed is in Preferences. Clicking

@@ -278,7 +278,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     ),
   );
 
-  /// One line per drop: the Offline alert doesn't log its own (§7k), so
+  /// One line per drop: the Offline alert doesn't log its own, so
   /// this one takes its critical red while the rule is on. A projector
   /// already offline at its first poll (a just-opened project) logs it too,
   /// since that's when the alert would have.
@@ -602,7 +602,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   Future<void> _pollSingleProjector(
     ProjectorNode node,
     int telemetryConcurrency, {
-    // Only set from refreshNode (§ Remote Preview signal tag): NTCONTROL's
+    // Only set from refreshNode (Remote Preview signal tag): NTCONTROL's
     // QIN/QVX:NSGS1 return ER401 while the projector is in Standby, even mid
     // pre-show with a real picture streaming. The web UI's own status page
     // reflects the real signal in every power state (verified), but costs an
@@ -981,10 +981,10 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
 
   /// Sends [cmd] to every reachable node in [nodes] concurrently in batches
   /// of [_networkBatchSize], rather than awaiting each one's TCP round-trip
-  /// in sequence. With more than one node the Event Log gets one batch
-  /// (plan §7k.3): a line per projector as it answers, all with the same
-  /// batch id so the log shows one row from the first of them, and a
-  /// summary after the last reply that closes the row.
+  /// in sequence. With more than one node the Event Log gets one batch: a
+  /// line per projector as it answers, all with the same batch id so the log
+  /// shows one row from the first of them, and a summary after the last reply
+  /// that closes the row.
   Future<DispatchResult> _dispatchToNodes(
     Iterable<ProjectorNode> nodes,
     String cmd, {

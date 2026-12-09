@@ -18,7 +18,7 @@ class ThrowRatioRow extends StatelessWidget {
   );
 }
 
-/// The lens throw ratio: a standalone 40 px field (visual rules §4), not
+/// The lens throw ratio: a standalone 40 px field, not
 /// the slider stepper. Commits on Enter or focus loss, held to 0.7 to 16.5
 /// in tenths; an unreadable entry goes back to the current value.
 class ThrowRatioField extends StatefulWidget {

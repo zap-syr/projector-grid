@@ -1,4 +1,4 @@
-/// Where a command came from (plan §7k.2).
+/// Where a command came from.
 enum CommandSourceKind { controlBar, shortcut, osc, schedule, web, retry }
 
 /// Where a command came from, kept structured so the log's *Web* chip can

@@ -28,11 +28,10 @@ import 'edge_blend_parts.dart';
 import 'edge_blend_side.dart';
 import 'edge_blend_state.dart';
 
-/// Edge Blending and Black Level for one projector, or for two in pair mode
-/// (DIALOG_REDESIGN_PLAN §7a, EDGE_BLENDING_PLAN §9): mode tiles, the two
-/// tabs, the canvas card beside the controls card, and an info footer.
-/// Both rasters share one canvas in a pair, the controls show the active
-/// one, and mode, Markers and Auto test pattern are written to both.
+/// Edge Blending and Black Level for one projector, or for two in pair mode:
+/// mode tiles, the two tabs, the canvas card beside the controls card, and an
+/// info footer. Both rasters share one canvas in a pair, the controls show
+/// the active one, and mode, Markers and Auto test pattern are written to both.
 class EdgeBlendingDialog extends ConsumerStatefulWidget {
   const EdgeBlendingDialog({super.key, required this.nodes})
     : assert(nodes.length == 1 || nodes.length == 2);
@@ -57,7 +56,7 @@ class _EdgeBlendingDialogState extends ConsumerState<EdgeBlendingDialog> {
   int _tab = 0;
   EdgeSelection? _selection;
 
-  /// Pair mode's Link toggle, on by default (plan §9).
+  /// Pair mode's Link toggle, on by default.
   bool _linkOn = true;
 
   /// The side whose overlapped level Link copies once both projectors'

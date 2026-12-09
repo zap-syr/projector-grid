@@ -5,7 +5,7 @@ import 'edge_blend_side.dart';
 import 'edge_blend_state.dart';
 
 /// Every edit the dialog makes, routed so that pair mode's Link mirrors the
-/// facing edge (plan §9): enable, Width and the overlapped level go to the
+/// facing edge: enable, Width and the overlapped level go to the
 /// other projector's facing edge too. Start never does: it compensates each
 /// projector's own position. Built per use from the dialog's current
 /// sides, arrangement and toggle; with one side it just passes through.
@@ -43,7 +43,7 @@ class EdgeBlendLink {
     return (side: sides[other], edge: arrangement.facingOf(other));
   }
 
-  /// A linked Width has to fit both projectors (§8 on each).
+  /// A linked Width has to fit both projectors' limits.
   int maxFor(int side, BlendEdge edge, EdgePart part) {
     final s = sides[side];
     final own = s.blend.maxFor(edge, part, s.raster);
@@ -115,7 +115,7 @@ class EdgeBlendLink {
 
   /// Link turned on with different values: [side]'s facing edge wins,
   /// enable and Width ([copyLevelFrom] does the overlapped level). A Width
-  /// over the other projector's own §8 limit stops at it; the two ramps
+  /// over the other projector's own limit stops at it; the two ramps
   /// then show different widths on the canvas.
   void copyFrom(int side) {
     if (!linked) return;

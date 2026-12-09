@@ -209,7 +209,7 @@ class LinkChip extends StatelessWidget {
 }
 
 /// One tab of the A / B switch at the top of a pair's controls card
-/// (§7a.3), inside the dialogs' tab strip: the letter, the IP in mono and
+/// inside the dialogs' tab strip: the letter, the IP in mono and
 /// whether that projector replies.
 class ProjectorTabContent extends StatelessWidget {
   const ProjectorTabContent({

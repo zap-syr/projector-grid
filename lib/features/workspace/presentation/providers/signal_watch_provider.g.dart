@@ -12,7 +12,7 @@ part of 'signal_watch_provider.dart';
 /// the Signal lost rule is on, and keeps each projector's latest dropout.
 /// The regular poll (30 s at best) misses dropouts between polls; a cable
 /// pulled for ~1 s still leaves ~3.5 s without signal while the projector
-/// re-locks, so 2 s catches every one (measured, ROADMAP §4 spike).
+/// re-locks, so 2 s catches every one (measured).
 ///
 /// Sized for 150 projectors: each gets a fixed slot in the period, so the
 /// queries go out evenly (one per ~13 ms) instead of in a burst; at most
@@ -29,7 +29,7 @@ final signalWatchProvider = SignalWatchNotifierProvider._();
 /// the Signal lost rule is on, and keeps each projector's latest dropout.
 /// The regular poll (30 s at best) misses dropouts between polls; a cable
 /// pulled for ~1 s still leaves ~3.5 s without signal while the projector
-/// re-locks, so 2 s catches every one (measured, ROADMAP §4 spike).
+/// re-locks, so 2 s catches every one (measured).
 ///
 /// Sized for 150 projectors: each gets a fixed slot in the period, so the
 /// queries go out evenly (one per ~13 ms) instead of in a burst; at most
@@ -44,7 +44,7 @@ final class SignalWatchNotifierProvider
   /// the Signal lost rule is on, and keeps each projector's latest dropout.
   /// The regular poll (30 s at best) misses dropouts between polls; a cable
   /// pulled for ~1 s still leaves ~3.5 s without signal while the projector
-  /// re-locks, so 2 s catches every one (measured, ROADMAP §4 spike).
+  /// re-locks, so 2 s catches every one (measured).
   ///
   /// Sized for 150 projectors: each gets a fixed slot in the period, so the
   /// queries go out evenly (one per ~13 ms) instead of in a burst; at most
@@ -87,7 +87,7 @@ String _$signalWatchNotifierHash() =>
 /// the Signal lost rule is on, and keeps each projector's latest dropout.
 /// The regular poll (30 s at best) misses dropouts between polls; a cable
 /// pulled for ~1 s still leaves ~3.5 s without signal while the projector
-/// re-locks, so 2 s catches every one (measured, ROADMAP §4 spike).
+/// re-locks, so 2 s catches every one (measured).
 ///
 /// Sized for 150 projectors: each gets a fixed slot in the period, so the
 /// queries go out evenly (one per ~13 ms) instead of in a burst; at most

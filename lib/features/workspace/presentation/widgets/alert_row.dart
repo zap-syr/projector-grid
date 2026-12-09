@@ -8,7 +8,7 @@ import 'common/severity_pill.dart';
 import 'custom_tooltip.dart';
 
 /// Severity icons and colours of the alerts panels and the card badge. The
-/// colours are the app's status colours (plan §7m.5), the same as the
+/// colours are the app's status colours, the same as the
 /// [SeverityPill]s.
 class AlertPalette {
   const AlertPalette._();
@@ -36,7 +36,7 @@ class AlertPalette {
 }
 
 /// The message of an alert row with, for an alert that is over, its green
-/// `, over at 21:03` tail (plan §7m.2).
+/// `, over at 21:03` tail.
 TextSpan alertMessageSpan(
   BuildContext context,
   ActiveAlert a,
@@ -58,7 +58,7 @@ TextSpan alertMessageSpan(
   );
 }
 
-/// One unacknowledged alert (plan §7m.2): a soft row with the severity edge
+/// One unacknowledged alert: a soft row with the severity edge
 /// and icon, the message in the primary text colour with the kind under it
 /// (or, grouped by alert, the projector with the message under it), the
 /// start time and a quiet Acknowledge.
@@ -287,7 +287,7 @@ class _AlertRowState extends State<AlertRow> {
 /// The quiet 30 px Acknowledge of a row (check), or of a group or section
 /// (double check, [label] naming what it takes): `secondary`, filled with
 /// the primary container on hover, its name in a [CustomTooltip] (never a
-/// Material tooltip, plan §7m.5).
+/// Material tooltip).
 class AcknowledgeButton extends StatefulWidget {
   const AcknowledgeButton({
     super.key,
@@ -345,7 +345,7 @@ class _AcknowledgeButtonState extends State<AcknowledgeButton> {
   }
 }
 
-/// A 30 px line of an acknowledged alert in a panel's fold (plan §7m.3):
+/// A 30 px line of an acknowledged alert in a panel's fold:
 /// the outlined severity icon, the projector's IP, the message and the
 /// start time.
 class AcknowledgedAlertLine extends StatelessWidget {

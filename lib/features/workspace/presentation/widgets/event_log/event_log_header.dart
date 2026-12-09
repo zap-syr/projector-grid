@@ -8,7 +8,7 @@ import '../common/dialog_parts.dart';
 import '../custom_tooltip.dart';
 import 'event_log_row.dart';
 
-/// The log's 56 px header (plan §7k.1): icon tile and title, the filter
+/// The log's 56 px header: icon tile and title, the filter
 /// chips, *Search log*, then Follow, Copy, Clear and Close. [narrow] drops the
 /// title text, steps the chips down to icon and count and narrows the
 /// search; nothing is dropped.
@@ -45,7 +45,7 @@ class EventLogHeader extends StatelessWidget {
   final FocusNode searchFocus;
   final ValueChanged<String> onSearch;
 
-  /// Whether the list follows the newest event (plan §7k.4).
+  /// Whether the list follows the newest event.
   final bool follow;
   final VoidCallback onFollow;
 

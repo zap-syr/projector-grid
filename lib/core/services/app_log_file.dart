@@ -97,7 +97,7 @@ class DailyLogFile {
   }
 }
 
-/// The event log and the app log (ROADMAP §6). The event log file gets every
+/// The event log and the app log. The event log file gets every
 /// line of the in-app Event Log; the app log gets internal errors with their
 /// stack and diagnostics, and is never shown in the UI. Nothing is written
 /// before [start], so tests, which never call it, write no files.

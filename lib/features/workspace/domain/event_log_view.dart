@@ -1,7 +1,7 @@
 import 'event_log_rows.dart';
 import 'log_event.dart';
 
-/// The event log's filter chips (plan §7k.1).
+/// The event log's filter chips.
 enum EventLogFilter { all, alerts, commands, connection, osc, web }
 
 extension EventLogFilterLabel on EventLogFilter {
@@ -379,7 +379,7 @@ String noMatchDescription(EventLogFilter filter, String query) {
 const double eventLogNarrowBelow = 1120;
 
 /// Above this width it is full again. The band in between keeps the current
-/// mode, so resizing across the edge doesn't flicker (as the toolbar, §7f.2).
+/// mode, so resizing across the edge doesn't flicker (as the toolbar does).
 const double eventLogFullAbove = 1200;
 
 /// Whether the header is narrow at [width]. [wasNarrow] is the current mode,

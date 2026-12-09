@@ -11,7 +11,7 @@ import 'geometry_parts.dart';
 const approximateNote =
     'The drawing is approximate, check the result on the screen.';
 
-/// The Keystone / Curved preview card (§7.3, GEOMETRY_PREVIEW_PLAN §2.2):
+/// The Keystone / Curved preview card:
 /// header *Preview* and **Reset**, the drawing, the *Panel* / *Image*
 /// legend and the approximate note (which is why there's no *Schematic*
 /// pill).

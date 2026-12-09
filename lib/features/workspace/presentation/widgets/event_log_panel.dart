@@ -19,7 +19,7 @@ import 'event_log/event_log_header.dart';
 import 'event_log/event_log_row.dart';
 import 'event_log/event_log_row_actions.dart';
 
-/// The event log, docked under the views (plan §7k): a grip, the header
+/// The event log, docked under the views: a grip, the header
 /// with the filter chips and search, the column header and the rows.
 class EventLogPanel extends ConsumerStatefulWidget {
   const EventLogPanel({super.key, required this.maxHeight});
@@ -83,7 +83,7 @@ class _EventLogPanelState extends ConsumerState<EventLogPanel> {
 
   final _scroll = ScrollController();
 
-  /// Follow (plan §7k.4): on, the list stays at the newest event (the
+  /// Follow: on, the list stays at the newest event (the
   /// top). Scrolling down turns it off and holds the list as it was in
   /// [_frozen], so new events wait in a pill instead of moving the rows
   /// under the reader; scrolling back to the top turns it on again.

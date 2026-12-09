@@ -16,7 +16,7 @@ import 'status_bar_item.dart';
 import 'status_bar_osc.dart';
 import 'status_bar_web_clients.dart';
 
-/// The status bar (plan §7l): projectors with the health meter and the
+/// The status bar: projectors with the health meter and the
 /// Online / Offline counts, the alerts, and on the right OSC, Web and the
 /// time of the last poll. When the full bar doesn't fit with the current
 /// values ([statusBarNarrow]), the words step down to icons and counts, the
