@@ -33,6 +33,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/geometry/
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_canvas_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_controls_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_painter.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/sleek_stepper_input.dart';
 
@@ -646,6 +647,95 @@ void main() {
             .height,
         idle.height,
       );
+    });
+
+    dialogTest('the Store button centres its icon and label at rest '
+        '(REVIEW_BACKLOG #21)', (tester) async {
+      for (final slot in [WarpSlot.pc1, WarpSlot.pc2, WarpSlot.pc3]) {
+        _seed(fake, slot, _gridTable());
+      }
+      await openDialog(tester, mode: 3, size: const Size(1920, 1080));
+      for (final name in ['PC-1', 'PC-2', 'PC-3']) {
+        if (name != 'PC-1') {
+          await tester.tap(find.text(name));
+          await settle(tester);
+        }
+        final label = find
+            .descendant(of: storeButton, matching: find.text('Store to $name'))
+            .last;
+        final icon = find.descendant(
+          of: storeButton,
+          matching: find.byIcon(FreeGridIcons.store),
+        );
+        expect(icon, findsOneWidget, reason: name);
+        final group =
+            (tester.getRect(icon).left + tester.getRect(label).right) / 2;
+        expect(
+          group,
+          closeTo(tester.getRect(storeButton).center.dx, 0.5),
+          reason: 'the icon and label are centred on $name',
+        );
+      }
+    });
+
+    dialogTest('the Store button centres its spinner and label while it '
+        'writes (REVIEW_BACKLOG #21)', (tester) async {
+      _seed(fake, WarpSlot.pc1, _gridTable(dx: 80));
+      fake.warpFor(_ip).storedTimes[1] = '20261120143200';
+      await openDialog(tester, mode: 3);
+      final idleRect = tester.getRect(storeButton);
+
+      void expectCentred(String word) {
+        final label = find
+            .descendant(of: storeButton, matching: find.text(word))
+            .last;
+        final spinner = find.descendant(
+          of: storeButton,
+          matching: find.byType(CircularProgressIndicator),
+        );
+        expect(spinner, findsOneWidget, reason: word);
+        // The spinner sits in the icon's 18 px box, 1 px in from its edge.
+        final spinnerBox = tester.getRect(spinner).left - 1;
+        final group = (spinnerBox + tester.getRect(label).right) / 2;
+        expect(
+          group,
+          closeTo(tester.getRect(storeButton).center.dx, 0.5),
+          reason: 'the spinner and $word are centred',
+        );
+        expect(tester.getRect(storeButton), idleRect, reason: word);
+      }
+
+      // Store.
+      final edit = container.read(freeGridEditProvider('1').notifier);
+      edit.selectPoint(0);
+      edit.nudge(1, 0);
+      await tester.pump();
+      fake.holdFrameAfter(3);
+      await tester.tap(storeButton);
+      await tester.pump(const Duration(milliseconds: 50));
+      expectCentred('Storing');
+      fake.release();
+      await settle(tester);
+
+      // Reset.
+      fake.holdFrameAfter(3);
+      await resetTo(tester);
+      await tester.pump(const Duration(milliseconds: 50));
+      expectCentred('Resetting');
+      fake.release();
+      await settle(tester);
+
+      // Restore, from the backup the first write took.
+      await openMemoryMenu(tester);
+      await tester.tap(find.byKey(const ValueKey('free-grid-menu-restore')));
+      await tester.pumpAndSettle();
+      fake.holdFrameAfter(3);
+      await tester.tap(find.text('Restore PC-1'));
+      await tester.pump(const Duration(milliseconds: 50));
+      expectCentred('Restoring');
+      fake.release();
+      await settle(tester);
+      expect(tester.getRect(storeButton), idleRect);
     });
 
     dialogTest('the Store button has the same width on PC-1, PC-2 and PC-3 '
