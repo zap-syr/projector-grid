@@ -358,42 +358,61 @@ class _StoreButton extends StatelessWidget {
       // The theme's size, as every dialog's filled button: a height of its
       // own made this one lower than the rest (the theme's compact density
       // takes 8 px off a minimum height).
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (storing)
-            // In the icon's 18 px box, so the label keeps its place.
-            SizedBox.square(
-              dimension: 18,
-              child: Center(child: _Spinner(16, color: cs.onPrimary)),
-            )
-          else
-            const Icon(FreeGridIcons.store, size: 18),
-          const SizedBox(width: 8),
-          // The widest of the labels sits invisibly under the real one, so
-          // the button keeps its width, whichever memory is shown (the
-          // figures of the font are not all as wide). The real label starts
-          // next to the icon or the spinner.
-          Stack(
-            alignment: AlignmentDirectional.centerStart,
+      // The widest of all the states (the icon or spinner box, the gap and
+      // the longest label of every memory and write) sets the width, so the
+      // button keeps one rect whichever memory is shown or write runs (the
+      // figures of the font are not all as wide). The real group, the icon
+      // or spinner and the label of the moment, is centred in that width. The
+      // widest is measured, not laid out as hidden texts, so a hidden label
+      // is never found as the button's own text.
+      child: Builder(
+        builder: (context) {
+          final style = DefaultTextStyle.of(context).style;
+          final scaler = MediaQuery.textScalerOf(context);
+          final direction = Directionality.of(context);
+          var widest = 0.0;
+          for (final label in _labels) {
+            final painter = TextPainter(
+              text: TextSpan(text: label, style: style),
+              textDirection: direction,
+              textScaler: scaler,
+            )..layout();
+            widest = widest > painter.width ? widest : painter.width;
+            painter.dispose();
+          }
+          return Stack(
+            alignment: Alignment.center,
             children: [
-              for (final slot in const [
-                WarpSlot.pc1,
-                WarpSlot.pc2,
-                WarpSlot.pc3,
-              ])
-                Visibility(
-                  visible: false,
-                  maintainSize: true,
-                  maintainAnimation: true,
-                  maintainState: true,
-                  child: Text('Store to ${freeGridSlotLabel(slot)}'),
-                ),
-              Text(text),
+              SizedBox(width: _iconBox + _gap + widest),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (storing)
+                    // In the icon's box, so the label keeps its place.
+                    SizedBox.square(
+                      dimension: _iconBox,
+                      child: Center(child: _Spinner(16, color: cs.onPrimary)),
+                    )
+                  else
+                    const Icon(FreeGridIcons.store, size: _iconBox),
+                  const SizedBox(width: _gap),
+                  Text(text),
+                ],
+              ),
             ],
-          ),
-        ],
+          );
+        },
       ),
     );
   }
+
+  static const double _iconBox = 18;
+  static const double _gap = 8;
+
+  /// Every label the button can read.
+  static final List<String> _labels = [
+    for (final slot in const [WarpSlot.pc1, WarpSlot.pc2, WarpSlot.pc3])
+      'Store to ${freeGridSlotLabel(slot)}',
+    for (final kind in WarpWriteKind.values) freeGridWriteName(kind),
+  ];
 }
