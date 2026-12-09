@@ -247,7 +247,7 @@ void main() {
     expect(events.where((e) => e.startsWith('commit')), hasLength(1));
   });
 
-  testWidgets('dragging stops at the §8 ceiling', (tester) async {
+  testWidgets('dragging stops at the ceiling', (tester) async {
     await pumpCanvas(tester);
     await tester.dragFrom(leftWidthHandle(tester), const Offset(1000, 0));
     await tester.pump();

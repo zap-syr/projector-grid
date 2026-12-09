@@ -128,7 +128,7 @@ void main() {
     expect(sides[1].blend[BlendEdge.left].width, 192);
   });
 
-  test('linked max is the smaller of the two §8 limits', () async {
+  test('linked max is the smaller of the two limits', () async {
     await load();
     // B.Right line at 1000 and B.Left start 50 leave B.Left width ≤ 870.
     sides[1].preview(BlendEdge.right, EdgePart.width, 1000);
