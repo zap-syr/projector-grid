@@ -8,7 +8,7 @@ import '../providers/osc_provider.dart';
 import 'preferences_dialog.dart';
 import 'status_bar_item.dart';
 
-/// The status bar's OSC item (plan §7l.4): a green dot and the port while
+/// The status bar's OSC item: a green dot and the port while
 /// listening; a red dot and *port busy* when the last start couldn't bind
 /// its port, kept for the session although that failure turned the setting
 /// off. Hidden while OSC is off, and while it is starting: only an explicit

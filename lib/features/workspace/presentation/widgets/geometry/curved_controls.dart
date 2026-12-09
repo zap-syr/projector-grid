@@ -6,7 +6,7 @@ import 'geometry_parts.dart';
 import 'geometry_settings.dart';
 import 'throw_ratio_field.dart';
 
-/// The Curved Correction controls card (§7.4): Arc, Keystone, Balance,
+/// The Curved Correction controls card: Arc, Keystone, Balance,
 /// Lens and image.
 class CurvedControls extends StatelessWidget {
   const CurvedControls({

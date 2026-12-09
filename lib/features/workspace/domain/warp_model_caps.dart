@@ -4,8 +4,7 @@ import 'warp_table.dart';
 export 'warp_model_caps_table.dart' show warpModelCapsTable;
 
 /// What the free-form warp memories (PC-1 to PC-3) need to know about one
-/// projector model, from its warp parameter file.
-/// The rows are generated into `warp_model_caps_table.dart`.
+/// projector model. The rows are in `warp_model_caps_table.dart`.
 ///
 /// [bits] is never inferred: a wrong value silently scales a table by 2 to
 /// 16 times, so it always comes from the row.
@@ -31,7 +30,7 @@ class WarpModelCaps {
     required this.displayAdjPoints,
   });
 
-  /// The parameter file id, `<model>_<variant>_<panel>` in lower case, for
+  /// The model id, `<model>_<variant>_<panel>` in lower case, for
   /// example `001c_00_26`.
   final String id;
 
@@ -88,7 +87,7 @@ final RegExp _midsReply = RegExp(
   caseSensitive: false,
 );
 
-/// The parameter file id for a `QVX:MIDS1` reply (`MIDS1=XXXX:YY:ZZ`). XXXX
+/// The model id for a `QVX:MIDS1` reply (`MIDS1=XXXX:YY:ZZ`). XXXX
 /// is decimal and becomes four lower-case hex digits; YY and ZZ select the
 /// variant and are only lower-cased. Null when [reply] is not a MIDS1 reply.
 String? warpModelIdFromMids(String reply) {
@@ -103,7 +102,7 @@ final RegExp _binaryModelInfo = RegExp(
   caseSensitive: false,
 );
 
-/// The parameter file id for the reply of the binary model query that older
+/// The model id for the reply of the binary model query that older
 /// models answer instead (`02 01 85 <id> <panel> 03`, hex). The 2-character
 /// ids are only lower-cased, never converted, and the variant is `00`. [hex]
 /// may carry the `01` reply prefix. Null when the marker is missing.
@@ -113,7 +112,7 @@ String? warpModelIdFromBinaryModelInfo(String hex) {
   return '${m.group(1)!.toLowerCase()}_00_${m.group(2)!.toLowerCase()}';
 }
 
-/// The row for a parameter file id, or null when the model is not in the
+/// The row for a model id, or null when the model is not in the
 /// table.
 WarpModelCaps? lookupWarpModelCaps(String id) => warpModelCapsTable[id];
 

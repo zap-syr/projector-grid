@@ -35,7 +35,7 @@ import 'monitoring_parts.dart';
 /// band their groups alike.
 double monitoringGroupRowHeight(MonitoringDensity d) => _metrics(d).group;
 
-/// The Monitoring table (§7i.2): group rows (or a flat list with a Group
+/// The Monitoring table: group rows (or a flat list with a Group
 /// column), two-line columns from the column chooser, sort on a header
 /// click, reorder by dragging a header, resize and auto-fit on a header's
 /// right edge. A row click opens the projector panel.

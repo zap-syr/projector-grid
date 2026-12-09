@@ -10,7 +10,7 @@ import '../../providers/workspace_provider.dart';
 import '../custom_tooltip.dart';
 import '../monitoring/monitoring_actions.dart';
 
-/// A row's hover actions (plan §7k.2), laid over the row's right end on
+/// A row's hover actions, laid over the row's right end on
 /// their own fill so the text and pills under them don't show through.
 class EventLogRowActions extends StatelessWidget {
   const EventLogRowActions({super.key, required this.children});

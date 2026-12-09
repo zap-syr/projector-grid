@@ -9,8 +9,8 @@ import 'package:projector_grid/features/workspace/domain/warp_session_state.dart
 
 import '../helpers/fake_warp_projector.dart';
 
-// The row whose table format the app does not understand: MIDS1 0024 is the
-// parameter file 0018, with a 4K FPGA (full tables are type 0x70 + slot).
+// The row whose table format the app does not understand: MIDS1 0024 is
+// model id 0018, with a 4K FPGA (full tables are type 0x70 + slot).
 const _unsupportedMids = 'MIDS1=0024:00:30';
 const _typePc1 = 0x72;
 const _typePc2 = 0x74;

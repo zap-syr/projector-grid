@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 /// The body below the mode tiles: the preview or canvas card on the left,
-/// the controls card on the right (§7.1). The left card is 480 wide in a
+/// the controls card on the right. The left card is 480 wide in a
 /// full-size dialog and gives way first in a smaller one, down to 340, so
 /// the controls keep room for a slider next to its field.
 class GeometrySplit extends StatelessWidget {

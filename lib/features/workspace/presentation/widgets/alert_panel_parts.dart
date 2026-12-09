@@ -7,7 +7,7 @@ import 'common/dialog_parts.dart';
 import 'common/severity_pill.dart';
 import 'custom_tooltip.dart';
 
-/// The surface both alert panels sit on (plan §7m.1): the menus' surface
+/// The surface both alert panels sit on: the menus' surface
 /// and border, radius 14, the popover's shadow, no inset, so the list and
 /// the footer run edge to edge.
 class AlertPanelSurface extends StatelessWidget {
@@ -159,7 +159,7 @@ class AlertPanelIconButton extends StatelessWidget {
   }
 }
 
-/// The severity pills of [alerts] (plan §7m.3), the status bar's: critical
+/// The severity pills of [alerts], the status bar's: critical
 /// and warning filled with the unacknowledged count, outlined with the
 /// total once all are acknowledged; green for the ones that are over.
 class AlertCountPills extends StatelessWidget {
@@ -211,7 +211,7 @@ class AlertChevron extends StatelessWidget {
 }
 
 /// The fold of a panel's acknowledged alerts: a divider, then *Acknowledged
-/// 3* in `label` (plan §7m.3).
+/// 3* in `label`.
 class AcknowledgedHeader extends StatelessWidget {
   const AcknowledgedHeader({
     super.key,
@@ -296,7 +296,7 @@ class AlertPanelList extends StatelessWidget {
   );
 }
 
-/// A panel's 56 px footer, as the dialogs' (plan §7m.1): *Event log* on the
+/// A panel's 56 px footer, as the dialogs': *Event log* on the
 /// left, *Acknowledge all* filled on the right while [onAcknowledgeAll] is
 /// set (something is unacknowledged), hidden otherwise.
 class AlertPanelFooter extends StatelessWidget {
@@ -343,7 +343,7 @@ class AlertPanelFooter extends StatelessWidget {
   }
 }
 
-/// Nothing active (plan §7m.4): the green check tile in place of the list.
+/// Nothing active: the green check tile in place of the list.
 class AlertPanelNothingActive extends StatelessWidget {
   const AlertPanelNothingActive({super.key});
 
@@ -363,7 +363,7 @@ class AlertPanelNothingActive extends StatelessWidget {
   );
 }
 
-/// A panel's empty or filtered state (plan §7m.4): an optional icon tile, a
+/// A panel's empty or filtered state: an optional icon tile, a
 /// title, one line and an optional text button. [height] fixed, so it can
 /// stand in the list as an entry.
 class AlertPanelNotice extends StatelessWidget {

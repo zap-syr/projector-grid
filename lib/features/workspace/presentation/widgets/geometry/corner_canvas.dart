@@ -268,8 +268,8 @@ class CornerCanvasPainter extends CustomPainter {
   final int pincushionUpper, pincushionLower, pincushionLeft, pincushionRight;
   final Color primary, frame, handleFill;
 
-  // Calibrated against VSS screenshots: the cross moves about 15 % of the
-  // frame at ±127, an edge bows about 12 % of the 320×200 frame at ±100.
+  // Calibrated so the cross moves about 15 % of the frame at +/-127 and an
+  // edge bows about 12 % of the 320 x 200 frame at +/-100.
   static const double _crossAmplitude = 0.15;
   static const double _pincushionAmplitudeV = 24.0;
   static const double _pincushionAmplitudeH = 38.0;
@@ -283,7 +283,7 @@ class CornerCanvasPainter extends CustomPainter {
   static double _parabola(double u) => 4 * u * (1 - u);
 
   // Positive Pincushion bows an edge inward, toward the centre, on all four
-  // edges (checked on the projector; VSS draws some with the other sign).
+  // edges (checked on the projector).
   Offset _top(double u) => Offset.lerp(
     _ul,
     _ur,

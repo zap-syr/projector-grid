@@ -19,11 +19,11 @@ enum EdgeBlendHint {
   black,
 }
 
-/// The canvas card of Edge Blending (§7a.1): the header with [leading]
+/// The canvas card of Edge Blending: the header with [leading]
 /// (a pair's arrangement and swap) and [actions] (Markers, Auto test
 /// pattern, Reset all) in the same place in every state, the canvas, the
 /// legend and one note. Off dims the canvas and footer and lays an opaque
-/// note over them (§7a.5).
+/// note over them.
 class EdgeBlendCanvasCard extends StatelessWidget {
   const EdgeBlendCanvasCard({
     super.key,

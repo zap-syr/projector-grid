@@ -15,8 +15,8 @@ part of 'remote_preview_provider.dart';
 /// watching, so dismissing the preview dialog tears the feed down. Two
 /// viewports on the same host (e.g. the menu and the table hit back to back)
 /// share one socket. Deliberately shell-agnostic: no navigation or window
-/// assumptions live here or in the controller, so the §5.3 migration to real
-/// OS windows only swaps the widget wrapper.
+/// assumptions live here or in the controller, so a later move to real OS
+/// windows only swaps the widget wrapper.
 
 @ProviderFor(RemotePreview)
 final remotePreviewProvider = RemotePreviewFamily._();
@@ -28,8 +28,8 @@ final remotePreviewProvider = RemotePreviewFamily._();
 /// watching, so dismissing the preview dialog tears the feed down. Two
 /// viewports on the same host (e.g. the menu and the table hit back to back)
 /// share one socket. Deliberately shell-agnostic: no navigation or window
-/// assumptions live here or in the controller, so the §5.3 migration to real
-/// OS windows only swaps the widget wrapper.
+/// assumptions live here or in the controller, so a later move to real OS
+/// windows only swaps the widget wrapper.
 final class RemotePreviewProvider
     extends $NotifierProvider<RemotePreview, RemotePreviewState> {
   /// Live "RemoView" preview feed for one projector, keyed by its host (IP).
@@ -39,8 +39,8 @@ final class RemotePreviewProvider
   /// watching, so dismissing the preview dialog tears the feed down. Two
   /// viewports on the same host (e.g. the menu and the table hit back to back)
   /// share one socket. Deliberately shell-agnostic: no navigation or window
-  /// assumptions live here or in the controller, so the §5.3 migration to real
-  /// OS windows only swaps the widget wrapper.
+  /// assumptions live here or in the controller, so a later move to real OS
+  /// windows only swaps the widget wrapper.
   RemotePreviewProvider._({
     required RemotePreviewFamily super.from,
     required String super.argument,
@@ -94,8 +94,8 @@ String _$remotePreviewHash() => r'e8835a45a054a16df2ca6cc9b2a0332d3d2c91b4';
 /// watching, so dismissing the preview dialog tears the feed down. Two
 /// viewports on the same host (e.g. the menu and the table hit back to back)
 /// share one socket. Deliberately shell-agnostic: no navigation or window
-/// assumptions live here or in the controller, so the §5.3 migration to real
-/// OS windows only swaps the widget wrapper.
+/// assumptions live here or in the controller, so a later move to real OS
+/// windows only swaps the widget wrapper.
 
 final class RemotePreviewFamily extends $Family
     with
@@ -122,8 +122,8 @@ final class RemotePreviewFamily extends $Family
   /// watching, so dismissing the preview dialog tears the feed down. Two
   /// viewports on the same host (e.g. the menu and the table hit back to back)
   /// share one socket. Deliberately shell-agnostic: no navigation or window
-  /// assumptions live here or in the controller, so the §5.3 migration to real
-  /// OS windows only swaps the widget wrapper.
+  /// assumptions live here or in the controller, so a later move to real OS
+  /// windows only swaps the widget wrapper.
 
   RemotePreviewProvider call(String host) =>
       RemotePreviewProvider._(argument: host, from: this);
@@ -139,8 +139,8 @@ final class RemotePreviewFamily extends $Family
 /// watching, so dismissing the preview dialog tears the feed down. Two
 /// viewports on the same host (e.g. the menu and the table hit back to back)
 /// share one socket. Deliberately shell-agnostic: no navigation or window
-/// assumptions live here or in the controller, so the §5.3 migration to real
-/// OS windows only swaps the widget wrapper.
+/// assumptions live here or in the controller, so a later move to real OS
+/// windows only swaps the widget wrapper.
 
 abstract class _$RemotePreview extends $Notifier<RemotePreviewState> {
   late final _$args = ref.$arg as String;

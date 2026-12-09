@@ -11,7 +11,7 @@ part of 'alignment_provider.dart';
 /// Alignment mode: one focused projector open with
 /// its pattern, neighbours or everyone optionally open with the Others
 /// pattern, the rest of the scope closed. Holds no widget state so the web
-/// API (§5) can drive the same methods.
+/// API can drive the same methods.
 
 @ProviderFor(AlignmentNotifier)
 final alignmentProvider = AlignmentNotifierProvider._();
@@ -19,13 +19,13 @@ final alignmentProvider = AlignmentNotifierProvider._();
 /// Alignment mode: one focused projector open with
 /// its pattern, neighbours or everyone optionally open with the Others
 /// pattern, the rest of the scope closed. Holds no widget state so the web
-/// API (§5) can drive the same methods.
+/// API can drive the same methods.
 final class AlignmentNotifierProvider
     extends $NotifierProvider<AlignmentNotifier, AlignmentState> {
   /// Alignment mode: one focused projector open with
   /// its pattern, neighbours or everyone optionally open with the Others
   /// pattern, the rest of the scope closed. Holds no widget state so the web
-  /// API (§5) can drive the same methods.
+  /// API can drive the same methods.
   AlignmentNotifierProvider._()
     : super(
         from: null,
@@ -53,12 +53,12 @@ final class AlignmentNotifierProvider
   }
 }
 
-String _$alignmentNotifierHash() => r'e817f8795a45a1dd2164bffb3834901ab41b7763';
+String _$alignmentNotifierHash() => r'80c1830cab6f208a097eb05ad1f031a5ba69b632';
 
 /// Alignment mode: one focused projector open with
 /// its pattern, neighbours or everyone optionally open with the Others
 /// pattern, the rest of the scope closed. Holds no widget state so the web
-/// API (§5) can drive the same methods.
+/// API can drive the same methods.
 
 abstract class _$AlignmentNotifier extends $Notifier<AlignmentState> {
   AlignmentState build();

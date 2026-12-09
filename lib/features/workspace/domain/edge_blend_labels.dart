@@ -1,6 +1,6 @@
 /// What the Edge Blending dialog says about its own state: the tab pills,
-/// the pair's reply badge and the overlap readout (DIALOG_REDESIGN_PLAN
-/// §7a). Pure, so the wording is tested without building the dialog.
+/// the pair's reply badge and the overlap readout.
+/// Pure, so the wording is tested without building the dialog.
 library;
 
 import 'edge_blend_pair.dart';

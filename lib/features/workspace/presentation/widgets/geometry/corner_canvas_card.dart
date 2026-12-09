@@ -12,7 +12,7 @@ import 'geometry_legend.dart';
 import 'geometry_parts.dart';
 import 'geometry_settings.dart';
 
-/// The Corner Correction card (§7.5): header *Corners* with the selection
+/// The Corner Correction card: header *Corners* with the selection
 /// pill and **Reset all**, the canvas, the legend and the mouse and
 /// keyboard hint (a keyboard icon with a tooltip in a small window).
 class CornerCanvasCard extends StatelessWidget {

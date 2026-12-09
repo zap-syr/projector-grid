@@ -101,9 +101,9 @@ class ControlBarCard extends StatelessWidget {
   }
 }
 
-/// The outlined style of the control bar's command buttons (visual rules
-/// §6): many sit side by side, so none of them fills. Text in the primary
-/// text colour rather than the M3 blue, which only means state.
+/// The outlined style of the control bar's command buttons: many sit
+/// side by side, so none of them fills. Text in the primary text colour
+/// rather than the M3 blue, which only means state.
 /// [iconColor] marks what a button turns on or off (Power On green).
 ButtonStyle commandButtonStyle(
   BuildContext context, {
@@ -143,9 +143,9 @@ ButtonStyle commandButtonStyle(
   );
 }
 
-/// The tonal style of the send buttons (*Set*, *Show*, *Run*, visual rules
-/// §6): they send what is picked next to them, so they stand out from the
-/// outlined On / Off pairs.
+/// The tonal style of the send buttons (*Set*, *Show*, *Run*): they send what
+/// is picked next to them, so they stand out from the outlined On / Off
+/// pairs.
 ButtonStyle sendButtonStyle(
   BuildContext context, {
   double height = ControlBarMetrics.commandButtonHeight,

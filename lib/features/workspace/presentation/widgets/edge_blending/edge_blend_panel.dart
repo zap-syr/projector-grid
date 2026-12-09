@@ -12,7 +12,7 @@ import '../common/labeled_slider_row.dart';
 import 'edge_blend_parts.dart';
 import 'edge_blend_state.dart';
 
-/// The Edge Blending tab's controls card (§7a.2): one card per edge with
+/// The Edge Blending tab's controls card: one card per edge with
 /// its switch, and Start and Width for an enabled edge, then a note. [top]
 /// is the pair's A / B switch, which Off doesn't dim.
 class EdgeBlendControls extends StatelessWidget {
@@ -40,7 +40,7 @@ class EdgeBlendControls extends StatelessWidget {
   final String note;
   final Widget? top;
 
-  /// The limit of each value; defaults to this projector's own §8 limit
+  /// The limit of each value; defaults to this projector's own limit
   /// (a linked Width also has to fit the other projector).
   final int Function(BlendEdge edge, EdgePart part)? maxFor;
   final EdgeLinkControl? link;
@@ -94,7 +94,7 @@ class EdgeBlendControls extends StatelessWidget {
 }
 
 /// One edge: side icon, name, the Link chip on a pair's facing edge and
-/// the switch. A disabled edge collapses to that one row (§7a.6).
+/// the switch. A disabled edge collapses to that one row.
 class EdgeCard extends StatelessWidget {
   const EdgeCard({
     super.key,
@@ -182,7 +182,7 @@ class EdgeCard extends StatelessWidget {
   Widget _row(BuildContext context, EdgePart part, String label, int limit) {
     final t = AppText.of(context);
     final color = edgePartColor(context, part);
-    // The range is the whole raster, not the §8 limit: that limit moves with
+    // The range is the whole raster, not the limit: that limit moves with
     // the other values (Width's with Start), and a moving range would slide
     // the thumb while its value stays put. The limit is a stop instead.
     return LabeledSliderRow(

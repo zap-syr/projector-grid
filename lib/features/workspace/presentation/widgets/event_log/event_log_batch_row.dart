@@ -158,7 +158,7 @@ class _CommandWithPills extends StatelessWidget {
   }
 }
 
-/// A command sent to several projectors (plan §7k.3): the target, the
+/// A command sent to several projectors: the target, the
 /// command with where it came from and the result as pills. Opened, it
 /// lists the projector lines.
 class EventLogBatchRow extends StatelessWidget {
@@ -205,7 +205,7 @@ class EventLogBatchRow extends StatelessWidget {
   );
 }
 
-/// The same kind of event from several projectors at once (plan §7k.2):
+/// The same kind of event from several projectors at once:
 /// *20 projectors*, *Came online*. Opened, each projector with its own
 /// text.
 class EventLogGroupRow extends StatelessWidget {
@@ -251,7 +251,7 @@ class EventLogGroupRow extends StatelessWidget {
   );
 }
 
-/// Lens Shift steps folded into one row (plan §7k.2): *Lens Shift from
+/// Lens Shift steps folded into one row: *Lens Shift from
 /// the control bar*, *8 steps, last 16:39:17*. To several projectors it
 /// opens like a batch, each projector once with its totals.
 class EventLogLensRunRow extends StatelessWidget {

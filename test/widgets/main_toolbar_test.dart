@@ -122,7 +122,7 @@ void main() {
   });
 
   group('MainToolbar', () {
-    testWidgets('52 px high, labels per §7f.1', (tester) async {
+    testWidgets('52 px high, with its labels', (tester) async {
       await _pump(tester, 1600);
       expect(tester.getSize(find.byType(MainToolbar)).height, 52);
       for (final label in [

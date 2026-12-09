@@ -6,7 +6,7 @@ import 'geometry_parts.dart';
 import 'geometry_settings.dart';
 import 'throw_ratio_field.dart';
 
-/// The Keystone controls card (§7.3): Keystone, Balance, Lens.
+/// The Keystone controls card: Keystone, Balance, Lens.
 class KeystoneControls extends StatelessWidget {
   const KeystoneControls({
     super.key,

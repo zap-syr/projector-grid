@@ -1,4 +1,4 @@
-/// Pure helpers of the two daily log files (ROADMAP §6): names, retention,
+/// Pure helpers of the two daily log files: names, retention,
 /// the line layout and the repeat gate of the app log.
 library;
 

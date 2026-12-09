@@ -11,7 +11,7 @@ import 'monitoring/monitoring_cards.dart';
 import 'monitoring/monitoring_data_table.dart';
 import 'monitoring/projector_panel.dart';
 
-/// The Monitoring view (§7i of the redesign plan): the bar, the Table or
+/// The Monitoring view: the bar, the Table or
 /// the Cards, and the projector panel over them. The panel never takes room
 /// from the content, so columns and cards don't move when it opens.
 class MonitoringTable extends ConsumerWidget {

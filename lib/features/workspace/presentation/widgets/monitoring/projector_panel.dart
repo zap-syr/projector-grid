@@ -22,7 +22,7 @@ import 'monitoring_parts.dart';
 /// and the cards keep their layout.
 const double kProjectorPanelWidth = 380;
 
-/// One projector in detail (§7i.4): the header, what needs attention and
+/// One projector in detail: the header, what needs attention and
 /// since when, Status, Temperature with the threshold mark, Runtime and
 /// power, and Preview / Web UI / Locate (find on canvas).
 class ProjectorPanel extends ConsumerWidget {

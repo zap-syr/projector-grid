@@ -10,7 +10,7 @@ import 'anchored_panel_layout.dart';
 import 'common/severity_pill.dart';
 import 'status_bar_item.dart';
 
-/// The status bar's Alerts item (plan §7l.3): a [SeverityPill] per
+/// The status bar's Alerts item: a [SeverityPill] per
 /// severity, filled with the unacknowledged count or, once all are
 /// acknowledged, outlined with the active total; a green pill for the
 /// alerts that are over but unacknowledged; *None* with an outlined green

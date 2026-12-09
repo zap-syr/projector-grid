@@ -120,7 +120,7 @@ class _Managed {
 /// Alignment mode: one focused projector open with
 /// its pattern, neighbours or everyone optionally open with the Others
 /// pattern, the rest of the scope closed. Holds no widget state so the web
-/// API (§5) can drive the same methods.
+/// API can drive the same methods.
 @Riverpod(keepAlive: true)
 class AlignmentNotifier extends _$AlignmentNotifier {
   // Entry reads 4 registers per projector; 8 projectors at a time keeps the

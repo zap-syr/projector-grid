@@ -13,7 +13,7 @@ import 'edge_blend_state.dart';
 
 /// One projector in the Edge Blending dialog: its values, loading and
 /// writes. A list of these is what lets the dialog take a second projector
-/// later (plan §9) without changing the panels.
+/// later without changing the panels.
 class EdgeBlendSide extends ChangeNotifier {
   EdgeBlendSide({required this.node, required this.client});
 
@@ -149,16 +149,15 @@ class EdgeBlendSide extends ChangeNotifier {
     _set(_levelField(slot), level.value);
   }
 
-  /// Writes the flag, then the tuple as VSS leaves it: ON evens R, G, B and
-  /// W out to R, OFF sets W to 0 (§1). A tuple already like that isn't
-  /// sent again.
+  /// Writes the flag, then the tuple: ON evens R, G, B and W out to R, OFF
+  /// sets W to 0. A tuple already like that isn't sent again.
   void setInterlocked(LevelSlot slot, bool on) {
     _set(_interlockField(slot), on);
     _set(_levelField(slot), black![slot].withInterlocked(on).value);
   }
 
   /// The last Auto test pattern write was refused with ER401: the projector
-  /// does that while a test pattern is on (§8), so the panel says so instead
+  /// does that while a test pattern is on, so the panel says so instead
   /// of reporting a failure. Cleared by the next accepted write.
   bool autoPatternRefused = false;
 
@@ -199,7 +198,7 @@ class EdgeBlendSide extends ChangeNotifier {
         notifyListeners();
       }
       if (!PanasonicProtocolService.isErrorCode(reply)) return;
-      // ER402 is an out-of-range value the §8 limits didn't foresee:
+      // ER402 is an out-of-range value the limits didn't foresee:
       // expected often enough not to be worth a notice, the read-back shows
       // the result. ER401 on Auto test pattern is [autoPatternRefused].
       if (reply != 'ER402' && !autoPatternRefused) client.onFailure(cmd);

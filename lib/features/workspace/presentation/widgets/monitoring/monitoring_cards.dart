@@ -44,7 +44,7 @@ const double _kGap = 12;
       : (card: cs.surfaceContainerHigh, inset: cs.surfaceContainerHighest);
 }
 
-/// The Cards view (§7i.3): Extended cards or Compact tiles, grouped like the
+/// The Cards view: Extended cards or Compact tiles, grouped like the
 /// table. A click opens the projector panel.
 class MonitoringCards extends ConsumerStatefulWidget {
   const MonitoringCards({super.key});

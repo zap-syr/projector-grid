@@ -9,7 +9,7 @@ enum LogEventType { connectivity, command, osc, web, alert }
 /// What happened to a command at one projector.
 enum CommandOutcome { sent, failed, skipped }
 
-/// One command sent to several projectors (plan §7k.3). Every event of the
+/// One command sent to several projectors. Every event of the
 /// batch holds the same instance, so the log can build the batch's row
 /// from whichever of its events arrives first.
 class CommandBatch {
@@ -35,8 +35,8 @@ class CommandBatch {
   });
 }
 
-/// The kind of event that folds across projectors into one row (plan
-/// §7k.2): the same kind, not the same text, so *Back after 3 s* and *Back
+/// The kind of event that folds across projectors into one row:
+/// the same kind, not the same text, so *Back after 3 s* and *Back
 /// after 4 s* fold together.
 class LogGroupKind {
   /// What makes two events the same kind: `online`, `offline`, `auth`,

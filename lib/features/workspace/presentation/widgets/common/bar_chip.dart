@@ -26,7 +26,7 @@ class BarChip extends StatelessWidget {
   /// Horizontal padding; a bar short of room passes less.
   final double padding;
 
-  /// The alerts panel's filter row takes 30 (plan §7m.1).
+  /// The alerts panel's filter row takes 30.
   final double height;
 
   @override

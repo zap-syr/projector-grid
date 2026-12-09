@@ -30,7 +30,7 @@ class TaskSectionHeader extends StatelessWidget {
     return Row(
       children: [
         // Neutral like the section tiles: a blue circle would be blue only
-        // to stand out (visual rules §5).
+        // to stand out.
         Container(
           width: 22,
           height: 22,

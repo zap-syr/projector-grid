@@ -64,7 +64,7 @@ enum BlendEdge {
   /// height.
   bool get isHorizontal => this == left || this == right;
 
-  /// The edge that shares the raster span with this one (§8: opposite
+  /// The edge that shares the raster span with this one (opposite
   /// widths add up to at most the raster).
   BlendEdge get opposite => switch (this) {
     upper => lower,

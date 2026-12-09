@@ -14,11 +14,11 @@ import 'preview_signal_status_provider.dart';
 import 'remote_preview_provider.dart';
 import 'workspace_provider.dart';
 
-/// Remote Preview relayed to web pages (`GET /api/preview/{id}`, ROADMAP §5
-/// *Remote Preview on the web*). The browser never opens the projector's
-/// socket itself: every page — and the app's own preview dialog — shares the
-/// one [remotePreviewProvider] feed per projector, which these subscriptions
-/// keep alive while a page watches and release [grace] after the last one
+/// Remote Preview relayed to web pages (`GET /api/preview/{id}`). The
+/// browser never opens the projector's socket itself: every page (and the
+/// app's own preview dialog) shares the one [remotePreviewProvider] feed per
+/// projector, which these subscriptions keep alive while a page watches and
+/// release [grace] after the last one
 /// leaves (so stepping ◀ ▶ back doesn't reconnect).
 class WebPreviewFeeds {
   WebPreviewFeeds(

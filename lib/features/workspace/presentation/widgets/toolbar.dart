@@ -34,7 +34,7 @@ bool toolbarCompact(double windowWidth, {bool? wasCompact}) {
       windowWidth < (toolbarCompactBelow + toolbarFullAbove) / 2;
 }
 
-/// The main toolbar (plan §7f): the filled Add projectors pill, the tool
+/// The main toolbar: the filled Add projectors pill, the tool
 /// buttons (Groups, Scheduled tasks, Alignment) and the view switch.
 class MainToolbar extends ConsumerStatefulWidget {
   const MainToolbar({super.key});
@@ -139,7 +139,7 @@ class _MainToolbarState extends ConsumerState<MainToolbar> {
             // The row fits the smallest window (800) in compact mode. If a
             // bigger text scale or another font ever makes it wider, it is
             // clipped at the view switch rather than overflowing or
-            // scrolling (plan §7f.2: extra tools would then go to a menu).
+            // scrolling (extra tools would then go to a menu).
             child: UnconstrainedBox(
               alignment: Alignment.centerLeft,
               constrainedAxis: Axis.vertical,
@@ -288,7 +288,7 @@ class _ToolButtonState extends State<_ToolButton> {
       children: [
         Icon(widget.icon, size: 18, color: iconColor),
         // Over the icon, outside the row's layout: a count appearing,
-        // changing or disappearing never moves anything (§7f.3).
+        // changing or disappearing never moves anything.
         if (widget.badge > 0)
           Positioned(
             top: -7,
@@ -348,7 +348,7 @@ class _ToolButtonState extends State<_ToolButton> {
 
 /// A small neutral count on a tool button's icon: at least 17 px, `9+` above
 /// nine, with a 2 px ring in the colour behind it to cut it out of the icon.
-/// Neutral, never blue: a state colour (the missed-run amber of plan §4.8)
+/// Neutral, never blue: a state colour (the missed-run amber)
 /// would only swap the two colours below.
 class _CountBadge extends StatelessWidget {
   const _CountBadge({required this.count, required this.ring});

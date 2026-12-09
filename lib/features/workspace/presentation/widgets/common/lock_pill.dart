@@ -5,7 +5,7 @@ import 'dialog_parts.dart';
 
 /// A setting fixed by another one (Brightness' Max light output by the
 /// operating mode, Color Temperature by Color Matching): a neutral pill with
-/// a lock, never amber (visual rules §5).
+/// a lock, never amber.
 class LockPill extends StatelessWidget {
   const LockPill(this.label, {super.key});
 

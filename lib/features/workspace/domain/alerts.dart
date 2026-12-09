@@ -116,7 +116,7 @@ typedef AlertTransition = ({AlertChange change, ActiveAlert alert});
 
 /// The kind of an alert's log line, for folding many projectors' lines
 /// into one row: the rule and the change, so *Back after 3 s* and *Back
-/// after 4 s* fold together (plan §7k.2).
+/// after 4 s* fold together.
 LogGroupKind alertLogGroupKind(AlertRule rule, AlertChange change) =>
     LogGroupKind('${rule.slug} ${change.name}', switch (change) {
       AlertChange.raised => rule.label,
@@ -397,7 +397,7 @@ String? alertLimit(ActiveAlert a, AlertSettings settings) {
   return formatCelsius(a.severity == AlertSeverity.critical ? t.hot : t.warm);
 }
 
-/// What an alert row says (plan §7m.2): the reading with its name for a
+/// What an alert row says: the reading with its name for a
 /// temperature (`Exhaust temperature 52 °C`), otherwise the value itself
 /// (`Fan error (F305)`, `No signal on HDMI 1`, `No answer`). Under an alert
 /// group's header, which already names the rule, just the value

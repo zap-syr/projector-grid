@@ -6,7 +6,7 @@ import '../../../domain/geometry_values.dart';
 import '../common/dialog_parts.dart';
 import 'geometry_mode_tiles.dart';
 
-/// Off (§7.2): an empty state filling the body: what geometry correction
+/// Off: an empty state filling the body: what geometry correction
 /// is, one small card per mode, and the Quad Pixel Drive note.
 class GeometryOffState extends StatelessWidget {
   const GeometryOffState({

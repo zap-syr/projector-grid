@@ -20,8 +20,8 @@ import 'common/segmented_tabs.dart';
 import 'common/severity_pill.dart';
 import 'custom_tooltip.dart';
 
-/// Every active alert in the project, opened from the status bar (plan
-/// §7m): grouped by projector (optionally inside the project's groups) or
+/// Every active alert in the project, opened from the status bar:
+/// grouped by projector (optionally inside the project's groups) or
 /// by alert, filterable by severity, acknowledged ones folded at the
 /// bottom, Acknowledge all in the footer. It only holds conditions true
 /// right now, so it stays bounded; history is in the event log.
@@ -417,7 +417,7 @@ class _ActiveAlertsPanelState extends ConsumerState<ActiveAlertsPanel> {
   }
 }
 
-/// The severity filter on its own row (plan §7m.1): outlined 30 px chips
+/// The severity filter on its own row: outlined 30 px chips
 /// with words, a chip at 0 dimmed in place.
 class _Filters extends StatelessWidget {
   const _Filters({
@@ -524,7 +524,7 @@ class _Filters extends StatelessWidget {
   }
 }
 
-/// A projector's or an alert's group (plan §7m.3): one 36 px line, the same
+/// A projector's or an alert's group: one 36 px line, the same
 /// folded and unfolded.
 class _GroupHeader extends StatelessWidget {
   const _GroupHeader({
@@ -651,7 +651,7 @@ class _GroupHeader extends StatelessWidget {
 }
 
 /// One of the project's groups (or Ungrouped) above its projectors or an
-/// alert's rows (plan §7m.3): 30 px, the group's colour and its name in
+/// alert's rows: 30 px, the group's colour and its name in
 /// sentence case.
 class _SectionHeader extends StatelessWidget {
   const _SectionHeader({

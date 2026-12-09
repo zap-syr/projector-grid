@@ -16,7 +16,7 @@ import 'black_level_state.dart';
 import 'edge_blend_parts.dart';
 import 'edge_blend_state.dart';
 
-/// The Black Level tab's controls card (§7a.4), top to bottom: Mode, the
+/// The Black Level tab's controls card, top to bottom: Mode, the
 /// Edges table (overlapped level and border width per edge), the
 /// non-overlapped area and the black border level. [top] is the pair's
 /// A / B switch, which Off doesn't dim.
@@ -41,7 +41,7 @@ class BlackLevelControls extends StatelessWidget {
   final BlackLevelState black;
 
   /// For the edge rows (dimmed while their edge is off), the border widths
-  /// and their limits (§8).
+  /// and their limits.
   final EdgeBlendState blend;
   final EdgeBlendRaster raster;
   final BlendEdge? selectedEdge;
@@ -126,8 +126,7 @@ class BlackLevelControls extends StatelessWidget {
 
 /// A level's R, G, B sliders under a header with its Interlocked
 /// checkbox. The three sliders stay put either way; while interlocked,
-/// moving one moves the others (as in VSS), so nothing appears or
-/// disappears.
+/// moving one moves the others, so nothing appears or disappears.
 class RgbLevelGroup extends StatelessWidget {
   const RgbLevelGroup({
     super.key,

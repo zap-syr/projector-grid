@@ -21,8 +21,8 @@ enum BlackLevelMode {
 }
 
 /// The channels the dialog edits. The wire tuple also carries W, which does
-/// nothing to the image: it is only the OSD's "all channels" slider (§8 "W
-/// channel"), written the way VSS writes it (see [RgbwLevel.withChannel]).
+/// nothing to the image: it is only the OSD's "all channels" slider, written
+/// so the OSD shows the same values (see [RgbwLevel.withChannel]).
 enum RgbChannel { r, g, b }
 
 /// Where a black level lives: the non-overlapped area, the black border, or
@@ -72,7 +72,7 @@ const Rgbw _black = (w: 0, r: 0, g: 0, b: 0);
 class RgbwLevel {
   final Rgbw value;
 
-  /// R, G and B move together. The projector doesn't enforce it (§8), the
+  /// R, G and B move together. The projector doesn't enforce it, the
   /// dialog does: see [withChannel].
   final bool interlocked;
 
@@ -87,9 +87,9 @@ class RgbwLevel {
     RgbChannel.b => value.b,
   };
 
-  /// Written as VSS writes it, so the OSD shows the same: Interlocked sets
-  /// every channel, W included (`V,V,V,V`); otherwise one channel changes
-  /// and W is 0.
+  /// Written so the OSD shows the same values: Interlocked sets every
+  /// channel, W included (`V,V,V,V`); otherwise one channel changes and W
+  /// is 0.
   RgbwLevel withChannel(RgbChannel c, int v) => RgbwLevel(
     interlocked: interlocked,
     value: interlocked
@@ -101,8 +101,7 @@ class RgbwLevel {
           },
   );
 
-  /// Interlocked turned on (R, G and B evened out to R) or off (W to 0),
-  /// both as VSS leaves the tuple.
+  /// Interlocked turned on (R, G and B evened out to R) or off (W to 0).
   RgbwLevel withInterlocked(bool on) => RgbwLevel(
     interlocked: on,
     value: on

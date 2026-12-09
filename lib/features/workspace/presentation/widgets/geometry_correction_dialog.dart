@@ -31,7 +31,7 @@ import 'geometry/geometry_split.dart';
 import 'geometry/keystone_controls.dart';
 import 'geometry/warp_diagnostics_notice.dart';
 
-/// Geometry Correction (DIALOG_REDESIGN_PLAN §7): mode tiles, then the
+/// Geometry Correction: mode tiles, then the
 /// preview or corner canvas card beside the controls card, and an info
 /// footer. Every change is sent at once; the dialog closes with ✕.
 class GeometryCorrectionDialog extends ConsumerStatefulWidget {

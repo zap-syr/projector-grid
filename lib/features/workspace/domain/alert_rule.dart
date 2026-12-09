@@ -39,7 +39,7 @@ enum AlertGrouping { projector, alert }
 /// The alert preferences. A machine preference, not per-project, so it lives
 /// in app settings.
 class AlertSettings {
-  /// Rules added later (§4b) are absent from a saved [enabled] set and so
+  /// Rules added later are absent from a saved [enabled] set and so
   /// start off, which is what they need: each adds a poll query.
   static const Set<AlertRule> defaultEnabled = {
     AlertRule.offline,

@@ -32,7 +32,7 @@ enum _BarStep {
   compact,
 }
 
-/// The 56 px bar above the data (§7i.1). On the left what picks the
+/// The 56 px bar above the data. On the left what picks the
 /// projectors: search, the quick filters with their counts, Group by. On
 /// the right what lays them out: the column chooser in Table or the density
 /// switch in Cards, then Table / Cards.

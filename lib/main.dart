@@ -45,7 +45,7 @@ Future<bool> _isPositionOnScreen(WindowPrefs prefs) async {
   }
 }
 
-/// Internal errors go to the app log only, never to the UI (ROADMAP §6);
+/// Internal errors go to the app log only, never to the UI;
 /// the console still shows them in a debug run.
 void _logInternalErrors() {
   final presentError = FlutterError.onError;

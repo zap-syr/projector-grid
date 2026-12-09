@@ -1,9 +1,9 @@
-/// The desktop Monitoring table's column catalogue (§7i.2 of the redesign
-/// plan): the two-line columns shown by default, then the fields none of
-/// them shows. The old single columns a two-line one replaces (Model, IP,
-/// Input, Signal, the runtimes, the temperatures, Error codes) are gone, and
-/// so is Preview, which the row's own Remote Preview button replaces. Serial
-/// number went too: the projector panel's header shows it.
+/// The desktop Monitoring table's column catalogue: the two-line columns
+/// shown by default, then the fields none of them shows. The old single
+/// columns a two-line one replaces (Model, IP, Input, Signal, the runtimes,
+/// the temperatures, Error codes) are gone, and so is Preview, which the
+/// row's own Remote Preview button replaces. Serial number
+/// went too: the projector panel's header shows it.
 ///
 /// The Web UI's table uses the same catalogue (sent in `/api/config`), so
 /// the page's columns are the app's.

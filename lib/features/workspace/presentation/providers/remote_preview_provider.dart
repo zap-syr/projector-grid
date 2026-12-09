@@ -11,8 +11,8 @@ part 'remote_preview_provider.g.dart';
 /// watching, so dismissing the preview dialog tears the feed down. Two
 /// viewports on the same host (e.g. the menu and the table hit back to back)
 /// share one socket. Deliberately shell-agnostic: no navigation or window
-/// assumptions live here or in the controller, so the §5.3 migration to real
-/// OS windows only swaps the widget wrapper.
+/// assumptions live here or in the controller, so a later move to real OS
+/// windows only swaps the widget wrapper.
 @riverpod
 class RemotePreview extends _$RemotePreview {
   RemotePreviewController? _controller;
