@@ -21,10 +21,8 @@
 //     shared-raster cap. To run only this phase, set the other probe* flags
 //     to false (2f needs no earlier phase).
 //   Phase 2g (probeWChannel, interactive): what the W in the W,R,G,B black
-//     level tuples does — Geometry Manager Pro only shows R/G/B. Writes
-//     visible levels and asks you what the screen and the OSD show, then
-//     (optional) asks you to set levels in GMP and reads back what it wrote.
-//     Also asks which EBMI1 value is which Black Level Mode. Needs a black
+//     level tuples does. Writes visible levels and asks you what the screen
+//     and the OSD show. Also asks which EBMI1 value is which Black Level Mode. Needs a black
 //     input signal and someone watching the screen; type answers at the
 //     prompts. Set the other probe* flags to false to run it alone.
 //   Phase 2h (probeBlackZonesFlag, interactive): whether a disabled edge's
@@ -51,7 +49,7 @@ const bool probeLimits = false; // binary-search Start/Width/Border ceilings
 const bool probeRgbw = false; // RGBW round-trip + Interlocked behavior
 const bool probeModeOff = false; // which registers answer while EDBI0 = Off
 const bool probeQpd = false; // limits with Quad Pixel Drive on vs off
-// Superseded: the app uses VSS's stricter no-crossing rule (plan §8).
+// Superseded: the app uses a stricter no-crossing rule (plan §8).
 const bool probeOpposite = false; // start/width vs the opposite edge, enable
 // 2g and 2h answered by hand on the RQ25K (plan §8, 2026-10-14).
 const bool probeWChannel = false; // what W does (interactive, needs a viewer)
@@ -453,8 +451,7 @@ Reg enableReg(int i) =>
 
 /// What Phase 2a' left open:
 /// does an edge's own Start count against the opposite edge's zone, can the
-/// two zone-end lines cross once Starts are non-zero (Geometry Manager Pro
-/// stops a width line at the opposite one), and does enabling either edge
+/// two zone-end lines cross once Starts are non-zero, and does enabling either edge
 /// change any of it. Each finding prints the candidate rules' predictions so
 /// the measured ceiling can be matched to one.
 Future<void> probeOppositeEdges() async {
@@ -535,8 +532,7 @@ String ask(String label, String prompt) {
   return answer;
 }
 
-/// Geometry Manager Pro shows only R/G/B for every black level, while the
-/// protocol carries W,R,G,B.
+/// The protocol carries W,R,G,B for every black level.
 /// Either W is only the OSD's "all channels" slider and the image uses R/G/B,
 /// or W is an offset on top of them. The projector can't tell us which, so a
 /// person watching the screen does.
@@ -588,35 +584,12 @@ Future<void> probeWMeaning() async {
   );
   await send(nonOvReg.write('000,000,000,000'));
 
-  // What GMP writes — the dialog should write the same so the two agree.
-  final gmp = ask(
-    'GMP free write',
-    'Optional, needs VSS (or Geometry Manager Pro) connected to this '
-        'projector. In its Black Level tab, unlink Non-overlapped Black Level '
-        'and set R=10, G=20, B=30, then press Enter (type s to skip these '
-        'steps).',
-  );
-  if (gmp.toLowerCase() != 's') {
-    note(
-      'after GMP R=10 G=20 B=30: QJI "${await send(nonOvReg.query)}", '
-      'EBII1 "${await send(nonOvIlReg.query)}"',
-    );
-    ask(
-      'GMP interlocked write',
-      'Link Non-overlapped Black Level again and set R=40, then press Enter.',
-    );
-    note(
-      'after GMP Interlocked R=40: QJI "${await send(nonOvReg.query)}", '
-      'EBII1 "${await send(nonOvIlReg.query)}"',
-    );
-  }
-
   // EBMI1 order: the sheet says 0 = Soft edge + Black level, unconfirmed.
   const blackModeReg = Reg('Black level mode', 'EBMI1', Fmt.vxxInt);
   for (final v in [0, 1]) {
     final w = await send(blackModeReg.write(v));
     stdout.writeln('\n  VXX:EBMI1=${f5(v)} → "$w"');
-    ask('EBMI1=$v', 'Which Black Level Mode does the OSD (or GMP) show now?');
+    ask('EBMI1=$v', 'Which Black Level Mode does the OSD show now?');
   }
 }
 

@@ -178,7 +178,7 @@ void main() {
   });
 
   group('the generated table', () {
-    test('has one row per parameter file', () {
+    test('has one row per model id', () {
       expect(warpModelCapsTable.length, 70);
     });
 

@@ -1,7 +1,6 @@
 /// Edge Blending raster and value limits.
-/// The app follows VSS, which is stricter than the projector itself;
-/// anything set elsewhere that breaks the rule shows up as ER402 or a
-/// read-back.
+/// The app's limits are stricter than the projector's own; anything set
+/// elsewhere that breaks the rule shows up as ER402 or a read-back.
 library;
 
 import 'dart:math';
@@ -35,7 +34,7 @@ int blendLineDepth({
   required int border,
 }) => start + width + border;
 
-/// The ceiling of one of an edge's Start, Width or Border: as in VSS, an
+/// The ceiling of one of an edge's Start, Width or Border: an
 /// edge's border line never passes the opposite edge's (§8 "Limits rule"),
 /// so the value gets what the span leaves after [oppositeLine] and the
 /// edge's own other two values ([ownRest]). The projector itself lets the

@@ -126,8 +126,7 @@ class BlackLevelControls extends StatelessWidget {
 
 /// A level's R, G, B sliders under a header with its Interlocked
 /// checkbox. The three sliders stay put either way; while interlocked,
-/// moving one moves the others (as in VSS), so nothing appears or
-/// disappears.
+/// moving one moves the others, so nothing appears or disappears.
 class RgbLevelGroup extends StatelessWidget {
   const RgbLevelGroup({
     super.key,

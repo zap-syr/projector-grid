@@ -149,9 +149,8 @@ class EdgeBlendSide extends ChangeNotifier {
     _set(_levelField(slot), level.value);
   }
 
-  /// Writes the flag, then the tuple as VSS leaves it: ON evens R, G, B and
-  /// W out to R, OFF sets W to 0 (§1). A tuple already like that isn't
-  /// sent again.
+  /// Writes the flag, then the tuple: ON evens R, G, B and W out to R, OFF
+  /// sets W to 0 (§1). A tuple already like that isn't sent again.
   void setInterlocked(LevelSlot slot, bool on) {
     _set(_interlockField(slot), on);
     _set(_levelField(slot), black![slot].withInterlocked(on).value);

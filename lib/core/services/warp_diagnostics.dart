@@ -201,7 +201,7 @@ class WarpDiagnosticsResult {
   /// `QVX:MIDS1`.
   final WarpAsciiStep mids;
 
-  /// The parameter file id the reply names (`0018_00_30`); null when there was
+  /// The model id the reply names (`0018_00_30`); null when there was
   /// no usable reply.
   final String? modelId;
 

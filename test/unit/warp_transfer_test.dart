@@ -313,7 +313,7 @@ void main() {
       expect(r.gridCountsDefaulted, isTrue);
     });
 
-    test('a GGNS1 of 2 x 2 (as VSS stores it) loads as 2 x 2', () async {
+    test('a GGNS1 of 2 x 2 loads as 2 x 2', () async {
       final link = MemoryWarpLink();
       link.projector.gridCounts[1] = '2:2';
       final r = await reloadWarpMemory(link, WarpSlot.pc1, _caps4k);
