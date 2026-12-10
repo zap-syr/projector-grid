@@ -47,6 +47,10 @@ flutter test test/unit/telemetry_parsing_test.dart   # a single file
 
 flutter build windows --release
 flutter build macos --release
+
+# Device setup values (gitignored secrets.json, see secrets.example.json): add
+# --dart-define-from-file=secrets.json to run / test / build. Without them setup of new
+# projectors is off and the captured-packet tests skip. Local release: tool/build_release.ps1
 ```
 
 ```bash
