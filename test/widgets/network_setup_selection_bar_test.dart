@@ -14,6 +14,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/projector
 
 import '../helpers/app_fonts.dart';
 import '../helpers/easynt_fake_device.dart';
+import '../helpers/focus_ring_probe.dart';
 import '../helpers/fake_easynt_service.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -310,6 +311,97 @@ void main() {
     expect(clear.right, lessThan(configure.left));
   });
 
+  testWidgets('Tab onto Configure shows the shared focus ring and keeps the '
+      'fill', (tester) async {
+    await _open(tester);
+    await _click(tester, _checkbox(_a1));
+    await _pastDoubleClick(tester);
+    expect(shownFocusRing(tester, _configure), isNull);
+
+    await _tabTo(tester, _configure);
+    final ring = shownFocusRing(tester, _configure);
+    expect(ring, isNotNull);
+    expect(ring!.outside, isTrue);
+    expect(ring.distance, 2);
+    expect(ring.radius, 16);
+
+    // The face does not change on focus: the ring is the one focus look.
+    final style = tester.widget<FilledButton>(_configure).style!;
+    expect(
+      style.overlayColor!.resolve({WidgetState.focused}),
+      Colors.transparent,
+    );
+    expect(
+      style.overlayColor!.resolve({WidgetState.hovered}),
+      isNot(Colors.transparent),
+    );
+  });
+
+  testWidgets('Tab onto Clear shows the shared focus ring', (tester) async {
+    await _open(tester);
+    await _click(tester, _checkbox(_a1));
+    await _pastDoubleClick(tester);
+    expect(shownFocusRing(tester, _clear), isNull);
+
+    await _tabTo(tester, _clear);
+    final ring = shownFocusRing(tester, _clear);
+    expect(ring, isNotNull);
+    expect(ring!.outside, isTrue);
+    expect(ring.distance, 2);
+    expect(ring.radius, 16);
+    final style = tester.widget<TextButton>(_clear).style!;
+    expect(
+      style.overlayColor!.resolve({WidgetState.focused}),
+      Colors.transparent,
+    );
+    expect(shownFocusRing(tester, _configure), isNull);
+  });
+
+  testWidgets('a click on Configure or Clear shows no focus ring', (
+    tester,
+  ) async {
+    await _open(tester);
+    await _click(tester, _checkbox(_a1));
+    await _click(tester, _checkbox(_a2));
+    await _pastDoubleClick(tester);
+    // A press on Configure opens the dialog; the bar stays under it.
+    await _click(tester, _clear);
+    expect(_bar, findsNothing);
+    await _pastDoubleClick(tester);
+    await _click(tester, _checkbox(_a1));
+    expect(shownFocusRing(tester, _clear), isNull);
+    expect(shownFocusRing(tester, _configure), isNull);
+
+    await _pastDoubleClick(tester);
+    await tester.tap(_configure, kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    expect(shownFocusRing(tester, _configure), isNull);
+    expect(shownFocusRing(tester, _clear), isNull);
+  });
+
+  testWidgets('Configure and Clear keep their rects with the focus ring', (
+    tester,
+  ) async {
+    await _open(tester);
+    await _click(tester, _checkbox(_a1));
+    await _pastDoubleClick(tester);
+    final bar = tester.getRect(_bar);
+    final configure = tester.getRect(_configure);
+    final clear = tester.getRect(_clear);
+
+    await _tabTo(tester, _clear);
+    expect(shownFocusRing(tester, _clear), isNotNull);
+    expect(tester.getRect(_bar), bar);
+    expect(tester.getRect(_configure), configure);
+    expect(tester.getRect(_clear), clear);
+
+    await _tabTo(tester, _configure);
+    expect(shownFocusRing(tester, _configure), isNotNull);
+    expect(tester.getRect(_bar), bar);
+    expect(tester.getRect(_configure), configure);
+    expect(tester.getRect(_clear), clear);
+  });
+
   testWidgets('Clear empties the selection; from the keyboard focus moves to '
       'the header checkbox', (tester) async {
     await _open(tester);
@@ -547,7 +639,10 @@ void main() {
     await _click(tester, _clear);
     await _pastDoubleClick(tester);
     await _click(tester, _checkbox(_n1));
-    expect(_footerText('None of the selected can be added'), findsOneWidget);
+    expect(
+      _footerText('The selected projector cannot be added'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('without the device setup values the bar works for set-up rows '

@@ -7,6 +7,7 @@ import '../../../domain/easynt_device.dart';
 import '../../../domain/easynt_table.dart';
 import '../../../domain/network_setup_selection.dart';
 import '../common/dialog_parts.dart';
+import '../common/focus_ring.dart';
 import '../custom_tooltip.dart';
 import 'activation_key_guard.dart';
 import 'network_setup_columns.dart';
@@ -363,7 +364,7 @@ class _HeaderLine extends StatelessWidget {
 /// `Configure` stay at the right end, one rect whatever the count: the labels
 /// never change. It opens the single dialog for one unit, the bulk one for
 /// more.
-class _SelectionBar extends StatelessWidget {
+class _SelectionBar extends StatefulWidget {
   const _SelectionBar({
     required this.count,
     required this.unit,
@@ -382,19 +383,64 @@ class _SelectionBar extends StatelessWidget {
   final VoidCallback onClear;
   final VoidCallback onConfigure;
 
+  @override
+  State<_SelectionBar> createState() => _SelectionBarState();
+}
+
+class _SelectionBarState extends State<_SelectionBar> {
+  final _clearFocus = FocusNode(debugLabel: 'network selection clear');
+
+  @override
+  void dispose() {
+    _clearFocus.dispose();
+    super.dispose();
+  }
+
   // No fade when the bar comes or goes, so no button animates its colour in.
-  static const _style = ButtonStyle(
-    animationDuration: Duration.zero,
-    // The theme's compact density would take 8 px off the 32.
-    visualDensity: VisualDensity.standard,
-    minimumSize: WidgetStatePropertyAll(Size(0, 32)),
+  // The shared focus ring is the one focus look, so the face stays as it is
+  // on focus; hover and press keep the Material 3 overlays of the button's
+  // own foreground colour.
+  ButtonStyle _style({required double padding, required Color overlay}) {
+    return ButtonStyle(
+      animationDuration: Duration.zero,
+      // The theme's compact density would take 8 px off the 32.
+      visualDensity: VisualDensity.standard,
+      minimumSize: const WidgetStatePropertyAll(Size(0, 32)),
+      padding: WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: padding),
+      ),
+      overlayColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.focused)) return Colors.transparent;
+        if (states.contains(WidgetState.pressed)) {
+          return overlay.withValues(alpha: 0.10);
+        }
+        if (states.contains(WidgetState.hovered)) {
+          return overlay.withValues(alpha: 0.08);
+        }
+        return null;
+      }),
+    );
+  }
+
+  /// The ring goes around the 32 px face, inside the 52 px line, so the
+  /// button keeps its rect.
+  Widget _ringed(FocusNode node, Widget button) => ListenableBuilder(
+    listenable: node,
+    builder: (context, child) => FocusRing(
+      focused: node.hasFocus,
+      outside: true,
+      distance: 2,
+      radius: 16,
+      child: child!,
+    ),
+    child: button,
   );
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = AppText.of(context);
-    final device = unit;
+    final device = widget.unit;
     return ColoredBox(
       key: const ValueKey('network-selection-bar'),
       color: networkSelectedFill(cs),
@@ -404,7 +450,7 @@ class _SelectionBar extends StatelessWidget {
           children: [
             Icon(Icons.check_box, size: 18, color: cs.primary),
             const SizedBox(width: 10),
-            Text('$count selected', style: t.cardTitle),
+            Text('${widget.count} selected', style: t.cardTitle),
             const SizedBox(width: 10),
             // Always here, so Clear and Configure sit at the same place for
             // one unit and for several.
@@ -430,31 +476,30 @@ class _SelectionBar extends StatelessWidget {
             const SizedBox(width: 12),
             CustomTooltip(
               message: 'Clear selection',
-              child: TextButton(
-                key: const ValueKey('network-clear-selection'),
-                style: _style.copyWith(
-                  padding: const WidgetStatePropertyAll(
-                    EdgeInsets.symmetric(horizontal: 12),
-                  ),
+              child: _ringed(
+                _clearFocus,
+                TextButton(
+                  key: const ValueKey('network-clear-selection'),
+                  focusNode: _clearFocus,
+                  style: _style(padding: 12, overlay: cs.primary),
+                  onPressed: widget.onClear,
+                  child: const Text('Clear'),
                 ),
-                onPressed: onClear,
-                child: const Text('Clear'),
               ),
             ),
             const SizedBox(width: 8),
             ActivationKeyGuarded(
-              guard: activationGuard,
-              child: FilledButton.tonalIcon(
-                key: const ValueKey('network-configure'),
-                focusNode: configureFocus,
-                style: _style.copyWith(
-                  padding: const WidgetStatePropertyAll(
-                    EdgeInsets.symmetric(horizontal: 14),
-                  ),
+              guard: widget.activationGuard,
+              child: _ringed(
+                widget.configureFocus,
+                FilledButton.tonalIcon(
+                  key: const ValueKey('network-configure'),
+                  focusNode: widget.configureFocus,
+                  style: _style(padding: 14, overlay: cs.onSecondaryContainer),
+                  onPressed: widget.onConfigure,
+                  icon: const Icon(Icons.tune, size: 16),
+                  label: const Text('Configure'),
                 ),
-                onPressed: onConfigure,
-                icon: const Icon(Icons.tune, size: 16),
-                label: const Text('Configure'),
               ),
             ),
           ],
