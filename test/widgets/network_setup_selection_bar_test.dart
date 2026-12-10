@@ -331,10 +331,8 @@ void main() {
       style.overlayColor!.resolve({WidgetState.focused}),
       Colors.transparent,
     );
-    expect(
-      style.overlayColor!.resolve({WidgetState.hovered}),
-      isNot(Colors.transparent),
-    );
+    expect(style.overlayColor!.resolve({WidgetState.hovered}), isNull);
+    expect(style.overlayColor!.resolve({WidgetState.pressed}), isNull);
   });
 
   testWidgets('Tab onto Clear shows the shared focus ring', (tester) async {
@@ -354,6 +352,8 @@ void main() {
       style.overlayColor!.resolve({WidgetState.focused}),
       Colors.transparent,
     );
+    expect(style.overlayColor!.resolve({WidgetState.hovered}), isNull);
+    expect(style.overlayColor!.resolve({WidgetState.pressed}), isNull);
     expect(shownFocusRing(tester, _configure), isNull);
   });
 

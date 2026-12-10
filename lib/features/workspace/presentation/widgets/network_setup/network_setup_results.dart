@@ -398,29 +398,24 @@ class _SelectionBarState extends State<_SelectionBar> {
 
   // No fade when the bar comes or goes, so no button animates its colour in.
   // The shared focus ring is the one focus look, so the face stays as it is
-  // on focus; hover and press keep the Material 3 overlays of the button's
-  // own foreground colour.
-  ButtonStyle _style({required double padding, required Color overlay}) {
-    return ButtonStyle(
-      animationDuration: Duration.zero,
-      // The theme's compact density would take 8 px off the 32.
-      visualDensity: VisualDensity.standard,
-      minimumSize: const WidgetStatePropertyAll(Size(0, 32)),
-      padding: WidgetStatePropertyAll(
-        EdgeInsets.symmetric(horizontal: padding),
-      ),
-      overlayColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.focused)) return Colors.transparent;
-        if (states.contains(WidgetState.pressed)) {
-          return overlay.withValues(alpha: 0.10);
-        }
-        if (states.contains(WidgetState.hovered)) {
-          return overlay.withValues(alpha: 0.08);
-        }
-        return null;
-      }),
-    );
-  }
+  // on focus; null for every other state falls back to the theme's own hover
+  // and pressed overlays.
+  static final _style = ButtonStyle(
+    animationDuration: Duration.zero,
+    // The theme's compact density would take 8 px off the 32.
+    visualDensity: VisualDensity.standard,
+    minimumSize: const WidgetStatePropertyAll(Size(0, 32)),
+    overlayColor: WidgetStateProperty.resolveWith(
+      (states) =>
+          states.contains(WidgetState.focused) ? Colors.transparent : null,
+    ),
+  );
+
+  static ButtonStyle _padded(double horizontal) => _style.copyWith(
+    padding: WidgetStatePropertyAll(
+      EdgeInsets.symmetric(horizontal: horizontal),
+    ),
+  );
 
   /// The ring goes around the 32 px face, inside the 52 px line, so the
   /// button keeps its rect.
@@ -481,7 +476,7 @@ class _SelectionBarState extends State<_SelectionBar> {
                 TextButton(
                   key: const ValueKey('network-clear-selection'),
                   focusNode: _clearFocus,
-                  style: _style(padding: 12, overlay: cs.primary),
+                  style: _padded(12),
                   onPressed: widget.onClear,
                   child: const Text('Clear'),
                 ),
@@ -495,7 +490,7 @@ class _SelectionBarState extends State<_SelectionBar> {
                 FilledButton.tonalIcon(
                   key: const ValueKey('network-configure'),
                   focusNode: widget.configureFocus,
-                  style: _style(padding: 14, overlay: cs.onSecondaryContainer),
+                  style: _padded(14),
                   onPressed: widget.onConfigure,
                   icon: const Icon(Icons.tune, size: 16),
                   label: const Text('Configure'),
