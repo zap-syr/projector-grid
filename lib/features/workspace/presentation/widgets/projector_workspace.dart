@@ -1,3 +1,4 @@
+import 'dart:async' show Timer;
 import 'dart:math' show min, max;
 
 import 'package:flutter/foundation.dart'
@@ -175,12 +176,23 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
   final ScrollController _verticalController = ScrollController();
   final ScrollController _horizontalController = ScrollController();
 
+  // The card drag in progress: the cards moving, where each stood when it
+  // began, the box round them, the card the pointer holds and where in it,
+  // and how far the pointer has gone. Null start positions: no drag.
   Offset _panTotalDelta = Offset.zero;
   Map<String, Offset>? _panStartPositions;
+  Rect _panStartBounds = Rect.zero;
+  String? _panLeaderId;
+  Offset _pointerInCard = Offset.zero;
 
-  final double _gridStep = 20.0;
-  final double _workspaceWidth = 3000.0;
-  final double _workspaceHeight = 3000.0;
+  // The cards painted above the others: from the first move of a drag until
+  // the slide to their final spot has ended.
+  Set<String> _raisedIds = const {};
+  Timer? _lowerTimer;
+
+  final double _gridStep = kGridStep;
+  final double _workspaceWidth = kCanvasWidth;
+  final double _workspaceHeight = kCanvasHeight;
   double _currentZoom = 1.0;
   double _pinchStartZoom = 1.0;
   bool _isMultiSelect = false;
@@ -209,6 +221,7 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
+    _lowerTimer?.cancel();
     _canvasFocus.dispose();
     _verticalController.dispose();
     _horizontalController.dispose();
@@ -398,12 +411,76 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
   static const double _cardHeight = kCardHeight;
   static const double _focusPadding = 60.0;
 
-  // Mirrors WorkspaceNotifier._clampX/_clampY so the live drag preview lands
-  // exactly where onPanEnd's committed position will be — otherwise a card
-  // dragged against the workspace edge would visibly jump when the drag
-  // ends and the real (clamped) position is written to workspaceProvider.
-  double _clampX(double x) => x.clamp(0.0, _workspaceWidth - _cardWidth);
-  double _clampY(double y) => y.clamp(0.0, _workspaceHeight - _cardHeight);
+  /// A card was pulled by the pointer. The first move starts the drag: the
+  /// moving cards are the selection when [node] is in it, else [node] alone,
+  /// and they are raised above the rest. Nothing is written to
+  /// workspaceProvider until the release, so a move never rebuilds the
+  /// canvas: only the live offsets change.
+  void _onCardPanUpdate(
+    ProjectorNode node,
+    DragUpdateDetails details,
+    List<ProjectorNode> nodes,
+  ) {
+    if (_panStartPositions == null) {
+      _closeQuickStatus();
+      final selectedIds = ref.read(selectionProvider);
+      final moving = selectedIds.contains(node.id)
+          ? nodes.where((n) => selectedIds.contains(n.id)).toList()
+          : [node];
+      _panStartPositions = {for (final n in moving) n.id: Offset(n.x, n.y)};
+      _panStartBounds = boundsOf([for (final n in moving) cardRect(n.x, n.y)]);
+      _panLeaderId = node.id;
+      _panTotalDelta = Offset.zero;
+      _raise({for (final n in moving) n.id});
+    }
+    _panTotalDelta += details.delta;
+    _pointerInCard = details.localPosition;
+    // Clamped as a block, as the drop will be, so a card pushed against the
+    // edge doesn't jump when the drag ends.
+    final shift = clampShiftToCanvas(_panStartBounds, _panTotalDelta);
+    _dragOverrides.value = {
+      for (final entry in _panStartPositions!.entries)
+        entry.key: entry.value + shift,
+    };
+  }
+
+  /// The release: the provider settles the cards (one undo step), then the
+  /// live offsets go and the cards slide from where they were let go to
+  /// where they stay.
+  void _onCardPanEnd() {
+    final starts = _panStartPositions;
+    if (starts == null) return;
+    ref
+        .read(workspaceProvider.notifier)
+        .dropCards(
+          leaderId: _panLeaderId!,
+          totalDelta: _panTotalDelta,
+          startPositions: starts,
+          pointerInCard: _pointerInCard,
+        );
+    _endDrag();
+  }
+
+  /// Clears the drag state and the live offsets; the cards slide to the
+  /// provider's positions and stay raised until that slide has ended.
+  void _endDrag() {
+    _panStartPositions = null;
+    _panTotalDelta = Offset.zero;
+    _dragOverrides.value = const {};
+    _lowerTimer?.cancel();
+    // A frame past the slide, so the last frame of it is still raised.
+    _lowerTimer = Timer(
+      kCardSettleDuration + const Duration(milliseconds: 16),
+      () {
+        if (mounted) setState(() => _raisedIds = const {});
+      },
+    );
+  }
+
+  void _raise(Set<String> ids) {
+    _lowerTimer?.cancel();
+    setState(() => _raisedIds = ids);
+  }
 
   /// Zooms/scrolls so [targets] are centered and fit in the viewport.
   ///
@@ -596,6 +673,15 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
         );
       }
     });
+
+    // The list order, but for the raised cards: they come last and paint
+    // above the others, which keep their order.
+    final paintOrder = _raisedIds.isEmpty
+        ? nodes
+        : [
+            ...nodes.where((n) => !_raisedIds.contains(n.id)),
+            ...nodes.where((n) => _raisedIds.contains(n.id)),
+          ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1011,11 +1097,17 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                                               ),
                                             ),
                                           ),
-                                          // Render projector nodes
-                                          ...nodes.map(
+                                          // Render projector nodes; the cards
+                                          // being dragged last, so they paint
+                                          // above the rest. Keyed, so moving
+                                          // them in the list rebuilds nothing.
+                                          ...paintOrder.map(
                                             (node) => ProjectorCard(
                                               key: ValueKey(node.id),
                                               node: node,
+                                              raised: _raisedIds.contains(
+                                                node.id,
+                                              ),
                                               group: node.groupId != null
                                                   ? groupMap[node.groupId]
                                                   : null,
@@ -1060,79 +1152,13 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                                                   multiSelect: _isMultiSelect,
                                                 );
                                               },
-                                              onPanUpdate: (details) {
-                                                if (_panStartPositions ==
-                                                    null) {
-                                                  _closeQuickStatus();
-                                                  notifier.saveBeforeMove();
-                                                  final selectedIds = ref.read(
-                                                    selectionProvider,
-                                                  );
-                                                  final affected =
-                                                      selectedIds.contains(
-                                                        node.id,
-                                                      )
-                                                      ? nodes.where(
-                                                          (n) => selectedIds
-                                                              .contains(n.id),
-                                                        )
-                                                      : [node];
-                                                  _panStartPositions = {
-                                                    for (final n in affected)
-                                                      n.id: Offset(n.x, n.y),
-                                                  };
-                                                  _panTotalDelta = Offset.zero;
-                                                }
-                                                _panTotalDelta += details.delta;
-                                                // Ephemeral, local-only update —
-                                                // workspaceProvider isn't
-                                                // written until onPanEnd, so
-                                                // this never rebuilds
-                                                // ProjectorWorkspace or any
-                                                // other card.
-                                                _dragOverrides.value = {
-                                                  for (final entry
-                                                      in _panStartPositions!
-                                                          .entries)
-                                                    entry.key: Offset(
-                                                      _clampX(
-                                                        entry.value.dx +
-                                                            _panTotalDelta.dx,
-                                                      ),
-                                                      _clampY(
-                                                        entry.value.dy +
-                                                            _panTotalDelta.dy,
-                                                      ),
-                                                    ),
-                                                };
-                                              },
-                                              onPanEnd: (details) {
-                                                // Commit the accumulated drag to
-                                                // workspaceProvider exactly
-                                                // once, then clear the local
-                                                // preview before the resulting
-                                                // rebuild sees the real
-                                                // (identical) position — no
-                                                // visible jump, since
-                                                // _dragOverrides was already
-                                                // clamped the same way.
-                                                if (_panStartPositions !=
-                                                    null) {
-                                                  notifier
-                                                      .setNodePositionsFromDrag(
-                                                        node.id,
-                                                        _panTotalDelta,
-                                                        _panStartPositions!,
-                                                      );
-                                                }
-                                                _panStartPositions = null;
-                                                _panTotalDelta = Offset.zero;
-                                                _dragOverrides.value = const {};
-                                                notifier.snapNodeToGrid(
-                                                  node.id,
-                                                );
-                                                notifier.endMove();
-                                              },
+                                              onPanUpdate: (details) =>
+                                                  _onCardPanUpdate(
+                                                    node,
+                                                    details,
+                                                    nodes,
+                                                  ),
+                                              onPanEnd: (_) => _onCardPanEnd(),
                                               onEdit: () {
                                                 showDialog(
                                                   context: context,
