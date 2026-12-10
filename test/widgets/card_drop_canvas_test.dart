@@ -235,11 +235,95 @@ void main() {
 
       await tester.pump(const Duration(milliseconds: 100));
       expect(raisedShadow(tester, '1'), isNull, reason: 'slide ended');
-      expect(paintOrder(tester), ['1', '2']);
+      expect(paintOrder(tester), [
+        '2',
+        '1',
+      ], reason: 'selected, so it stays above the unselected card');
       await tester.pumpAndSettle();
       expect(cardTopLeft(tester, '1'), const Offset(400, 160));
     });
   }
+
+  testWidgets('a selected card paints above an unselected later card at rest', (
+    tester,
+  ) async {
+    await pumpCanvas(tester);
+    expect(paintOrder(tester), ['1', '2']);
+
+    container.read(selectionProvider.notifier).selectOnly('1');
+    await tester.pump();
+    expect(paintOrder(tester), ['2', '1']);
+
+    container.read(selectionProvider.notifier).set({'1', '2'});
+    await tester.pump();
+    expect(paintOrder(tester), ['1', '2'], reason: 'list order within a layer');
+
+    container.read(selectionProvider.notifier).clear();
+    await tester.pump();
+    expect(paintOrder(tester), ['1', '2']);
+  });
+
+  testWidgets('a dropped card touching a later card keeps the same paint '
+      'order when the raise ends', (tester) async {
+    await pumpCanvas(tester);
+    final gesture = await startDrag(tester);
+    await dragTo(tester, gesture, const Offset(400, 160));
+    await gesture.up();
+    await tester.pump();
+
+    Rect ring() => tester.getRect(
+      find.descendant(
+        of: find.byKey(const ValueKey('1')),
+        matching: find.byKey(const ValueKey('selection-ring')),
+      ),
+    );
+
+    await tester.pump(const Duration(milliseconds: 130));
+    final orderBefore = paintOrder(tester);
+    final ringBefore = ring();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(raisedShadow(tester, '1'), isNull, reason: 'raise has ended');
+    expect(paintOrder(tester), orderBefore);
+    expect(ring(), ringBefore);
+    expect(orderBefore, ['2', '1']);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('an unselected card dragged alone is raised while dragging and '
+      'back in list order after the slide', (tester) async {
+    await pumpCanvas(tester);
+    final gesture = await startDrag(tester);
+    // The press selected it; deselecting mid-drag leaves it unselected.
+    container.read(selectionProvider.notifier).clear();
+    await tester.pump();
+    expect(paintOrder(tester), ['2', '1'], reason: 'raised while dragging');
+
+    await dragTo(tester, gesture, const Offset(400, 40));
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 65));
+    expect(paintOrder(tester), ['2', '1'], reason: 'raised while sliding');
+
+    await tester.pumpAndSettle();
+    expect(paintOrder(tester), ['1', '2']);
+  });
+
+  testWidgets('clicking a card in an old overlapping pair brings it above the '
+      'other', (tester) async {
+    await pumpCanvas(
+      tester,
+      nodes: [node('1', x: 40, y: 40), node('2', x: 100, y: 60)],
+    );
+    expect(paintOrder(tester), ['1', '2']);
+
+    await tester.tapAt(
+      tester.getTopLeft(find.byKey(const ValueKey('1'))) + const Offset(10, 10),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(container.read(selectionProvider), {'1'});
+    expect(paintOrder(tester), ['2', '1']);
+  });
 
   testWidgets('Escape during a drag puts the cards back and leaves no undo '
       'step', (tester) async {
@@ -264,7 +348,7 @@ void main() {
     expect(stored('1'), const Offset(40, 40));
     expect(container.read(workspaceProvider.notifier).canUndo, isFalse);
     expect(raisedShadow(tester, '1'), isNull);
-    expect(paintOrder(tester), ['1', '2']);
+    expect(paintOrder(tester), ['2', '1'], reason: 'selected card above');
 
     // The next drag works as usual.
     final again = await startDrag(tester);

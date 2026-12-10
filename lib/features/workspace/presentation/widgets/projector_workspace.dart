@@ -733,14 +733,19 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
       }
     });
 
-    // The list order, but for the raised cards: they come last and paint
-    // above the others, which keep their order.
-    final paintOrder = _raisedIds.isEmpty
-        ? nodes
-        : [
-            ...nodes.where((n) => !_raisedIds.contains(n.id)),
-            ...nodes.where((n) => _raisedIds.contains(n.id)),
-          ];
+    // Three layers, each in list order: unselected cards, selected cards (so
+    // a ring is never covered and a drop changes nothing when its raise
+    // ends), then the raised cards (dragged or still sliding) on top.
+    final selectedIds = ref.watch(selectionProvider);
+    final paintOrder = [
+      ...nodes.where(
+        (n) => !selectedIds.contains(n.id) && !_raisedIds.contains(n.id),
+      ),
+      ...nodes.where(
+        (n) => selectedIds.contains(n.id) && !_raisedIds.contains(n.id),
+      ),
+      ...nodes.where((n) => _raisedIds.contains(n.id)),
+    ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
