@@ -823,24 +823,10 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
 
   static const double _cardWidth = kCardWidth;
   static const double _cardHeight = kCardHeight;
-  static const double _gridOriginX = 40;
-  static const double _gridOriginY = 40;
-  static const double _gridHGap = 20;
-  static const double _gridVGap = 40;
-  static const int _gridMaxCols = 10;
-
-  (double, double) _gridPosition(int index) {
-    final col = index % _gridMaxCols;
-    final row = index ~/ _gridMaxCols;
-    return (
-      _gridOriginX + col * (_cardWidth + _gridHGap),
-      _gridOriginY + row * (_cardHeight + _gridVGap),
-    );
-  }
-
   void addProjectors(List<Map<String, dynamic>> configs) {
     final rand = Random();
 
+    final slots = freeGridSlots(state, configs.length);
     int idx = 0;
     final newNodes = configs.map((config) {
       ConnectionStatus connStatus = ConnectionStatus.offline;
@@ -852,7 +838,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
         connStatus = ConnectionStatus.unauthorized;
       }
 
-      final (x, y) = _gridPosition(idx);
+      final (x, y) = slots[idx];
       idx++;
       return ProjectorNode(
         id: '${DateTime.now().microsecondsSinceEpoch}_${rand.nextInt(100000)}_$idx',

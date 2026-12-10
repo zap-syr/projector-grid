@@ -11,6 +11,44 @@ import 'projector_node.dart';
 const double kCardWidth = 140;
 const double kCardHeight = 100;
 
+// The auto-layout grid new cards are placed on.
+const double kGridOriginX = 40;
+const double kGridOriginY = 40;
+const double kGridHGap = 20;
+const double kGridVGap = 40;
+const int kGridColumns = 10;
+
+/// The top-left corner of grid slot [index], row by row, left to right.
+(double, double) gridSlot(int index) => (
+  kGridOriginX + (index % kGridColumns) * (kCardWidth + kGridHGap),
+  kGridOriginY + (index ~/ kGridColumns) * (kCardHeight + kGridVGap),
+);
+
+/// The first [count] grid slots, in reading order, whose card rect does not
+/// intersect any of [existing] (rects that only touch at an edge do not).
+/// Each slot handed out counts as taken for the next, so holes left by moved
+/// cards fill first and the grid then continues below the last row. Rows are
+/// not capped at the canvas: past its bottom the slots keep going down.
+List<(double, double)> freeGridSlots(
+  Iterable<ProjectorNode> existing,
+  int count,
+) {
+  final taken = [for (final n in existing) (n.x, n.y)];
+  final slots = <(double, double)>[];
+  for (var i = 0; slots.length < count; i++) {
+    final slot = gridSlot(i);
+    final overlaps = taken.any(
+      (t) =>
+          (t.$1 - slot.$1).abs() < kCardWidth &&
+          (t.$2 - slot.$2).abs() < kCardHeight,
+    );
+    if (overlaps) continue;
+    slots.add(slot);
+    taken.add(slot);
+  }
+  return slots;
+}
+
 /// Cards sorted left→right, top→bottom. Cards whose tops are within half a
 /// card height of a row's first card count as the same row, so a card
 /// dragged a few pixels lower doesn't jump to the next row.
