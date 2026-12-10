@@ -17,7 +17,8 @@ import '../net/ipv4.dart';
 /// [newId] / [newPassword] (and [newPjlink] for 0003) are the credentials to
 /// WRITE. [authId] / [authPassword] are the credentials the projector accepts
 /// right now: the device setup account on a unit that is not set up yet (see
-/// `device_setup_credentials.dart`), the real account after that. [randomNum] is the per-session nonce from the discovery reply and
+/// `device_setup_credentials.dart`), the real account after that.
+/// [randomNum] is the per-session nonce from the discovery reply and
 /// [ipAddress] the projector's own dotted IPv4 address.
 Uint8List buildEncryptedCredentialBlock({
   required String newId,

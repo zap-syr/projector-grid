@@ -47,6 +47,8 @@ if (-not (Test-Path -LiteralPath $SecretsFile -PathType Leaf)) {
     Stop-Build ("secrets file not found: $SecretsFile. Copy secrets.example.json " +
         "to secrets.json and fill it in, or pass -SecretsFile.")
 }
+# Flutter runs from the repository root, so a relative path must not reach it.
+$SecretsFile = (Resolve-Path -LiteralPath $SecretsFile).Path
 
 try {
     $secrets = Get-Content -LiteralPath $SecretsFile -Raw | ConvertFrom-Json

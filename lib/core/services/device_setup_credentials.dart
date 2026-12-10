@@ -6,7 +6,7 @@
 // `flutter run`) has the account missing and network setup of new projectors
 // is switched off. Pure Dart: no I/O, no platform calls.
 
-import 'package:projector_grid/features/workspace/domain/easynt_packets.dart';
+import '../../features/workspace/domain/easynt_packets.dart';
 
 const String _kEncodedId = String.fromEnvironment('PG_DEVICE_SETUP_ID');
 const String _kEncodedKey = String.fromEnvironment('PG_DEVICE_SETUP_KEY');
