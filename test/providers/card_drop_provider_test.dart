@@ -13,6 +13,9 @@ import '../helpers/fake_protocol_service.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
+// The unit of a polled temperature (the degree sign, kept out of the source).
+final _degreeC = '${String.fromCharCode(0xb0)}C';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final configDir = useTempConfigDir();
@@ -181,12 +184,12 @@ void main() {
     );
     expect(n.connectionStatus, ConnectionStatus.connected);
     expect(n.powerStatus, PowerStatus.standby);
-    expect(n.intakeTemp, '45°C');
+    expect(n.intakeTemp, '45$_degreeC');
     expect(n.runtime, '2,185H');
 
     ws.redo();
     final r = c.read(workspaceProvider).first;
     expect(Offset(r.x, r.y), const Offset(400, 160));
-    expect(r.intakeTemp, '45°C');
+    expect(r.intakeTemp, '45$_degreeC');
   });
 }

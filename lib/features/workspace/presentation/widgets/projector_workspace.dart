@@ -185,6 +185,13 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
   String? _panLeaderId;
   Offset _pointerInCard = Offset.zero;
 
+  // Escape cancelled the drag: the rest of the gesture is ignored until its
+  // release.
+  bool _dragCancelled = false;
+
+  // Escape cancelled a drag and is still down: its repeats do nothing.
+  bool _escapeSwallowed = false;
+
   // The cards painted above the others: from the first move of a drag until
   // the slide to their final spot has ended.
   Set<String> _raisedIds = const {};
@@ -236,6 +243,8 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
   // resume clears any stale modifier-key state as soon as the window refocuses.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // The Escape key-up may have gone to another window.
+    _escapeSwallowed = false;
     if (state == AppLifecycleState.resumed && _isMultiSelect) {
       setState(() => _isMultiSelect = false);
     }
@@ -250,6 +259,9 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
   }
 
   bool _handleKeyEvent(KeyEvent event) {
+    if (event is KeyUpEvent && event.logicalKey == LogicalKeyboardKey.escape) {
+      _escapeSwallowed = false;
+    }
     final isMulti = _checkIsMultiSelect();
     if (_isMultiSelect != isMulti) {
       setState(() {
@@ -421,6 +433,7 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
     DragUpdateDetails details,
     List<ProjectorNode> nodes,
   ) {
+    if (_dragCancelled) return;
     if (_panStartPositions == null) {
       _closeQuickStatus();
       final selectedIds = ref.read(selectionProvider);
@@ -448,6 +461,7 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
   /// live offsets go and the cards slide from where they were let go to
   /// where they stay.
   void _onCardPanEnd() {
+    _dragCancelled = false;
     final starts = _panStartPositions;
     if (starts == null) return;
     ref
@@ -458,6 +472,15 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
           startPositions: starts,
           pointerInCard: _pointerInCard,
         );
+    _endDrag();
+  }
+
+  /// Escape during a drag: the cards slide back to where they stood, nothing
+  /// is written (so no undo step), and the rest of the gesture, release
+  /// included, is ignored. The key's repeats do nothing either.
+  void _cancelDrag() {
+    _dragCancelled = true;
+    _escapeSwallowed = true;
     _endDrag();
   }
 
@@ -845,11 +868,21 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                           ),
                       CanvasEscapeIntent:
                           _ConditionalAction<CanvasEscapeIntent>(
+                            // During a drag, and while a cancelled one's
+                            // gesture or key is still down, Escape is taken
+                            // here and does nothing else.
                             enabled: () =>
+                                _panStartPositions != null ||
+                                _dragCancelled ||
+                                _escapeSwallowed ||
                                 _quickStatus.isShowing ||
                                 ref.read(alignmentProvider).active,
                             onInvoke: () {
-                              if (_quickStatus.isShowing) {
+                              if (_panStartPositions != null) {
+                                _cancelDrag();
+                              } else if (_dragCancelled || _escapeSwallowed) {
+                                return;
+                              } else if (_quickStatus.isShowing) {
                                 _closeQuickStatus();
                               } else {
                                 ref.read(alignmentProvider.notifier).exit();
@@ -1141,6 +1174,10 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                                                 );
                                               },
                                               onPanDown: (details) {
+                                                // A new press: a release lost
+                                                // after a cancel can't leave
+                                                // this one ignored.
+                                                _dragCancelled = false;
                                                 if (_isMultiSelect &&
                                                     ref
                                                         .read(alignmentProvider)
