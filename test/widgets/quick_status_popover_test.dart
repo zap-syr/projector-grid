@@ -25,6 +25,13 @@ class _FakeAlignment extends AlignmentNotifier {
 
 const _popover = ValueKey('quick-status');
 
+/// The border of card [id]: found by key, since the Stack puts selected
+/// cards last.
+Finder _borderOf(String id) => find.descendant(
+  of: find.byKey(ValueKey(id)),
+  matching: find.byKey(const ValueKey('card-border')),
+);
+
 void main() {
   useTempConfigDir();
 
@@ -96,9 +103,7 @@ void main() {
     select({'1'});
     await tester.pump();
     await press(tester, LogicalKeyboardKey.space);
-    final card = tester.getRect(
-      find.byKey(const ValueKey('card-border')).first,
-    );
+    final card = tester.getRect(_borderOf('1'));
     final popover = tester.getRect(find.byKey(_popover));
     expect(popover.left, greaterThan(card.right));
     expect(popover.top, lessThanOrEqualTo(card.center.dy));
@@ -152,9 +157,7 @@ void main() {
     select({'1'});
     await tester.pump();
     await press(tester, LogicalKeyboardKey.space);
-    final card = tester.getCenter(
-      find.byKey(const ValueKey('card-border')).first,
-    );
+    final card = tester.getCenter(_borderOf('1'));
     await tester.dragFrom(
       card,
       const Offset(60, 0),
@@ -287,7 +290,7 @@ void main() {
     select({'1', '2'});
     await tester.pump();
     await tester.tap(
-      find.byKey(const ValueKey('card-border')).last,
+      _borderOf('2'),
       buttons: kSecondaryButton,
       // The border is drawn over the card and ignores the pointer; the card
       // under it takes the click.
