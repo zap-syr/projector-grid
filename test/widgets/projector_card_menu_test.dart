@@ -5,13 +5,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/projector_card.dart';
 
 void main() {
   late List<String> invoked;
   late FocusNode canvas;
 
-  Future<void> pumpCard(WidgetTester tester, {bool hasGroup = true}) async {
+  Future<void> pumpCard(
+    WidgetTester tester, {
+    bool hasGroup = true,
+
+    /// The ids selected on the canvas; the card under test has the id '1'.
+    Set<String> selection = const {},
+  }) async {
     invoked = [];
     VoidCallback record(String name) =>
         () => invoked.add(name);
@@ -19,6 +26,9 @@ void main() {
     addTearDown(canvas.dispose);
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [
+          selectionProvider.overrideWithBuild((ref, notifier) => selection),
+        ],
         child: MaterialApp(
           theme: AppTheme.darkTheme,
           // Stands in for the canvas: holds focus and has its own Esc.
@@ -146,6 +156,41 @@ void main() {
     await tester.tap(find.text('Stage'));
     await tester.pumpAndSettle();
     expect(invoked, ['assign']);
+  });
+
+  Finder header(Finder matching) => find.descendant(
+    of: find.byKey(const ValueKey('card-menu-header')),
+    matching: matching,
+  );
+
+  testWidgets('card menu header reads N selected for a clicked card in a '
+      'multi selection', (tester) async {
+    await pumpCard(tester, selection: {'1', '2', '3'});
+    await openMenu(tester);
+    expect(header(find.text('3 selected')), findsOneWidget);
+    expect(header(find.text('PT-RQ25K')), findsNothing);
+    expect(header(find.text('10.0.0.1')), findsNothing);
+    expect(find.textContaining('Clicked'), findsNothing);
+    // The items are the same.
+    for (final label in items) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+  });
+
+  testWidgets('card menu header shows model and IP for a single card or a '
+      'card outside the selection', (tester) async {
+    for (final selection in [
+      <String>{},
+      {'1'},
+      {'2', '3'},
+    ]) {
+      await pumpCard(tester, selection: selection);
+      await openMenu(tester);
+      expect(header(find.text('PT-RQ25K')), findsOneWidget);
+      expect(header(find.text('10.0.0.1')), findsOneWidget);
+      expect(find.textContaining('selected'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('Select in Group is disabled without a group', (tester) async {
