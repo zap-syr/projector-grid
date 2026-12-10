@@ -166,7 +166,11 @@ Set<String> addableMacs(
 /// does with them, the count once ([addable] of the [selected] ones).
 String selectionFooter({required int selected, required int addable}) {
   if (selected == 0) return 'Select projectors to configure or add them';
-  if (addable == 0) return 'None of the selected can be added';
+  if (addable == 0) {
+    return selected == 1
+        ? 'The selected projector cannot be added'
+        : 'None of the selected can be added';
+  }
   if (selected == 1) return 'The selected projector can be added';
   return '$addable of the selected can be added';
 }

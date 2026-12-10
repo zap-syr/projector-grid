@@ -323,7 +323,10 @@ void main() {
       await tester.pump();
       // Not set up: counted as selected, not as one that can be added.
       expect(find.text('1 selected'), findsOneWidget);
-      expect(_footerText('None of the selected can be added'), findsOneWidget);
+      expect(
+        _footerText('The selected projector cannot be added'),
+        findsOneWidget,
+      );
 
       fake.devices = [_units().last];
       await tester.tap(_key('network-setup-scan'));
@@ -995,7 +998,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(_checkbox('B8208E0000F5'));
       await tester.pump();
-      expect(_footerText('None of the selected can be added'), findsOneWidget);
+      expect(
+        _footerText('The selected projector cannot be added'),
+        findsOneWidget,
+      );
       expect(find.text('1 selected'), findsOneWidget);
     });
 

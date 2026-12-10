@@ -276,7 +276,7 @@ void main() {
     String footer(WidgetTester tester) {
       for (final e in find.byType(RichText).evaluate()) {
         final text = (e.widget as RichText).text.toPlainText();
-        if (text.contains('the selected') ||
+        if (text.toLowerCase().contains('the selected') ||
             text.contains('Select projectors')) {
           return text;
         }
@@ -343,7 +343,7 @@ void main() {
       // The added unit left the selection; ticking it again finds nothing
       // that can be added, so Add selected stays off.
       await _tick(tester, [1]);
-      expect(footer(tester), 'None of the selected can be added');
+      expect(footer(tester), 'The selected projector cannot be added');
       expect(addSelectedOn(tester), isFalse);
       await _tick(tester, [2]);
       expect(footer(tester), '1 of the selected can be added');

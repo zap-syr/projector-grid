@@ -281,8 +281,19 @@ void main() {
       expect(say(1, 1), 'The selected projector can be added');
       expect(say(3, 2), '2 of the selected can be added');
       expect(say(3, 3), '3 of the selected can be added');
-      expect(say(1, 0), 'None of the selected can be added');
       expect(say(3, 0), 'None of the selected can be added');
+    });
+
+    test('selectionFooter says the selected projector cannot be added for one '
+        'unit', () {
+      expect(
+        selectionFooter(selected: 1, addable: 0),
+        'The selected projector cannot be added',
+      );
+      expect(
+        selectionFooter(selected: 2, addable: 0),
+        'None of the selected can be added',
+      );
     });
   });
 
