@@ -69,7 +69,7 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
         ? 'Protocol ${d.protocol} is not supported yet'
         : kNetworkSetupUnavailableTip;
     final background = widget.selected
-        ? cs.primary.withValues(alpha: 0.10)
+        ? networkSelectedFill(cs)
         : _hovered && selectable
         ? cs.primary.withValues(alpha: 0.05)
         : Colors.transparent;

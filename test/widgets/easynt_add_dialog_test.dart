@@ -272,11 +272,14 @@ void main() {
   });
 
   group('Add selected counts', () {
-    // The footer line of Network Setup: `2 selected, 1 can be added`.
+    // The footer line of Network Setup: `1 of the selected can be added`.
     String footer(WidgetTester tester) {
       for (final e in find.byType(RichText).evaluate()) {
         final text = (e.widget as RichText).text.toPlainText();
-        if (text.contains(' selected')) return text;
+        if (text.contains('the selected') ||
+            text.contains('Select projectors')) {
+          return text;
+        }
       }
       return '';
     }
@@ -295,7 +298,7 @@ void main() {
         ],
       );
       await _tick(tester, [1, 2]);
-      expect(footer(tester), '2 selected, none can be added');
+      expect(footer(tester), 'None of the selected can be added');
       expect(addSelectedOn(tester), isFalse);
     });
 
@@ -304,7 +307,7 @@ void main() {
     ) async {
       await _openNetwork(tester, devices: [_unit(1), _unit(2)], inProject: [1]);
       await _tick(tester, [1, 2]);
-      expect(footer(tester), '2 selected, 1 can be added');
+      expect(footer(tester), '1 of the selected can be added');
       expect(addSelectedOn(tester), isTrue);
     });
 
@@ -312,7 +315,7 @@ void main() {
       await _openNetwork(tester, devices: _board(), inProject: [8]);
       await tester.tap(_key('network-select-all'));
       await tester.pump();
-      expect(footer(tester), '8 selected, 6 can be added');
+      expect(footer(tester), '6 of the selected can be added');
       await tester.tap(_key('network-add-selected'));
       await tester.pumpAndSettle();
       expect(_message(tester), '6 of 8 can be added');
@@ -340,10 +343,10 @@ void main() {
       // The added unit left the selection; ticking it again finds nothing
       // that can be added, so Add selected stays off.
       await _tick(tester, [1]);
-      expect(footer(tester), '1 selected, none can be added');
+      expect(footer(tester), 'None of the selected can be added');
       expect(addSelectedOn(tester), isFalse);
       await _tick(tester, [2]);
-      expect(footer(tester), '2 selected, 1 can be added');
+      expect(footer(tester), '1 of the selected can be added');
       expect(addSelectedOn(tester), isTrue);
     });
   });
@@ -885,6 +888,8 @@ void main() {
         protocol: protocol,
       );
       await _tick(tester, [1, 2]);
+      // Past the double-click interval, in which the bar takes no press.
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(_key('network-configure'));
       await tester.pumpAndSettle();
       await tester.enterText(_key('configure-login'), 'stage2');

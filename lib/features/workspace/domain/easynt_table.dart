@@ -162,10 +162,13 @@ Set<String> addableMacs(
   };
 }
 
-/// What follows `N selected` in the footer: how many of them can be added.
-String selectionTail(int selected, int addable) {
-  if (selected == 0) return '';
-  return addable == 0 ? ', none can be added' : ', $addable can be added';
+/// What the footer says about the ticked units: only what `Add selected`
+/// does with them, the count once ([addable] of the [selected] ones).
+String selectionFooter({required int selected, required int addable}) {
+  if (selected == 0) return 'Select projectors to configure or add them';
+  if (addable == 0) return 'None of the selected can be added';
+  if (selected == 1) return 'The selected projector can be added';
+  return '$addable of the selected can be added';
 }
 
 /// The result line of a finished scan.

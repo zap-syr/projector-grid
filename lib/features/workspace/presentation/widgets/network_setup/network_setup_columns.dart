@@ -1,5 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+/// The fill of a ticked row and of the selection bar above the table, so the
+/// bar reads as the same selection.
+Color networkSelectedFill(ColorScheme scheme) =>
+    scheme.primary.withValues(alpha: 0.10);
+
 /// Row height of the results table and of its skeleton rows.
 const double kNetworkRowHeight = 48;
 

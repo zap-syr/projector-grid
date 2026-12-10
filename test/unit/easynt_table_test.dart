@@ -273,11 +273,16 @@ void main() {
       );
     });
 
-    test('selectionTail says how many of the ticked can be added', () {
-      expect(selectionTail(0, 0), '');
-      expect(selectionTail(3, 1), ', 1 can be added');
-      expect(selectionTail(3, 2), ', 2 can be added');
-      expect(selectionTail(3, 0), ', none can be added');
+    test('footer says what Add selected does for none, one, some and none '
+        'addable', () {
+      String say(int selected, int addable) =>
+          selectionFooter(selected: selected, addable: addable);
+      expect(say(0, 0), 'Select projectors to configure or add them');
+      expect(say(1, 1), 'The selected projector can be added');
+      expect(say(3, 2), '2 of the selected can be added');
+      expect(say(3, 3), '3 of the selected can be added');
+      expect(say(1, 0), 'None of the selected can be added');
+      expect(say(3, 0), 'None of the selected can be added');
     });
   });
 

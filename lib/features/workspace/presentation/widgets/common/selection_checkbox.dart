@@ -33,6 +33,7 @@ class SelectionCheckbox extends StatefulWidget {
     this.tristate = false,
     this.focusRing = true,
     this.onFocusChange,
+    this.focusNode,
   });
 
   /// True ticked, false empty, null the dash (needs [tristate]).
@@ -40,6 +41,9 @@ class SelectionCheckbox extends StatefulWidget {
   final bool tristate;
   final RowTapCallback? onTap;
   final bool focusRing;
+
+  /// The owner's handle on the box's focus, to move the focus here.
+  final FocusNode? focusNode;
 
   /// The focus entered or left the box.
   final ValueChanged<bool>? onFocusChange;
@@ -83,6 +87,7 @@ class _SelectionCheckboxState extends State<SelectionCheckbox> {
           widget.onFocusChange?.call(f);
         },
         child: Checkbox(
+          focusNode: widget.focusNode,
           value: widget.value,
           tristate: widget.tristate,
           onChanged: onTap == null

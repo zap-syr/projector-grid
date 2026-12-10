@@ -224,15 +224,23 @@ void main() {
       await _open(tester);
       await _click(tester, _row(_n2));
       expect(_ticked(tester), {_n2});
-      expect(_footerText('1 selected, 1 can be added'), findsOneWidget);
-      expect(find.text('Configure (1)'), findsWidgets);
+      expect(
+        _footerText('The selected projector can be added'),
+        findsOneWidget,
+      );
+      expect(find.text('1 selected'), findsOneWidget);
+      expect(_key('network-configure'), findsOneWidget);
 
       // Past the double-click interval: a second click on the same row inside
       // it does nothing.
       await _pastDoubleClick(tester);
       await _click(tester, _row(_n2));
       expect(_ticked(tester), isEmpty);
-      expect(_footerText('0 selected'), findsOneWidget);
+      expect(
+        _footerText('Select projectors to configure or add them'),
+        findsOneWidget,
+      );
+      expect(_key('network-configure'), findsNothing);
     });
 
     testWidgets('a click on the checkbox itself does the same', (tester) async {
@@ -270,8 +278,8 @@ void main() {
       await _shiftClick(tester, _row(_n4));
       expect(_ticked(tester), {_n2, _n3, _n4});
       // n4 has no login yet: it can be configured, not added.
-      expect(_footerText('3 selected, 2 can be added'), findsOneWidget);
-      expect(find.text('Configure (3)'), findsWidgets);
+      expect(_footerText('2 of the selected can be added'), findsOneWidget);
+      expect(find.text('3 selected'), findsOneWidget);
     });
 
     testWidgets('works upward too', (tester) async {
@@ -336,7 +344,8 @@ void main() {
       await _click(tester, _headerBox);
       expect(_ticked(tester), {_n1, _n2, _n3, _n4, _n5, _o1, _o2});
       expect(_headerValue(tester), isTrue);
-      expect(_footerText('7 selected, 3 can be added'), findsOneWidget);
+      expect(find.text('7 selected'), findsOneWidget);
+      expect(_footerText('3 of the selected can be added'), findsOneWidget);
     });
 
     testWidgets('all ticked: a click clears', (tester) async {
@@ -441,8 +450,8 @@ void main() {
       await _click(tester, _row(_n1));
       await _pick(tester, 'Set up');
       expect(_ticked(tester), {_n2, _n3, _n5, _o2});
-      expect(_footerText('4 selected, 3 can be added'), findsOneWidget);
-      expect(find.text('Configure (4)'), findsWidgets);
+      expect(_footerText('3 of the selected can be added'), findsOneWidget);
+      expect(find.text('4 selected'), findsOneWidget);
       expect(
         tester.widget<FilledButton>(_key('network-add-selected')).onPressed,
         isNotNull,
@@ -450,7 +459,7 @@ void main() {
 
       await _pick(tester, 'Other subnet');
       expect(_ticked(tester), {_o1, _o2});
-      expect(_footerText('2 selected, none can be added'), findsOneWidget);
+      expect(_footerText('None of the selected can be added'), findsOneWidget);
       expect(
         tester.widget<FilledButton>(_key('network-add-selected')).onPressed,
         isNull,
@@ -465,7 +474,7 @@ void main() {
       expect(_ticked(tester), {_n1, _n4, _o1});
       await _pick(tester, 'Can be added');
       expect(_ticked(tester), {_n2, _n3, _n5});
-      expect(_footerText('3 selected, 3 can be added'), findsOneWidget);
+      expect(_footerText('3 of the selected can be added'), findsOneWidget);
     });
 
     testWidgets('the line whose set is the selection carries the check', (
@@ -834,11 +843,15 @@ void main() {
       await tester.pump();
       expect(tester.getRect(_headerBox), headerBefore);
       await _shiftClick(tester, _row('B8208E000129'));
-      expect(_footerText('30 selected, 30 can be added'), findsOneWidget);
+      expect(find.text('30 selected'), findsOneWidget);
+      expect(_footerText('30 of the selected can be added'), findsOneWidget);
       // All 30 are ticked, so the header shows all and a click clears.
       expect(_headerValue(tester), isTrue);
       await _click(tester, _headerBox);
-      expect(_footerText('0 selected'), findsOneWidget);
+      expect(
+        _footerText('Select projectors to configure or add them'),
+        findsOneWidget,
+      );
     });
   });
 

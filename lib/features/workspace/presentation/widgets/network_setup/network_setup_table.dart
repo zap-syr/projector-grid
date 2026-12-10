@@ -34,10 +34,15 @@ class NetworkSetupTable extends StatefulWidget {
     required this.onClear,
     required this.onSelectAll,
     required this.onConfigure,
+    this.headerCheckFocus,
   });
 
   final List<EasyntDevice> devices;
   final String interfaceAddress;
+
+  /// The focus of the header checkbox, for the selection bar's Clear to hand
+  /// the focus to once the bar has gone.
+  final FocusNode? headerCheckFocus;
 
   /// MACs of the ticked rows.
   final Set<String> selected;
@@ -304,6 +309,7 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
                             onReveal: _revealFocus,
                             menuLeftLimit: _visibleLeft,
                             controlKey: _controlKey,
+                            checkboxFocus: widget.headerCheckFocus,
                           ),
                         ),
                       ),
@@ -418,8 +424,10 @@ class _HeaderRow extends StatelessWidget {
     required this.onReveal,
     required this.menuLeftLimit,
     required this.controlKey,
+    required this.checkboxFocus,
   });
 
+  final FocusNode? checkboxFocus;
   final MenuController menuController;
   final VoidCallback onReveal;
   final double? Function() menuLeftLimit;
@@ -448,6 +456,7 @@ class _HeaderRow extends StatelessWidget {
           child: SelectionHeaderControl<NetworkSelectFilter>(
             key: controlKey,
             checkboxKey: const ValueKey('network-select-all'),
+            checkboxFocus: checkboxFocus,
             level: level,
             all: all,
             filters: filters,

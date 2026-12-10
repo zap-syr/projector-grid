@@ -20,14 +20,17 @@ import '../providers/workspace_provider.dart';
 import 'add_projector/discover_tab.dart';
 import 'common/app_dropdown.dart';
 import 'common/dialog_parts.dart';
+import 'common/focus_ring.dart';
 import 'common/list_selection_controller.dart';
 import 'common/skeleton.dart';
 import 'dialog_title_bar.dart';
+import 'network_setup/activation_key_guard.dart';
 import 'network_setup/easynt_add_dialog.dart';
 import 'network_setup/easynt_bulk_configure_dialog.dart';
 import 'network_setup/easynt_configure_dialog.dart';
 import 'network_setup/network_setup_results.dart';
 import 'network_setup/network_setup_scan_button.dart';
+import 'network_setup/press_lock.dart';
 
 /// The project's IPs as one string, for `select`: a set would never compare
 /// equal and rebuild the dialog on every telemetry tick.
@@ -96,9 +99,23 @@ class _ProjectorNetworkSetupDialogState
   var _pressLocked = false;
   Timer? _pressLock;
 
+  /// The selection bar's Configure takes the focus now and then (after the
+  /// not set up chip from the keyboard, after a Configure dialog closes), and
+  /// the table's header checkbox when Clear goes. The guard keeps a key still
+  /// held from pressing what takes the focus.
+  final _configureFocus = FocusNode(debugLabel: 'network setup configure');
+  final _headerCheckFocus = FocusNode(debugLabel: 'network setup select all');
+  final _guard = ActivationKeyGuard();
+
+  /// Locked for a double-click interval after the bar appears: Configure comes
+  /// up where the chip was, and the second click of a double click on the
+  /// chip must not open the dialog.
+  final _barLock = PressLock();
+
   @override
   void initState() {
     super.initState();
+    _guard.attach();
     _loadInterfaces();
   }
 
@@ -107,6 +124,10 @@ class _ProjectorNetworkSetupDialogState
     _scan?.cancel();
     _ticker?.cancel();
     _pressLock?.cancel();
+    _barLock.dispose();
+    _guard.detach();
+    _configureFocus.dispose();
+    _headerCheckFocus.dispose();
     _sel.dispose();
     _elapsed.dispose();
     super.dispose();
@@ -258,27 +279,59 @@ class _ProjectorNetworkSetupDialogState
   /// unit's fresh reply, which replaces its row where it is (the selection is
   /// by MAC, so it stays); a SET that applied but was not seen again starts a
   /// new scan.
-  Future<void> _configure(EasyntDevice device) async {
+  ///
+  /// [fromBar] is the selection bar's Configure: when the keyboard pressed it,
+  /// the focus comes back to it once the dialog has closed.
+  Future<void> _configure(EasyntDevice device, {bool fromBar = false}) async {
     final address = _scannedAddress;
     if (address == null) return;
+    final refocus = fromBar && FocusRing.keyboardDriven;
     final result = await EasyntConfigureDialog.show(
       context,
       device: device,
       interfaceAddress: address,
       foundUnits: _devices,
     );
-    if (!mounted || result == null) return;
-    _rememberLogins(
-      confirmed: {
-        if (result.account != null) addMacKey(device.mac): result.account!,
-      },
-      uncertain: {if (result.accountUncertain) addMacKey(device.mac)},
-    );
-    final fresh = result.device;
-    if (fresh != null) {
-      setState(() => _replace(fresh));
-    } else if (result.rescan) {
-      _startScan();
+    if (!mounted) return;
+    if (result != null) {
+      _rememberLogins(
+        confirmed: {
+          if (result.account != null) addMacKey(device.mac): result.account!,
+        },
+        uncertain: {if (result.accountUncertain) addMacKey(device.mac)},
+      );
+      final fresh = result.device;
+      if (fresh != null) {
+        setState(() => _replace(fresh));
+      } else if (result.rescan) {
+        _startScan();
+      }
+    }
+    if (refocus) _focusConfigure();
+  }
+
+  /// Moves the focus to the bar's Configure once the frame that shows it has
+  /// been laid out; nothing when the bar is not there (a new scan cleared the
+  /// selection).
+  void _focusConfigure() {
+    // The key that led here may still be down.
+    _guard.record();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _configureFocus.context != null) {
+        _configureFocus.requestFocus();
+      }
+    });
+  }
+
+  /// The bar's Configure: the single dialog for one ticked unit, as its row's
+  /// pencil opens it, the bulk one for more.
+  void _onBarConfigure() {
+    if (_barLock.locked) return;
+    final ticked = _devices.where((d) => _selected.contains(d.mac)).toList();
+    if (ticked.length == 1) {
+      _configure(ticked.single, fromBar: true);
+    } else {
+      _configureSelected(fromBar: true);
     }
   }
 
@@ -292,11 +345,12 @@ class _ProjectorNetworkSetupDialogState
     if (key.isNotEmpty) _found[key] = fresh;
   }
 
-  /// `Configure (N)`: the ticked units, in table order, through the bulk form
-  /// and its result. A running scan goes on behind them. The confirmed units'
-  /// rows take their fresh replies; a unit that may have changed without
-  /// being confirmed starts a new scan.
-  Future<void> _configureSelected() async {
+  /// The bar's Configure for two or more units: the ticked units, in table
+  /// order, through the bulk form and its result. A running scan goes on
+  /// behind them. The confirmed units' rows take their fresh replies; a unit
+  /// that may have changed without being confirmed starts a new scan. The
+  /// selection stays. [fromBar] as for [_configure].
+  Future<void> _configureSelected({bool fromBar = false}) async {
     final address = _scannedAddress;
     if (address == null) return;
     final ticked = sortEasyntDevices([
@@ -306,19 +360,23 @@ class _ProjectorNetworkSetupDialogState
           d,
     ], address);
     if (ticked.isEmpty) return;
+    final refocus = fromBar && FocusRing.keyboardDriven;
     final result = await EasyntBulkConfigureDialog.run(
       context,
       devices: ticked,
       interfaceAddress: address,
       foundUnits: _devices,
     );
-    if (!mounted || result == null) return;
-    _rememberLogins(confirmed: result.accounts, uncertain: result.uncertain);
-    if (result.rescan) {
-      _startScan();
-    } else {
-      setState(() => result.devices.forEach(_replace));
+    if (!mounted) return;
+    if (result != null) {
+      _rememberLogins(confirmed: result.accounts, uncertain: result.uncertain);
+      if (result.rescan) {
+        _startScan();
+      } else {
+        setState(() => result.devices.forEach(_replace));
+      }
     }
+    if (refocus) _focusConfigure();
   }
 
   /// Keeps the logins units confirmed this session, and forgets one for a
@@ -367,11 +425,22 @@ class _ProjectorNetworkSetupDialogState
     for (final d in sortEasyntDevices(_devices, address)) d.mac,
   ];
 
+  /// Applies a change of the selection. The bar comes up where the not set up
+  /// chip was, so for a double-click interval after it appears its Configure
+  /// takes no press: the second click of a double click must not reach it.
+  /// A key does not double click, so the keyboard is not held up.
+  void _changeSelection(VoidCallback change) {
+    final had = _selected.isNotEmpty;
+    final byKey = FocusRing.keyboardDriven;
+    setState(change);
+    if (!had && _selected.isNotEmpty && !byKey) _barLock.lock();
+  }
+
   /// A click or Space on a row; [range] is Shift.
   void _onRowTap(String mac, bool range, {bool byKey = false}) {
     final address = _scannedAddress;
     if (address == null) return;
-    setState(
+    _changeSelection(
       () => _sel.tap(
         order: _tableOrder(address),
         tickable: selectableMacs(_devices, setupAvailable: _setupAvailable),
@@ -382,13 +451,13 @@ class _ProjectorNetworkSetupDialogState
     );
   }
 
-  void _toggleAll() => setState(
+  void _toggleAll() => _changeSelection(
     () => _sel.toggleHeader(
       selectableMacs(_devices, setupAvailable: _setupAvailable),
     ),
   );
 
-  void _selectAll() => setState(
+  void _selectAll() => _changeSelection(
     () => _sel.selectAll(
       selectableMacs(_devices, setupAvailable: _setupAvailable),
     ),
@@ -396,11 +465,25 @@ class _ProjectorNetworkSetupDialogState
 
   void _clearSelection() => setState(_sel.clear);
 
+  /// The bar's Clear. From the keyboard the focus goes to the table's header
+  /// checkbox, the selection's own control, as the bar it was on is gone.
+  void _clearFromBar() {
+    final byKey = FocusRing.keyboardDriven;
+    _clearSelection();
+    if (!byKey) return;
+    _guard.record();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _headerCheckFocus.context != null) {
+        _headerCheckFocus.requestFocus();
+      }
+    });
+  }
+
   /// A header menu line: the selection becomes exactly what it counts.
   void _pickFilter(NetworkSelectFilter filter) {
     final address = _scannedAddress;
     if (address == null) return;
-    setState(
+    _changeSelection(
       () => _sel.pick(
         networkFilterMacs(
           filter,
@@ -413,13 +496,19 @@ class _ProjectorNetworkSetupDialogState
     );
   }
 
-  /// The amber chip: one click ticks exactly the units it counts.
-  void _selectNotSetUp() => setState(
-    () => _sel.pick(
-      notSetUpSelectableMacs(_devices, setupAvailable: _setupAvailable),
-      fromMenu: false,
-    ),
-  );
+  /// The amber chip: one click ticks exactly the units it counts. It leaves
+  /// with the selection it makes, so from the keyboard the focus moves to the
+  /// bar's Configure, the next step.
+  void _selectNotSetUp() {
+    final byKey = FocusRing.keyboardDriven;
+    _changeSelection(
+      () => _sel.pick(
+        notSetUpSelectableMacs(_devices, setupAvailable: _setupAvailable),
+        fromMenu: false,
+      ),
+    );
+    if (byKey && _selected.isNotEmpty) _focusConfigure();
+  }
 
   /// Whether this build can set up projectors that are not set up yet.
   bool get _setupAvailable => ref.read(deviceSetupAccountProvider) != null;
@@ -474,19 +563,8 @@ class _ProjectorNetworkSetupDialogState
     final Widget? message = notice != null && _selected.isEmpty
         ? Text(notice.footer)
         : devices.isNotEmpty
-        ? Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: '${_selected.length}',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                TextSpan(
-                  text:
-                      ' selected${selectionTail(_selected.length, addableCount)}',
-                ),
-              ],
-            ),
+        ? Text(
+            selectionFooter(selected: _selected.length, addable: addableCount),
           )
         : _phase == NetworkScanPhase.scanning || _loading
         ? const Text('Listening for replies')
@@ -536,7 +614,11 @@ class _ProjectorNetworkSetupDialogState
                           onSelectAll: _selectAll,
                           onSelectNotSetUp: _selectNotSetUp,
                           onConfigure: _configure,
-                          onConfigureSelected: _configureSelected,
+                          onConfigureSelected: _onBarConfigure,
+                          onClearFromBar: _clearFromBar,
+                          configureFocus: _configureFocus,
+                          headerCheckFocus: _headerCheckFocus,
+                          activationGuard: _guard,
                         ),
                       ),
                     ],
