@@ -55,21 +55,21 @@ List<EasyntDevice> _units() => [
   ),
 ];
 
-Future<void> _open(
+Future<FakeEasyntService> _open(
   WidgetTester tester, {
   bool setupAccount = true,
   Size window = const Size(1600, 1000),
+  List<EasyntDevice>? devices,
 }) async {
   tester.view.physicalSize = window;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
+  final fake = FakeEasyntService(devices: devices ?? _units());
   await tester.pumpWidget(const SizedBox());
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        easyntServiceProvider.overrideWithValue(
-          FakeEasyntService(devices: _units()),
-        ),
+        easyntServiceProvider.overrideWithValue(fake),
         deviceSetupAccountProvider.overrideWithValue(
           setupAccount ? fakeDeviceSetupAccount : null,
         ),
@@ -96,6 +96,7 @@ Future<void> _open(
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
   await tester.pumpAndSettle();
+  return fake;
 }
 
 Finder _key(String k) => find.byKey(ValueKey(k));
@@ -577,6 +578,118 @@ void main() {
     await _click(tester, _configure);
     await tester.pumpAndSettle();
     expect(find.byType(EasyntBulkConfigureDialog), findsOneWidget);
+  });
+
+  testWidgets('the other subnet strip tells to select first, as Configure is '
+      'in the bar', (tester) async {
+    await _open(
+      tester,
+      devices: [
+        easyntFakeDevice(mac: _a1, ip: '10.1.1.21'),
+        easyntFakeDevice(mac: _a2, ip: '10.1.1.22'),
+      ],
+    );
+    expect(_configure, findsNothing);
+    expect(
+      find.descendant(
+        of: _key('network-setup-strip'),
+        matching: find.textContaining(
+          'Select them and use Configure to put them on this subnet.',
+        ),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a fresh reply that spells the MAC in lower case still counts '
+      'as the ticked unit', (tester) async {
+    final fake = await _open(tester);
+    await _click(tester, _checkbox(_n1));
+    await _pastDoubleClick(tester);
+    await _click(tester, _key('network-edit-$_n1'));
+    await tester.pumpAndSettle();
+    await tester.enterText(_key('configure-name'), 'STAGE');
+    await tester.enterText(_key('configure-login'), 'operator');
+    await tester.enterText(_key('configure-password'), 'secret1');
+    await tester.pump();
+
+    // What the unit reports once the SET is applied: its MAC in lower case.
+    fake.devices = [
+      easyntFakeDevice(
+        mac: _n1.toLowerCase(),
+        model: 'PT-RQ25KE',
+        name: 'STAGE',
+        ip: '192.168.0.24',
+        status: EasyntAccountStatus.setUp,
+      ),
+    ];
+    await tester.tap(_key('configure-submit'));
+    await tester.pumpAndSettle();
+    expect(find.byType(EasyntConfigureDialog), findsNothing);
+
+    // The row, the selection and the bar still mean the same unit.
+    expect(_checked(tester, _n1), isTrue);
+    expect(find.text('1 selected'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: _bar,
+        matching: find.text('PT-RQ25KE (192.168.0.24)', findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    await _pastDoubleClick(tester);
+    await _click(tester, _configure);
+    await tester.pumpAndSettle();
+    final dialog = tester.widget<EasyntConfigureDialog>(
+      find.byType(EasyntConfigureDialog),
+    );
+    expect(dialog.device.mac, _n1);
+  });
+
+  group('a held Escape that closes a Configure dialog', () {
+    /// Escape down closes the Configure dialog; its key repeats go on while
+    /// the key is held, then it is let go and a new press is made.
+    Future<void> holdEscape(WidgetTester tester) async {
+      expect(find.byType(EasyntConfigureDialog), findsOneWidget);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(EasyntConfigureDialog), findsNothing);
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(ProjectorNetworkSetupDialog), findsOneWidget);
+
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      // A new press still closes the dialog.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(ProjectorNetworkSetupDialog), findsNothing);
+    }
+
+    testWidgets('does not go on to close Network Setup (from the bar)', (
+      tester,
+    ) async {
+      await _open(tester);
+      await _click(tester, _checkbox(_a1));
+      await _pastDoubleClick(tester);
+      await _tabTo(tester, _configure);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await holdEscape(tester);
+    });
+
+    testWidgets('does not go on to close Network Setup (from the pencil)', (
+      tester,
+    ) async {
+      await _open(tester);
+      await _tabTo(tester, _key('network-edit-$_a1'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await holdEscape(tester);
+    });
   });
 
   testWidgets('the bar fits the 800 x 600 window without an overflow', (

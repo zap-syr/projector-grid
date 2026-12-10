@@ -471,8 +471,8 @@ void main() {
       expect(
         find.text(
           'It answered the broadcast but is on another subnet, so it is not '
-          'reachable until its IP is changed. Use Configure to put it on '
-          'this subnet.',
+          'reachable until its IP is changed. Select it and use Configure to '
+          'put it on this subnet.',
         ),
         findsOneWidget,
       );

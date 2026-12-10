@@ -202,9 +202,11 @@ OtherSubnetNotice? otherSubnetNotice(
             'reachable until its IP is changed.'
       : 'They answered the broadcast but are on another subnet, so they are '
             'not reachable until their IP is changed.';
+  // Configure is in the selection bar, which only shows once something is
+  // ticked, so the sentence says to select first.
   final hint = single
-      ? ' Use Configure to put it on this subnet.'
-      : ' Use Configure to put them on this subnet.';
+      ? ' Select it and use Configure to put it on this subnet.'
+      : ' Select them and use Configure to put them on this subnet.';
   return (
     strip: canConfigure ? '$reach$hint' : reach,
     footer: single

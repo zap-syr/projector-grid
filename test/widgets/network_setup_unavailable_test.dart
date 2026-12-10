@@ -269,7 +269,7 @@ void main() {
           )
           .data!;
       expect(text, contains('on another subnet'));
-      expect(text, isNot(contains('Use Configure')));
+      expect(text, isNot(contains('use Configure')));
     });
 
     testWidgets('without the setup account set-up rows still configure', (

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -293,6 +294,7 @@ class _ProjectorNetworkSetupDialogState
       foundUnits: _devices,
     );
     if (!mounted) return;
+    _guard.recordEscape();
     if (result != null) {
       _rememberLogins(
         confirmed: {
@@ -336,13 +338,14 @@ class _ProjectorNetworkSetupDialogState
   }
 
   /// Puts [fresh] where its unit's row is (found by MAC, so the selection,
-  /// which is by MAC too, stays).
+  /// which is by MAC too, stays). The unit keeps the MAC spelling the row and
+  /// the selection already use, whatever case the reply gave it.
   void _replace(EasyntDevice fresh) {
     final key = _found.keys.firstWhere(
-      (mac) => mac.toUpperCase() == fresh.mac.toUpperCase(),
+      (mac) => addMacKey(mac) == addMacKey(fresh.mac),
       orElse: () => '',
     );
-    if (key.isNotEmpty) _found[key] = fresh;
+    if (key.isNotEmpty) _found[key] = fresh.copyWith(mac: key);
   }
 
   /// The bar's Configure for two or more units: the ticked units, in table
@@ -368,6 +371,7 @@ class _ProjectorNetworkSetupDialogState
       foundUnits: _devices,
     );
     if (!mounted) return;
+    _guard.recordEscape();
     if (result != null) {
       _rememberLogins(confirmed: result.accounts, uncertain: result.uncertain);
       if (result.rescan) {
@@ -411,7 +415,9 @@ class _ProjectorNetworkSetupDialogState
       devices: units,
       setJustNow: Map.of(_setJustNow),
     );
-    if (!mounted || added == null || added.isEmpty) return;
+    if (!mounted) return;
+    _guard.recordEscape();
+    if (added == null || added.isEmpty) return;
     setState(
       () => _sel.removeAll([
         for (final mac in _selected)
@@ -573,79 +579,92 @@ class _ProjectorNetworkSetupDialogState
     return Dialog(
       clipBehavior: Clip.antiAlias,
       backgroundColor: DialogSurfaces.of(context).body,
-      child: LayoutBuilder(
-        builder: (context, constraints) => SizedBox(
-          key: const ValueKey('network-setup-dialog'),
-          width: math.min(1020, constraints.maxWidth),
-          height: math.min(700, constraints.maxHeight),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const DialogTitleBar(
-                icon: Icons.language,
-                title: 'Projector Network Setup',
-              ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _networkRow(context),
-                      const SizedBox(height: 16),
-                      Expanded(
-                        child: NetworkSetupResults(
-                          phase: _noNetwork
-                              ? NetworkScanPhase.noNetwork
-                              : _loading
-                              ? NetworkScanPhase.scanning
-                              : _phase,
-                          devices: devices,
-                          interfaceAddress: address,
-                          error: _error,
-                          elapsedMs: _elapsed,
-                          selected: _selected,
-                          setupAvailable: setupAvailable,
-                          filterSets: filterSets,
-                          onTap: _onRowTap,
-                          onToggleAll: _toggleAll,
-                          onPickFilter: _pickFilter,
-                          onClear: _clearSelection,
-                          onSelectAll: _selectAll,
-                          onSelectNotSetUp: _selectNotSetUp,
-                          onConfigure: _configure,
-                          onConfigureSelected: _onBarConfigure,
-                          onClearFromBar: _clearFromBar,
-                          configureFocus: _configureFocus,
-                          headerCheckFocus: _headerCheckFocus,
-                          activationGuard: _guard,
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _onDialogKey,
+        child: LayoutBuilder(
+          builder: (context, constraints) => SizedBox(
+            key: const ValueKey('network-setup-dialog'),
+            width: math.min(1020, constraints.maxWidth),
+            height: math.min(700, constraints.maxHeight),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const DialogTitleBar(
+                  icon: Icons.language,
+                  title: 'Projector Network Setup',
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _networkRow(context),
+                        const SizedBox(height: 16),
+                        Expanded(
+                          child: NetworkSetupResults(
+                            phase: _noNetwork
+                                ? NetworkScanPhase.noNetwork
+                                : _loading
+                                ? NetworkScanPhase.scanning
+                                : _phase,
+                            devices: devices,
+                            interfaceAddress: address,
+                            error: _error,
+                            elapsedMs: _elapsed,
+                            selected: _selected,
+                            setupAvailable: setupAvailable,
+                            filterSets: filterSets,
+                            onTap: _onRowTap,
+                            onToggleAll: _toggleAll,
+                            onPickFilter: _pickFilter,
+                            onClear: _clearSelection,
+                            onSelectAll: _selectAll,
+                            onSelectNotSetUp: _selectNotSetUp,
+                            onConfigure: _configure,
+                            onConfigureSelected: _onBarConfigure,
+                            onClearFromBar: _clearFromBar,
+                            configureFocus: _configureFocus,
+                            headerCheckFocus: _headerCheckFocus,
+                            activationGuard: _guard,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              DialogFooter(
-                message: message,
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Close'),
-                  ),
-                  FilledButton.icon(
-                    key: const ValueKey('network-add-selected'),
-                    onPressed: addableCount == 0 ? null : _addSelected,
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Add selected'),
-                  ),
-                ],
-              ),
-            ],
+                DialogFooter(
+                  message: message,
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('Close'),
+                    ),
+                    FilledButton.icon(
+                      key: const ValueKey('network-add-selected'),
+                      onPressed: addableCount == 0 ? null : _addSelected,
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Add selected'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+
+  /// The Escape that closed a child dialog is still down when the focus comes
+  /// back here: its repeats would close this dialog too. They stop here until
+  /// the key is let go; a new press passes.
+  KeyEventResult _onDialogKey(FocusNode node, KeyEvent event) =>
+      event.logicalKey == LogicalKeyboardKey.escape && _guard.escapeHeld
+      ? KeyEventResult.handled
+      : KeyEventResult.ignored;
 
   Widget _networkRow(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
