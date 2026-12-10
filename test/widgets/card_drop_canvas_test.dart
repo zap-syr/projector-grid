@@ -32,6 +32,7 @@ void main() {
     WidgetTester tester, {
     ThemeData? theme,
     bool alignment = false,
+    TextEditingController? field,
   }) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -44,7 +45,21 @@ void main() {
         ],
         child: MaterialApp(
           theme: theme ?? AppTheme.darkTheme,
-          home: const Scaffold(body: ProjectorWorkspace()),
+          home: Scaffold(
+            body: field == null
+                ? const ProjectorWorkspace()
+                : Column(
+                    children: [
+                      // Stands for any field outside the canvas, like the
+                      // control bar's.
+                      TextField(
+                        key: const ValueKey('outside'),
+                        controller: field,
+                      ),
+                      const Expanded(child: ProjectorWorkspace()),
+                    ],
+                  ),
+          ),
         ),
       ),
     );
@@ -249,6 +264,54 @@ void main() {
     await again.up();
     await tester.pumpAndSettle();
     expect(stored('1'), const Offset(200, 40));
+  });
+
+  testWidgets('Escape cancels a drag that started while a text field had '
+      'focus', (tester) async {
+    final field = TextEditingController();
+    addTearDown(field.dispose);
+    await pumpCanvas(tester, field: field);
+    await tester.tap(
+      find.byKey(const ValueKey('outside')),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.enterText(find.byKey(const ValueKey('outside')), 'kept');
+    await tester.pump();
+
+    final gesture = await startDrag(tester);
+    await dragTo(tester, gesture, const Offset(400, 40));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(cardTopLeft(tester, '1'), const Offset(40, 40));
+    expect(stored('1'), const Offset(40, 40));
+    expect(container.read(workspaceProvider.notifier).canUndo, isFalse);
+    expect(field.text, 'kept');
+  });
+
+  testWidgets('a plain click on a card does not give the canvas the focus', (
+    tester,
+  ) async {
+    final field = TextEditingController();
+    addTearDown(field.dispose);
+    await pumpCanvas(tester, field: field);
+    await tester.tap(
+      find.byKey(const ValueKey('outside')),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, isNot('canvas'));
+
+    final gesture = await tester.startGesture(
+      origin(tester) + const Offset(110, 90),
+      kind: PointerDeviceKind.mouse,
+    );
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(FocusManager.instance.primaryFocus?.debugLabel, isNot('canvas'));
   });
 
   testWidgets('Escape during a drag does not leave Alignment mode', (

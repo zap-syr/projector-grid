@@ -444,6 +444,10 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
       _panStartBounds = boundsOf([for (final n in moving) cardRect(n.x, n.y)]);
       _panLeaderId = node.id;
       _panTotalDelta = Offset.zero;
+      // Escape cancels the drag only if it reaches the canvas Shortcuts, so
+      // the canvas takes the focus once a drag really starts (not on a plain
+      // click) whatever field had it.
+      _canvasFocus.requestFocus();
       _raise({for (final n in moving) n.id});
     }
     _panTotalDelta += details.delta;
