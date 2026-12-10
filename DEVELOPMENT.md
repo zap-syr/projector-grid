@@ -35,6 +35,26 @@ cd web_ui && npm ci && npm run build && cd ..
 flutter run -d windows   # or macos
 ```
 
+### Device setup values (optional)
+
+Projector Network Setup can set up projectors that have no account yet only in a build that
+carries two values, passed as build defines: `PG_DEVICE_SETUP_ID` and `PG_DEVICE_SETUP_KEY`
+(hex-encoded). Copy `secrets.example.json` to `secrets.json` (git ignores it), fill it in,
+and hand it to Flutter:
+
+```bash
+flutter run -d windows --dart-define-from-file=secrets.json    # same for flutter build
+flutter test --dart-define-from-file=secrets.json              # also runs the captured-packet tests
+```
+
+`tool/build_release.ps1` does a local Windows release build with them (`-SecretsFile` points
+elsewhere, `-BuildName` and `-BuildNumber` pass through).
+
+Without the values everything else works; the app only has setup of new projectors switched
+off (the Network Setup dialog says so, and About and the app log note it), and the tests that
+need them are skipped. CI and the release workflow take the values from repository secrets
+of the same names; a release fails if they are missing.
+
 ## Project Structure
 
 ```

@@ -15,13 +15,23 @@ const _lo = '127.0.0.1';
 const _short = Duration(milliseconds: 300);
 const _account = EasyntAccount(id: 'pguser', password: 'pgpass01');
 
+/// An obviously fake device setup account, never the build's own.
+const _setup = EasyntAccount(id: 'TEST_SETUP_ID', password: 'test-setup-key');
+
+EasyntService _serviceFor(EasyntFakeUnit unit, {EasyntAccount? setupAccount}) =>
+    EasyntService(
+      broadcastAddress: _lo,
+      port: unit.port,
+      setupAccount: setupAccount ?? _setup,
+    );
+
 void main() {
   late EasyntFakeUnit unit;
   late EasyntService service;
 
   setUp(() async {
     unit = await EasyntFakeUnit.start();
-    service = EasyntService(broadcastAddress: _lo, port: unit.port);
+    service = _serviceFor(unit);
   });
   tearDown(() => unit.close());
 
@@ -120,7 +130,7 @@ void main() {
     test('two MACs give two devices', () async {
       await unit.close();
       unit = await EasyntFakeUnit.start(macs: ['B8208E0000F2', 'B8208E0000F3']);
-      service = EasyntService(broadcastAddress: _lo, port: unit.port);
+      service = _serviceFor(unit);
       final devices = await discover();
       expect(devices.map((d) => d.mac), ['B8208E0000F2', 'B8208E0000F3']);
     });
@@ -132,7 +142,7 @@ void main() {
           'B8208E0000${i.toRadixString(16).toUpperCase().padLeft(2, '0')}',
       ];
       unit = await EasyntFakeUnit.start(macs: macs);
-      service = EasyntService(broadcastAddress: _lo, port: unit.port);
+      service = _serviceFor(unit);
       final devices = await discover();
       expect(devices.map((d) => d.mac).toSet(), macs.toSet());
       expect(devices, hasLength(20));
@@ -183,6 +193,7 @@ void main() {
         reply: EasyntReply.parse(
           easyntFakeReply(nonce: EasyntFakeUnit.nonceFor(2)),
         )!,
+        setupAccount: _setup,
         newAccount: _account,
       );
       expect(unit.setPackets, [expected]);
@@ -375,6 +386,24 @@ void main() {
         'sends nothing', () async {
       await unit.close();
       unit = await EasyntFakeUnit.start(ip: '\x00' * 8);
+      service = _serviceFor(unit);
+      await expectLater(
+        service.set(
+          interfaceAddress: _lo,
+          mac: 'B8208E0000F2',
+          newAccount: _account,
+          findWait: _short,
+          ackWait: _short,
+        ),
+        throwsArgumentError,
+      );
+      expect(unit.setPackets, isEmpty);
+    });
+
+    test('a not-set-up unit with no setup account throws ArgumentError and '
+        'sends nothing', () async {
+      await unit.close();
+      unit = await EasyntFakeUnit.start();
       service = EasyntService(broadcastAddress: _lo, port: unit.port);
       await expectLater(
         service.set(

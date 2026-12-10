@@ -26,6 +26,7 @@ class NetworkSetupTable extends StatefulWidget {
     required this.devices,
     required this.interfaceAddress,
     required this.selected,
+    required this.setupAvailable,
     required this.filterSets,
     required this.onTap,
     required this.onToggleAll,
@@ -40,6 +41,10 @@ class NetworkSetupTable extends StatefulWidget {
 
   /// MACs of the ticked rows.
   final Set<String> selected;
+
+  /// Whether this build can set up a unit that is not set up yet; without it
+  /// those rows cannot be ticked or configured.
+  final bool setupAvailable;
 
   /// What each header menu line ticks (`networkFilterSets`): its count, its
   /// check and, for `all`, the rows that can be ticked at all.
@@ -354,6 +359,8 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
                                                       ),
                                                   selected: widget.selected
                                                       .contains(d.mac),
+                                                  setupAvailable:
+                                                      widget.setupAvailable,
                                                   order:
                                                       kSelectionRowOrderStart +
                                                       2 * i,

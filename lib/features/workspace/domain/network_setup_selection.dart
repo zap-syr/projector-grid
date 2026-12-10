@@ -27,17 +27,18 @@ Set<String> networkFilterMacs(
   NetworkSelectFilter filter,
   List<EasyntDevice> devices,
   String interfaceAddress,
-  Set<String> projectIps,
-) {
+  Set<String> projectIps, {
+  required bool setupAvailable,
+}) {
   final selectable = [
     for (final d in devices)
-      if (isSelectable(d)) d,
+      if (isSelectable(d, setupAvailable: setupAvailable)) d,
   ];
   switch (filter) {
     case NetworkSelectFilter.all:
       return {for (final d in selectable) d.mac};
     case NetworkSelectFilter.notSetUp:
-      return notSetUpSelectableMacs(devices);
+      return notSetUpSelectableMacs(devices, setupAvailable: setupAvailable);
     case NetworkSelectFilter.setUp:
       return {
         for (final d in selectable)
@@ -45,7 +46,12 @@ Set<String> networkFilterMacs(
       };
     case NetworkSelectFilter.canBeAdded:
       final macs = {for (final d in selectable) d.mac};
-      final onSubnet = addableMacs(devices, macs, interfaceAddress);
+      final onSubnet = addableMacs(
+        devices,
+        macs,
+        interfaceAddress,
+        setupAvailable: setupAvailable,
+      );
       return {
         for (final d in selectable)
           if (onSubnet.contains(d.mac) &&
@@ -64,8 +70,15 @@ Set<String> networkFilterMacs(
 Map<NetworkSelectFilter, Set<String>> networkFilterSets(
   List<EasyntDevice> devices,
   String interfaceAddress,
-  Set<String> projectIps,
-) => {
+  Set<String> projectIps, {
+  required bool setupAvailable,
+}) => {
   for (final f in NetworkSelectFilter.values)
-    f: networkFilterMacs(f, devices, interfaceAddress, projectIps),
+    f: networkFilterMacs(
+      f,
+      devices,
+      interfaceAddress,
+      projectIps,
+      setupAvailable: setupAvailable,
+    ),
 };

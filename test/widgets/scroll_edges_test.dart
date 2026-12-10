@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/device_setup_account_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/easynt_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/add_projector/discover_results.dart';
@@ -41,7 +42,10 @@ Future<void> _openNetwork(WidgetTester tester, Size window, int count) async {
   );
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [easyntServiceProvider.overrideWithValue(fake)],
+      overrides: [
+        easyntServiceProvider.overrideWithValue(fake),
+        deviceSetupAccountProvider.overrideWithValue(fakeDeviceSetupAccount),
+      ],
       child: MaterialApp(
         theme: AppTheme.darkTheme,
         home: Scaffold(

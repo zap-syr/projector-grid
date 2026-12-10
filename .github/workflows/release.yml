@@ -12,6 +12,8 @@ jobs:
   # The same checks as every PR; nothing is built or published unless they pass.
   ci:
     uses: ./.github/workflows/ci.yml
+    # The captured-vector tests read the device setup secrets.
+    secrets: inherit
 
   build-windows:
     name: Windows Installer
@@ -19,6 +21,18 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      # A release must never ship without network setup of new projectors.
+      - name: Require the device setup values
+        shell: bash
+        env:
+          PG_DEVICE_SETUP_ID: ${{ secrets.PG_DEVICE_SETUP_ID }}
+          PG_DEVICE_SETUP_KEY: ${{ secrets.PG_DEVICE_SETUP_KEY }}
+        run: |
+          if [ -z "$PG_DEVICE_SETUP_ID" ] || [ -z "$PG_DEVICE_SETUP_KEY" ]; then
+            echo "::error::The PG_DEVICE_SETUP_ID and PG_DEVICE_SETUP_KEY repository secrets must both be set for a release build."
+            exit 1
+          fi
 
       - name: Extract version from tag
         id: version
@@ -57,7 +71,11 @@ jobs:
           npm run build
 
       - name: Build Windows
-        run: flutter build windows --release --build-name=${{ steps.version.outputs.VERSION }} --build-number=${{ steps.version.outputs.BUILD_NUMBER }}
+        shell: bash
+        env:
+          PG_DEVICE_SETUP_ID: ${{ secrets.PG_DEVICE_SETUP_ID }}
+          PG_DEVICE_SETUP_KEY: ${{ secrets.PG_DEVICE_SETUP_KEY }}
+        run: flutter build windows --release --build-name=${{ steps.version.outputs.VERSION }} --build-number=${{ steps.version.outputs.BUILD_NUMBER }} --dart-define=PG_DEVICE_SETUP_ID="$PG_DEVICE_SETUP_ID" --dart-define=PG_DEVICE_SETUP_KEY="$PG_DEVICE_SETUP_KEY"
 
       - name: Install Inno Setup
         run: choco install innosetup --yes
@@ -79,6 +97,18 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+
+      # A release must never ship without network setup of new projectors.
+      - name: Require the device setup values
+        shell: bash
+        env:
+          PG_DEVICE_SETUP_ID: ${{ secrets.PG_DEVICE_SETUP_ID }}
+          PG_DEVICE_SETUP_KEY: ${{ secrets.PG_DEVICE_SETUP_KEY }}
+        run: |
+          if [ -z "$PG_DEVICE_SETUP_ID" ] || [ -z "$PG_DEVICE_SETUP_KEY" ]; then
+            echo "::error::The PG_DEVICE_SETUP_ID and PG_DEVICE_SETUP_KEY repository secrets must both be set for a release build."
+            exit 1
+          fi
 
       - name: Extract version from tag
         id: version
@@ -115,7 +145,11 @@ jobs:
           npm run build
 
       - name: Build macOS
-        run: flutter build macos --release --build-name=${{ steps.version.outputs.VERSION }} --build-number=${{ steps.version.outputs.BUILD_NUMBER }}
+        shell: bash
+        env:
+          PG_DEVICE_SETUP_ID: ${{ secrets.PG_DEVICE_SETUP_ID }}
+          PG_DEVICE_SETUP_KEY: ${{ secrets.PG_DEVICE_SETUP_KEY }}
+        run: flutter build macos --release --build-name=${{ steps.version.outputs.VERSION }} --build-number=${{ steps.version.outputs.BUILD_NUMBER }} --dart-define=PG_DEVICE_SETUP_ID="$PG_DEVICE_SETUP_ID" --dart-define=PG_DEVICE_SETUP_KEY="$PG_DEVICE_SETUP_KEY"
 
       - name: Create DMG
         run: |

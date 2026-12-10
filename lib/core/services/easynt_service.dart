@@ -109,16 +109,24 @@ class EasyntSetSession {
 class EasyntService {
   /// [broadcastAddress] and [port] exist so tests can aim at a loopback fake
   /// unit; the app always uses the defaults.
+  ///
+  /// [setupAccount] is the device setup account a unit that is not set up
+  /// accepts; without it such a unit cannot be set.
   EasyntService({
     String broadcastAddress = '255.255.255.255',
     int port = kEasyntPort,
+    EasyntAccount? setupAccount,
   }) : _broadcastAddress = InternetAddress(broadcastAddress),
-       // The field is private so a fake can implement the class without it.
+       // The fields are private so a fake can implement the class without
+       // them.
        // ignore: prefer_initializing_formals
-       _port = port;
+       _port = port,
+       // ignore: prefer_initializing_formals
+       _setupAccount = setupAccount;
 
   final InternetAddress _broadcastAddress;
   final int _port;
+  final EasyntAccount? _setupAccount;
 
   /// Binds to the interface's own address so the probe leaves through it and
   /// the projectors' broadcast replies come back to this socket.
@@ -265,6 +273,7 @@ class EasyntService {
       final packet = buildSetPacket(
         reply: device.reply,
         currentAccount: currentAccount,
+        setupAccount: _setupAccount,
         newAccount: newAccount,
         newName: newName,
         newIp: newIp,

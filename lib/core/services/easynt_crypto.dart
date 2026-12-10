@@ -16,9 +16,9 @@ import '../net/ipv4.dart';
 ///
 /// [newId] / [newPassword] (and [newPjlink] for 0003) are the credentials to
 /// WRITE. [authId] / [authPassword] are the credentials the projector accepts
-/// right now: the service account on a unit that is not set up yet (see
-/// [kDefaultServiceId] / [kDefaultServicePassword]), the real account after
-/// that. [randomNum] is the per-session nonce from the discovery reply and
+/// right now: the device setup account on a unit that is not set up yet (see
+/// `device_setup_credentials.dart`), the real account after that.
+/// [randomNum] is the per-session nonce from the discovery reply and
 /// [ipAddress] the projector's own dotted IPv4 address.
 Uint8List buildEncryptedCredentialBlock({
   required String newId,
@@ -123,12 +123,6 @@ String ipToHex8(String ipAddress) {
   }
   return value.toRadixString(16).padLeft(8, '0').toUpperCase();
 }
-
-/// The built-in service account a projector that is not set up yet accepts.
-/// It is the auth id/password for both the packet hash and the key seed until
-/// a real account exists.
-const String kDefaultServiceId = 'DisP_IdServicE';
-const String kDefaultServicePassword = 'DisP_Pw1565';
 
 /// ID(16) + Password(16) [+ PJLink password(32) for 0003], each ASCII and
 /// NUL-padded to its field width.

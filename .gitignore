@@ -64,3 +64,6 @@ GEMINI.md
 !/assets/web/assets/
 /assets/web/assets/*
 !/assets/web/assets/.gitkeep
+
+# The device setup values for a local build (see secrets.example.json).
+/secrets.json

@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/device_setup_account_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/easynt_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/add_projector/discover_tab.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
@@ -55,6 +56,10 @@ Future<void> _open(
   Size window = const Size(1600, 1000),
   ThemeData? theme,
   Future<List<NetInterface>> Function()? loader,
+
+  /// False builds the app the way a build without the device setup values
+  /// is: the account is missing.
+  bool setupAccount = true,
 }) async {
   tester.view.physicalSize = window;
   tester.view.devicePixelRatio = 1.0;
@@ -63,7 +68,12 @@ Future<void> _open(
   await tester.pumpWidget(const SizedBox());
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [easyntServiceProvider.overrideWithValue(fake)],
+      overrides: [
+        easyntServiceProvider.overrideWithValue(fake),
+        deviceSetupAccountProvider.overrideWithValue(
+          setupAccount ? fakeDeviceSetupAccount : null,
+        ),
+      ],
       child: MaterialApp(
         theme: theme ?? AppTheme.darkTheme,
         home: Scaffold(

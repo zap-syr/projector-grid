@@ -141,8 +141,9 @@ class EasyntReply {
 /// name and network fields. Everything not overridden echoes the reply.
 ///
 /// The auth hash and the credential key use the account the projector accepts
-/// now: [currentAccount], or the built-in service account for a not-set-up
-/// unit. The key always uses the projector's current IP, never [newIp].
+/// now: [currentAccount], or [setupAccount] (the device setup account a unit
+/// that is not set up accepts) for a not-set-up unit. The key always uses the
+/// projector's current IP, never [newIp].
 ///
 /// [dhcp] true/false switches the unit to DHCP/static; null keeps its mode.
 /// Only protocol 0001 on a projector is validated, so everything else throws
@@ -150,6 +151,7 @@ class EasyntReply {
 Uint8List buildSetPacket({
   required EasyntReply reply,
   EasyntAccount? currentAccount,
+  EasyntAccount? setupAccount,
   EasyntAccount? newAccount,
   String? newName,
   String? newIp,
@@ -165,19 +167,12 @@ Uint8List buildSetPacket({
       '${reply.protocol} is not supported',
     );
   }
-  final auth =
-      currentAccount ??
-      (reply.isNotSetUp
-          ? const EasyntAccount(
-              id: kDefaultServiceId,
-              password: kDefaultServicePassword,
-            )
-          : null);
+  final auth = currentAccount ?? (reply.isNotSetUp ? setupAccount : null);
   if (auth == null) {
     throw ArgumentError.value(
       currentAccount,
       'currentAccount',
-      'required for a projector that is already set up',
+      'required for this projector',
     );
   }
 

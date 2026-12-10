@@ -8,7 +8,7 @@ part 'easynt_device.freezed.dart';
 
 /// Whether a discovered unit has a login set and whether the app can set one.
 enum EasyntAccountStatus {
-  /// The unit accepts the built-in service account; a login can be set.
+  /// The unit accepts the device setup account; a login can be set.
   notSetUp,
 
   /// A login is already set; changing anything needs it.

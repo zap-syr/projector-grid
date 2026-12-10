@@ -14,6 +14,7 @@ import '../../domain/easynt_table.dart';
 import '../../domain/network_setup_selection.dart';
 import '../../domain/projector_node.dart';
 import '../providers/app_settings_provider.dart';
+import '../providers/device_setup_account_provider.dart';
 import '../providers/easynt_service_provider.dart';
 import '../providers/workspace_provider.dart';
 import 'add_projector/discover_tab.dart';
@@ -300,7 +301,9 @@ class _ProjectorNetworkSetupDialogState
     if (address == null) return;
     final ticked = sortEasyntDevices([
       for (final d in _devices)
-        if (_selected.contains(d.mac) && isSelectable(d)) d,
+        if (_selected.contains(d.mac) &&
+            isSelectable(d, setupAvailable: _setupAvailable))
+          d,
     ], address);
     if (ticked.isEmpty) return;
     final result = await EasyntBulkConfigureDialog.run(
@@ -334,7 +337,12 @@ class _ProjectorNetworkSetupDialogState
   Future<void> _addSelected() async {
     final address = _scannedAddress;
     if (address == null) return;
-    final macs = addableMacs(_devices, _selected, address);
+    final macs = addableMacs(
+      _devices,
+      _selected,
+      address,
+      setupAvailable: _setupAvailable,
+    );
     final units = sortEasyntDevices([
       for (final d in _devices)
         if (macs.contains(d.mac)) d,
@@ -366,7 +374,7 @@ class _ProjectorNetworkSetupDialogState
     setState(
       () => _sel.tap(
         order: _tableOrder(address),
-        tickable: selectableMacs(_devices),
+        tickable: selectableMacs(_devices, setupAvailable: _setupAvailable),
         id: mac,
         range: range,
         byKey: byKey,
@@ -374,10 +382,17 @@ class _ProjectorNetworkSetupDialogState
     );
   }
 
-  void _toggleAll() =>
-      setState(() => _sel.toggleHeader(selectableMacs(_devices)));
+  void _toggleAll() => setState(
+    () => _sel.toggleHeader(
+      selectableMacs(_devices, setupAvailable: _setupAvailable),
+    ),
+  );
 
-  void _selectAll() => setState(() => _sel.selectAll(selectableMacs(_devices)));
+  void _selectAll() => setState(
+    () => _sel.selectAll(
+      selectableMacs(_devices, setupAvailable: _setupAvailable),
+    ),
+  );
 
   void _clearSelection() => setState(_sel.clear);
 
@@ -387,15 +402,27 @@ class _ProjectorNetworkSetupDialogState
     if (address == null) return;
     setState(
       () => _sel.pick(
-        networkFilterMacs(filter, _devices, address, _projectIps()),
+        networkFilterMacs(
+          filter,
+          _devices,
+          address,
+          _projectIps(),
+          setupAvailable: _setupAvailable,
+        ),
       ),
     );
   }
 
   /// The amber chip: one click ticks exactly the units it counts.
   void _selectNotSetUp() => setState(
-    () => _sel.pick(notSetUpSelectableMacs(_devices), fromMenu: false),
+    () => _sel.pick(
+      notSetUpSelectableMacs(_devices, setupAvailable: _setupAvailable),
+      fromMenu: false,
+    ),
   );
+
+  /// Whether this build can set up projectors that are not set up yet.
+  bool get _setupAvailable => ref.read(deviceSetupAccountProvider) != null;
 
   Set<String> _projectIps() => {
     for (final n in ref.read(workspaceProvider)) n.ipAddress,
@@ -414,18 +441,29 @@ class _ProjectorNetworkSetupDialogState
   Widget build(BuildContext context) {
     final devices = _devices;
     final address = _scannedAddress;
+    final setupAvailable = ref.watch(deviceSetupAccountProvider) != null;
     final notice = _phase == NetworkScanPhase.done && address != null
-        ? otherSubnetNotice(devices, address)
+        ? otherSubnetNotice(devices, address, setupAvailable: setupAvailable)
         : null;
     // The units the Add dialog lists, and how many of them it will add: the
     // project's IPs are watched so the count follows an add or an undo. The
     // joined string compares by value, so a telemetry tick does not rebuild.
     ref.watch(workspaceProvider.select(_projectIpsKey));
     final projectIps = _projectIps();
-    final filterSets = networkFilterSets(devices, address ?? '', projectIps);
+    final filterSets = networkFilterSets(
+      devices,
+      address ?? '',
+      projectIps,
+      setupAvailable: setupAvailable,
+    );
     final listedMacs = address == null
         ? <String>{}
-        : addableMacs(devices, _selected, address);
+        : addableMacs(
+            devices,
+            _selected,
+            address,
+            setupAvailable: setupAvailable,
+          );
     final listed = [
       for (final d in devices)
         if (listedMacs.contains(d.mac)) d,
@@ -489,6 +527,7 @@ class _ProjectorNetworkSetupDialogState
                           error: _error,
                           elapsedMs: _elapsed,
                           selected: _selected,
+                          setupAvailable: setupAvailable,
                           filterSets: filterSets,
                           onTap: _onRowTap,
                           onToggleAll: _toggleAll,

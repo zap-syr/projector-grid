@@ -202,24 +202,75 @@ void main() {
     });
 
     test('every unit but an unsupported one can be ticked', () {
-      expect(selectableMacs(devices), {'A', 'B', 'C', 'E', 'F'});
-    });
-
-    test('the not set up chip selects the not-set-up units it counts', () {
-      expect(notSetUpSelectableMacs(devices), {'A', 'C', 'E', 'F'});
-      expect(notSetUpSelectableMacs(devices).length, notSetUpCount(devices));
-    });
-
-    test('addable: ticked, on this subnet, without a shared IP', () {
-      expect(addableMacs(devices, {'A', 'B', 'C', 'E', 'F'}, _iface), {
+      expect(selectableMacs(devices, setupAvailable: true), {
+        'A',
         'B',
+        'C',
         'E',
+        'F',
       });
     });
 
+    test('the not set up chip selects the not-set-up units it counts', () {
+      expect(notSetUpSelectableMacs(devices, setupAvailable: true), {
+        'A',
+        'C',
+        'E',
+        'F',
+      });
+      expect(
+        notSetUpSelectableMacs(devices, setupAvailable: true).length,
+        notSetUpCount(devices),
+      );
+    });
+
+    test('without the setup account a not-set-up unit cannot be ticked', () {
+      expect(selectableMacs(devices, setupAvailable: false), {'B'});
+      expect(notSetUpSelectableMacs(devices, setupAvailable: false), isEmpty);
+      for (final d in devices) {
+        expect(
+          isSelectable(d, setupAvailable: false),
+          d.canSet && d.accountStatus != EasyntAccountStatus.notSetUp,
+          reason: d.mac,
+        );
+      }
+    });
+
+    test('the setup notice shows only for a unit the build would block', () {
+      expect(showsSetupUnavailableNotice(devices, setupAvailable: true), false);
+      expect(showsSetupUnavailableNotice(devices, setupAvailable: false), true);
+      // A set-up unit and an unsupported one are not blocked by the build.
+      expect(
+        showsSetupUnavailableNotice([
+          devices[1],
+          devices[3],
+        ], setupAvailable: false),
+        false,
+      );
+      expect(
+        showsSetupUnavailableNotice(const [], setupAvailable: false),
+        false,
+      );
+    });
+
+    test('addable: ticked, on this subnet, without a shared IP', () {
+      expect(
+        addableMacs(
+          devices,
+          {'A', 'B', 'C', 'E', 'F'},
+          _iface,
+          setupAvailable: true,
+        ),
+        {'B', 'E'},
+      );
+    });
+
     test('addable never holds a unit that is not ticked', () {
-      expect(addableMacs(devices, {'B'}, _iface), {'B'});
-      expect(addableMacs(devices, <String>{}, _iface), isEmpty);
+      expect(addableMacs(devices, {'B'}, _iface, setupAvailable: true), {'B'});
+      expect(
+        addableMacs(devices, <String>{}, _iface, setupAvailable: true),
+        isEmpty,
+      );
     });
 
     test('selectionTail says how many of the ticked can be added', () {
@@ -240,13 +291,16 @@ void main() {
     test('otherSubnetNotice is null unless every unit is elsewhere', () {
       final here = easyntFakeDevice(mac: 'A', ip: '192.168.0.9');
       final there = easyntFakeDevice(mac: 'B', ip: '10.0.4.15');
-      expect(otherSubnetNotice([], _iface), isNull);
-      expect(otherSubnetNotice([here, there], _iface), isNull);
+      expect(otherSubnetNotice([], _iface, setupAvailable: true), isNull);
+      expect(
+        otherSubnetNotice([here, there], _iface, setupAvailable: true),
+        isNull,
+      );
     });
 
     test('otherSubnetNotice picks the singular for one unit', () {
       final there = easyntFakeDevice(mac: 'B', ip: '10.0.4.15');
-      final notice = otherSubnetNotice([there], _iface)!;
+      final notice = otherSubnetNotice([there], _iface, setupAvailable: true)!;
       expect(
         notice.strip,
         'It answered the broadcast but is on another subnet, so it is not '
@@ -257,10 +311,14 @@ void main() {
     });
 
     test('otherSubnetNotice picks the plural for several units', () {
-      final notice = otherSubnetNotice([
-        easyntFakeDevice(mac: 'B', ip: '10.0.4.15'),
-        easyntFakeDevice(mac: 'C', ip: '10.0.4.16'),
-      ], _iface)!;
+      final notice = otherSubnetNotice(
+        [
+          easyntFakeDevice(mac: 'B', ip: '10.0.4.15'),
+          easyntFakeDevice(mac: 'C', ip: '10.0.4.16'),
+        ],
+        _iface,
+        setupAvailable: true,
+      )!;
       expect(
         notice.strip,
         'They answered the broadcast but are on another subnet, so they are '
@@ -271,6 +329,102 @@ void main() {
         notice.footer,
         'Change their IP to this subnet before adding them',
       );
+    });
+
+    test('otherSubnetNotice drops the Configure sentence when no unit can be '
+        'selected', () {
+      final one = otherSubnetNotice(
+        [easyntFakeDevice(mac: 'B', ip: '10.0.4.15')],
+        _iface,
+        setupAvailable: false,
+      )!;
+      expect(
+        one.strip,
+        'It answered the broadcast but is on another subnet, so it is not '
+        'reachable until its IP is changed.',
+      );
+      expect(one.footer, 'Change its IP to this subnet before adding it');
+
+      final several = otherSubnetNotice(
+        [
+          easyntFakeDevice(mac: 'B', ip: '10.0.4.15'),
+          easyntFakeDevice(mac: 'C', ip: '10.0.4.16'),
+        ],
+        _iface,
+        setupAvailable: false,
+      )!;
+      expect(
+        several.strip,
+        'They answered the broadcast but are on another subnet, so they are '
+        'not reachable until their IP is changed.',
+      );
+      expect(
+        several.footer,
+        'Change their IP to this subnet before adding them',
+      );
+
+      // Unsupported units can never be selected, whatever the build.
+      for (final available in [true, false]) {
+        final unsupported = otherSubnetNotice(
+          [
+            easyntFakeDevice(
+              mac: 'U',
+              ip: '10.0.4.17',
+              protocol: '0003',
+              status: EasyntAccountStatus.unsupported,
+            ),
+          ],
+          _iface,
+          setupAvailable: available,
+        )!;
+        expect(unsupported.strip, isNot(contains('Use Configure')));
+      }
+    });
+
+    test('otherSubnetNotice keeps the Configure sentence when a unit can be '
+        'selected', () {
+      // A set-up unit is selectable even without the setup account.
+      final setUp = otherSubnetNotice(
+        [
+          easyntFakeDevice(
+            mac: 'S',
+            ip: '10.0.4.15',
+            status: EasyntAccountStatus.setUp,
+          ),
+        ],
+        _iface,
+        setupAvailable: false,
+      )!;
+      expect(setUp.strip, endsWith('Use Configure to put it on this subnet.'));
+
+      // Not-set-up units are selectable while setup is available.
+      final notSetUp = otherSubnetNotice(
+        [
+          easyntFakeDevice(mac: 'B', ip: '10.0.4.15'),
+          easyntFakeDevice(mac: 'C', ip: '10.0.4.16'),
+        ],
+        _iface,
+        setupAvailable: true,
+      )!;
+      expect(
+        notSetUp.strip,
+        endsWith('Use Configure to put them on this subnet.'),
+      );
+
+      // One selectable unit among the others is enough.
+      final mixed = otherSubnetNotice(
+        [
+          easyntFakeDevice(mac: 'B', ip: '10.0.4.15'),
+          easyntFakeDevice(
+            mac: 'S',
+            ip: '10.0.4.16',
+            status: EasyntAccountStatus.setUp,
+          ),
+        ],
+        _iface,
+        setupAvailable: false,
+      )!;
+      expect(mixed.strip, contains('Use Configure'));
     });
   });
 }

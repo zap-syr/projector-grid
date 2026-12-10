@@ -13,6 +13,7 @@ import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/device_setup_account_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/easynt_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
@@ -111,6 +112,7 @@ Future<_H> _openNetwork(
     ProviderScope(
       overrides: [
         easyntServiceProvider.overrideWithValue(fakeEasynt),
+        deviceSetupAccountProvider.overrideWithValue(fakeDeviceSetupAccount),
         protocolServiceProvider.overrideWithValue(fakeProtocol),
       ],
       child: MaterialApp(

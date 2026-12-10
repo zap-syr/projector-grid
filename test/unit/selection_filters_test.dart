@@ -50,7 +50,7 @@ final _devices = [
 const _projectIps = {'192.168.0.21'};
 
 Set<String> _macs(NetworkSelectFilter f) =>
-    networkFilterMacs(f, _devices, _iface, _projectIps);
+    networkFilterMacs(f, _devices, _iface, _projectIps, setupAvailable: true);
 
 void main() {
   group('Network Setup filters', () {
@@ -95,7 +95,12 @@ void main() {
     test('ticking a filter gives the counts the footer and Add selected '
         'report: Can be added all can be added', () {
       final picked = _macs(NetworkSelectFilter.canBeAdded);
-      final addable = addableMacs(_devices, picked, _iface);
+      final addable = addableMacs(
+        _devices,
+        picked,
+        _iface,
+        setupAvailable: true,
+      );
       expect(addable, picked);
       expect(
         addableUnitCount([
@@ -112,8 +117,31 @@ void main() {
         _devices,
         _iface,
         const {},
+        setupAvailable: true,
       );
       expect(inProject, {'S1', 'S2'});
+    });
+
+    test('without the setup account no filter ticks a not-set-up unit', () {
+      final sets = networkFilterSets(
+        _devices,
+        _iface,
+        _projectIps,
+        setupAvailable: false,
+      );
+      const notSetUp = {'N1', 'N2', 'N3', 'N4'};
+      for (final entry in sets.entries) {
+        expect(
+          entry.value.intersection(notSetUp),
+          isEmpty,
+          reason: '${entry.key}',
+        );
+      }
+      expect(sets[NetworkSelectFilter.notSetUp], isEmpty);
+      expect(sets[NetworkSelectFilter.all], {'S1', 'S2', 'S3', 'S4'});
+      expect(sets[NetworkSelectFilter.setUp], {'S1', 'S2', 'S3', 'S4'});
+      expect(sets[NetworkSelectFilter.canBeAdded], {'S2'});
+      expect(sets[NetworkSelectFilter.otherSubnet], {'S3', 'S4'});
     });
 
     test('Select all ticks nothing when only Unsupported answered', () {
@@ -125,12 +153,20 @@ void main() {
         ),
       ];
       for (final f in NetworkSelectFilter.values) {
-        expect(networkFilterMacs(f, only, _iface, const {}), isEmpty);
+        expect(
+          networkFilterMacs(f, only, _iface, const {}, setupAvailable: true),
+          isEmpty,
+        );
       }
     });
 
     test('networkFilterSets holds every filter', () {
-      final sets = networkFilterSets(_devices, _iface, _projectIps);
+      final sets = networkFilterSets(
+        _devices,
+        _iface,
+        _projectIps,
+        setupAvailable: true,
+      );
       expect(sets.keys, NetworkSelectFilter.values);
       expect(sets[NetworkSelectFilter.all], _macs(NetworkSelectFilter.all));
     });
