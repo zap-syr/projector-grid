@@ -38,6 +38,10 @@ const kCanvasDragDevices = {
   PointerDeviceKind.unknown,
 };
 
+/// How long a card takes to slide to its place when its position changes
+/// (after a drop), as opposed to a zoom step, which is instant.
+const kCardSettleDuration = Duration(milliseconds: 130);
+
 /// Fill of the card body, top and bottom of its gradient. The group band
 /// mixes into [bottom].
 ({Color top, Color bottom}) projectorCardFill(ColorScheme cs) =>
@@ -52,6 +56,10 @@ class ProjectorCard extends ConsumerStatefulWidget {
   // this card is being actively dragged and should render at that position
   // instead of node.x/node.y — see ProjectorWorkspace's onPanUpdate/onPanEnd.
   final ValueListenable<Map<String, Offset>> dragOverrides;
+
+  /// The card is being dragged, or still sliding to where the drop put it:
+  /// it wears a deeper shadow (the canvas also paints it above the others).
+  final bool raised;
   final double zoom;
   final VoidCallback onTap;
   final GestureDragDownCallback onPanDown;
@@ -73,6 +81,7 @@ class ProjectorCard extends ConsumerStatefulWidget {
     required this.node,
     this.group,
     required this.dragOverrides,
+    this.raised = false,
     required this.zoom,
     required this.onTap,
     required this.onPanDown,
@@ -315,11 +324,20 @@ class _ProjectorCardState extends ConsumerState<ProjectorCard> {
                   colors: bodyFill,
                 ),
                 boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: dark ? 0.35 : 0.1),
-                    blurRadius: dark ? 8 : 4,
-                    offset: const Offset(0, 2),
-                  ),
+                  if (widget.raised)
+                    BoxShadow(
+                      color: colorScheme.shadow.withValues(
+                        alpha: dark ? 0.55 : 0.22,
+                      ),
+                      blurRadius: 32,
+                      offset: const Offset(0, 16),
+                    )
+                  else
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: dark ? 0.35 : 0.1),
+                      blurRadius: dark ? 8 : 4,
+                      offset: const Offset(0, 2),
+                    ),
                 ],
               ),
             ),
@@ -402,7 +420,7 @@ class _ProjectorCardState extends ConsumerState<ProjectorCard> {
         return AnimatedPositioned(
           duration: (isDragging || zoomChanged)
               ? Duration.zero
-              : const Duration(milliseconds: 130),
+              : kCardSettleDuration,
           curve: Curves.easeOut,
           left: (liveOffset?.dx ?? node.x) * widget.zoom,
           top: (liveOffset?.dy ?? node.y) * widget.zoom,

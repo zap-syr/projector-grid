@@ -1,3 +1,4 @@
+import 'dart:async' show Timer;
 import 'dart:math' show min, max;
 
 import 'package:flutter/foundation.dart'
@@ -175,12 +176,36 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
   final ScrollController _verticalController = ScrollController();
   final ScrollController _horizontalController = ScrollController();
 
+  // The card drag in progress: the cards moving, where each stood when it
+  // began, the box round them, the card the pointer holds and where in it,
+  // and how far the pointer has gone. Null start positions: no drag.
   Offset _panTotalDelta = Offset.zero;
   Map<String, Offset>? _panStartPositions;
+  Rect _panStartBounds = Rect.zero;
+  String? _panLeaderId;
+  // Where the pointer took hold of the pressed card (card coordinates, set at
+  // the press): the side of the card it is on settles a tie.
+  Offset _grabInCard = Offset.zero;
 
-  final double _gridStep = 20.0;
-  final double _workspaceWidth = 3000.0;
-  final double _workspaceHeight = 3000.0;
+  // Escape cancelled the drag: the rest of the gesture is ignored until its
+  // release.
+  bool _dragCancelled = false;
+
+  // A card of the drag left the project: the rest of the gesture is ignored
+  // until its release or the next press.
+  bool _dragAborted = false;
+
+  // Escape cancelled a drag and is still down: its repeats do nothing.
+  bool _escapeSwallowed = false;
+
+  // The cards painted above the others: from the first move of a drag until
+  // the slide to their final spot has ended.
+  Set<String> _raisedIds = const {};
+  Timer? _lowerTimer;
+
+  final double _gridStep = kGridStep;
+  final double _workspaceWidth = kCanvasWidth;
+  final double _workspaceHeight = kCanvasHeight;
   double _currentZoom = 1.0;
   double _pinchStartZoom = 1.0;
   bool _isMultiSelect = false;
@@ -209,6 +234,7 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
+    _lowerTimer?.cancel();
     _canvasFocus.dispose();
     _verticalController.dispose();
     _horizontalController.dispose();
@@ -223,6 +249,8 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
   // resume clears any stale modifier-key state as soon as the window refocuses.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // The Escape key-up may have gone to another window.
+    _escapeSwallowed = false;
     if (state == AppLifecycleState.resumed && _isMultiSelect) {
       setState(() => _isMultiSelect = false);
     }
@@ -237,6 +265,16 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
   }
 
   bool _handleKeyEvent(KeyEvent event) {
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (event is KeyUpEvent) _escapeSwallowed = false;
+      // The one place that cancels a drag, so it works whatever has focus. A
+      // fresh press only: the repeats of an Escape held from before the drag
+      // do not.
+      if (event is KeyDownEvent && _panStartPositions != null) {
+        _cancelDrag();
+        return true;
+      }
+    }
     final isMulti = _checkIsMultiSelect();
     if (_isMultiSelect != isMulti) {
       setState(() {
@@ -398,12 +436,102 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
   static const double _cardHeight = kCardHeight;
   static const double _focusPadding = 60.0;
 
-  // Mirrors WorkspaceNotifier._clampX/_clampY so the live drag preview lands
-  // exactly where onPanEnd's committed position will be — otherwise a card
-  // dragged against the workspace edge would visibly jump when the drag
-  // ends and the real (clamped) position is written to workspaceProvider.
-  double _clampX(double x) => x.clamp(0.0, _workspaceWidth - _cardWidth);
-  double _clampY(double y) => y.clamp(0.0, _workspaceHeight - _cardHeight);
+  /// A card was pulled by the pointer. The first move starts the drag: the
+  /// moving cards are the selection when [node] is in it, else [node] alone,
+  /// and they are raised above the rest. Nothing is written to
+  /// workspaceProvider until the release, so a move never rebuilds the
+  /// canvas: only the live offsets change.
+  void _onCardPanUpdate(
+    ProjectorNode node,
+    DragUpdateDetails details,
+    List<ProjectorNode> nodes,
+  ) {
+    if (_dragCancelled || _dragAborted) return;
+    if (_panStartPositions == null) {
+      _closeQuickStatus();
+      final selectedIds = ref.read(selectionProvider);
+      final moving = selectedIds.contains(node.id)
+          ? nodes.where((n) => selectedIds.contains(n.id)).toList()
+          : [node];
+      _panStartPositions = {for (final n in moving) n.id: Offset(n.x, n.y)};
+      _panStartBounds = boundsOf([for (final n in moving) cardRect(n.x, n.y)]);
+      _panLeaderId = node.id;
+      _panTotalDelta = Offset.zero;
+      // Escape cancels the drag only if it reaches the canvas Shortcuts, so
+      // the canvas takes the focus once a drag really starts whatever field
+      // had it (a click takes it in the card's onTap).
+      _canvasFocus.requestFocus();
+      _raise({for (final n in moving) n.id});
+    }
+    _panTotalDelta += details.delta;
+    // Clamped as a block, as the drop will be, so a card pushed against the
+    // edge doesn't jump when the drag ends.
+    final shift = clampShiftToCanvas(_panStartBounds, _panTotalDelta);
+    _dragOverrides.value = {
+      for (final entry in _panStartPositions!.entries)
+        entry.key: entry.value + shift,
+    };
+  }
+
+  /// The release: the provider settles the cards (one undo step), then the
+  /// live offsets go and the cards slide from where they were let go to
+  /// where they stay.
+  void _onCardPanEnd() {
+    _dragCancelled = false;
+    _dragAborted = false;
+    final starts = _panStartPositions;
+    if (starts == null) return;
+    ref
+        .read(workspaceProvider.notifier)
+        .dropCards(
+          leaderId: _panLeaderId!,
+          totalDelta: _panTotalDelta,
+          startPositions: starts,
+          pointerInCard: _grabInCard,
+        );
+    _endDrag();
+  }
+
+  /// A card of the drag in progress left the project (an undo of its add, a
+  /// delete, a new project): the drag ends as if it never was. The cards still
+  /// there slide back, nothing is written, the rest of the gesture is ignored,
+  /// and no Escape state is left behind.
+  void _abortDrag() {
+    _dragAborted = true;
+    _dragCancelled = false;
+    _escapeSwallowed = false;
+    _endDrag();
+  }
+
+  /// Escape during a drag: the cards slide back to where they stood, nothing
+  /// is written (so no undo step), and the rest of the gesture, release
+  /// included, is ignored. The key's repeats do nothing either.
+  void _cancelDrag() {
+    _dragCancelled = true;
+    _escapeSwallowed = true;
+    _endDrag();
+  }
+
+  /// Clears the drag state and the live offsets; the cards slide to the
+  /// provider's positions and stay raised until that slide has ended.
+  void _endDrag() {
+    _panStartPositions = null;
+    _panTotalDelta = Offset.zero;
+    _dragOverrides.value = const {};
+    _lowerTimer?.cancel();
+    // A frame past the slide, so the last frame of it is still raised.
+    _lowerTimer = Timer(
+      kCardSettleDuration + const Duration(milliseconds: 16),
+      () {
+        if (mounted) setState(() => _raisedIds = const {});
+      },
+    );
+  }
+
+  void _raise(Set<String> ids) {
+    _lowerTimer?.cancel();
+    setState(() => _raisedIds = ids);
+  }
 
   /// Zooms/scrolls so [targets] are centered and fit in the viewport.
   ///
@@ -588,6 +716,14 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
     ) {
       if (monitoring) _closeQuickStatus();
     });
+    // A card of the drag in progress going away (an undo of its add, a delete,
+    // a new project) ends the drag: its gesture may never get a release.
+    ref.listen(workspaceProvider, (_, next) {
+      final starts = _panStartPositions;
+      if (starts == null) return;
+      final ids = {for (final n in next) n.id};
+      if (!starts.keys.every(ids.contains)) _abortDrag();
+    });
     ref.listen(canvasRevealProvider, (_, request) {
       // After the frame that switches the view back to Controls.
       if (request != null) {
@@ -596,6 +732,20 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
         );
       }
     });
+
+    // Three layers, each in list order: unselected cards, selected cards (so
+    // a ring is never covered and a drop changes nothing when its raise
+    // ends), then the raised cards (dragged or still sliding) on top.
+    final selectedIds = ref.watch(selectionProvider);
+    final paintOrder = [
+      ...nodes.where(
+        (n) => !selectedIds.contains(n.id) && !_raisedIds.contains(n.id),
+      ),
+      ...nodes.where(
+        (n) => selectedIds.contains(n.id) && !_raisedIds.contains(n.id),
+      ),
+      ...nodes.where((n) => _raisedIds.contains(n.id)),
+    ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -759,11 +909,22 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                           ),
                       CanvasEscapeIntent:
                           _ConditionalAction<CanvasEscapeIntent>(
+                            // During a drag (which _handleKeyEvent cancels, so
+                            // it works with any focus), and while a cancelled
+                            // one's gesture or key is still down, Escape is
+                            // taken here and does nothing else.
                             enabled: () =>
+                                _panStartPositions != null ||
+                                _dragCancelled ||
+                                _escapeSwallowed ||
                                 _quickStatus.isShowing ||
                                 ref.read(alignmentProvider).active,
                             onInvoke: () {
-                              if (_quickStatus.isShowing) {
+                              if (_panStartPositions != null ||
+                                  _dragCancelled ||
+                                  _escapeSwallowed) {
+                                return;
+                              } else if (_quickStatus.isShowing) {
                                 _closeQuickStatus();
                               } else {
                                 ref.read(alignmentProvider.notifier).exit();
@@ -1011,17 +1172,29 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                                               ),
                                             ),
                                           ),
-                                          // Render projector nodes
-                                          ...nodes.map(
+                                          // Render projector nodes; the cards
+                                          // being dragged last, so they paint
+                                          // above the rest. Keyed, so moving
+                                          // them in the list rebuilds nothing.
+                                          ...paintOrder.map(
                                             (node) => ProjectorCard(
                                               key: ValueKey(node.id),
                                               node: node,
+                                              raised: _raisedIds.contains(
+                                                node.id,
+                                              ),
                                               group: node.groupId != null
                                                   ? groupMap[node.groupId]
                                                   : null,
                                               dragOverrides: _dragOverrides,
                                               zoom: _currentZoom,
                                               onTap: () {
+                                                // After a Tab into the control
+                                                // bar a click must give the
+                                                // canvas keys (Space, Esc)
+                                                // back, not leave them on the
+                                                // focused button.
+                                                _canvasFocus.requestFocus();
                                                 // In Alignment mode a click
                                                 // focuses the card and
                                                 // Ctrl+click toggles it as a
@@ -1049,6 +1222,13 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                                                 );
                                               },
                                               onPanDown: (details) {
+                                                // A new press: a release lost
+                                                // after a cancel can't leave
+                                                // this one ignored.
+                                                _dragCancelled = false;
+                                                _dragAborted = false;
+                                                _grabInCard =
+                                                    details.localPosition;
                                                 if (_isMultiSelect &&
                                                     ref
                                                         .read(alignmentProvider)
@@ -1060,79 +1240,13 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                                                   multiSelect: _isMultiSelect,
                                                 );
                                               },
-                                              onPanUpdate: (details) {
-                                                if (_panStartPositions ==
-                                                    null) {
-                                                  _closeQuickStatus();
-                                                  notifier.saveBeforeMove();
-                                                  final selectedIds = ref.read(
-                                                    selectionProvider,
-                                                  );
-                                                  final affected =
-                                                      selectedIds.contains(
-                                                        node.id,
-                                                      )
-                                                      ? nodes.where(
-                                                          (n) => selectedIds
-                                                              .contains(n.id),
-                                                        )
-                                                      : [node];
-                                                  _panStartPositions = {
-                                                    for (final n in affected)
-                                                      n.id: Offset(n.x, n.y),
-                                                  };
-                                                  _panTotalDelta = Offset.zero;
-                                                }
-                                                _panTotalDelta += details.delta;
-                                                // Ephemeral, local-only update —
-                                                // workspaceProvider isn't
-                                                // written until onPanEnd, so
-                                                // this never rebuilds
-                                                // ProjectorWorkspace or any
-                                                // other card.
-                                                _dragOverrides.value = {
-                                                  for (final entry
-                                                      in _panStartPositions!
-                                                          .entries)
-                                                    entry.key: Offset(
-                                                      _clampX(
-                                                        entry.value.dx +
-                                                            _panTotalDelta.dx,
-                                                      ),
-                                                      _clampY(
-                                                        entry.value.dy +
-                                                            _panTotalDelta.dy,
-                                                      ),
-                                                    ),
-                                                };
-                                              },
-                                              onPanEnd: (details) {
-                                                // Commit the accumulated drag to
-                                                // workspaceProvider exactly
-                                                // once, then clear the local
-                                                // preview before the resulting
-                                                // rebuild sees the real
-                                                // (identical) position — no
-                                                // visible jump, since
-                                                // _dragOverrides was already
-                                                // clamped the same way.
-                                                if (_panStartPositions !=
-                                                    null) {
-                                                  notifier
-                                                      .setNodePositionsFromDrag(
-                                                        node.id,
-                                                        _panTotalDelta,
-                                                        _panStartPositions!,
-                                                      );
-                                                }
-                                                _panStartPositions = null;
-                                                _panTotalDelta = Offset.zero;
-                                                _dragOverrides.value = const {};
-                                                notifier.snapNodeToGrid(
-                                                  node.id,
-                                                );
-                                                notifier.endMove();
-                                              },
+                                              onPanUpdate: (details) =>
+                                                  _onCardPanUpdate(
+                                                    node,
+                                                    details,
+                                                    nodes,
+                                                  ),
+                                              onPanEnd: (_) => _onCardPanEnd(),
                                               onEdit: () {
                                                 showDialog(
                                                   context: context,

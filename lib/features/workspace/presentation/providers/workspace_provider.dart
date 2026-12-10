@@ -40,7 +40,6 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   static const int _maxHistorySize = 50;
   final List<_WorkspaceSnapshot> _undoStack = [];
   final List<_WorkspaceSnapshot> _redoStack = [];
-  bool _isDragging = false;
 
   List<ProjectorGroup> _groups = [];
   // The notifier's read API is used by the OSC, Web and schedule code; moving
@@ -174,24 +173,6 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     if (!canRedo) return;
     _undoStack.add(_createSnapshot());
     _restoreSnapshot(_redoStack.removeLast());
-  }
-
-  /// Call before starting a node drag to capture pre-move state.
-  void saveBeforeMove() {
-    if (!_isDragging) {
-      _isDragging = true;
-      _saveSnapshot();
-      // _saveSnapshot() clears the redo stack but doesn't touch `state`, and a
-      // drag no longer writes `state` until onPanEnd — so force one rebuild
-      // here, otherwise editHistoryStatusProvider reports stale canUndo/canRedo
-      // for the whole drag.
-      state = [...state];
-    }
-  }
-
-  /// Call when drag ends to allow the next drag to save a new snapshot.
-  void endMove() {
-    _isDragging = false;
   }
 
   // ── Groups ─────────────────────────────────────────────────────────────
@@ -821,8 +802,6 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     }
   }
 
-  static const double _cardWidth = kCardWidth;
-  static const double _cardHeight = kCardHeight;
   void addProjectors(List<Map<String, dynamic>> configs) {
     final rand = Random();
 
@@ -1428,45 +1407,58 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     }
   }
 
-  static const double _workspaceWidth = 3000.0;
-  static const double _workspaceHeight = 3000.0;
+  /// Ends a card drag: the cards of [startPositions] (id to where each stood
+  /// when the drag began) move by [totalDelta], the card [leaderId] (the one
+  /// under the pointer) snaps to the grid and the rest follow by the same
+  /// amount, the block is kept inside the canvas as a whole, and a block that
+  /// would overlap another card settles in the nearest free spot (see
+  /// [nearestFreeOffset]). [pointerInCard] is where the pointer holds the
+  /// leader, for equally near spots. Every position is written at once, in one
+  /// undo step; a drop that ends where the drag began leaves no step (and the
+  /// redo stack alone). Returns whether any card moved.
+  bool dropCards({
+    required String leaderId,
+    required Offset totalDelta,
+    required Map<String, Offset> startPositions,
+    Offset pointerInCard = Offset.zero,
+  }) {
+    final leaderStart = startPositions[leaderId];
+    final startRects = [
+      for (final n in state)
+        if (startPositions[n.id] case final s?) cardRect(s.dx, s.dy),
+    ];
+    if (leaderStart == null || startRects.isEmpty) return false;
+    final startBounds = boundsOf(startRects);
 
-  static double _clampX(double x) => x.clamp(0.0, _workspaceWidth - _cardWidth);
-  static double _clampY(double y) =>
-      y.clamp(0.0, _workspaceHeight - _cardHeight);
+    // As the live drag shows it, then snapped by the leader.
+    var shift = clampShiftToCanvas(startBounds, totalDelta);
+    shift = clampShiftToCanvas(startBounds, snapShift(leaderStart, shift));
 
-  void setNodePositionsFromDrag(
-    String id,
-    Offset totalDelta,
-    Map<String, Offset> startPositions,
-  ) {
-    final targetNode = state.where((n) => n.id == id).firstOrNull;
-    if (targetNode == null) return;
-    final selected = ref.read(selectionProvider);
-    if (selected.contains(id)) {
-      state = state.map((node) {
-        final start = startPositions[node.id];
-        if (selected.contains(node.id) && start != null) {
-          return node.copyWith(
-            x: _clampX(start.dx + totalDelta.dx),
-            y: _clampY(start.dy + totalDelta.dy),
-          );
-        }
-        return node;
-      }).toList();
-    } else {
-      final start = startPositions[id];
-      if (start == null) return;
-      state = state.map((node) {
-        if (node.id == id) {
-          return node.copyWith(
-            x: _clampX(start.dx + totalDelta.dx),
-            y: _clampY(start.dy + totalDelta.dy),
-          );
-        }
-        return node;
-      }).toList();
+    final atDrop = [for (final r in startRects) r.shift(shift)];
+    final others = [
+      for (final n in state)
+        if (!startPositions.containsKey(n.id)) cardRect(n.x, n.y),
+    ];
+    if (blockHitsOtherCard(atDrop, others)) {
+      final settled = nearestFreeOffset(
+        block: atDrop,
+        others: others,
+        start: startBounds.topLeft,
+        pointer: leaderStart + shift + pointerInCard,
+      );
+      shift = settled - startBounds.topLeft;
     }
+    if (shift == Offset.zero) return false;
+
+    _saveSnapshot();
+    state = [
+      for (final n in state)
+        if (startPositions[n.id] case final s?)
+          n.copyWith(x: s.dx + shift.dx, y: s.dy + shift.dy)
+        else
+          n,
+    ];
+    return true;
   }
 
   void updateNode(
@@ -1599,34 +1591,6 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     _forgetNode(id);
     ref.read(selectionProvider.notifier).removeIds([id]);
     _notifyStateChanged();
-  }
-
-  void snapNodeToGrid(String id) {
-    double snap(double val) => (val / 20).round() * 20.0;
-    final targetNode = state.where((n) => n.id == id).firstOrNull;
-    if (targetNode == null) return;
-    final selected = ref.read(selectionProvider);
-    if (selected.contains(id)) {
-      state = state.map((node) {
-        if (selected.contains(node.id)) {
-          return node.copyWith(
-            x: _clampX(snap(node.x)),
-            y: _clampY(snap(node.y)),
-          );
-        }
-        return node;
-      }).toList();
-    } else {
-      state = state.map((node) {
-        if (node.id == id) {
-          return node.copyWith(
-            x: _clampX(snap(node.x)),
-            y: _clampY(snap(node.y)),
-          );
-        }
-        return node;
-      }).toList();
-    }
   }
 
   void selectNodeOnDown(String id, {bool multiSelect = false}) {

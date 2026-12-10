@@ -115,10 +115,11 @@ void main() {
         node('3', x: 500, y: 100),
       ]);
       c.read(selectionProvider.notifier).set({'1', '2'});
-      drag(c, '1', const Offset(-200, 50));
+      drag(c, '1', const Offset(-200, 60));
+      // The block is clamped as a whole: it keeps its 200 px layout.
       expect(c.read(workspaceProvider).map((n) => (n.x, n.y)), [
-        (0, 150),
-        (100, 150),
+        (0, 160),
+        (200, 160),
         (500, 100),
       ]);
     });

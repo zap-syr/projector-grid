@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
 import 'fake_protocol_service.dart';
@@ -37,10 +38,11 @@ ProjectorNode node(
 /// Drags [id] by [delta] the same way the workspace canvas does.
 void drag(ProviderContainer c, String id, Offset delta) {
   final notifier = c.read(workspaceProvider.notifier);
+  final selected = c.read(selectionProvider);
   final start = {
-    for (final n in c.read(workspaceProvider)) n.id: Offset(n.x, n.y),
+    for (final n in c.read(workspaceProvider))
+      if (selected.contains(id) ? selected.contains(n.id) : n.id == id)
+        n.id: Offset(n.x, n.y),
   };
-  notifier.saveBeforeMove();
-  notifier.setNodePositionsFromDrag(id, delta, start);
-  notifier.endMove();
+  notifier.dropCards(leaderId: id, totalDelta: delta, startPositions: start);
 }

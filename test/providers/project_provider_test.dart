@@ -166,7 +166,9 @@ void main() {
     expect(c.read(workspaceProvider).first.powerStatus, PowerStatus.on);
     expect(dirty(), isFalse, reason: 'telemetry alone is not an edit');
 
-    drag(c, 'n1', const Offset(20, 0));
+    // Down, clear of the other card (20 right would land on it and settle
+    // back where it was).
+    drag(c, 'n1', const Offset(0, 200));
     expect(dirty(), isTrue);
 
     await project().saveProject();
