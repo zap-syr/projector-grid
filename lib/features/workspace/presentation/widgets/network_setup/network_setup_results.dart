@@ -98,7 +98,7 @@ class NetworkSetupResults extends StatelessWidget {
   Widget build(BuildContext context) {
     final address = interfaceAddress;
     final notice = phase == NetworkScanPhase.done && address != null
-        ? otherSubnetNotice(devices, address)
+        ? otherSubnetNotice(devices, address, setupAvailable: setupAvailable)
         : null;
     final Widget body;
     if (phase == NetworkScanPhase.noNetwork) {

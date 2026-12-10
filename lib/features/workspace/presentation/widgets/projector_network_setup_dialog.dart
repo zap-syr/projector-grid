@@ -441,15 +441,15 @@ class _ProjectorNetworkSetupDialogState
   Widget build(BuildContext context) {
     final devices = _devices;
     final address = _scannedAddress;
+    final setupAvailable = ref.watch(deviceSetupAccountProvider) != null;
     final notice = _phase == NetworkScanPhase.done && address != null
-        ? otherSubnetNotice(devices, address)
+        ? otherSubnetNotice(devices, address, setupAvailable: setupAvailable)
         : null;
     // The units the Add dialog lists, and how many of them it will add: the
     // project's IPs are watched so the count follows an add or an undo. The
     // joined string compares by value, so a telemetry tick does not rebuild.
     ref.watch(workspaceProvider.select(_projectIpsKey));
     final projectIps = _projectIps();
-    final setupAvailable = ref.watch(deviceSetupAccountProvider) != null;
     final filterSets = networkFilterSets(
       devices,
       address ?? '',

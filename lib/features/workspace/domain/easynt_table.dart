@@ -180,26 +180,32 @@ String answeredSummary(int count) => switch (count) {
 typedef OtherSubnetNotice = ({String strip, String footer});
 
 /// Null unless there is at least one unit and all of them are on another
-/// subnet than [interfaceAddress].
+/// subnet than [interfaceAddress]. The strip points at Configure only while
+/// some unit can be selected ([isSelectable]); without one there is no
+/// Configure to use.
 OtherSubnetNotice? otherSubnetNotice(
   List<EasyntDevice> devices,
-  String interfaceAddress,
-) {
+  String interfaceAddress, {
+  required bool setupAvailable,
+}) {
   if (devices.isEmpty) return null;
   if (!devices.every((d) => isOtherSubnet(d, interfaceAddress))) return null;
-  return devices.length == 1
-      ? (
-          strip:
-              'It answered the broadcast but is on another subnet, so it is '
-              'not reachable until its IP is changed. Use Configure to put it '
-              'on this subnet.',
-          footer: 'Change its IP to this subnet before adding it',
-        )
-      : (
-          strip:
-              'They answered the broadcast but are on another subnet, so they '
-              'are not reachable until their IP is changed. Use Configure to '
-              'put them on this subnet.',
-          footer: 'Change their IP to this subnet before adding them',
-        );
+  final canConfigure = devices.any(
+    (d) => isSelectable(d, setupAvailable: setupAvailable),
+  );
+  final single = devices.length == 1;
+  final reach = single
+      ? 'It answered the broadcast but is on another subnet, so it is not '
+            'reachable until its IP is changed.'
+      : 'They answered the broadcast but are on another subnet, so they are '
+            'not reachable until their IP is changed.';
+  final hint = single
+      ? ' Use Configure to put it on this subnet.'
+      : ' Use Configure to put them on this subnet.';
+  return (
+    strip: canConfigure ? '$reach$hint' : reach,
+    footer: single
+        ? 'Change its IP to this subnet before adding it'
+        : 'Change their IP to this subnet before adding them',
+  );
 }

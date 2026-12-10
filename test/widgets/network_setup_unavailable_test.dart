@@ -253,6 +253,25 @@ void main() {
       );
     });
 
+    testWidgets('without the setup account the other subnet strip does not '
+        'point at Configure', (tester) async {
+      await _open(
+        tester,
+        setupAccount: false,
+        devices: [easyntFakeDevice(mac: _n1, ip: '10.0.4.15')],
+      );
+      final text = tester
+          .widget<Text>(
+            find.descendant(
+              of: _key('network-setup-strip'),
+              matching: find.byType(Text),
+            ),
+          )
+          .data!;
+      expect(text, contains('on another subnet'));
+      expect(text, isNot(contains('Use Configure')));
+    });
+
     testWidgets('without the setup account set-up rows still configure', (
       tester,
     ) async {
