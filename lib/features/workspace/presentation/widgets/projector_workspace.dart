@@ -458,8 +458,8 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
       _panLeaderId = node.id;
       _panTotalDelta = Offset.zero;
       // Escape cancels the drag only if it reaches the canvas Shortcuts, so
-      // the canvas takes the focus once a drag really starts (not on a plain
-      // click) whatever field had it.
+      // the canvas takes the focus once a drag really starts whatever field
+      // had it (a click takes it in the card's onTap).
       _canvasFocus.requestFocus();
       _raise({for (final n in moving) n.id});
     }
@@ -1189,6 +1189,12 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                                               dragOverrides: _dragOverrides,
                                               zoom: _currentZoom,
                                               onTap: () {
+                                                // After a Tab into the control
+                                                // bar a click must give the
+                                                // canvas keys (Space, Esc)
+                                                // back, not leave them on the
+                                                // focused button.
+                                                _canvasFocus.requestFocus();
                                                 // In Alignment mode a click
                                                 // focuses the card and
                                                 // Ctrl+click toggles it as a

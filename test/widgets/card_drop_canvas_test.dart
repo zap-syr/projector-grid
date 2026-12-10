@@ -383,7 +383,7 @@ void main() {
     expect(field.text, 'kept');
   });
 
-  testWidgets('a plain click on a card does not give the canvas the focus', (
+  testWidgets('a click on a card takes the focus back to the canvas', (
     tester,
   ) async {
     final field = TextEditingController();
@@ -403,7 +403,75 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
 
-    expect(FocusManager.instance.primaryFocus?.debugLabel, isNot('canvas'));
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'canvas');
+  });
+
+  testWidgets('Space after Shift+Tab and a card click opens the quick status '
+      'and presses no control bar button', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final fake = FakeProtocolService();
+    var pressed = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [protocolServiceProvider.overrideWithValue(fake)],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: Column(
+              children: [
+                // Stands for a control bar button that sends a command.
+                TextButton(
+                  key: const ValueKey('bar-button'),
+                  onPressed: () {
+                    pressed++;
+                    fake.sendCommand('10.0.0.1', 1024, 'u', 'p', 'OTS:01');
+                  },
+                  child: const Text('Test pattern'),
+                ),
+                const Expanded(child: ProjectorWorkspace()),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    container = ProviderScope.containerOf(
+      tester.element(find.byType(ProjectorWorkspace)),
+    );
+    container.read(workspaceProvider.notifier).setNodes([
+      node('1', x: 40, y: 40),
+    ]);
+    await tester.pumpAndSettle();
+
+    // Focus on the canvas first, then Shift+Tab into the bar.
+    await tester.tapAt(
+      origin(tester) + const Offset(110, 90),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    expect(
+      FocusManager.instance.primaryFocus?.debugLabel,
+      isNot('canvas'),
+      reason: 'Shift+Tab left the canvas',
+    );
+
+    await tester.tapAt(
+      origin(tester) + const Offset(110, 90),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('quick-status')), findsOneWidget);
+    expect(pressed, 0);
+    expect(fake.sentCommands, isEmpty);
   });
 
   testWidgets('Escape during a drag does not leave Alignment mode', (
