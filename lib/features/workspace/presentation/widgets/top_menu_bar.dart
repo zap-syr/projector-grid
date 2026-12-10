@@ -2,11 +2,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/alignment_provider.dart';
+import '../providers/arrange_availability_provider.dart';
 import '../providers/workspace_provider.dart';
 import '../providers/project_provider.dart';
 import '../providers/app_settings_provider.dart';
 import '../providers/edit_history_status_provider.dart';
 import '../providers/monitoring_view_provider.dart';
+import 'arrange/arrange_menu.dart';
 import 'preferences_dialog.dart';
 import 'manage_groups_dialog.dart';
 import 'scheduled_tasks/scheduled_tasks_dialog.dart';
@@ -105,6 +107,7 @@ class TopMenuBar extends ConsumerWidget {
     );
     final notifier = ref.read(projectStateProvider.notifier);
     final editHistory = ref.watch(editHistoryStatusProvider);
+    final arrange = ref.watch(arrangeAvailabilityProvider);
     final wsNotifier = ref.read(workspaceProvider.notifier);
     final showLogs = ref.watch(appSettingsProvider.select((s) => s.showLogs));
     final isMonitoringView = ref.watch(
@@ -265,6 +268,19 @@ class TopMenuBar extends ConsumerWidget {
                   ),
                 ],
                 child: const Text('Edit'),
+              ),
+
+              // Arrange
+              SubmenuButton(
+                menuChildren: arrangeMenuItems(
+                  availability: arrange,
+                  onRun: (command) => runArrangeCommand(context, ref, command),
+                  // The gutter the menus keep for check marks.
+                  leadingIcon: (icon) =>
+                      SizedBox(width: 16, child: Icon(icon, size: 16)),
+                  divider: () => const Divider(),
+                ),
+                child: const Text('Arrange'),
               ),
 
               // ── Tools ─────────────────────────────────────────────────────
