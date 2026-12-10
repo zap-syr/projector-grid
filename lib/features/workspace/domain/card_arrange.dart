@@ -224,10 +224,12 @@ Map<String, Offset> alignCards(
 /// then as the canvas reads them. The first keeps its place; each next one
 /// that would overlap a placed card moves along the spread axis to just past
 /// it, [kGridHGap] from it side by side or [kGridVGap] below it, and a card
-/// that overlaps nothing keeps its position. A line that would leave the
-/// canvas wraps: the card goes to the start of a new line, below the line
+/// that overlaps nothing keeps its position. A line that would be longer than
+/// the canvas wraps: the card goes to the start of a new line, below the line
 /// with a [kGridVGap] gap (side by side) or right of it with a [kGridHGap]
-/// gap (one below another), order kept.
+/// gap (one below another), order kept. A shorter line stays whole even where
+/// it passes the canvas edge, because the clamp of the whole block pulls it
+/// inside.
 Map<String, Offset> _spreadOverlaps(
   List<ProjectorNode> selected,
   Map<String, Offset> aligned, {
@@ -275,10 +277,12 @@ Map<String, Offset> _spreadOverlaps(
             gapAlong;
       }
       final moved = line > 0 || a != along(home);
+      // Only a line that is itself longer than the canvas wraps. One that
+      // merely reaches past the edge from where the cards stand is built
+      // whole and pulled inside by the clamp of the whole block.
       final wraps =
           moved &&
-          a + sizeAlong > canvasAlong &&
-          lineStart + sizeAlong <= canvasAlong &&
+          a + sizeAlong - lineStart > canvasAlong &&
           line < selected.length;
       if (wraps) continue;
       spot = at(a, b);

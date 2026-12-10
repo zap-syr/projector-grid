@@ -3,7 +3,7 @@
 /// how the preview draws it.
 library;
 
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 import 'dart:ui' show Size;
 
 import 'card_arrange.dart';
@@ -38,13 +38,32 @@ const double kPreviewNumberScale = 0.20;
 /// What a card of the preview carries.
 enum PreviewLabels { numberAndIp, numberOnly, none }
 
-/// Columns for [count] cards: the square root rounded up.
-int defaultGridColumns(int count) {
+/// Why a grid cannot be built.
+enum ArrangeGridProblem {
+  /// Rows x Columns holds fewer cells than there are projectors.
+  tooSmall,
+
+  /// The columns and the horizontal gap make it wider than the canvas.
+  tooWide,
+
+  /// The filled rows and the vertical gap make it taller than the canvas.
+  tooTall,
+}
+
+/// The most columns that fit the canvas width with [horizontalGap] between
+/// them, at least 1.
+int maxGridColumns(int horizontalGap) =>
+    max(1, (kCanvasWidth + horizontalGap) ~/ (kCardWidth + horizontalGap));
+
+/// Columns for [count] cards: the square root rounded up, and no more than
+/// fit the canvas width at [horizontalGap], so a large selection opens in a
+/// grid that can be made.
+int defaultGridColumns(int count, {int? horizontalGap}) {
   var columns = 1;
   while (columns * columns < count) {
     columns++;
   }
-  return columns;
+  return min(columns, maxGridColumns(horizontalGap ?? kGridHGap.round()));
 }
 
 /// Rows that hold [count] cards in [columns] columns.
@@ -102,22 +121,27 @@ class ArrangeGridPlan {
     verticalGap: verticalGap.toDouble(),
   );
 
-  /// The line that replaces the help under Rows and Columns when the grid
-  /// cannot be built, or null.
-  String? get error {
-    if (!holdsAll) {
-      return '$rows x $columns holds $capacity of $count projectors';
-    }
-    if (size.width > kCanvasWidth) {
-      return 'Too wide for the canvas: ${size.width.round()} of '
-          '${kCanvasWidth.round()} px';
-    }
-    if (size.height > kCanvasHeight) {
-      return 'Too tall for the canvas: ${size.height.round()} of '
-          '${kCanvasHeight.round()} px';
-    }
+  /// What stops the grid from being built, or null.
+  ArrangeGridProblem? get problem {
+    if (!holdsAll) return ArrangeGridProblem.tooSmall;
+    if (size.width > kCanvasWidth) return ArrangeGridProblem.tooWide;
+    if (size.height > kCanvasHeight) return ArrangeGridProblem.tooTall;
     return null;
   }
+
+  /// The line that replaces the help under Rows and Columns when the grid
+  /// cannot be built, or null.
+  String? get error => switch (problem) {
+    null => null,
+    ArrangeGridProblem.tooSmall =>
+      '$rows x $columns holds $capacity of $count projectors',
+    ArrangeGridProblem.tooWide =>
+      'Too wide for the canvas: ${size.width.round()} of '
+          '${kCanvasWidth.round()} px',
+    ArrangeGridProblem.tooTall =>
+      'Too tall for the canvas: ${size.height.round()} of '
+          '${kCanvasHeight.round()} px',
+  };
 
   bool get canArrange => error == null;
 

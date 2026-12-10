@@ -126,30 +126,62 @@ void main() {
       expect(result['3'], const Offset(900, 40));
     });
 
-    test('a spread that reaches the canvas edge wraps onto a new line', () {
+    test('a spread that reaches the canvas edge stays one line, pulled '
+        'inside', () {
       final result = _run(ArrangeCommand.alignTop, [
         _n('1', 2700, 40),
         _n('2', 2720, 180),
         _n('3', 2740, 320),
       ]);
-      expect(result['1'], const Offset(2700, 40));
-      expect(result['2'], const Offset(2860, 40), reason: 'ends at 3000');
-      // No room right of 2: the next line starts at the start of the first
-      // and sits 40 px below it.
-      expect(result['3'], const Offset(2700, 180));
+      // Built at 2700, 2860 and 3020, then moved 160 px left as a block.
+      expect(result['1'], const Offset(2540, 40));
+      expect(result['2'], const Offset(2700, 40));
+      expect(result['3'], const Offset(2860, 40));
     });
 
-    test('a one-under-another spread wraps to the right with a 20 px gap', () {
+    test('a row near the bottom edge aligned left becomes one column', () {
       final result = _run(ArrangeCommand.alignLeft, [
-        _n('1', 40, 2800),
-        _n('2', 60, 2820),
-        _n('3', 80, 2840),
+        for (var i = 0; i < 5; i++) _n('$i', 100.0 + i * 200, 2800),
       ]);
-      // Bounds bottom is 2940: card 1 at 2800, card 2 would need 2940 and
-      // 3040 > 3000, so it wraps right of the column.
-      expect(result['1']!.dy, 2800);
-      expect(result['2']!.dx, 40 + 140 + 20);
-      expect(result['2']!.dy, 2800, reason: 'back at the top of the column');
+      expect({for (final p in result.values) p.dx}, {100.0});
+      // 40 px apart one under another, moved up so the column fits.
+      expect(
+        [for (var i = 0; i < 5; i++) result['$i']!.dy],
+        [2340, 2480, 2620, 2760, 2900],
+      );
+    });
+
+    test('a column near the right edge aligned top becomes one row', () {
+      final result = _run(ArrangeCommand.alignTop, [
+        for (var i = 0; i < 5; i++) _n('$i', 2800, 100.0 + i * 200),
+      ]);
+      expect({for (final p in result.values) p.dy}, {100.0});
+      expect(
+        [for (var i = 0; i < 5; i++) result['$i']!.dx],
+        [2220, 2380, 2540, 2700, 2860],
+      );
+    });
+
+    test('a spread longer than the canvas wraps onto a new line', () {
+      // 20 cards side by side need 3180 px: 18 fit, the last two wrap and
+      // start at the first card's left, 40 px below the line.
+      final result = _run(ArrangeCommand.alignTop, [
+        for (var i = 0; i < 20; i++) _n('$i', 40, 40.0 + i * 110),
+      ]);
+      expect(result['17'], const Offset(40 + 17 * 160, 40));
+      expect(result['18'], const Offset(40, 180));
+      expect(result['19'], const Offset(200, 180));
+    });
+
+    test('a one-under-another spread longer than the canvas wraps to the '
+        'right with a 20 px gap', () {
+      // 22 cards one under another need 3060 px: 21 fit, the last starts a
+      // new column 20 px right of the first.
+      final result = _run(ArrangeCommand.alignLeft, [
+        for (var i = 0; i < 22; i++) _n('$i', 40.0 + i * 20, 40),
+      ]);
+      expect(result['20'], const Offset(40, 40 + 20 * 140));
+      expect(result['21'], const Offset(40 + 140 + 20, 40));
     });
 
     test('unselected cards never move and are not in the result', () {
@@ -387,6 +419,56 @@ void main() {
       expect(defaults(42), (columns: 7, rows: 6));
       expect(defaults(50), (columns: 8, rows: 7));
       expect(defaults(99), (columns: 10, rows: 10));
+    });
+
+    test('defaults fit the canvas for 325 to 378 projectors', () {
+      // 378 cards is the most the canvas holds: 18 columns of 21 rows.
+      for (var count = 325; count <= 378; count++) {
+        final columns = defaultGridColumns(count);
+        final p = ArrangeGridPlan(
+          count: count,
+          rows: defaultGridRows(count, columns),
+          columns: columns,
+          horizontalGap: 20,
+          verticalGap: 40,
+        );
+        expect(columns, 18, reason: '$count');
+        expect(p.error, isNull, reason: '$count');
+      }
+    });
+
+    test('the default columns follow the horizontal gap', () {
+      // (3000 + 100) ~/ (140 + 100) = 12 columns fit at a gap of 100.
+      expect(defaultGridColumns(200, horizontalGap: 100), 12);
+      expect(defaultGridColumns(20, horizontalGap: 100), 5);
+      expect(maxGridColumns(200), 9);
+    });
+
+    test('a grid with no fitting size keeps its too tall error', () {
+      final columns = defaultGridColumns(400);
+      final p = ArrangeGridPlan(
+        count: 400,
+        rows: defaultGridRows(400, columns),
+        columns: columns,
+        horizontalGap: 20,
+        verticalGap: 40,
+      );
+      expect(p.problem, ArrangeGridProblem.tooTall);
+    });
+
+    test('the problem names what stops the grid', () {
+      ArrangeGridPlan plan(int rows, int columns, {int h = 20, int v = 40}) =>
+          ArrangeGridPlan(
+            count: 99,
+            rows: rows,
+            columns: columns,
+            horizontalGap: h,
+            verticalGap: v,
+          );
+      expect(plan(2, 3).problem, ArrangeGridProblem.tooSmall);
+      expect(plan(10, 10, h: 200).problem, ArrangeGridProblem.tooWide);
+      expect(plan(99, 1).problem, ArrangeGridProblem.tooTall);
+      expect(plan(10, 10).problem, isNull);
     });
 
     ArrangeGridPlan plan(
