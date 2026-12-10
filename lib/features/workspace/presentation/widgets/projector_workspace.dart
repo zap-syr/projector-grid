@@ -183,11 +183,17 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
   Map<String, Offset>? _panStartPositions;
   Rect _panStartBounds = Rect.zero;
   String? _panLeaderId;
-  Offset _pointerInCard = Offset.zero;
+  // Where the pointer took hold of the pressed card (card coordinates, set at
+  // the press): the side of the card it is on settles a tie.
+  Offset _grabInCard = Offset.zero;
 
   // Escape cancelled the drag: the rest of the gesture is ignored until its
   // release.
   bool _dragCancelled = false;
+
+  // A card of the drag left the project: the rest of the gesture is ignored
+  // until its release or the next press.
+  bool _dragAborted = false;
 
   // Escape cancelled a drag and is still down: its repeats do nothing.
   bool _escapeSwallowed = false;
@@ -259,8 +265,15 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
   }
 
   bool _handleKeyEvent(KeyEvent event) {
-    if (event is KeyUpEvent && event.logicalKey == LogicalKeyboardKey.escape) {
-      _escapeSwallowed = false;
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (event is KeyUpEvent) _escapeSwallowed = false;
+      // The one place that cancels a drag, so it works whatever has focus. A
+      // fresh press only: the repeats of an Escape held from before the drag
+      // do not.
+      if (event is KeyDownEvent && _panStartPositions != null) {
+        _cancelDrag();
+        return true;
+      }
     }
     final isMulti = _checkIsMultiSelect();
     if (_isMultiSelect != isMulti) {
@@ -433,7 +446,7 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
     DragUpdateDetails details,
     List<ProjectorNode> nodes,
   ) {
-    if (_dragCancelled) return;
+    if (_dragCancelled || _dragAborted) return;
     if (_panStartPositions == null) {
       _closeQuickStatus();
       final selectedIds = ref.read(selectionProvider);
@@ -451,7 +464,6 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
       _raise({for (final n in moving) n.id});
     }
     _panTotalDelta += details.delta;
-    _pointerInCard = details.localPosition;
     // Clamped as a block, as the drop will be, so a card pushed against the
     // edge doesn't jump when the drag ends.
     final shift = clampShiftToCanvas(_panStartBounds, _panTotalDelta);
@@ -466,6 +478,7 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
   /// where they stay.
   void _onCardPanEnd() {
     _dragCancelled = false;
+    _dragAborted = false;
     final starts = _panStartPositions;
     if (starts == null) return;
     ref
@@ -474,8 +487,19 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
           leaderId: _panLeaderId!,
           totalDelta: _panTotalDelta,
           startPositions: starts,
-          pointerInCard: _pointerInCard,
+          pointerInCard: _grabInCard,
         );
+    _endDrag();
+  }
+
+  /// A card of the drag in progress left the project (an undo of its add, a
+  /// delete, a new project): the drag ends as if it never was. The cards still
+  /// there slide back, nothing is written, the rest of the gesture is ignored,
+  /// and no Escape state is left behind.
+  void _abortDrag() {
+    _dragAborted = true;
+    _dragCancelled = false;
+    _escapeSwallowed = false;
     _endDrag();
   }
 
@@ -692,6 +716,14 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
     ) {
       if (monitoring) _closeQuickStatus();
     });
+    // A card of the drag in progress going away (an undo of its add, a delete,
+    // a new project) ends the drag: its gesture may never get a release.
+    ref.listen(workspaceProvider, (_, next) {
+      final starts = _panStartPositions;
+      if (starts == null) return;
+      final ids = {for (final n in next) n.id};
+      if (!starts.keys.every(ids.contains)) _abortDrag();
+    });
     ref.listen(canvasRevealProvider, (_, request) {
       // After the frame that switches the view back to Controls.
       if (request != null) {
@@ -872,9 +904,10 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                           ),
                       CanvasEscapeIntent:
                           _ConditionalAction<CanvasEscapeIntent>(
-                            // During a drag, and while a cancelled one's
-                            // gesture or key is still down, Escape is taken
-                            // here and does nothing else.
+                            // During a drag (which _handleKeyEvent cancels, so
+                            // it works with any focus), and while a cancelled
+                            // one's gesture or key is still down, Escape is
+                            // taken here and does nothing else.
                             enabled: () =>
                                 _panStartPositions != null ||
                                 _dragCancelled ||
@@ -882,9 +915,9 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                                 _quickStatus.isShowing ||
                                 ref.read(alignmentProvider).active,
                             onInvoke: () {
-                              if (_panStartPositions != null) {
-                                _cancelDrag();
-                              } else if (_dragCancelled || _escapeSwallowed) {
+                              if (_panStartPositions != null ||
+                                  _dragCancelled ||
+                                  _escapeSwallowed) {
                                 return;
                               } else if (_quickStatus.isShowing) {
                                 _closeQuickStatus();
@@ -1182,6 +1215,9 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                                                 // after a cancel can't leave
                                                 // this one ignored.
                                                 _dragCancelled = false;
+                                                _dragAborted = false;
+                                                _grabInCard =
+                                                    details.localPosition;
                                                 if (_isMultiSelect &&
                                                     ref
                                                         .read(alignmentProvider)
