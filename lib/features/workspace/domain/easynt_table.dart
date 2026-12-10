@@ -162,10 +162,17 @@ Set<String> addableMacs(
   };
 }
 
-/// What follows `N selected` in the footer: how many of them can be added.
-String selectionTail(int selected, int addable) {
-  if (selected == 0) return '';
-  return addable == 0 ? ', none can be added' : ', $addable can be added';
+/// What the footer says about the ticked units: only what `Add selected`
+/// does with them, the count once ([addable] of the [selected] ones).
+String selectionFooter({required int selected, required int addable}) {
+  if (selected == 0) return 'Select projectors to configure or add them';
+  if (addable == 0) {
+    return selected == 1
+        ? 'The selected projector cannot be added'
+        : 'None of the selected can be added';
+  }
+  if (selected == 1) return 'The selected projector can be added';
+  return '$addable of the selected can be added';
 }
 
 /// The result line of a finished scan.
@@ -199,9 +206,11 @@ OtherSubnetNotice? otherSubnetNotice(
             'reachable until its IP is changed.'
       : 'They answered the broadcast but are on another subnet, so they are '
             'not reachable until their IP is changed.';
+  // Configure is in the selection bar, which only shows once something is
+  // ticked, so the sentence says to select first.
   final hint = single
-      ? ' Use Configure to put it on this subnet.'
-      : ' Use Configure to put them on this subnet.';
+      ? ' Select it and use Configure to put it on this subnet.'
+      : ' Select them and use Configure to put them on this subnet.';
   return (
     strip: canConfigure ? '$reach$hint' : reach,
     footer: single

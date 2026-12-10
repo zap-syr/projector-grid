@@ -7,9 +7,11 @@ import '../../../domain/easynt_device.dart';
 import '../../../domain/easynt_table.dart';
 import '../../../domain/network_setup_selection.dart';
 import '../common/dialog_parts.dart';
+import '../common/focus_ring.dart';
 import '../custom_tooltip.dart';
+import 'activation_key_guard.dart';
+import 'network_setup_columns.dart';
 import 'network_setup_table.dart';
-import 'stable_size.dart';
 
 /// Where a scan is.
 enum NetworkScanPhase {
@@ -32,7 +34,7 @@ enum NetworkScanPhase {
 }
 
 /// The height of the card's header line in every state, so the chip and the
-/// Configure button coming and going never resize it.
+/// selection bar coming and going never resize it.
 const double _headerHeight = 52;
 
 /// The one card of the dialog: a header line with the scan's result, a
@@ -58,6 +60,10 @@ class NetworkSetupResults extends StatelessWidget {
     required this.onSelectNotSetUp,
     required this.onConfigure,
     required this.onConfigureSelected,
+    required this.onClearFromBar,
+    required this.configureFocus,
+    required this.headerCheckFocus,
+    required this.activationGuard,
   });
 
   final NetworkScanPhase phase;
@@ -91,8 +97,21 @@ class NetworkSetupResults extends StatelessWidget {
   /// A row's pencil.
   final ValueChanged<EasyntDevice> onConfigure;
 
-  /// The header's `Configure (N)`: the ticked units.
+  /// The selection bar's `Configure`: the ticked units.
   final VoidCallback onConfigureSelected;
+
+  /// The selection bar's `Clear`.
+  final VoidCallback onClearFromBar;
+
+  /// The bar's Configure button, so the owner can hand it the focus.
+  final FocusNode configureFocus;
+
+  /// The table header's checkbox, which takes the focus when Clear goes.
+  final FocusNode headerCheckFocus;
+
+  /// Keeps a held Enter or Space from pressing Configure when it gets the
+  /// focus.
+  final ActivationKeyGuard activationGuard;
 
   @override
   Widget build(BuildContext context) {
@@ -123,6 +142,7 @@ class NetworkSetupResults extends StatelessWidget {
         onClear: onClear,
         onSelectAll: onSelectAll,
         onConfigure: onConfigure,
+        headerCheckFocus: headerCheckFocus,
       );
     } else if (address == null) {
       body = const SizedBox.shrink();
@@ -158,21 +178,31 @@ class NetworkSetupResults extends StatelessWidget {
           SizedBox(
             key: const ValueKey('network-setup-card-header'),
             height: _headerHeight,
-            child: _HeaderLine(
-              phase: phase,
-              count: devices.length,
-              notSetUp: notSetUpCount(devices),
-              setupAvailable: setupAvailable,
-              canConfigure: devices.any(
-                (d) => isSelectable(d, setupAvailable: setupAvailable),
-              ),
-              selectedCount: selected.length,
-              interfaceAddress: address,
-              error: error,
-              elapsedMs: elapsedMs,
-              onSelectNotSetUp: onSelectNotSetUp,
-              onConfigureSelected: onConfigureSelected,
-            ),
+            // One line in both states: the bar takes the scan result's place
+            // in one frame, and the table under it does not move.
+            child: selected.isEmpty
+                ? _HeaderLine(
+                    phase: phase,
+                    count: devices.length,
+                    notSetUp: notSetUpCount(devices),
+                    setupAvailable: setupAvailable,
+                    interfaceAddress: address,
+                    error: error,
+                    elapsedMs: elapsedMs,
+                    onSelectNotSetUp: onSelectNotSetUp,
+                  )
+                : _SelectionBar(
+                    count: selected.length,
+                    unit: selected.length == 1
+                        ? devices
+                              .where((d) => d.mac == selected.single)
+                              .firstOrNull
+                        : null,
+                    configureFocus: configureFocus,
+                    activationGuard: activationGuard,
+                    onClear: onClearFromBar,
+                    onConfigure: onConfigureSelected,
+                  ),
           ),
           _ProgressSlot(
             scanning: phase == NetworkScanPhase.scanning,
@@ -205,13 +235,10 @@ class _HeaderLine extends StatelessWidget {
     required this.count,
     required this.notSetUp,
     required this.setupAvailable,
-    required this.canConfigure,
-    required this.selectedCount,
     required this.interfaceAddress,
     required this.error,
     required this.elapsedMs,
     required this.onSelectNotSetUp,
-    required this.onConfigureSelected,
   });
 
   final NetworkScanPhase phase;
@@ -221,15 +248,10 @@ class _HeaderLine extends StatelessWidget {
   /// Whether this build can set up a unit that is not set up yet; the chip is
   /// built disabled without it.
   final bool setupAvailable;
-
-  /// Some row can be ticked, so Configure has something to act on.
-  final bool canConfigure;
-  final int selectedCount;
   final String? interfaceAddress;
   final String? error;
   final ValueListenable<int> elapsedMs;
   final VoidCallback onSelectNotSetUp;
-  final VoidCallback onConfigureSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -325,45 +347,162 @@ class _HeaderLine extends StatelessWidget {
                 return Text('$left s', style: t.description);
               },
             )
-          else ...[
-            if (notSetUp > 0) ...[
-              _NotSetUpChip(
-                count: notSetUp,
-                onPressed: setupAvailable ? onSelectNotSetUp : null,
-              ),
-              if (canConfigure) const SizedBox(width: 10),
-            ],
-            // Only when some row can be ticked; it acts on the ticked ones.
-            if (canConfigure)
-              // The size of `Configure (999)`, whatever the count, with the
-              // icon and word in the middle.
-              StableSize(
-                widest: _configureButton('Configure (999)'),
-                child: _configureButton(
-                  'Configure ($selectedCount)',
-                  key: const ValueKey('network-configure'),
-                  onPressed: selectedCount > 0 ? onConfigureSelected : null,
-                ),
-              ),
-          ],
+          else if (notSetUp > 0)
+            _NotSetUpChip(
+              count: notSetUp,
+              onPressed: setupAvailable ? onSelectNotSetUp : null,
+            ),
         ],
       ),
     );
   }
 }
 
-Widget _configureButton(String label, {Key? key, VoidCallback? onPressed}) =>
-    FilledButton.tonalIcon(
-      key: key,
-      style: const ButtonStyle(
-        visualDensity: VisualDensity.standard,
-        minimumSize: WidgetStatePropertyAll(Size(0, 32)),
-        padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14)),
+/// The header line with one or more units ticked: the same 52 px, tinted like
+/// the ticked rows. `N selected` takes the summary's place (with one unit,
+/// its model and IP take the description's), `Clear` and the tonal
+/// `Configure` stay at the right end, one rect whatever the count: the labels
+/// never change. It opens the single dialog for one unit, the bulk one for
+/// more.
+class _SelectionBar extends StatefulWidget {
+  const _SelectionBar({
+    required this.count,
+    required this.unit,
+    required this.configureFocus,
+    required this.activationGuard,
+    required this.onClear,
+    required this.onConfigure,
+  });
+
+  final int count;
+
+  /// The ticked unit when exactly one is ticked.
+  final EasyntDevice? unit;
+  final FocusNode configureFocus;
+  final ActivationKeyGuard activationGuard;
+  final VoidCallback onClear;
+  final VoidCallback onConfigure;
+
+  @override
+  State<_SelectionBar> createState() => _SelectionBarState();
+}
+
+class _SelectionBarState extends State<_SelectionBar> {
+  final _clearFocus = FocusNode(debugLabel: 'network selection clear');
+
+  @override
+  void dispose() {
+    _clearFocus.dispose();
+    super.dispose();
+  }
+
+  // No fade when the bar comes or goes, so no button animates its colour in.
+  // The shared focus ring is the one focus look, so the face stays as it is
+  // on focus; null for every other state falls back to the theme's own hover
+  // and pressed overlays.
+  static final _style = ButtonStyle(
+    animationDuration: Duration.zero,
+    // The theme's compact density would take 8 px off the 32.
+    visualDensity: VisualDensity.standard,
+    minimumSize: const WidgetStatePropertyAll(Size(0, 32)),
+    overlayColor: WidgetStateProperty.resolveWith(
+      (states) =>
+          states.contains(WidgetState.focused) ? Colors.transparent : null,
+    ),
+  );
+
+  static ButtonStyle _padded(double horizontal) => _style.copyWith(
+    padding: WidgetStatePropertyAll(
+      EdgeInsets.symmetric(horizontal: horizontal),
+    ),
+  );
+
+  /// The ring goes around the 32 px face, inside the 52 px line, so the
+  /// button keeps its rect.
+  Widget _ringed(FocusNode node, Widget button) => ListenableBuilder(
+    listenable: node,
+    builder: (context, child) => FocusRing(
+      focused: node.hasFocus,
+      outside: true,
+      distance: 2,
+      radius: 16,
+      child: child!,
+    ),
+    child: button,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = AppText.of(context);
+    final device = widget.unit;
+    return ColoredBox(
+      key: const ValueKey('network-selection-bar'),
+      color: networkSelectedFill(cs),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 12, 0),
+        child: Row(
+          children: [
+            Icon(Icons.check_box, size: 18, color: cs.primary),
+            const SizedBox(width: 10),
+            Text('${widget.count} selected', style: t.cardTitle),
+            const SizedBox(width: 10),
+            // Always here, so Clear and Configure sit at the same place for
+            // one unit and for several.
+            Expanded(
+              child: device == null
+                  ? const SizedBox.shrink()
+                  : Text.rich(
+                      TextSpan(
+                        text: '${device.model} (',
+                        children: [
+                          TextSpan(
+                            text: device.ipAddress ?? '-',
+                            style: t.monoSmall,
+                          ),
+                          const TextSpan(text: ')'),
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.description,
+                    ),
+            ),
+            const SizedBox(width: 12),
+            CustomTooltip(
+              message: 'Clear selection',
+              child: _ringed(
+                _clearFocus,
+                TextButton(
+                  key: const ValueKey('network-clear-selection'),
+                  focusNode: _clearFocus,
+                  style: _padded(12),
+                  onPressed: widget.onClear,
+                  child: const Text('Clear'),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            ActivationKeyGuarded(
+              guard: widget.activationGuard,
+              child: _ringed(
+                widget.configureFocus,
+                FilledButton.tonalIcon(
+                  key: const ValueKey('network-configure'),
+                  focusNode: widget.configureFocus,
+                  style: _padded(14),
+                  onPressed: widget.onConfigure,
+                  icon: const Icon(Icons.tune, size: 16),
+                  label: const Text('Configure'),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
-      onPressed: onPressed,
-      icon: const Icon(Icons.tune, size: 16),
-      label: Text(label),
     );
+  }
+}
 
 /// `3 not set up`: an amber chip that ticks exactly the units without a
 /// login that can be picked. A null [onPressed] builds it disabled: neutral

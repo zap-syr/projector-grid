@@ -136,6 +136,7 @@ class _ProjectorCardState extends ConsumerState<ProjectorCard> {
 
   List<Widget> _menuChildren({
     required bool inPair,
+    required int multiSelected,
     required bool alignmentActive,
   }) {
     final node = widget.node;
@@ -144,7 +145,11 @@ class _ProjectorCardState extends ConsumerState<ProjectorCard> {
       // open the group submenu on focus, and the click then shut it.
       Focus(
         focusNode: _menuFocus,
-        child: _MenuHeader(model: node.name, ip: node.ipAddress),
+        child: _MenuHeader(
+          model: node.name,
+          ip: node.ipAddress,
+          selectedCount: multiSelected,
+        ),
       ),
       const _MenuDivider(),
       MenuItemButton(
@@ -245,6 +250,13 @@ class _ProjectorCardState extends ConsumerState<ProjectorCard> {
     final inPair = ref.watch(
       selectionProvider.select(
         (ids) => ids.length == 2 && ids.contains(node.id),
+      ),
+    );
+    // The size of the selection this card is part of, when it is 2 or more:
+    // most menu items act on all of them, so the header says so.
+    final multiSelected = ref.watch(
+      selectionProvider.select(
+        (ids) => ids.length >= 2 && ids.contains(node.id) ? ids.length : 0,
       ),
     );
     final alignmentRole = ref.watch(
@@ -431,6 +443,7 @@ class _ProjectorCardState extends ConsumerState<ProjectorCard> {
             onClose: _onMenuClose,
             menuChildren: _menuChildren(
               inPair: inPair,
+              multiSelected: multiSelected,
               alignmentActive: alignmentActive,
             ),
             child: MouseRegion(
@@ -778,29 +791,40 @@ class _GroupBand extends StatelessWidget {
   }
 }
 
-/// The context menu's first line: model and IP, which the menu acts on.
+/// The context menu's first line: model and IP, which the menu acts on, or
+/// `N selected` alone when the card is one of 2 or more selected cards.
 class _MenuHeader extends StatelessWidget {
-  const _MenuHeader({required this.model, required this.ip});
+  const _MenuHeader({
+    required this.model,
+    required this.ip,
+    required this.selectedCount,
+  });
 
   final String model;
   final String ip;
 
+  /// 2 or more names the selection; 0 names the card.
+  final int selectedCount;
+
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
+    final style = t.body.copyWith(fontWeight: FontWeight.w600);
     return Padding(
       key: const ValueKey('card-menu-header'),
       padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
-        children: [
-          Text(model, style: t.body.copyWith(fontWeight: FontWeight.w600)),
-          const SizedBox(width: 8),
-          Text(ip, style: t.monoSmall),
-        ],
-      ),
+      child: selectedCount >= 2
+          ? Text('$selectedCount selected', style: style)
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text(model, style: style),
+                const SizedBox(width: 8),
+                Text(ip, style: t.monoSmall),
+              ],
+            ),
     );
   }
 }

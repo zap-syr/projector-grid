@@ -57,9 +57,14 @@ class SelectionHeaderControl<T> extends StatefulWidget {
     this.menuController,
     this.onReveal,
     this.menuLeftLimit,
+    this.checkboxFocus,
   });
 
   final Key checkboxKey;
+
+  /// The owner's handle on the checkbox's focus, for a control elsewhere that
+  /// hands the focus back to the selection's own control.
+  final FocusNode? checkboxFocus;
   final SelectionLevel level;
 
   /// The Select all line; its count is what the checkbox tooltip names.
@@ -322,6 +327,7 @@ class _SelectionHeaderControlState<T> extends State<SelectionHeaderControl<T>> {
       enabled: enabled,
       child: SelectionCheckbox(
         key: widget.checkboxKey,
+        focusNode: widget.checkboxFocus,
         tristate: true,
         // The ring is the part's, drawn here: the Material disc would run
         // over the header's top line.

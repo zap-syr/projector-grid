@@ -269,7 +269,7 @@ void main() {
           )
           .data!;
       expect(text, contains('on another subnet'));
-      expect(text, isNot(contains('Use Configure')));
+      expect(text, isNot(contains('use Configure')));
     });
 
     testWidgets('without the setup account set-up rows still configure', (
@@ -277,16 +277,20 @@ void main() {
     ) async {
       await _open(tester, setupAccount: false);
 
-      // Configure (N): the set-up row ticks and the bulk form opens.
+      // The bar's Configure: the set-up row ticks and, for one unit, the
+      // single form opens.
       await _click(tester, _checkbox(_s1));
       expect(_checked(tester, _s1), isTrue);
-      expect(find.text('Configure (1)'), findsWidgets);
+      expect(find.text('1 selected'), findsOneWidget);
+      // Past the double-click interval, in which the bar takes no press.
+      await tester.pump(const Duration(milliseconds: 600));
       await _click(tester, _key('network-configure'));
       await tester.pumpAndSettle();
-      expect(find.byType(EasyntBulkConfigureDialog), findsOneWidget);
+      expect(find.byType(EasyntConfigureDialog), findsOneWidget);
+      expect(find.byType(EasyntBulkConfigureDialog), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.byType(EasyntBulkConfigureDialog), findsNothing);
+      expect(find.byType(EasyntConfigureDialog), findsNothing);
 
       // The pencil opens Configure projector.
       await _click(tester, _key('network-edit-$_s1'));
@@ -332,16 +336,23 @@ void main() {
     });
   });
 
-  testWidgets('the notice does not move the header or the Configure button', (
+  testWidgets('the notice does not move the header, the chip or the bar', (
     tester,
   ) async {
     Future<Map<String, Rect>> measure(bool setupAccount) async {
       await _open(tester, setupAccount: setupAccount);
-      return {
+      final measured = {
         'header': tester.getRect(_key('network-setup-card-header')),
-        'configure': tester.getRect(_key('network-configure')),
         'chip': tester.getRect(_chip),
         'card': tester.getRect(_key('network-setup-card')),
+      };
+      // A set-up row can be ticked in both builds.
+      await _click(tester, _checkbox(_s1));
+      return {
+        ...measured,
+        'bar header': tester.getRect(_key('network-setup-card-header')),
+        'configure': tester.getRect(_key('network-configure')),
+        'clear': tester.getRect(_key('network-clear-selection')),
       };
     }
 

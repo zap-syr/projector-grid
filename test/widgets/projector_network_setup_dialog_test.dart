@@ -322,7 +322,11 @@ void main() {
       await tester.tap(_checkbox('B8208E0000F2'));
       await tester.pump();
       // Not set up: counted as selected, not as one that can be added.
-      expect(_footerText('1 selected, none can be added'), findsOneWidget);
+      expect(find.text('1 selected'), findsOneWidget);
+      expect(
+        _footerText('The selected projector cannot be added'),
+        findsOneWidget,
+      );
 
       fake.devices = [_units().last];
       await tester.tap(_key('network-setup-scan'));
@@ -331,7 +335,11 @@ void main() {
       expect(fake.discoverAddresses.length, 2);
       expect(_row('B8208E0000F2'), findsNothing);
       expect(_row('B8208E0000F4'), findsOneWidget);
-      expect(_footerText('0 selected'), findsOneWidget);
+      expect(
+        _footerText('Select projectors to configure or add them'),
+        findsOneWidget,
+      );
+      expect(_key('network-configure'), findsNothing);
     });
 
     testWidgets('changing the network stops the scan, clears and rescans', (
@@ -466,8 +474,8 @@ void main() {
       expect(
         find.text(
           'It answered the broadcast but is on another subnet, so it is not '
-          'reachable until its IP is changed. Use Configure to put it on '
-          'this subnet.',
+          'reachable until its IP is changed. Select it and use Configure to '
+          'put it on this subnet.',
         ),
         findsOneWidget,
       );
@@ -512,7 +520,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('another subnet, so'), findsNothing);
-      expect(_footerText('0 selected'), findsOneWidget);
+      expect(
+        _footerText('Select projectors to configure or add them'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('header row, card and footer stay put across states', (
@@ -752,7 +763,8 @@ void main() {
 
       await tester.tap(_key('network-select-all'));
       await tester.pump();
-      expect(_footerText('5 selected, 1 can be added'), findsOneWidget);
+      expect(find.text('5 selected'), findsOneWidget);
+      expect(_footerText('1 of the selected can be added'), findsOneWidget);
     });
 
     testWidgets('the other subnet pill explains itself on hover', (
@@ -849,8 +861,11 @@ void main() {
       expect(_checked(tester, 'B8208E0000F5'), isTrue);
       expect(_checked(tester, 'B8208E0000F7'), isFalse);
       // All three have no login yet, so none can go into the project.
-      expect(_footerText('3 selected, none can be added'), findsOneWidget);
-      expect(find.text('Configure (3)'), findsWidgets);
+      expect(_footerText('None of the selected can be added'), findsOneWidget);
+      // The bar takes the chip's place.
+      expect(find.text('3 selected'), findsOneWidget);
+      expect(_key('network-configure'), findsOneWidget);
+      expect(_key('network-not-set-up-chip'), findsNothing);
     });
 
     testWidgets('the chip is hidden when no unit lacks a login', (
@@ -867,7 +882,9 @@ void main() {
       await _open(tester, fake);
       await tester.pumpAndSettle();
       expect(_key('network-not-set-up-chip'), findsNothing);
-      expect(_key('network-configure'), findsOneWidget);
+      // Nothing ticked: no bar and no Configure, only the scan result.
+      expect(_key('network-configure'), findsNothing);
+      expect(find.text('1 projector answered'), findsOneWidget);
     });
 
     testWidgets('select all ticks every unit but an unsupported one, and '
@@ -890,7 +907,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('network-select-all')));
       await tester.pump();
       // Three are on this network; one of those has a login.
-      expect(_footerText('4 selected, 1 can be added'), findsOneWidget);
+      expect(find.text('4 selected'), findsOneWidget);
+      expect(_footerText('1 of the selected can be added'), findsOneWidget);
       expect(_checked(tester, 'B8208E0000F5'), isTrue);
       expect(_checked(tester, 'B8208E0000F7'), isFalse);
 
@@ -899,7 +917,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(find.byKey(const ValueKey('network-select-all')));
       await tester.pump();
-      expect(_footerText('0 selected'), findsOneWidget);
+      expect(
+        _footerText('Select projectors to configure or add them'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('the footer says none can be added when the ticked units '
@@ -930,15 +951,15 @@ void main() {
       await tester.tap(_checkbox('B8208E0000F3'));
       await tester.pump();
       // They share an IP, so neither can go into the project yet.
-      expect(_footerText('2 selected, none can be added'), findsOneWidget);
+      expect(_footerText('None of the selected can be added'), findsOneWidget);
 
       await tester.tap(_checkbox('B8208E0000F4'));
       await tester.pump();
-      expect(_footerText('3 selected, 1 can be added'), findsOneWidget);
+      expect(_footerText('1 of the selected can be added'), findsOneWidget);
     });
 
-    testWidgets('Configure shows when some row can be ticked, and not when '
-        'only unsupported units answered', (tester) async {
+    testWidgets('Configure comes with a ticked row, and nothing can be ticked '
+        'when only unsupported units answered', (tester) async {
       await _open(
         tester,
         FakeEasyntService(
@@ -946,8 +967,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(_key('network-configure'), findsNothing);
+      await tester.tap(_checkbox('B8208E0000F5'));
+      await tester.pump();
       expect(_key('network-configure'), findsOneWidget);
-      expect(find.text('Configure (0)'), findsWidgets);
 
       await _open(
         tester,
@@ -975,8 +998,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(_checkbox('B8208E0000F5'));
       await tester.pump();
-      expect(_footerText('1 selected, none can be added'), findsOneWidget);
-      expect(find.text('Configure (1)'), findsWidgets);
+      expect(
+        _footerText('The selected projector cannot be added'),
+        findsOneWidget,
+      );
+      expect(find.text('1 selected'), findsOneWidget);
     });
 
     testWidgets('a click on the row or its checkbox toggles it once', (
@@ -995,7 +1021,10 @@ void main() {
       await tester.tap(_checkbox('B8208E0000F2'));
       await tester.pump();
       expect(_checked(tester, 'B8208E0000F2'), isFalse);
-      expect(_footerText('0 selected'), findsOneWidget);
+      expect(
+        _footerText('Select projectors to configure or add them'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('the not set up chip shows no ink or press highlight', (
@@ -1036,15 +1065,12 @@ void main() {
   });
 
   group('read only', () {
-    testWidgets('Configure (N) and Add selected wait for a ticked unit', (
+    testWidgets('Configure and Add selected wait for a ticked unit', (
       tester,
     ) async {
       await _open(tester, FakeEasyntService(devices: _units()));
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<FilledButton>(_key('network-configure')).onPressed,
-        isNull,
-      );
+      expect(_key('network-configure'), findsNothing);
       expect(
         tester.widget<FilledButton>(_key('network-add-selected')).onPressed,
         isNull,
@@ -1053,7 +1079,7 @@ void main() {
       await tester.tap(_checkbox('B8208E0000F2'));
       await tester.pump();
 
-      expect(find.text('Configure (1)'), findsWidgets);
+      expect(find.text('Configure'), findsOneWidget);
       expect(
         tester.widget<FilledButton>(_key('network-configure')).onPressed,
         isNotNull,
@@ -1298,7 +1324,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(_checkbox('B8208E0000F4'));
       await tester.pump();
-      expect(_footerText('1 selected, 1 can be added'), findsOneWidget);
+      expect(
+        _footerText('The selected projector can be added'),
+        findsOneWidget,
+      );
 
       await tester.tap(_key('network-setup-network'));
       await tester.pump(const Duration(milliseconds: 300));
@@ -1308,12 +1337,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(fake.discoverAddresses, ['192.168.0.5']);
-      expect(_footerText('1 selected, 1 can be added'), findsOneWidget);
+      expect(
+        _footerText('The selected projector can be added'),
+        findsOneWidget,
+      );
     });
 
-    testWidgets('Configure keeps its width with 100 or more selected', (
-      tester,
-    ) async {
+    testWidgets('the bar keeps its Configure and Clear rects with 100 or more '
+        'selected', (tester) async {
       final devices = [
         for (var i = 0; i < 120; i++)
           easyntFakeDevice(
@@ -1323,15 +1354,24 @@ void main() {
       ];
       await _open(tester, FakeEasyntService(devices: devices));
       await tester.pumpAndSettle();
-      final before = tester.getRect(_key('network-configure'));
-      final chipBefore = tester.getRect(_key('network-not-set-up-chip'));
 
+      await tester.tap(_checkbox('B8208E000000'));
+      await tester.pump();
+      final configure = tester.getRect(_key('network-configure'));
+      final clear = tester.getRect(_key('network-clear-selection'));
+
+      // One row ticked is the dash: the header clears it, the next click
+      // (after the double-click interval) ticks all.
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(_key('network-select-all'));
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(_key('network-select-all'));
       await tester.pump();
       // None has a login yet.
-      expect(_footerText('120 selected, none can be added'), findsOneWidget);
-      expect(tester.getRect(_key('network-configure')), before);
-      expect(tester.getRect(_key('network-not-set-up-chip')), chipBefore);
+      expect(find.text('120 selected'), findsOneWidget);
+      expect(_footerText('None of the selected can be added'), findsOneWidget);
+      expect(tester.getRect(_key('network-configure')), configure);
+      expect(tester.getRect(_key('network-clear-selection')), clear);
     });
   });
 
@@ -1499,21 +1539,14 @@ void main() {
       expect(scan, stop);
     });
 
-    testWidgets('Configure keeps its rect and its icon and word stay '
-        'centred, from 1 to 999', (tester) async {
-      final devices = [
-        for (var i = 0; i < 999; i++)
-          easyntFakeDevice(
-            mac: 'B8208E00${i.toRadixString(16).padLeft(4, '0').toUpperCase()}',
-            ip: '192.168.${i ~/ 200}.${i % 200 + 10}',
-          ),
-      ];
-      await _open(tester, FakeEasyntService(devices: devices));
+    testWidgets('Configure keeps its rect, with its icon and word in the '
+        'middle, for one and for many selected', (tester) async {
+      await _open(tester, FakeEasyntService(devices: _units()));
       await tester.pumpAndSettle();
 
-      await tester.tap(_checkbox('B8208E000000'));
+      await tester.tap(_checkbox('B8208E0000F2'));
       await tester.pump();
-      expect(find.text('Configure (1)'), findsOneWidget);
+      expect(find.text('Configure'), findsOneWidget);
       final one = tester.getRect(_key('network-configure'));
       expect(centreOffset(tester, 'network-configure').abs(), lessThan(1));
 
@@ -1523,14 +1556,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(_key('network-select-all'));
       await tester.pump();
-      // (The widest state sits invisibly beside it, so look inside the key.)
-      expect(
-        find.descendant(
-          of: _key('network-configure'),
-          matching: find.text('Configure (999)'),
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('3 selected'), findsOneWidget);
+      expect(find.text('Configure'), findsOneWidget);
       expect(tester.getRect(_key('network-configure')), one);
       expect(centreOffset(tester, 'network-configure').abs(), lessThan(1));
     });
@@ -1898,6 +1925,8 @@ void main() {
         await tester.tap(_checkbox(mac));
         await tester.pump();
       }
+      // Past the double-click interval, in which the bar takes no press.
+      await tester.pump(const Duration(milliseconds: 600));
     }
 
     EasyntDevice fresh(String mac, String name) => easyntFakeDevice(
@@ -1908,7 +1937,7 @@ void main() {
       status: EasyntAccountStatus.setUp,
     );
 
-    testWidgets('Configure (N) opens the form for the ticked units in table '
+    testWidgets('Configure opens the form for the ticked units in table '
         'order and sends nothing', (tester) async {
       final fake = FakeEasyntService(devices: _units());
       await _open(tester, fake);
@@ -2009,14 +2038,14 @@ void main() {
       final fake = FakeEasyntService(devices: _units());
       await _open(tester, fake);
       await tester.pumpAndSettle();
-      await tick(tester, ['B8208E0000F2']);
+      await tick(tester, ['B8208E0000F2', 'B8208E0000F3']);
       await tester.tap(_key('network-configure'));
       await tester.pumpAndSettle();
       await tester.enterText(_key('configure-login'), 'operator');
       await tester.enterText(_key('configure-password'), 'secret1');
       await tester.pump();
 
-      // The unit never answers the checking scans.
+      // The units never answer the checking scans.
       fake.devicesForCall = (call) => call == 0 ? _units() : [];
       await tester.tap(_key('bulk-review'));
       await tester.pumpAndSettle();
@@ -2024,7 +2053,7 @@ void main() {
       await tester.tap(_key('bulk-submit'));
       await tester.pump();
       await finishRun(tester);
-      expect(find.text('Not confirmed'), findsOneWidget);
+      expect(find.text('Not confirmed'), findsWidgets);
       await tester.tap(_key('bulk-done'));
       await tester.pumpAndSettle();
 
@@ -2036,7 +2065,7 @@ void main() {
       final fake = FakeEasyntService(devices: _units());
       await _open(tester, fake);
       await tester.pumpAndSettle();
-      await tick(tester, ['B8208E0000F2']);
+      await tick(tester, ['B8208E0000F2', 'B8208E0000F3']);
       await tester.tap(_key('network-configure'));
       await tester.pumpAndSettle();
 
@@ -2047,6 +2076,7 @@ void main() {
       expect(fake.setCalls, isEmpty);
       expect(fake.discoverAddresses, hasLength(1));
       expect(_checked(tester, 'B8208E0000F2'), isTrue);
+      expect(_checked(tester, 'B8208E0000F3'), isTrue);
     });
   });
 }

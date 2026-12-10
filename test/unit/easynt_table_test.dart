@@ -273,11 +273,27 @@ void main() {
       );
     });
 
-    test('selectionTail says how many of the ticked can be added', () {
-      expect(selectionTail(0, 0), '');
-      expect(selectionTail(3, 1), ', 1 can be added');
-      expect(selectionTail(3, 2), ', 2 can be added');
-      expect(selectionTail(3, 0), ', none can be added');
+    test('footer says what Add selected does for none, one, some and none '
+        'addable', () {
+      String say(int selected, int addable) =>
+          selectionFooter(selected: selected, addable: addable);
+      expect(say(0, 0), 'Select projectors to configure or add them');
+      expect(say(1, 1), 'The selected projector can be added');
+      expect(say(3, 2), '2 of the selected can be added');
+      expect(say(3, 3), '3 of the selected can be added');
+      expect(say(3, 0), 'None of the selected can be added');
+    });
+
+    test('selectionFooter says the selected projector cannot be added for one '
+        'unit', () {
+      expect(
+        selectionFooter(selected: 1, addable: 0),
+        'The selected projector cannot be added',
+      );
+      expect(
+        selectionFooter(selected: 2, addable: 0),
+        'None of the selected can be added',
+      );
     });
   });
 
@@ -304,8 +320,8 @@ void main() {
       expect(
         notice.strip,
         'It answered the broadcast but is on another subnet, so it is not '
-        'reachable until its IP is changed. Use Configure to put it on this '
-        'subnet.',
+        'reachable until its IP is changed. Select it and use Configure to '
+        'put it on this subnet.',
       );
       expect(notice.footer, 'Change its IP to this subnet before adding it');
     });
@@ -322,8 +338,8 @@ void main() {
       expect(
         notice.strip,
         'They answered the broadcast but are on another subnet, so they are '
-        'not reachable until their IP is changed. Use Configure to put them '
-        'on this subnet.',
+        'not reachable until their IP is changed. Select them and use '
+        'Configure to put them on this subnet.',
       );
       expect(
         notice.footer,
@@ -377,7 +393,7 @@ void main() {
           _iface,
           setupAvailable: available,
         )!;
-        expect(unsupported.strip, isNot(contains('Use Configure')));
+        expect(unsupported.strip, isNot(contains('use Configure')));
       }
     });
 
@@ -395,7 +411,10 @@ void main() {
         _iface,
         setupAvailable: false,
       )!;
-      expect(setUp.strip, endsWith('Use Configure to put it on this subnet.'));
+      expect(
+        setUp.strip,
+        endsWith('Select it and use Configure to put it on this subnet.'),
+      );
 
       // Not-set-up units are selectable while setup is available.
       final notSetUp = otherSubnetNotice(
@@ -408,7 +427,7 @@ void main() {
       )!;
       expect(
         notSetUp.strip,
-        endsWith('Use Configure to put them on this subnet.'),
+        endsWith('Select them and use Configure to put them on this subnet.'),
       );
 
       // One selectable unit among the others is enough.
@@ -424,7 +443,7 @@ void main() {
         _iface,
         setupAvailable: false,
       )!;
-      expect(mixed.strip, contains('Use Configure'));
+      expect(mixed.strip, contains('and use Configure'));
     });
   });
 }
