@@ -35,7 +35,9 @@ class StepperNumberField extends StatefulWidget {
   final int max;
   final ValueChanged<int> onChanged;
 
-  /// Enter in the field, after its text has been put right.
+  /// Enter in the field whose text was a number in range. Enter on text that
+  /// was out of range or empty only puts it right and calls nothing; the next
+  /// Enter does.
   final VoidCallback? onSubmitted;
 
   /// Text after the number (`px`).
@@ -109,9 +111,14 @@ class _StepperNumberFieldState extends State<StepperNumberField> {
     if (value != widget.value) widget.onChanged(value);
   }
 
-  void _onText(String text) {
+  bool _isValid(String text) {
     final parsed = int.tryParse(text);
-    if (parsed == null || parsed < widget.min || parsed > widget.max) return;
+    return parsed != null && parsed >= widget.min && parsed <= widget.max;
+  }
+
+  void _onText(String text) {
+    if (!_isValid(text)) return;
+    final parsed = int.parse(text);
     if (parsed != widget.value) widget.onChanged(parsed);
   }
 
@@ -209,8 +216,11 @@ class _StepperNumberFieldState extends State<StepperNumberField> {
           onChanged: _onText,
           // Not the default, which would also leave the field.
           onEditingComplete: () {
+            // Text that was not a number in range is only put right: what
+            // Enter then does is decided on the number the user can see.
+            final valid = _isValid(_controller.text);
             _commit();
-            widget.onSubmitted?.call();
+            if (valid) widget.onSubmitted?.call();
           },
         ),
       ),

@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/card_arrange.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/alignment_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/arrange_grid_settings_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
@@ -26,6 +28,12 @@ const _hGap = ValueKey('arrange-horizontal-gap');
 const _frame = ValueKey('arrange-preview-frame');
 const _caption = ValueKey('arrange-preview-caption');
 const _action = ValueKey('dialog-footer-action');
+const _vGap = ValueKey('arrange-vertical-gap');
+
+class _FakeAlignment extends AlignmentNotifier {
+  void show() => state = state.copyWith(active: true);
+  void hide() => state = state.copyWith(active: false);
+}
 
 void main() {
   setUpAll(loadAppFonts);
@@ -44,6 +52,10 @@ void main() {
     /// False pumps just the opening, so little fake time has passed (the
     /// settle runs long enough for the double click interval to be over).
     bool settle = true,
+
+    /// Opens with an Enter that stays down, as a menu item chosen with the
+    /// keyboard does, instead of a click.
+    bool byKeyboard = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -61,12 +73,14 @@ void main() {
       ProviderScope(
         overrides: [
           protocolServiceProvider.overrideWithValue(FakeProtocolService()),
+          alignmentProvider.overrideWith(_FakeAlignment.new),
         ],
         child: MaterialApp(
           theme: theme ?? AppTheme.darkTheme,
           home: Scaffold(
             body: Consumer(
               builder: (context, ref, _) => TextButton(
+                autofocus: byKeyboard,
                 onPressed: () =>
                     showArrangeGridDialog(context, ref.read(selectionProvider)),
                 child: const Text('open'),
@@ -81,6 +95,14 @@ void main() {
     container.read(selectionProvider.notifier).set({
       for (final n in nodes) n.id,
     });
+    if (byKeyboard) {
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      // The platform repeats a held key only after its delay.
+      await tester.pump(const Duration(milliseconds: 500));
+      return;
+    }
     await tester.tap(find.text('open'), kind: PointerDeviceKind.mouse);
     if (settle) {
       await tester.pumpAndSettle();
@@ -550,5 +572,234 @@ void main() {
       expect(rect(tester, find.byKey(key)).height, 40, reason: '$key');
     }
     expect(find.byType(StepperNumberField), findsNWidgets(4));
+  });
+
+  testWidgets('defaults fit the canvas for 325 to 378 projectors', (
+    tester,
+  ) async {
+    await open(tester, count: 325);
+    expect(field(tester, _columns).controller!.text, '18');
+    expect(field(tester, _rows).controller!.text, '19');
+    expect(find.textContaining('Too wide'), findsNothing);
+    expect(
+      tester.widget<FilledButton>(find.byKey(_action)).onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('a held enter from the menu does not arrange', (tester) async {
+    await open(tester, byKeyboard: true);
+    expect(find.byType(ArrangeGridDialog), findsOneWidget);
+    final ws = container.read(workspaceProvider.notifier);
+    final before = [for (final n in container.read(workspaceProvider)) n];
+
+    // The key is still down: the platform repeats it, and in the focused
+    // Rows field each repeat is the field's done action.
+    for (var i = 0; i < 5; i++) {
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump(const Duration(milliseconds: 33));
+    }
+    expect(find.byType(ArrangeGridDialog), findsOneWidget);
+    expect(container.read(workspaceProvider), before);
+    expect(ws.canUndo, isFalse);
+
+    // Let go and press again: only the new press arranges.
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.byType(ArrangeGridDialog), findsNothing);
+    expect(ws.canUndo, isTrue);
+  });
+
+  group('while the dialog is open', () {
+    bool enabled(WidgetTester tester) =>
+        tester.widget<FilledButton>(find.byKey(_action)).onPressed != null;
+
+    /// Enter in the focused field, as a user presses it.
+    Future<void> pressEnter(WidgetTester tester) async {
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+    }
+
+    testWidgets('arrange disables with the reason when alignment mode starts '
+        'while the dialog is open', (tester) async {
+      await open(tester);
+      final button = rect(tester, find.byKey(_action));
+      final before = container.read(workspaceProvider);
+      final alignment =
+          container.read(alignmentProvider.notifier) as _FakeAlignment;
+
+      alignment.show();
+      await tester.pump();
+      expect(enabled(tester), isFalse);
+      expect(find.text('Not available in Alignment mode'), findsOneWidget);
+      expect(find.text('6 projectors in 2 rows of 3'), findsNothing);
+      expect(rect(tester, find.byKey(_action)), button, reason: 'width kept');
+      await pressEnter(tester);
+      expect(find.byType(ArrangeGridDialog), findsOneWidget);
+      expect(container.read(workspaceProvider), before);
+
+      alignment.hide();
+      await tester.pump();
+      expect(enabled(tester), isTrue);
+      expect(find.text('6 projectors in 2 rows of 3'), findsOneWidget);
+    });
+
+    testWidgets('arrange disables with the reason when the view changes while '
+        'the dialog is open', (tester) async {
+      await open(tester);
+      final settings = container.read(appSettingsProvider.notifier);
+
+      settings.setMonitoringView(true);
+      await tester.pump();
+      expect(enabled(tester), isFalse);
+      expect(find.text('Only in the Controls view'), findsOneWidget);
+      await pressEnter(tester);
+      expect(find.byType(ArrangeGridDialog), findsOneWidget);
+      expect(container.read(workspaceProvider.notifier).canUndo, isFalse);
+
+      settings.setMonitoringView(false);
+      await tester.pump();
+      expect(enabled(tester), isTrue);
+    });
+
+    testWidgets('arrange disables with the reason when fewer than 2 of its '
+        'projectors stay selected', (tester) async {
+      await open(tester);
+      final selection = container.read(selectionProvider.notifier);
+      final before = container.read(workspaceProvider);
+
+      selection.set({'1'});
+      await tester.pump();
+      expect(enabled(tester), isFalse);
+      expect(find.text('Select 2 or more projectors'), findsOneWidget);
+
+      // Two selected, but only one of them is the dialog's own.
+      selection.set({'1', 'other'});
+      await tester.pump();
+      expect(enabled(tester), isFalse);
+
+      selection.clear();
+      await tester.pump();
+      await pressEnter(tester);
+      expect(find.byType(ArrangeGridDialog), findsOneWidget);
+      expect(container.read(workspaceProvider), before);
+
+      selection.set({'1', '2'});
+      await tester.pump();
+      expect(enabled(tester), isTrue, reason: 'it enables again');
+      expect(find.text('6 projectors in 2 rows of 3'), findsOneWidget);
+    });
+
+    testWidgets('arrange moves only the projectors that are still selected', (
+      tester,
+    ) async {
+      await open(tester);
+      final others = [at('4'), at('5'), at('6')];
+      container.read(selectionProvider.notifier).set({'1', '2', '3'});
+      await tester.pump();
+
+      await tester.tap(find.byKey(_action), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ArrangeGridDialog), findsNothing);
+      expect([at('4'), at('5'), at('6')], others);
+      expect(at('2'), Offset(at('1').dx + 160, at('1').dy));
+    });
+
+    testWidgets('a projector deleted while the dialog is open is not brought '
+        'back and the rest is arranged', (tester) async {
+      await open(tester);
+      container.read(workspaceProvider.notifier).deleteNode('6');
+      await tester.pump();
+      expect(enabled(tester), isTrue);
+
+      await tester.tap(find.byKey(_action), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+
+      final ids = [for (final n in container.read(workspaceProvider)) n.id];
+      expect(ids, ['1', '2', '3', '4', '5']);
+      expect(find.byType(ArrangeGridDialog), findsNothing);
+    });
+  });
+
+  testWidgets('too wide outlines the field that was changed', (tester) async {
+    await open(tester, count: 99);
+    bool outlined(ValueKey<String> key) =>
+        tester.widget<StepperNumberField>(find.byKey(key)).error;
+
+    // 11 x 10 still holds every projector; Rows was edited last, the gap
+    // makes the width.
+    await type(tester, _rows, '11');
+    await type(tester, _hGap, '200');
+    expect(
+      find.text('Too wide for the canvas: 3200 of 3000 px'),
+      findsOneWidget,
+    );
+    expect(outlined(_rows), isFalse);
+    expect(outlined(_columns), isFalse);
+    expect(outlined(_hGap), isTrue);
+    expect(outlined(_vGap), isFalse);
+
+    // Columns edited after the gap: now Columns made it wider.
+    await type(tester, _columns, '11');
+    expect(outlined(_columns), isTrue);
+    expect(outlined(_hGap), isFalse);
+    expect(outlined(_rows), isFalse);
+  });
+
+  testWidgets('too tall outlines the field that was changed', (tester) async {
+    await open(tester, count: 99);
+    bool outlined(ValueKey<String> key) =>
+        tester.widget<StepperNumberField>(find.byKey(key)).error;
+
+    // 4 columns hold 99 in 25 rows: 25 * 100 + 24 * 40 = 3460.
+    await type(tester, _rows, '25');
+    await type(tester, _columns, '4');
+    expect(
+      find.text('Too tall for the canvas: 3460 of 3000 px'),
+      findsOneWidget,
+    );
+    expect(outlined(_columns), isTrue);
+    expect(outlined(_vGap), isFalse);
+    expect(outlined(_rows), isFalse);
+
+    await type(tester, _vGap, '45');
+    expect(outlined(_vGap), isTrue);
+    expect(outlined(_columns), isFalse);
+    expect(outlined(_hGap), isFalse);
+  });
+
+  testWidgets('enter on out of range text corrects it and does not arrange', (
+    tester,
+  ) async {
+    await open(tester, count: 4);
+    final ws = container.read(workspaceProvider.notifier);
+    final before = container.read(workspaceProvider);
+
+    await type(tester, _hGap, '999');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(field(tester, _hGap).controller!.text, '200');
+    expect(find.byType(ArrangeGridDialog), findsOneWidget);
+    expect(container.read(workspaceProvider), before);
+    expect(ws.canUndo, isFalse);
+
+    // Empty text goes back to the last number, and does not arrange either.
+    await type(tester, _columns, '');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(field(tester, _columns).controller!.text, '2');
+    expect(find.byType(ArrangeGridDialog), findsOneWidget);
+    expect(ws.canUndo, isFalse);
+
+    // The next Enter, on a number that is right, arranges.
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.byType(ArrangeGridDialog), findsNothing);
+    expect(ws.canUndo, isTrue);
   });
 }

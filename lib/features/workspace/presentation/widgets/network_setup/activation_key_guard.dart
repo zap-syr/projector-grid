@@ -45,6 +45,11 @@ class ActivationKeyGuard {
 
   bool get escapeHeld => _held.contains(LogicalKeyboardKey.escape);
 
+  /// Whether an activation key that [record] saw is still down. For an action
+  /// that can be reached without the key event (a text field's done action),
+  /// where [onKeyEvent] cannot drop the repeats.
+  bool get activationKeyHeld => _held.any(_activationKeys.contains);
+
   bool _onHardwareKey(KeyEvent event) {
     if (event is KeyUpEvent) _held.remove(event.logicalKey);
     return false;
