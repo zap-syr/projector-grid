@@ -41,7 +41,11 @@ void main() {
         );
         await pumpApp(tester, FakeProtocolService());
         final c = appContainer(tester);
-        c.read(workspaceProvider.notifier).setNodes([node('1'), node('2')]);
+        // Apart, so a 20 px drag of the first one is not undone by a settle.
+        c.read(workspaceProvider.notifier).setNodes([
+          node('1'),
+          node('2', x: 400),
+        ]);
         await tester.pumpAndSettle();
         await body(tester, c);
       } finally {
