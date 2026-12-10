@@ -50,6 +50,50 @@ void main() {
       },
     );
 
+    test('adding twice without moving puts the second batch after the first, '
+        'no overlap', () async {
+      final c = makeContainer(fake);
+      final ws = c.read(workspaceProvider.notifier);
+      ws.addProjectors([
+        {'ip': '10.0.0.1', 'name': 'A'},
+        {'ip': '10.0.0.2', 'name': 'B'},
+      ]);
+      ws.addProjectors([
+        {'ip': '10.0.0.3', 'name': 'C'},
+        {'ip': '10.0.0.4', 'name': 'D'},
+      ]);
+      expect(c.read(workspaceProvider).map((n) => (n.x, n.y)), [
+        (40, 40),
+        (200, 40),
+        (360, 40),
+        (520, 40),
+      ]);
+      await pumpEventQueue();
+    });
+
+    test('existing cards keep their positions and one undo removes the whole '
+        'batch', () async {
+      final c = makeContainer(fake);
+      final ws = c.read(workspaceProvider.notifier);
+      ws.setNodes([node('1', x: 40, y: 40), node('2', x: 500, y: 300)]);
+      ws.addProjectors([
+        {'ip': '10.0.0.7', 'name': 'A'},
+        {'ip': '10.0.0.8', 'name': 'B'},
+        {'ip': '10.0.0.9', 'name': 'C'},
+      ]);
+      final added = c.read(workspaceProvider);
+      expect(added.take(2).map((n) => (n.x, n.y)), [(40, 40), (500, 300)]);
+      expect(added.skip(2).map((n) => (n.x, n.y)), [
+        (200, 40),
+        (360, 40),
+        (520, 40),
+      ]);
+      await pumpEventQueue();
+
+      ws.undo();
+      expect(c.read(workspaceProvider).map((n) => n.id), ['1', '2']);
+    });
+
     test('deleteSelected removes only selected nodes and clears selection', () {
       final c = makeContainer(fake);
       c.read(workspaceProvider.notifier).setNodes([
