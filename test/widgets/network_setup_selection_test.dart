@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/device_setup_account_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/easynt_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
@@ -85,6 +86,7 @@ Future<void> _open(
         easyntServiceProvider.overrideWithValue(
           FakeEasyntService(devices: devices ?? _units()),
         ),
+        deviceSetupAccountProvider.overrideWithValue(fakeDeviceSetupAccount),
       ],
       child: MaterialApp(
         theme: theme ?? AppTheme.darkTheme,

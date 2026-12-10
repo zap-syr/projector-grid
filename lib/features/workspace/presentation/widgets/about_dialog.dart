@@ -1,13 +1,16 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../../../../core/services/device_setup_credentials.dart';
 import '../../../../core/services/external_links.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../providers/device_setup_account_provider.dart';
 import 'common/dialog_parts.dart';
 import 'common/scroll_fade.dart';
 import 'dialog_title_bar.dart';
 
-class AppAboutDialog extends StatefulWidget {
+class AppAboutDialog extends ConsumerStatefulWidget {
   const AppAboutDialog({super.key});
 
   static const repoUrl = 'https://github.com/zap-syr/projector-grid';
@@ -17,10 +20,10 @@ class AppAboutDialog extends StatefulWidget {
       '$repoUrl/releases/tag/v$version';
 
   @override
-  State<AppAboutDialog> createState() => _AppAboutDialogState();
+  ConsumerState<AppAboutDialog> createState() => _AppAboutDialogState();
 }
 
-class _AppAboutDialogState extends State<AppAboutDialog> {
+class _AppAboutDialogState extends ConsumerState<AppAboutDialog> {
   static const _appName = 'Projector Grid';
   static const _author = 'Aleksei Vlasov';
 
@@ -49,6 +52,9 @@ class _AppAboutDialogState extends State<AppAboutDialog> {
     final cs = Theme.of(context).colorScheme;
     final t = AppText.of(context);
     final info = _info;
+    final setupNote = deviceSetupBuildNote(
+      ref.watch(deviceSetupAccountProvider),
+    );
 
     return Dialog(
       clipBehavior: Clip.antiAlias,
@@ -95,6 +101,16 @@ class _AppAboutDialogState extends State<AppAboutDialog> {
                           color: t.secondary,
                         ),
                       ),
+                      // Only a build without the device setup account says so.
+                      if (setupNote != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          setupNote,
+                          key: const ValueKey('about-device-setup-note'),
+                          textAlign: TextAlign.center,
+                          style: t.description,
+                        ),
+                      ],
                       const SizedBox(height: 18),
                       _LinksCard(
                         children: [

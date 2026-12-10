@@ -10,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app/app.dart';
 import 'core/services/app_log_file.dart';
+import 'core/services/device_setup_credentials.dart';
 import 'core/services/launch_args.dart';
 import 'core/services/window_prefs_service.dart';
 
@@ -91,6 +92,8 @@ void main(List<String> args) async {
     'Config dir: ${configDir.path} '
     '(${configDir.fromArg ? 'from --config-dir' : 'default'})',
   );
+  final setupNote = deviceSetupBuildNote(deviceSetupAccount);
+  if (setupNote != null) AppLog.info(setupNote);
   _logInternalErrors();
 
   // The bundled fonts' OFL licences, alongside the packages' own on the

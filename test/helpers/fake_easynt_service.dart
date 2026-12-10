@@ -4,6 +4,14 @@ import 'package:projector_grid/core/services/easynt_service.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_packets.dart';
 
+/// An obviously fake device setup account for a widget test that needs the
+/// feature on: override `deviceSetupAccountProvider` with it. The real account
+/// only exists in a build made with the defines, never in a test run.
+const fakeDeviceSetupAccount = EasyntAccount(
+  id: 'TEST_SETUP_ID',
+  password: 'test-setup-key',
+);
+
 /// One recorded call to [FakeEasyntService.set].
 class EasyntSetCall {
   const EasyntSetCall({

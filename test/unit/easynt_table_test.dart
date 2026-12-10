@@ -202,24 +202,75 @@ void main() {
     });
 
     test('every unit but an unsupported one can be ticked', () {
-      expect(selectableMacs(devices), {'A', 'B', 'C', 'E', 'F'});
-    });
-
-    test('the not set up chip selects the not-set-up units it counts', () {
-      expect(notSetUpSelectableMacs(devices), {'A', 'C', 'E', 'F'});
-      expect(notSetUpSelectableMacs(devices).length, notSetUpCount(devices));
-    });
-
-    test('addable: ticked, on this subnet, without a shared IP', () {
-      expect(addableMacs(devices, {'A', 'B', 'C', 'E', 'F'}, _iface), {
+      expect(selectableMacs(devices, setupAvailable: true), {
+        'A',
         'B',
+        'C',
         'E',
+        'F',
       });
     });
 
+    test('the not set up chip selects the not-set-up units it counts', () {
+      expect(notSetUpSelectableMacs(devices, setupAvailable: true), {
+        'A',
+        'C',
+        'E',
+        'F',
+      });
+      expect(
+        notSetUpSelectableMacs(devices, setupAvailable: true).length,
+        notSetUpCount(devices),
+      );
+    });
+
+    test('without the setup account a not-set-up unit cannot be ticked', () {
+      expect(selectableMacs(devices, setupAvailable: false), {'B'});
+      expect(notSetUpSelectableMacs(devices, setupAvailable: false), isEmpty);
+      for (final d in devices) {
+        expect(
+          isSelectable(d, setupAvailable: false),
+          d.canSet && d.accountStatus != EasyntAccountStatus.notSetUp,
+          reason: d.mac,
+        );
+      }
+    });
+
+    test('the setup notice shows only for a unit the build would block', () {
+      expect(showsSetupUnavailableNotice(devices, setupAvailable: true), false);
+      expect(showsSetupUnavailableNotice(devices, setupAvailable: false), true);
+      // A set-up unit and an unsupported one are not blocked by the build.
+      expect(
+        showsSetupUnavailableNotice([
+          devices[1],
+          devices[3],
+        ], setupAvailable: false),
+        false,
+      );
+      expect(
+        showsSetupUnavailableNotice(const [], setupAvailable: false),
+        false,
+      );
+    });
+
+    test('addable: ticked, on this subnet, without a shared IP', () {
+      expect(
+        addableMacs(
+          devices,
+          {'A', 'B', 'C', 'E', 'F'},
+          _iface,
+          setupAvailable: true,
+        ),
+        {'B', 'E'},
+      );
+    });
+
     test('addable never holds a unit that is not ticked', () {
-      expect(addableMacs(devices, {'B'}, _iface), {'B'});
-      expect(addableMacs(devices, <String>{}, _iface), isEmpty);
+      expect(addableMacs(devices, {'B'}, _iface, setupAvailable: true), {'B'});
+      expect(
+        addableMacs(devices, <String>{}, _iface, setupAvailable: true),
+        isEmpty,
+      );
     });
 
     test('selectionTail says how many of the ticked can be added', () {

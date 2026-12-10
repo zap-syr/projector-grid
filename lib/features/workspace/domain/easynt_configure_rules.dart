@@ -114,7 +114,7 @@ class EasyntConfigureCheck {
   final EasyntAccount? newAccount;
 
   /// The login a set-up unit is authenticated with; null for a unit that is
-  /// not set up (the SET packet then uses the built-in service account).
+  /// not set up (the SET packet then uses the device setup account).
   final EasyntAccount? currentAccount;
 
   /// Whether sending would change anything.

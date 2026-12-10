@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:projector_grid/core/services/device_setup_credentials.dart';
 import 'package:projector_grid/core/services/easynt_crypto.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_packets.dart';
 
@@ -25,12 +26,28 @@ Uint8List _fromHex(String hex) {
   return out;
 }
 
-// The vendor tool's packet for the fake unit above: service credentials as
-// the current account, new login pguser and new password pgpass01.
-const _vendorMode3Hex =
+// A captured packet for the fake unit above: the device setup account as the
+// current account, new login pguser and new password pgpass01. It only
+// matches with the real account, so the tests that compare against it need
+// the build defines.
+const _capturedMode3Hex =
     '5a303449505345543030303142383230384530303030463264376662383439313437656338613561313334333936623435363836626234653050542d525132354b450000000000000046414b4530310000000000000000000046414b45534e303030310000000000003030304330413830304641464646464646303030303030303030303030303030303030303030303030303033316928b9d53dd2995aabc394a56a4561371bd0408bb387a376f2cc005165feace50d';
 
 const _account = EasyntAccount(id: 'pguser', password: 'pgpass01');
+
+/// An obviously fake device setup account for every test that does not
+/// compare bytes with the captured packet.
+const _setup = EasyntAccount(id: 'TEST_SETUP_ID', password: 'test-setup-key');
+
+const _idDefine = String.fromEnvironment('PG_DEVICE_SETUP_ID');
+const _keyDefine = String.fromEnvironment('PG_DEVICE_SETUP_KEY');
+
+/// The captured-packet tests need the real account, which only a build with
+/// both defines has. Judged on the raw defines, so a malformed value fails
+/// the test instead of skipping it.
+final String? _needsDefines = _idDefine.isEmpty || _keyDefine.isEmpty
+    ? 'needs PG_DEVICE_SETUP_ID and PG_DEVICE_SETUP_KEY'
+    : null;
 
 void main() {
   group('buildSearchPacket', () {
@@ -86,25 +103,76 @@ void main() {
   });
 
   group('buildSetPacket', () {
-    test('mode 3 with the service credentials matches the vendor packet', () {
-      final reply = EasyntReply.parse(_reply())!;
-      final packet = buildSetPacket(reply: reply, newAccount: _account);
-      expect(packet.length, 183);
-      expect(packet, _fromHex(_vendorMode3Hex));
-    });
+    test(
+      'mode 3 with the device setup account matches the captured packet',
+      () {
+        final reply = EasyntReply.parse(_reply())!;
+        final packet = buildSetPacket(
+          reply: reply,
+          setupAccount: deviceSetupAccount,
+          newAccount: _account,
+        );
+        expect(packet.length, 183);
+        expect(packet, _fromHex(_capturedMode3Hex));
+      },
+      skip: _needsDefines,
+    );
 
     test('mode 1 is the mode 3 prefix, then 1 and CR', () {
       final reply = EasyntReply.parse(_reply())!;
-      final packet = buildSetPacket(reply: reply);
+      final packet = buildSetPacket(
+        reply: reply,
+        setupAccount: deviceSetupAccount,
+      );
       expect(packet.length, 150);
-      expect(packet.sublist(0, 148), _fromHex(_vendorMode3Hex).sublist(0, 148));
+      expect(
+        packet.sublist(0, 148),
+        _fromHex(_capturedMode3Hex).sublist(0, 148),
+      );
       expect(packet.sublist(148), [0x31, 0x0D]);
+    }, skip: _needsDefines);
+
+    test('a not-set-up unit authenticates with the setup account', () {
+      final reply = EasyntReply.parse(_reply())!;
+      final packet = buildSetPacket(reply: reply, setupAccount: _setup);
+      expect(
+        ascii.decode(packet.sublist(24, 56)),
+        md5Hex(ascii.encode('TEST_SETUP_ID:test-setup-key:12345678')),
+      );
+    });
+
+    test('a not-set-up unit without a setup account throws ArgumentError', () {
+      final reply = EasyntReply.parse(_reply())!;
+      expect(reply.isNotSetUp, isTrue);
+      expect(() => buildSetPacket(reply: reply), throwsArgumentError);
+      expect(
+        () => buildSetPacket(reply: reply, newAccount: _account),
+        throwsArgumentError,
+      );
+    });
+
+    test('the setup account is not used for a unit that is set up', () {
+      final reply = EasyntReply.parse(_reply(flag: '0'))!;
+      expect(
+        () => buildSetPacket(reply: reply, setupAccount: _setup),
+        throwsArgumentError,
+      );
+      final packet = buildSetPacket(
+        reply: reply,
+        setupAccount: _setup,
+        currentAccount: _account,
+      );
+      expect(
+        ascii.decode(packet.sublist(24, 56)),
+        md5Hex(ascii.encode('pguser:pgpass01:12345678')),
+      );
     });
 
     test('mode 1 writes a new IP and subnet as upper-case hex', () {
       final reply = EasyntReply.parse(_reply())!;
       final packet = buildSetPacket(
         reply: reply,
+        setupAccount: _setup,
         newIp: '10.0.0.50',
         newSubnet: '255.255.255.0',
       );
@@ -124,11 +192,21 @@ void main() {
       test('QA-090 the builder refuses the address "$bad" in every field', () {
         final reply = EasyntReply.parse(_reply())!;
         for (final build in <Uint8List Function()>[
-          () => buildSetPacket(reply: reply, newIp: bad),
-          () => buildSetPacket(reply: reply, newSubnet: bad),
-          () => buildSetPacket(reply: reply, newGateway: bad),
-          () => buildSetPacket(reply: reply, newDns1: bad),
-          () => buildSetPacket(reply: reply, newDns2: bad),
+          () => buildSetPacket(reply: reply, setupAccount: _setup, newIp: bad),
+          () => buildSetPacket(
+            reply: reply,
+            setupAccount: _setup,
+            newSubnet: bad,
+          ),
+          () => buildSetPacket(
+            reply: reply,
+            setupAccount: _setup,
+            newGateway: bad,
+          ),
+          () =>
+              buildSetPacket(reply: reply, setupAccount: _setup, newDns1: bad),
+          () =>
+              buildSetPacket(reply: reply, setupAccount: _setup, newDns2: bad),
         ]) {
           expect(build, throwsArgumentError);
         }
@@ -147,7 +225,11 @@ void main() {
 
     test('mode 1 writes a new name NUL-padded to 16 bytes', () {
       final reply = EasyntReply.parse(_reply())!;
-      final packet = buildSetPacket(reply: reply, newName: 'STAGE1');
+      final packet = buildSetPacket(
+        reply: reply,
+        setupAccount: _setup,
+        newName: 'STAGE1',
+      );
       expect(packet.sublist(73, 89), _f16('STAGE1'));
     });
 
@@ -157,7 +239,11 @@ void main() {
       final reply = EasyntReply.parse(_reply(ip: '\x00' * 8))!;
       expect(reply.ipAddress, isNull);
       expect(
-        () => buildSetPacket(reply: reply, newAccount: _account),
+        () => buildSetPacket(
+          reply: reply,
+          setupAccount: _setup,
+          newAccount: _account,
+        ),
         throwsA(
           isA<ArgumentError>().having(
             (e) => e.message,
@@ -170,7 +256,14 @@ void main() {
 
     test('a rename alone does not need the unit to report its IP', () {
       final reply = EasyntReply.parse(_reply(ip: '\x00' * 8))!;
-      expect(buildSetPacket(reply: reply, newName: 'STAGE1').length, 150);
+      expect(
+        buildSetPacket(
+          reply: reply,
+          setupAccount: _setup,
+          newName: 'STAGE1',
+        ).length,
+        150,
+      );
     });
 
     test('a set-up unit needs its current account', () {

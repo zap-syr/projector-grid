@@ -20,6 +20,7 @@ class NetworkSetupRow extends StatefulWidget {
     required this.interfaceAddress,
     required this.shared,
     required this.selected,
+    required this.setupAvailable,
     required this.order,
     required this.onTap,
     required this.onConfigure,
@@ -33,6 +34,10 @@ class NetworkSetupRow extends StatefulWidget {
   /// Another unit reports the same IP.
   final bool shared;
   final bool selected;
+
+  /// Whether this build can set up a unit that is not set up yet. Without it
+  /// such a row cannot be ticked and its pencil is off.
+  final bool setupAvailable;
 
   /// Where the row's checkbox comes in the table's Tab order (its pencil is
   /// the next); a row's position on screen does not decide it.
@@ -58,7 +63,11 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
     final t = AppText.of(context);
     final unsupported = !d.canSet;
     final other = isOtherSubnet(d, widget.interfaceAddress);
-    final selectable = isSelectable(d);
+    final selectable = isSelectable(d, setupAvailable: widget.setupAvailable);
+    // Why a row that cannot be used cannot: its protocol, else this build.
+    final unavailableReason = unsupported
+        ? 'Protocol ${d.protocol} is not supported yet'
+        : kNetworkSetupUnavailableTip;
     final background = widget.selected
         ? cs.primary.withValues(alpha: 0.10)
         : _hovered && selectable
@@ -99,7 +108,7 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
             check: Padding(
               padding: const EdgeInsets.only(left: 6),
               child: CustomTooltip(
-                message: 'Protocol ${d.protocol} is not supported yet',
+                message: unavailableReason,
                 enabled: !selectable,
                 child: FocusTraversalOrder(
                   order: NumericFocusOrder(widget.order),
@@ -126,7 +135,7 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
                     style: t.body.copyWith(
                       fontWeight: FontWeight.w500,
                       height: 1.25,
-                      color: unsupported ? t.disabled : null,
+                      color: selectable ? null : t.disabled,
                     ),
                   ),
                   if (d.name.isNotEmpty)
@@ -136,7 +145,7 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
                       overflow: TextOverflow.ellipsis,
                       style: t.caption.copyWith(
                         height: 1.25,
-                        color: unsupported ? t.disabled : null,
+                        color: selectable ? null : t.disabled,
                       ),
                     ),
                 ],
@@ -156,14 +165,12 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
             ),
             account: AccountPill(device: d),
             action: CustomTooltip(
-              message: unsupported
-                  ? 'Protocol ${d.protocol} is not supported yet'
-                  : 'Configure',
+              message: selectable ? 'Configure' : unavailableReason,
               child: FocusTraversalOrder(
                 order: NumericFocusOrder(widget.order + 1),
                 child: IconButton(
                   key: ValueKey('network-edit-${d.mac}'),
-                  onPressed: d.canSet ? widget.onConfigure : null,
+                  onPressed: selectable ? widget.onConfigure : null,
                   icon: const Icon(Icons.edit_outlined, size: 18),
                   iconSize: 18,
                   visualDensity: VisualDensity.compact,

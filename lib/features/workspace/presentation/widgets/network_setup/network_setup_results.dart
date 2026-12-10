@@ -48,6 +48,7 @@ class NetworkSetupResults extends StatelessWidget {
     required this.error,
     required this.elapsedMs,
     required this.selected,
+    required this.setupAvailable,
     required this.filterSets,
     required this.onTap,
     required this.onToggleAll,
@@ -71,6 +72,10 @@ class NetworkSetupResults extends StatelessWidget {
   /// Milliseconds into the discovery window.
   final ValueListenable<int> elapsedMs;
   final Set<String> selected;
+
+  /// Whether this build can set up a unit that is not set up yet. Without it
+  /// those units cannot be ticked or configured and a notice says why.
+  final bool setupAvailable;
 
   /// What each header menu line ticks, see `networkFilterSets`.
   final Map<NetworkSelectFilter, Set<String>> filterSets;
@@ -110,6 +115,7 @@ class NetworkSetupResults extends StatelessWidget {
         devices: devices,
         interfaceAddress: address ?? '',
         selected: selected,
+        setupAvailable: setupAvailable,
         filterSets: filterSets,
         onTap: onTap,
         onToggleAll: onToggleAll,
@@ -156,7 +162,10 @@ class NetworkSetupResults extends StatelessWidget {
               phase: phase,
               count: devices.length,
               notSetUp: notSetUpCount(devices),
-              canConfigure: devices.any(isSelectable),
+              setupAvailable: setupAvailable,
+              canConfigure: devices.any(
+                (d) => isSelectable(d, setupAvailable: setupAvailable),
+              ),
               selectedCount: selected.length,
               interfaceAddress: address,
               error: error,
@@ -169,7 +178,20 @@ class NetworkSetupResults extends StatelessWidget {
             scanning: phase == NetworkScanPhase.scanning,
             elapsedMs: elapsedMs,
           ),
-          if (notice != null) _NoticeStrip(text: notice.strip),
+          if (notice != null)
+            _NoticeStrip(
+              stripKey: const ValueKey('network-setup-strip'),
+              text: notice.strip,
+            ),
+          if (phase != NetworkScanPhase.noNetwork &&
+              showsSetupUnavailableNotice(
+                devices,
+                setupAvailable: setupAvailable,
+              ))
+            const _NoticeStrip(
+              stripKey: ValueKey('network-setup-unavailable-strip'),
+              text: kNetworkSetupUnavailableNotice,
+            ),
           Expanded(child: body),
         ],
       ),
@@ -182,6 +204,7 @@ class _HeaderLine extends StatelessWidget {
     required this.phase,
     required this.count,
     required this.notSetUp,
+    required this.setupAvailable,
     required this.canConfigure,
     required this.selectedCount,
     required this.interfaceAddress,
@@ -194,6 +217,10 @@ class _HeaderLine extends StatelessWidget {
   final NetworkScanPhase phase;
   final int count;
   final int notSetUp;
+
+  /// Whether this build can set up a unit that is not set up yet; the chip is
+  /// built disabled without it.
+  final bool setupAvailable;
 
   /// Some row can be ticked, so Configure has something to act on.
   final bool canConfigure;
@@ -300,7 +327,10 @@ class _HeaderLine extends StatelessWidget {
             )
           else ...[
             if (notSetUp > 0) ...[
-              _NotSetUpChip(count: notSetUp, onPressed: onSelectNotSetUp),
+              _NotSetUpChip(
+                count: notSetUp,
+                onPressed: setupAvailable ? onSelectNotSetUp : null,
+              ),
               if (canConfigure) const SizedBox(width: 10),
             ],
             // Only when some row can be ticked; it acts on the ticked ones.
@@ -336,52 +366,58 @@ Widget _configureButton(String label, {Key? key, VoidCallback? onPressed}) =>
     );
 
 /// `3 not set up`: an amber chip that ticks exactly the units without a
-/// login that can be picked.
+/// login that can be picked. A null [onPressed] builds it disabled: neutral
+/// fill, dimmed label and dot, no click, hover or focus.
 class _NotSetUpChip extends StatelessWidget {
   const _NotSetUpChip({required this.count, required this.onPressed});
 
   final int count;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
     final sc = AppStatusColors.of(context);
-    final style = AppText.of(context).label.copyWith(color: sc.warning);
+    final t = AppText.of(context);
+    final enabled = onPressed != null;
+    final color = enabled ? sc.warning : t.disabled;
+    final content = SizedBox(
+      height: 28,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 11),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 7),
+            Text('$count not set up', style: t.label.copyWith(color: color)),
+          ],
+        ),
+      ),
+    );
     return CustomTooltip(
-      message: 'Select the units that are not set up',
+      message: enabled
+          ? 'Select the units that are not set up'
+          : kNetworkSetupUnavailableTip,
       child: Material(
         key: const ValueKey('network-not-set-up-chip'),
-        color: sc.warningContainer,
+        color: enabled ? sc.warningContainer : DialogSurfaces.of(context).soft,
         shape: const StadiumBorder(),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onPressed,
-          // No ink and no press highlight: a click that changes nothing
-          // visible must not flash. Hover and the keyboard focus ring stay.
-          splashFactory: NoSplash.splashFactory,
-          highlightColor: Colors.transparent,
-          child: SizedBox(
-            height: 28,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 11),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: sc.warning,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 7),
-                  Text('$count not set up', style: style),
-                ],
-              ),
-            ),
-          ),
-        ),
+        child: enabled
+            ? InkWell(
+                onTap: onPressed,
+                // No ink and no press highlight: a click that changes nothing
+                // visible must not flash. Hover and the keyboard focus ring
+                // stay.
+                splashFactory: NoSplash.splashFactory,
+                highlightColor: Colors.transparent,
+                child: content,
+              )
+            : content,
       ),
     );
   }
@@ -423,8 +459,10 @@ class _ProgressSlot extends StatelessWidget {
 
 /// Said once, in the card, when every unit that answered is on another subnet.
 class _NoticeStrip extends StatelessWidget {
-  const _NoticeStrip({required this.text});
+  const _NoticeStrip({required this.stripKey, required this.text});
 
+  /// The key of the strip's box, so a test can measure it.
+  final Key stripKey;
   final String text;
 
   @override
@@ -434,7 +472,7 @@ class _NoticeStrip extends StatelessWidget {
     // Information, not state: a neutral fill, so blue stays for what is
     // selected.
     return Container(
-      key: const ValueKey('network-setup-strip'),
+      key: stripKey,
       decoration: BoxDecoration(
         color: DialogSurfaces.of(context).soft,
         border: Border(bottom: BorderSide(color: cs.outlineVariant)),
