@@ -131,6 +131,49 @@ Offset nearestFreeOffset({
   double step = kGridStep,
   double gap = kCardClearGap,
   Size canvas = const Size(kCanvasWidth, kCanvasHeight),
+}) => _searchNearestFree(
+  block: block,
+  others: others,
+  start: start,
+  pointer: pointer,
+  step: step,
+  gap: gap,
+  canvas: canvas,
+)!;
+
+/// Where a block placed by a command (not dragged from anywhere) settles:
+/// [nearestFreeOffset] without a start. The block has no place it came from
+/// that counts as free, so the search covers the whole [canvas] and the
+/// result is null when no spot on the lattice is free (a full canvas). Same
+/// result as [nearestFreeOffset] when the block hits nothing: where it is.
+Offset? nearestFreeSpot({
+  required List<Rect> block,
+  required List<Rect> others,
+  required Offset pointer,
+  double step = kGridStep,
+  double gap = kCardClearGap,
+  Size canvas = const Size(kCanvasWidth, kCanvasHeight),
+}) => _searchNearestFree(
+  block: block,
+  others: others,
+  start: null,
+  pointer: pointer,
+  step: step,
+  gap: gap,
+  canvas: canvas,
+);
+
+/// The search both public functions share. A non-null [start] counts as free
+/// and bounds the search (the result is never null then); a null one leaves
+/// the search bounded by the canvas alone.
+Offset? _searchNearestFree({
+  required List<Rect> block,
+  required List<Rect> others,
+  required Offset? start,
+  required Offset pointer,
+  required double step,
+  required double gap,
+  required Size canvas,
 }) {
   final bounds = boundsOf(block);
   final proposed = bounds.topLeft;
@@ -180,22 +223,32 @@ Offset nearestFreeOffset({
   }
 
   const eps = 1e-6;
-  var best = start - proposed;
-  var bestDistance = best.distance;
+  final first = start == null ? null : start - proposed;
+  Offset? best = first;
+  var bestDistance = first?.distance ?? double.infinity;
   void consider(Offset shift) {
     final distance = shift.distance;
     if (distance > bestDistance + eps) return;
     if (!isFree(shift)) return;
-    if (distance < bestDistance - eps ||
-        (distance <= bestDistance + eps && preferred(shift, best))) {
+    final current = best;
+    if (current == null ||
+        distance < bestDistance - eps ||
+        (distance <= bestDistance + eps && preferred(shift, current))) {
       best = shift;
       bestDistance = distance;
     }
   }
 
   // Ring r holds the lattice spots at most r steps away on both axes; none
-  // of them is nearer than r steps.
-  for (var r = 1; r * step <= bestDistance + eps; r++) {
+  // of them is nearer than r steps. With no start the rings stop where no
+  // spot can lie inside the canvas any more.
+  final reach = max(canvas.width, canvas.height);
+  for (
+    var r = 1;
+    r * step <=
+        min(bestDistance, start == null ? reach : double.infinity) + eps;
+    r++
+  ) {
     for (var i = -r; i <= r; i++) {
       consider(Offset(i * step, -r * step));
       consider(Offset(i * step, r * step));
@@ -205,7 +258,8 @@ Offset nearestFreeOffset({
       consider(Offset(r * step, j * step));
     }
   }
-  return proposed + best;
+  final found = best;
+  return found == null ? null : proposed + found;
 }
 
 /// Cards sorted left→right, top→bottom. Cards whose tops are within half a
