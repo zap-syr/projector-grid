@@ -46,6 +46,11 @@ jobs:
         run: |
           awk '/^## \[${{ steps.version.outputs.VERSION }}\]/{found=1; next} found && /^## \[/{exit} found{print}' CHANGELOG.md > release_notes.md
 
+      # flutter-action extracts the SDK with unzip, which newer Windows
+      # runner images no longer put on PATH.
+      - name: Install unzip
+        run: if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) { choco install unzip --yes --no-progress }
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
