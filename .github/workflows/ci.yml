@@ -38,8 +38,28 @@ jobs:
       - name: Analyze
         run: dart analyze --fatal-infos .
 
+      # The device setup values come from repository secrets of the same
+      # names. Absent (a fork's pull request), the tests that need them skip
+      # and nothing is passed, so an empty define never reaches the build.
       - name: Test
-        run: flutter test --coverage
+        shell: bash
+        env:
+          PG_DEVICE_SETUP_ID: ${{ secrets.PG_DEVICE_SETUP_ID }}
+          PG_DEVICE_SETUP_KEY: ${{ secrets.PG_DEVICE_SETUP_KEY }}
+        run: |
+          defines=()
+          if [ -n "$PG_DEVICE_SETUP_ID" ]; then
+            defines+=("--dart-define=PG_DEVICE_SETUP_ID=$PG_DEVICE_SETUP_ID")
+          fi
+          if [ -n "$PG_DEVICE_SETUP_KEY" ]; then
+            defines+=("--dart-define=PG_DEVICE_SETUP_KEY=$PG_DEVICE_SETUP_KEY")
+          fi
+          if [ -n "$PG_DEVICE_SETUP_ID" ] && [ -n "$PG_DEVICE_SETUP_KEY" ]; then
+            echo "Device setup values present: the captured-vector tests run."
+          else
+            echo "Device setup values absent: the captured-vector tests are skipped."
+          fi
+          flutter test --coverage ${defines[@]+"${defines[@]}"}
 
   # The Web UI (web_ui/): its own toolchain, so its own job. The contract test
   # reads the golden fixtures the Flutter tests write, from test/fixtures/api/.
