@@ -180,8 +180,10 @@ Map<String, int> _readingRank(List<ProjectorNode> nodes) => {
 
 /// [selected] aligned to the edge or centre of their bounding box named by
 /// [command] (one of the six Align commands). Only the aligned axis changes,
-/// in whole pixels. Cards that then overlap are spread along the other axis,
-/// see [_spreadOverlaps].
+/// in whole pixels. Cards that then overlap or end closer than the spread gap
+/// move along the other axis to the standard gap, so aligned cards end at
+/// least that far apart and cards already farther apart keep their place, see
+/// [_spreadOverlaps].
 Map<String, Offset> alignCards(
   List<ProjectorNode> selected,
   ArrangeCommand command,
@@ -218,13 +220,16 @@ Map<String, Offset> alignCards(
   return _spreadOverlaps(selected, aligned, spreadDown: spreadDown);
 }
 
-/// Spreads cards of [aligned] that overlap after an alignment, in their old
-/// order: by their old position along the aligned axis (a column Align Top
-/// turns into a row keeps its top-to-bottom order), ties by the spread axis,
-/// then as the canvas reads them. The first keeps its place; each next one
-/// that would overlap a placed card moves along the spread axis to just past
-/// it, [kGridHGap] from it side by side or [kGridVGap] below it, and a card
-/// that overlaps nothing keeps its position. A line that would be longer than
+/// Spreads cards of [aligned] that overlap or end closer than the spread gap
+/// after an alignment, in their old order: by their old position along the
+/// aligned axis (a column Align Top turns into a row keeps its top-to-bottom
+/// order), ties by the spread axis, then as the canvas reads them. The first
+/// keeps its place; each next one whose span on the other axis overlaps a
+/// placed card and that is closer to it than the gap (touching counts) moves
+/// along the spread axis to the gap past it, [kGridHGap] side by side or
+/// [kGridVGap] below, and is tested again. A card already that far from every
+/// placed card keeps its position, so aligned cards end at least the standard
+/// gap apart without a wider gap being squeezed. A line that would be longer than
 /// the canvas wraps: the card goes to the start of a new line, below the line
 /// with a [kGridVGap] gap (side by side) or right of it with a [kGridHGap]
 /// gap (one below another), order kept. A shorter line stays whole even where
@@ -270,7 +275,29 @@ Map<String, Offset> _spreadOverlaps(
       while (true) {
         final corner = at(a, b);
         final rect = cardRect(corner.dx, corner.dy);
-        final hits = placed.where((p) => rectsOverlap(p, rect)).toList();
+        // A placed card is a hit when it overlaps on the other axis and ends
+        // closer than the spread gap along this one (touching counts), so
+        // widening it by the gap along the spread axis finds both cases.
+        final hits = placed
+            .where(
+              (p) => rectsOverlap(
+                spreadDown
+                    ? Rect.fromLTRB(
+                        p.left,
+                        p.top - gapAlong,
+                        p.right,
+                        p.bottom + gapAlong,
+                      )
+                    : Rect.fromLTRB(
+                        p.left - gapAlong,
+                        p.top,
+                        p.right + gapAlong,
+                        p.bottom,
+                      ),
+                rect,
+              ),
+            )
+            .toList();
         if (hits.isEmpty) break;
         a =
             hits.map((p) => spreadDown ? p.bottom : p.right).reduce(max) +

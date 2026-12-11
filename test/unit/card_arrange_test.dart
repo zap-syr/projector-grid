@@ -184,6 +184,120 @@ void main() {
       expect(result['21'], const Offset(40 + 140 + 20, 40));
     });
 
+    test(
+      'align left pushes a card touching the one above to the 40 px gap',
+      () {
+        final touching = _run(ArrangeCommand.alignLeft, [
+          _n('3', 360, 40),
+          _n('9', 780, 140),
+        ]);
+        expect(touching, {
+          '3': const Offset(360, 40),
+          '9': const Offset(360, 180),
+        });
+        final sixtyApart = _run(ArrangeCommand.alignLeft, [
+          _n('3', 360, 40),
+          _n('9', 780, 200),
+        ]);
+        expect(sixtyApart, {
+          '3': const Offset(360, 40),
+          '9': const Offset(360, 200),
+        });
+      },
+    );
+
+    test('align left pushes a card 0 to 39 px below another to the 40 px '
+        'gap', () {
+      for (final gap in [0.0, 1.0, 20.0, 39.0]) {
+        final result = _run(ArrangeCommand.alignLeft, [
+          _n('1', 360, 40),
+          _n('2', 780, 40 + kCardHeight + gap),
+        ]);
+        expect(result['1'], const Offset(360, 40), reason: 'gap $gap');
+        expect(result['2'], const Offset(360, 180), reason: 'gap $gap');
+      }
+    });
+
+    test('align left keeps a card 40 px or more away where it is', () {
+      for (final gap in [40.0, 41.0, 100.0]) {
+        final y = 40 + kCardHeight + gap;
+        final result = _run(ArrangeCommand.alignLeft, [
+          _n('1', 360, 40),
+          _n('2', 780, y),
+        ]);
+        expect(result['1'], const Offset(360, 40), reason: 'gap $gap');
+        expect(result['2'], Offset(360, y), reason: 'gap $gap');
+      }
+    });
+
+    test('a push that closes a gap cascades to the next card', () {
+      final three = _run(ArrangeCommand.alignLeft, [
+        _n('3', 360, 40),
+        _n('9', 780, 140),
+        _n('6', 580, 280),
+      ]);
+      expect(three, {
+        '3': const Offset(360, 40),
+        '6': const Offset(360, 280),
+        '9': const Offset(360, 420),
+      });
+      final four = _run(ArrangeCommand.alignLeft, [
+        _n('1', 100, 40),
+        _n('2', 500, 100),
+        _n('3', 900, 200),
+        _n('4', 1300, 360),
+      ]);
+      expect(four, {
+        '1': const Offset(100, 40),
+        '2': const Offset(100, 180),
+        '3': const Offset(100, 320),
+        '4': const Offset(100, 460),
+      });
+    });
+
+    test('align top pushes a card closer than 20 px to the side gap', () {
+      for (final gap in [0.0, 10.0, 19.0]) {
+        final result = _run(ArrangeCommand.alignTop, [
+          _n('1', 100, 40),
+          _n('2', 100 + kCardWidth + gap, 300),
+        ]);
+        expect(result['1'], const Offset(100, 40), reason: 'gap $gap');
+        expect(result['2'], const Offset(260, 40), reason: 'gap $gap');
+      }
+      for (final gap in [20.0, 30.0]) {
+        final x = 100 + kCardWidth + gap;
+        final result = _run(ArrangeCommand.alignTop, [
+          _n('1', 100, 40),
+          _n('2', x, 300),
+        ]);
+        expect(result['2'], Offset(x, 40), reason: 'gap $gap');
+      }
+    });
+
+    test('vertical centers, horizontal centers and right use the same gap '
+        'rule', () {
+      final side = _run(ArrangeCommand.alignVerticalCenters, [
+        _n('1', 100, 40),
+        _n('2', 240, 300),
+      ]);
+      // Bounds 40 to 400, centre 220: top edge 170; 2 touches 1, so 260.
+      expect(side['1'], const Offset(100, 170));
+      expect(side['2'], const Offset(260, 170));
+      final centers = _run(ArrangeCommand.alignHorizontalCenters, [
+        _n('1', 360, 40),
+        _n('2', 780, 140),
+      ]);
+      // Bounds 360 to 920, centre 640: left edge 570.
+      expect(centers['1'], const Offset(570, 40));
+      expect(centers['2'], const Offset(570, 180));
+      final right = _run(ArrangeCommand.alignRight, [
+        _n('1', 360, 40),
+        _n('2', 780, 140),
+      ]);
+      expect(right['1'], const Offset(780, 40));
+      expect(right['2'], const Offset(780, 180));
+    });
+
     test('unselected cards never move and are not in the result', () {
       final result = _run(
         ArrangeCommand.alignLeft,
