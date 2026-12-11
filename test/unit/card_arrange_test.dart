@@ -493,6 +493,13 @@ void main() {
       expect(plan(6, 5, 3).help, '6 projectors in 2 rows of 3');
     });
 
+    test('help line names no last row when only one row is filled', () {
+      expect(plan(6, 2, 20).help, '6 projectors in 1 row of 20');
+      // Two or more filled rows with a partial last one keep the note.
+      expect(plan(7, 3, 4).help, '7 projectors in 2 rows of 4, last row 3');
+      expect(plan(50, 7, 8).help, '50 projectors in 7 rows of 8, last row 2');
+    });
+
     test('a grid too small for the count says so', () {
       final p = plan(6, 2, 2);
       expect(p.holdsAll, isFalse);

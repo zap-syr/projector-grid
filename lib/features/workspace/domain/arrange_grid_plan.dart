@@ -147,7 +147,8 @@ class ArrangeGridPlan {
 
   /// The standing line under Rows and Columns.
   String get help {
-    final lastRow = count % columns;
+    // A single row has no rows before it for a partial last one to follow.
+    final lastRow = filledRows == 1 ? 0 : count % columns;
     final rowWord = filledRows == 1 ? 'row' : 'rows';
     return '$count projectors in $filledRows $rowWord of $columns'
         '${lastRow == 0 ? '' : ', last row $lastRow'}';
