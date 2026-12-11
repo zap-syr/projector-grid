@@ -225,6 +225,54 @@ void main() {
     },
   );
 
+  group('preview card fills', () {
+    /// The decoration of the first card drawn in the preview frame.
+    BoxDecoration firstCard(WidgetTester tester) {
+      final box = tester.widget<DecoratedBox>(
+        find
+            .descendant(
+              of: find.byKey(_frame),
+              matching: find.byType(DecoratedBox),
+            )
+            .at(1),
+      );
+      return box.decoration as BoxDecoration;
+    }
+
+    for (final dark in [true, false]) {
+      final theme = dark ? AppTheme.darkTheme : AppTheme.lightTheme;
+      final cs = theme.colorScheme;
+      final name = dark ? 'dark' : 'light';
+
+      testWidgets('plain rectangles are filled with the card border colour in '
+          '$name', (tester) async {
+        // 120 projectors in 11 x 11 are drawn under a fifth of their size.
+        await open(tester, count: 120, theme: theme);
+        final d = firstCard(tester);
+        expect(d.color, cs.outlineVariant);
+        expect(d.border, isNull);
+        expect(d.borderRadius, BorderRadius.circular(2));
+        expect(find.text('.21'), findsNothing);
+      });
+
+      testWidgets('cards with an address are filled for $name', (tester) async {
+        final expected = dark ? cs.surfaceContainer : cs.surfaceContainerLowest;
+        await open(tester, theme: theme);
+        expect(find.text('.21'), findsOneWidget);
+        expect(firstCard(tester).color, expected);
+      });
+
+      testWidgets('number only cards are filled for $name', (tester) async {
+        final expected = dark ? cs.surfaceContainer : cs.surfaceContainerLowest;
+        // 42 projectors in 6 x 7: numbers only.
+        await open(tester, count: 42, theme: theme);
+        expect(find.text('.21'), findsNothing);
+        expect(find.text('1'), findsWidgets);
+        expect(firstCard(tester).color, expected);
+      });
+    }
+  });
+
   testWidgets('too small grid replaces the help line and disables arrange '
       'with its width kept', (tester) async {
     await open(tester);

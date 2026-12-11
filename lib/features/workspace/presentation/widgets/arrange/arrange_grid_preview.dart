@@ -80,9 +80,21 @@ class _PreviewCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = AppText.of(context);
-    final fill = projectorCardFill(cs).bottom;
+    // Light: the lightest card body, so a card stands off the frame, which
+    // has the darker body's colour. Dark: the card's own body.
+    final cardFill = projectorCardFill(cs);
+    final fill = cs.brightness == Brightness.light
+        ? cardFill.top
+        : cardFill.bottom;
     if (labels == PreviewLabels.none) {
-      return ColoredBox(color: DialogSurfaces.of(context).soft);
+      // The cards' own border colour, so a wall of plain rectangles reads as
+      // the same cards drawn small.
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: cs.outlineVariant,
+          borderRadius: BorderRadius.circular(2),
+        ),
+      );
     }
     final numberStyle = t.caption.copyWith(
       color: t.secondary,
