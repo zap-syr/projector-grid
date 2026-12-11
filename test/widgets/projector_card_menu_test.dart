@@ -5,10 +5,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/projector_card.dart';
 
+import '../helpers/fake_protocol_service.dart';
+import '../helpers/test_config_dir.dart';
+
 void main() {
+  // The Arrange item of the menu reads the app settings and Alignment mode.
+  useTempConfigDir();
+
   late List<String> invoked;
   late FocusNode canvas;
 
@@ -28,6 +35,7 @@ void main() {
       ProviderScope(
         overrides: [
           selectionProvider.overrideWithBuild((ref, notifier) => selection),
+          protocolServiceProvider.overrideWithValue(FakeProtocolService()),
         ],
         child: MaterialApp(
           theme: AppTheme.darkTheme,

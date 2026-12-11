@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../domain/alert_rule.dart';
+import '../../domain/arrange_rules.dart';
+import '../../domain/card_arrange.dart';
 import '../../domain/card_layout.dart';
 import '../../domain/command_log.dart';
 import '../../domain/dispatch_result.dart';
@@ -1457,6 +1459,41 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           n.copyWith(x: s.dx + shift.dx, y: s.dy + shift.dy)
         else
           n,
+    ];
+    return true;
+  }
+
+  /// Runs an Arrange [command] on the cards of [ids] (the selection): the
+  /// cards are aligned, distributed or put in a grid ([grid] for
+  /// [ArrangeCommand.arrangeInGrid]), see [arrangeResult]. Only those cards
+  /// move. Every position is written at once, in one undo step; a result that
+  /// equals the current positions, or that has no free place on the canvas,
+  /// leaves everything as it is and no step. Returns whether any card moved.
+  bool arrangeCards(
+    Iterable<String> ids,
+    ArrangeCommand command, {
+    ArrangeGridOptions? grid,
+  }) {
+    final idSet = ids.toSet();
+    final selected = [
+      for (final n in state)
+        if (idSet.contains(n.id)) n,
+    ];
+    final result = arrangeResult(command, selected, [
+      for (final n in state)
+        if (!idSet.contains(n.id)) cardRect(n.x, n.y),
+    ], grid: grid);
+    if (result == null) return false;
+    final changes = selected.any((n) {
+      final p = result[n.id]!;
+      return p.dx != n.x || p.dy != n.y;
+    });
+    if (!changes) return false;
+
+    _saveSnapshot();
+    state = [
+      for (final n in state)
+        if (result[n.id] case final p?) n.copyWith(x: p.dx, y: p.dy) else n,
     ];
     return true;
   }

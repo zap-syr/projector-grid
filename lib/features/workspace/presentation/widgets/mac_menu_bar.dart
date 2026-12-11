@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/services/app_log_file.dart';
 import '../../../../core/services/docs_service.dart';
+import '../../domain/arrange_rules.dart';
 import '../providers/alignment_provider.dart';
 import '../providers/app_settings_provider.dart';
+import '../providers/arrange_availability_provider.dart';
 import '../providers/edit_history_status_provider.dart';
 import '../providers/monitoring_view_provider.dart';
 import '../providers/project_provider.dart';
@@ -14,6 +16,7 @@ import '../providers/workspace_provider.dart';
 import 'about_dialog.dart';
 import 'add_projector_dialog.dart';
 import 'alignment_banner.dart';
+import 'arrange/arrange_menu.dart';
 import 'keyboard_shortcuts_dialog.dart';
 import 'manage_groups_dialog.dart';
 import 'monitoring_table.dart';
@@ -42,6 +45,7 @@ class MacMenuBar extends ConsumerWidget {
     // expensive PlatformMenuBar round trip) on every telemetry poll tick;
     // editHistoryStatusProvider dedupes down to only real undo/redo changes.
     final editHistory = ref.watch(editHistoryStatusProvider);
+    final arrange = ref.watch(arrangeAvailabilityProvider);
     final projectNotifier = ref.read(projectStateProvider.notifier);
     final wsNotifier = ref.read(workspaceProvider.notifier);
     final showLogs = ref.watch(appSettingsProvider.select((s) => s.showLogs));
@@ -260,6 +264,28 @@ class MacMenuBar extends ConsumerWidget {
                 ),
               ],
             ),
+          ],
+        ),
+
+        // Arrange: no icons and no tooltips, the platform shows neither.
+        PlatformMenu(
+          label: 'Arrange',
+          menus: <PlatformMenuItem>[
+            for (final group in arrangeMenuGroups)
+              PlatformMenuItemGroup(
+                members: <PlatformMenuItem>[
+                  for (final command in group)
+                    PlatformMenuItem(
+                      label: command.label,
+                      onSelected: arrange.reasonFor(command) == null
+                          ? () {
+                              if (!context.mounted) return;
+                              runArrangeCommand(context, ref, command);
+                            }
+                          : null,
+                    ),
+                ],
+              ),
           ],
         ),
 

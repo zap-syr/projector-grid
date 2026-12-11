@@ -63,6 +63,9 @@ InputDecoration dialogFieldDecoration(
   IconData? prefixIcon,
   Widget? suffixIcon,
   bool error = false,
+
+  /// An amber outline for a value that is allowed but has a catch.
+  bool warning = false,
 }) {
   final cs = Theme.of(context).colorScheme;
   final surfaces = DialogSurfaces.of(context);
@@ -71,7 +74,11 @@ InputDecoration dialogFieldDecoration(
         borderRadius: BorderRadius.circular(10),
         borderSide: BorderSide(color: color, width: width),
       );
-  final idle = error ? cs.error : cs.outline.withValues(alpha: 0.6);
+  final idle = error
+      ? cs.error
+      : warning
+      ? AppStatusColors.of(context).warning
+      : cs.outline.withValues(alpha: 0.6);
   return InputDecoration(
     isDense: true,
     filled: true,

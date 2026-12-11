@@ -1,3 +1,5 @@
+import 'dart:ui' show Offset, Rect;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/card_layout.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
@@ -149,6 +151,115 @@ void main() {
           expect(overlap(slots[i], slots[j]), isFalse, reason: '$i vs $j');
         }
       }
+    });
+  });
+
+  group('nearestFreeSpot', () {
+    Rect card(double x, double y) =>
+        Rect.fromLTWH(x, y, kCardWidth, kCardHeight);
+
+    test('nearest free spot without a start searches the whole canvas', () {
+      // A wall of cards around the block: the nearest free spot is the
+      // closest one outside it, not a start.
+      final others = [card(1000, 1000)];
+      final block = [card(1020, 1000)];
+      final spot = nearestFreeSpot(
+        block: block,
+        others: others,
+        pointer: boundsOf(block).center,
+      );
+      expect(spot, isNotNull);
+      final placed = block.first.shift(spot! - block.first.topLeft);
+      expect(
+        rectsOverlap(placed, others.first.inflate(kCardClearGap)),
+        isFalse,
+      );
+      // 20 px clear is the nearest: no farther than that plus a lattice step.
+      expect((spot - block.first.topLeft).distance, lessThan(300));
+    });
+
+    test('nearest free spot without a start finds a spot farther than a '
+        'start would allow', () {
+      // The whole left part of the canvas is walled off; the only free spot
+      // is far to the right of the block.
+      final others = [const Rect.fromLTWH(0, 0, 2500, 3000)];
+      final block = [card(100, 100)];
+      final spot = nearestFreeSpot(
+        block: block,
+        others: others,
+        pointer: boundsOf(block).center,
+      );
+      expect(spot, isNotNull);
+      expect(spot!.dx, 2520);
+    });
+
+    test('nearest free spot without a start returns none on a full canvas', () {
+      final others = [const Rect.fromLTWH(0, 0, 3000, 3000)];
+      final block = [card(100, 100)];
+      expect(
+        nearestFreeSpot(
+          block: block,
+          others: others,
+          pointer: boundsOf(block).center,
+        ),
+        isNull,
+      );
+    });
+
+    test('stays fast when every free spot is far away', () {
+      // The canvas packed with 150 cards: the search has to walk far.
+      final others = [
+        for (var r = 0; r < 10; r++)
+          for (var c = 0; c < 15; c++) card(c * 200.0, r * 300.0),
+      ];
+      final block = [card(1000, 1000)];
+      final watch = Stopwatch()..start();
+      final spot = nearestFreeSpot(
+        block: block,
+        others: others,
+        pointer: boundsOf(block).center,
+      );
+      watch.stop();
+      expect(spot, isNotNull);
+      expect(watch.elapsedMilliseconds, lessThan(1000));
+    });
+
+    test('a block that hits nothing stays where it is', () {
+      final block = [card(100, 100)];
+      expect(
+        nearestFreeSpot(
+          block: block,
+          others: [card(1000, 1000)],
+          pointer: boundsOf(block).center,
+        ),
+        const Offset(100, 100),
+      );
+    });
+
+    test('keeps the layout of a block and stays inside the canvas', () {
+      final others = [card(2860, 100)];
+      final block = [card(2700, 100), card(2860, 100 + 140)];
+      final spot = nearestFreeSpot(
+        block: block,
+        others: others,
+        pointer: boundsOf(block).center,
+      );
+      expect(spot, isNotNull);
+      final placed = [
+        for (final b in block) b.shift(spot! - boundsOf(block).topLeft),
+      ];
+      expect(
+        blockHitsOtherCard(placed, [
+          for (final o in others) o.inflate(kCardClearGap),
+        ]),
+        isFalse,
+      );
+      expect(boundsOf(placed).right, lessThanOrEqualTo(kCanvasWidth));
+      expect(
+        placed[1].topLeft - placed[0].topLeft,
+        block[1].topLeft - block[0].topLeft,
+        reason: 'layout kept',
+      );
     });
   });
 }

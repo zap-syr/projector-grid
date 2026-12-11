@@ -6,14 +6,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/services/external_links.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../domain/alignment.dart';
+import '../../domain/arrange_rules.dart';
 import '../../domain/card_layout.dart';
 import '../../domain/projector_node.dart';
 import '../../domain/projector_group.dart';
 import '../../domain/test_patterns.dart';
 import '../providers/alignment_provider.dart';
+import '../providers/arrange_availability_provider.dart';
 import '../providers/selection_provider.dart';
 import 'alert_badge.dart';
+import 'arrange/arrange_menu.dart';
 import 'common/key_caps.dart';
+import 'custom_tooltip.dart';
 import 'common/test_pattern_thumb.dart';
 import 'projector_status_style.dart';
 
@@ -143,6 +147,41 @@ class _ProjectorCardState extends ConsumerState<ProjectorCard> {
     action();
   }
 
+  /// Arrange acts on the whole selection, never on this card alone. The
+  /// submenu stays in its place when it cannot open (so the menu keeps its
+  /// height and Delete never moves): it is then disabled, and its tooltip says
+  /// why. It is built disabled by having no items. A `Consumer`, so only this
+  /// item follows the selection (every card would otherwise rebuild on each
+  /// change of its size).
+  Widget _arrangeSubmenu() => Consumer(
+    builder: (_, menuRef, _) {
+      final arrange = menuRef.watch(arrangeAvailabilityProvider);
+      final reason = arrange.reasonFor(ArrangeCommand.alignLeft);
+      return CustomTooltip(
+        message: reason ?? '',
+        placement: TooltipPlacement.right,
+        enabled: reason != null,
+        child: SubmenuButton(
+          alignmentOffset: AppTheme.submenuOffset,
+          leadingIcon: const Icon(Icons.space_dashboard_outlined),
+          menuChildren: reason != null
+              ? const []
+              : arrangeMenuItems(
+                  availability: arrange,
+                  // The card's own ref and context: the menu closes first,
+                  // and takes this item (and its ref) with it.
+                  onRun: (command) => _closeAndRun(
+                    () => runArrangeCommand(context, ref, command),
+                  ),
+                  leadingIcon: (icon) => Icon(icon),
+                  divider: () => const _MenuDivider(),
+                ),
+          child: const Text('Arrange'),
+        ),
+      );
+    },
+  );
+
   List<Widget> _menuChildren({
     required bool inPair,
     required int multiSelected,
@@ -225,6 +264,8 @@ class _ProjectorCardState extends ConsumerState<ProjectorCard> {
         leadingIcon: const Icon(Icons.select_all),
         child: const Text('Select in Group'),
       ),
+      const _MenuDivider(),
+      _arrangeSubmenu(),
       const _MenuDivider(),
       MenuItemButton(
         onPressed: () => _closeAndRun(widget.onDelete),
