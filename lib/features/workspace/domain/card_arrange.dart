@@ -229,12 +229,12 @@ Map<String, Offset> alignCards(
 /// along the spread axis to the gap past it, [kGridHGap] side by side or
 /// [kGridVGap] below, and is tested again. A card already that far from every
 /// placed card keeps its position, so aligned cards end at least the standard
-/// gap apart without a wider gap being squeezed. A line that would be longer than
-/// the canvas wraps: the card goes to the start of a new line, below the line
-/// with a [kGridVGap] gap (side by side) or right of it with a [kGridHGap]
-/// gap (one below another), order kept. A shorter line stays whole even where
-/// it passes the canvas edge, because the clamp of the whole block pulls it
-/// inside.
+/// gap apart and wider gaps stay as they were. A line that would be longer
+/// than the canvas wraps: the card goes to the start of a new line, below the
+/// line with a [kGridVGap] gap (side by side) or right of it with a
+/// [kGridHGap] gap (one below another), order kept. A shorter line stays whole
+/// even where it passes the canvas edge, because the clamp of the whole block
+/// pulls it inside.
 Map<String, Offset> _spreadOverlaps(
   List<ProjectorNode> selected,
   Map<String, Offset> aligned, {
