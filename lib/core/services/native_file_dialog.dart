@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 /// The signature of [showNativeSaveDialog], so a provider can hand it out and
@@ -9,6 +10,39 @@ typedef NativeSaveDialog = Future<String?> Function({
   required String extension,
   String? initialDirectory,
 });
+
+/// The signature of [showNativeOpenDialog], for the same reason.
+typedef NativeOpenDialog = Future<String?> Function({
+  required String title,
+  required String filterLabel,
+  required String extension,
+});
+
+/// The first line of every Windows dialog script. PowerShell 5.1 writes to
+/// the console's OEM code page, which turns every character outside it (a
+/// Cyrillic folder name) into `?`; this makes it write UTF-8, without a byte
+/// order mark, which [runNativeDialog] reads back as UTF-8.
+const String windowsUtf8OutputPrelude =
+    r'[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false';
+
+/// Runs the process of a native dialog and returns the path it printed, or
+/// null when it printed nothing (the dialog was cancelled). The output is
+/// read as UTF-8, whatever the system code page is.
+Future<String?> runNativeDialog(
+  String executable,
+  List<String> arguments,
+) async {
+  final result = await Process.run(executable, arguments, stdoutEncoding: utf8);
+  final path = result.stdout.toString().trim();
+  return path.isEmpty ? null : path;
+}
+
+/// Runs a PowerShell dialog script, which starts with
+/// [windowsUtf8OutputPrelude].
+Future<String?> runWindowsDialogScript(String script) => runNativeDialog(
+  'powershell',
+  ['-NoProfile', '-NonInteractive', '-Command', script],
+);
 
 /// Asks for a file to save to with the operating system's own dialog (a
 /// PowerShell `SaveFileDialog` on Windows, `choose file name` on macOS), so no
@@ -30,10 +64,7 @@ Future<String?> showNativeSaveDialog({
       ? defaultName
       : '$defaultName.$extension';
   if (Platform.isWindows) {
-    final result = await Process.run('powershell', [
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
+    return runWindowsDialogScript(
       windowsSaveDialogScript(
         title: title,
         defaultName: name,
@@ -41,11 +72,9 @@ Future<String?> showNativeSaveDialog({
         extension: extension,
         initialDirectory: initialDirectory,
       ),
-    ]);
-    final path = result.stdout.toString().trim();
-    return path.isEmpty ? null : path;
+    );
   } else if (Platform.isMacOS) {
-    final result = await Process.run('osascript', [
+    return runNativeDialog('osascript', [
       '-e',
       macSaveDialogScript(
         title: title,
@@ -53,8 +82,31 @@ Future<String?> showNativeSaveDialog({
         initialDirectory: initialDirectory,
       ),
     ]);
-    final path = result.stdout.toString().trim();
-    return path.isEmpty ? null : path;
+  }
+  return null;
+}
+
+/// Asks for an existing file with the operating system's own dialog, the
+/// same way as [showNativeSaveDialog]. Returns null when the user cancels,
+/// and on a platform without a dialog.
+Future<String?> showNativeOpenDialog({
+  required String title,
+  required String filterLabel,
+  required String extension,
+}) async {
+  if (Platform.isWindows) {
+    return runWindowsDialogScript(
+      windowsOpenDialogScript(
+        title: title,
+        filterLabel: filterLabel,
+        extension: extension,
+      ),
+    );
+  } else if (Platform.isMacOS) {
+    return runNativeDialog('osascript', [
+      '-e',
+      macOpenDialogScript(title: title, extension: extension),
+    ]);
   }
   return null;
 }
@@ -74,6 +126,7 @@ String windowsSaveDialogScript({
 }) {
   final filter = '$filterLabel (*.$extension)|*.$extension';
   return '''
+$windowsUtf8OutputPrelude
 Add-Type -AssemblyName System.Windows.Forms
 \$owner = New-Object System.Windows.Forms.Form
 \$owner.TopMost = \$true
@@ -82,6 +135,28 @@ Add-Type -AssemblyName System.Windows.Forms
 \$dialog.DefaultExt = ${_psQuoted(extension)}
 \$dialog.FileName = ${_psQuoted(defaultName)}
 ${initialDirectory == null ? '' : '\$dialog.InitialDirectory = ${_psQuoted(initialDirectory)}\n'}\$dialog.Title = ${_psQuoted(title)}
+\$r = \$dialog.ShowDialog(\$owner)
+\$owner.Dispose()
+if (\$r -eq 'OK') { Write-Output \$dialog.FileName }
+''';
+}
+
+/// The PowerShell script of the Windows open dialog; it prints the chosen
+/// path, or nothing when the dialog is cancelled.
+String windowsOpenDialogScript({
+  required String title,
+  required String filterLabel,
+  required String extension,
+}) {
+  final filter = '$filterLabel (*.$extension)|*.$extension';
+  return '''
+$windowsUtf8OutputPrelude
+Add-Type -AssemblyName System.Windows.Forms
+\$owner = New-Object System.Windows.Forms.Form
+\$owner.TopMost = \$true
+\$dialog = New-Object System.Windows.Forms.OpenFileDialog
+\$dialog.Filter = ${_psQuoted(filter)}
+\$dialog.Title = ${_psQuoted(title)}
 \$r = \$dialog.ShowDialog(\$owner)
 \$owner.Dispose()
 if (\$r -eq 'OK') { Write-Output \$dialog.FileName }
@@ -103,4 +178,10 @@ String macSaveDialogScript({
       : ' default location (POSIX file ${_asQuoted(initialDirectory)})';
   return 'POSIX path of (choose file name with prompt ${_asQuoted(title)} '
       'default name ${_asQuoted(defaultName)}$location)';
+}
+
+/// The AppleScript of the macOS open dialog; it prints the chosen POSIX path.
+String macOpenDialogScript({required String title, required String extension}) {
+  return 'POSIX path of (choose file with prompt ${_asQuoted(title)} '
+      'of type {${_asQuoted(extension)}})';
 }

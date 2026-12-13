@@ -20,15 +20,31 @@ import 'workspace_provider.dart';
 
 part 'project_provider.g.dart';
 
+/// Why a project file could not be saved or opened.
+enum ProjectFileFailureKind { save, openMissing, openUnreadable }
+
+/// The latest save or open that failed. The window shows it once and clears
+/// it; a new failure is a new instance, so two in a row are told apart.
+class ProjectFileFailure {
+  const ProjectFileFailure(this.kind, this.path);
+
+  final ProjectFileFailureKind kind;
+  final String path;
+}
+
 class ProjectState {
   final String? currentFilePath;
   final bool isDirty;
   final List<String> recentProjects;
 
+  /// A failure the window has not shown yet.
+  final ProjectFileFailure? failure;
+
   const ProjectState({
     this.currentFilePath,
     this.isDirty = false,
     this.recentProjects = const [],
+    this.failure,
   });
 
   ProjectState copyWith({
@@ -36,6 +52,8 @@ class ProjectState {
     bool clearCurrentFilePath = false,
     bool? isDirty,
     List<String>? recentProjects,
+    ProjectFileFailure? failure,
+    bool clearFailure = false,
   }) {
     return ProjectState(
       currentFilePath: clearCurrentFilePath
@@ -43,9 +61,18 @@ class ProjectState {
           : (currentFilePath ?? this.currentFilePath),
       isDirty: isDirty ?? this.isDirty,
       recentProjects: recentProjects ?? this.recentProjects,
+      failure: clearFailure ? null : (failure ?? this.failure),
     );
   }
 }
+
+/// The open dialog, as a provider so tests never open a real one.
+@Riverpod(keepAlive: true)
+NativeOpenDialog projectOpenDialog(Ref ref) => showNativeOpenDialog;
+
+/// The save dialog of Save As, as a provider so tests never open a real one.
+@Riverpod(keepAlive: true)
+NativeSaveDialog projectSaveDialog(Ref ref) => showNativeSaveDialog;
 
 @Riverpod(keepAlive: true)
 class ProjectStateNotifier extends _$ProjectStateNotifier {
@@ -162,8 +189,10 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
       if (!exists) {
         state = state.copyWith(
           recentProjects: _removeFromRecent(path, state.recentProjects),
+          failure: ProjectFileFailure(ProjectFileFailureKind.openMissing, path),
         );
         _saveRecentProjects(state.recentProjects);
+        _logError('Project file not found: $path');
         return;
       }
 
@@ -196,22 +225,39 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
       AppLog.error('Opening the project $path', e, stack);
       // A read that failed because the container went away has no log to go to.
       if (!ref.mounted) return;
-      ref
-          .read(eventLogProvider.notifier)
-          .log(
-            LogEvent(
-              severity: LogSeverity.error,
-              type: LogEventType.command,
-              message: 'Failed to open project: $e',
-            ),
-          );
+      _logError('Failed to open project: $e');
+      state = state.copyWith(
+        failure: ProjectFileFailure(
+          ProjectFileFailureKind.openUnreadable,
+          path,
+        ),
+      );
     }
+  }
+
+  void _logError(String message) => ref
+      .read(eventLogProvider.notifier)
+      .log(
+        LogEvent(
+          severity: LogSeverity.error,
+          type: LogEventType.command,
+          message: message,
+        ),
+      );
+
+  /// Called by the window once it has shown the failure.
+  void clearFailure() {
+    if (state.failure != null) state = state.copyWith(clearFailure: true);
   }
 
   Future<bool> pickAndOpenProject() async {
     String? path;
     try {
-      path = await _showOpenDialog();
+      path = await ref.read(projectOpenDialogProvider)(
+        title: 'Open Project',
+        filterLabel: 'Projector Grid Project',
+        extension: 'pgrid',
+      );
     } catch (e) {
       if (!ref.mounted) return false;
       // The native picker process itself failed to launch (e.g. PowerShell
@@ -249,7 +295,7 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
 
     String? path;
     try {
-      path = await showNativeSaveDialog(
+      path = await ref.read(projectSaveDialogProvider)(
         title: 'Save Project',
         defaultName: defaultName,
         filterLabel: 'Projector Grid Project',
@@ -273,39 +319,6 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
     if (path == null || !ref.mounted) return false;
     final filePath = path.endsWith('.pgrid') ? path : '$path.pgrid';
     return _writeToFile(filePath);
-  }
-
-  // ── Native file dialogs (no plugin — uses OS shell) ───────────────────────
-
-  static Future<String?> _showOpenDialog() async {
-    if (Platform.isWindows) {
-      final result = await Process.run('powershell', [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        r'''
-Add-Type -AssemblyName System.Windows.Forms
-$owner = New-Object System.Windows.Forms.Form
-$owner.TopMost = $true
-$dialog = New-Object System.Windows.Forms.OpenFileDialog
-$dialog.Filter = 'Projector Grid Project (*.pgrid)|*.pgrid'
-$dialog.Title = 'Open Project'
-$r = $dialog.ShowDialog($owner)
-$owner.Dispose()
-if ($r -eq 'OK') { Write-Output $dialog.FileName }
-''',
-      ]);
-      final path = result.stdout.toString().trim();
-      return path.isEmpty ? null : path;
-    } else if (Platform.isMacOS) {
-      final result = await Process.run('osascript', [
-        '-e',
-        'POSIX path of (choose file with prompt "Open Project" of type {"pgrid"})',
-      ]);
-      final path = result.stdout.toString().trim();
-      return path.isEmpty ? null : path;
-    }
-    return null;
   }
 
   Future<bool> _writeToFile(String path) async {
@@ -337,6 +350,11 @@ if ($r -eq 'OK') { Write-Output $dialog.FileName }
       return true;
     } catch (e, stack) {
       AppLog.error('Saving the project to $path', e, stack);
+      if (!ref.mounted) return false;
+      _logError('Failed to save project to $path: $e');
+      state = state.copyWith(
+        failure: ProjectFileFailure(ProjectFileFailureKind.save, path),
+      );
       return false;
     }
   }

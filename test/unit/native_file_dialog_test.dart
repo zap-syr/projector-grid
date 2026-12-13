@@ -1,8 +1,71 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/native_file_dialog.dart';
 
 void main() {
+  group('windowsOpenDialogScript', () {
+    test('starts with the UTF-8 output line and names the filter', () {
+      final script = windowsOpenDialogScript(
+        title: 'Open Project',
+        filterLabel: 'Projector Grid Project',
+        extension: 'pgrid',
+      );
+      expect(script, startsWith('$windowsUtf8OutputPrelude\n'));
+      expect(
+        script,
+        contains(
+          r"$dialog.Filter = 'Projector Grid Project (*.pgrid)|*.pgrid'",
+        ),
+      );
+      expect(script, contains(r"$dialog.Title = 'Open Project'"));
+      expect(
+        script,
+        contains(r'New-Object System.Windows.Forms.OpenFileDialog'),
+      );
+      expect(script, contains(r'$owner.TopMost = $true'));
+      expect(
+        script,
+        contains(r"if ($r -eq 'OK') { Write-Output $dialog.FileName }"),
+      );
+    });
+  });
+
+  group('windowsUtf8OutputPrelude', () {
+    test('sets UTF-8 console output without a byte order mark', () {
+      expect(
+        windowsUtf8OutputPrelude,
+        r'[Console]::OutputEncoding = New-Object '
+        r'System.Text.UTF8Encoding $false',
+      );
+    });
+
+    test(
+      'a path with Cyrillic letters comes back from PowerShell unchanged',
+      () async {
+        // "Proverka" (a test) in Cyrillic, as a folder name.
+        const folder = '\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430';
+        final path = 'C:\\$folder\\\u043F\u0440\u043E\u0435\u043A\u0442.pgrid';
+        final printed = await runWindowsDialogScript(
+          "$windowsUtf8OutputPrelude\nWrite-Output '$path'",
+        );
+        expect(printed, path);
+      },
+      skip: !Platform.isWindows,
+    );
+  });
+
   group('windowsSaveDialogScript', () {
+    test('starts with the UTF-8 output line', () {
+      final script = windowsSaveDialogScript(
+        title: 'Save Project',
+        defaultName: 'project.pgrid',
+        filterLabel: 'Projector Grid Project',
+        extension: 'pgrid',
+      );
+      expect(script, startsWith('$windowsUtf8OutputPrelude\n'));
+    });
+
     test('keeps the Save Project dialog it was moved from', () {
       final script = windowsSaveDialogScript(
         title: 'Save Project',
@@ -41,6 +104,16 @@ void main() {
       expect(
         script,
         contains(r"$dialog.InitialDirectory = 'C:\Users\O''Neil\logs'"),
+      );
+    });
+  });
+
+  group('macOpenDialogScript', () {
+    test('names the prompt and the file type', () {
+      expect(
+        macOpenDialogScript(title: 'Open Project', extension: 'pgrid'),
+        'POSIX path of (choose file with prompt "Open Project" '
+        'of type {"pgrid"})',
       );
     });
   });

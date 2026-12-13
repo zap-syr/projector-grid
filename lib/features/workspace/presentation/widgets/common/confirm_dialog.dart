@@ -45,6 +45,7 @@ class ConfirmDialog<T> extends StatelessWidget {
     this.changes = const [],
     this.destructive = false,
     this.monoSubtitle = false,
+    this.detail,
   });
 
   final IconData icon;
@@ -53,6 +54,10 @@ class ConfirmDialog<T> extends StatelessWidget {
 
   /// The subtitle in Plex Mono: it names a projector by model and address.
   final bool monoSubtitle;
+
+  /// A second line in the description style under the subtitle, for a mono
+  /// subtitle that names a thing and a sentence that says what is wrong with it.
+  final String? detail;
   final List<ConfirmChange> changes;
   final List<ConfirmAction<T>> actions;
 
@@ -103,6 +108,10 @@ class ConfirmDialog<T> extends StatelessWidget {
                             subtitle!,
                             style: monoSubtitle ? t.monoSmall : t.description,
                           ),
+                        ],
+                        if (detail != null) ...[
+                          const SizedBox(height: 6),
+                          Text(detail!, style: t.description),
                         ],
                       ],
                     ),
