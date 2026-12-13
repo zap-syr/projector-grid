@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:osc/osc.dart';
 import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
+import 'package:projector_grid/features/workspace/domain/log_event.dart';
 import 'package:projector_grid/features/workspace/domain/osc_status.dart';
 import 'package:projector_grid/features/workspace/domain/projector_group.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/osc_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
@@ -156,6 +158,16 @@ void main() {
       for (final n in c.read(workspaceProvider))
         if (n.lensLocked) n.id,
     };
+
+    test('an unreadable packet is a warning in the event log', () async {
+      sender.send([0x41, 0x42, 0, 0], InternetAddress.loopbackIPv4, port);
+      await until(() => c.read(eventLogProvider).isNotEmpty);
+      final e = c.read(eventLogProvider).single;
+      expect(e.severity, LogSeverity.warning);
+      expect(e.type, LogEventType.osc);
+      expect(e.message, startsWith('OSC packet could not be read: '));
+      expect(e.oscSender, '127.0.0.1');
+    });
 
     test('a command reaches its group, or every projector', () async {
       send('/pgrid/group/stage/shutter/close');

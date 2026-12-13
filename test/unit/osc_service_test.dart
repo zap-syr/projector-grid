@@ -105,6 +105,113 @@ void main() {
     });
   });
 
+  group('raw datagrams', () {
+    List<int> str(String s) {
+      final b = utf8.encode(s);
+      return [...b, ...List.filled(4 - b.length % 4, 0)];
+    }
+
+    List<int> message(String address) => [...str(address), ...str(',')];
+
+    List<int> bundle(List<List<int>> elements) => [
+      ...str('#bundle'),
+      ...List.filled(8, 0),
+      for (final e in elements) ...[
+        ...(ByteData(4)..setInt32(0, e.length)).buffer.asUint8List(),
+        ...e,
+      ],
+    ];
+
+    late RawDatagramSocket sender;
+    late int port;
+
+    setUp(() async {
+      final probe = await RawDatagramSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      port = probe.port;
+      probe.close();
+      await osc.start(
+        networkDevice: '127.0.0.1',
+        receivePort: port,
+        sendIp: '127.0.0.1',
+        sendPort: 9,
+      );
+      sender = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(sender.close);
+    });
+
+    void transmit(List<int> bytes) =>
+        sender.send(bytes, InternetAddress.loopbackIPv4, port);
+
+    Future<void> until(bool Function() done) async {
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while (!done()) {
+        if (DateTime.now().isAfter(deadline)) fail('timed out');
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
+    test('a plain message and a bundled one both reach onCommand', () async {
+      transmit(message('/pgrid/all/power/on'));
+      await until(() => calls.length == 1);
+      transmit(bundle([message('/pgrid/all/power/off')]));
+      await until(() => calls.length == 2);
+      expect(calls.map((c) => c.cmd), ['PON', 'POF']);
+    });
+
+    test('a bundle with two addresses runs both, in order', () async {
+      transmit(
+        bundle([
+          message('/pgrid/all/shutter/close'),
+          message('/pgrid/all/power/on'),
+        ]),
+      );
+      await until(() => calls.length == 2);
+      expect(calls.map((c) => c.cmd), ['OSH:1', 'PON']);
+    });
+
+    test('a bundle with the same address twice runs it once', () async {
+      transmit(
+        bundle([
+          message('/pgrid/all/power/on'),
+          message('/pgrid/all/power/on'),
+          message('/pgrid/all/power/off'),
+        ]),
+      );
+      await until(() => calls.length == 2);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(calls.map((c) => c.cmd), ['PON', 'POF']);
+    });
+
+    test('an unreadable datagram warns once per sender per minute', () {
+      var now = DateTime(2026, 1, 1, 12);
+      osc.clock = () => now;
+      final warnings = <(String, String)>[];
+      osc.onUnreadablePacket = (sender, reason) =>
+          warnings.add((sender, reason));
+
+      osc.handleDatagramBytes([0x41, 0, 0, 0], '10.0.0.5');
+      expect(warnings, hasLength(1));
+      expect(warnings.single.$1, '10.0.0.5');
+      expect(warnings.single.$2, isNotEmpty);
+
+      now = now.add(const Duration(seconds: 59));
+      osc.handleDatagramBytes([], '10.0.0.5');
+      expect(warnings, hasLength(1));
+
+      osc.handleDatagramBytes([], '10.0.0.6');
+      expect(warnings, hasLength(2));
+      expect(warnings.last.$1, '10.0.0.6');
+
+      now = now.add(const Duration(seconds: 2));
+      osc.handleDatagramBytes([], '10.0.0.5');
+      expect(warnings, hasLength(3));
+      expect(calls, isEmpty);
+    });
+  });
+
   group('codec', () {
     test('int arguments round-trip through bytes', () {
       final bytes = OSCMessage(

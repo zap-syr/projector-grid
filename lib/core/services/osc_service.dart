@@ -7,6 +7,8 @@ import 'dart:typed_data';
 import 'package:osc/osc.dart';
 import 'package:flutter/foundation.dart';
 
+import '../net/osc_packet.dart';
+
 /// Maps OSC address command segments to Panasonic NTCONTROL protocol commands.
 const Map<String, String> _oscCommandMap = {
   // Power
@@ -222,6 +224,17 @@ class OscService {
   static const _commandCooldown = Duration(milliseconds: 50);
   final Map<String, DateTime> _lastCommandTimes = {};
 
+  static const _unreadableWarningEvery = Duration(seconds: 60);
+  final Map<String, DateTime> _lastUnreadableWarning = {};
+
+  /// The time source for the cooldown and the warning limit; tests swap it.
+  @visibleForTesting
+  DateTime Function() clock = DateTime.now;
+
+  /// Called (at most once per sender per minute) with the sender's address and
+  /// a short reason when a datagram cannot be read as an OSC packet.
+  void Function(String sender, String reason)? onUnreadablePacket;
+
   // Previous counts — used to detect changes and skip redundant sends.
   int? _lastOnline;
   int? _lastOffline;
@@ -328,25 +341,46 @@ class OscService {
     _outbox.clear();
   }
 
-  void _handleDatagram(Datagram datagram) {
-    try {
-      final msg = OSCMessage.fromBytes(datagram.data);
-      _processMessage(msg, sender: datagram.address.address);
-    } catch (e) {
-      debugPrint('OSC: Failed to parse message — $e');
+  void _handleDatagram(Datagram datagram) =>
+      handleDatagramBytes(datagram.data, datagram.address.address);
+
+  /// Routes one datagram's bytes exactly as the socket does: a message, or a
+  /// bundle whose messages run in order. Also the entry for tests that need no
+  /// socket.
+  @visibleForTesting
+  void handleDatagramBytes(List<int> bytes, String sender) {
+    switch (decodeOscPacket(bytes)) {
+      case OscPacketAddresses(:final addresses):
+        for (final address in addresses) {
+          _processAddress(address, sender: sender);
+        }
+      case OscPacketError(:final reason):
+        debugPrint('OSC: Packet from $sender could not be read: $reason');
+        _warnUnreadable(sender, reason);
     }
+  }
+
+  /// One warning per sender per [_unreadableWarningEvery]: a misconfigured
+  /// sender repeats on every cue, and one line a minute keeps the log
+  /// readable while still showing the problem again soon after a change.
+  void _warnUnreadable(String sender, String reason) {
+    final now = clock();
+    _lastUnreadableWarning.removeWhere(
+      (_, t) => now.difference(t) >= _unreadableWarningEvery,
+    );
+    if (_lastUnreadableWarning.containsKey(sender)) return;
+    _lastUnreadableWarning[sender] = now;
+    onUnreadablePacket?.call(sender, reason);
   }
 
   /// Routes [msg] exactly as if it had arrived on the socket, without binding
   /// one.
   @visibleForTesting
   void processMessage(OSCMessage msg, {String? sender}) =>
-      _processMessage(msg, sender: sender);
+      _processAddress(msg.address, sender: sender);
 
-  void _processMessage(OSCMessage msg, {String? sender}) {
-    final address = msg.address;
-
-    final now = DateTime.now();
+  void _processAddress(String address, {String? sender}) {
+    final now = clock();
     final last = _lastCommandTimes[address];
     if (last != null && now.difference(last) < _commandCooldown) return;
     _lastCommandTimes[address] = now;
