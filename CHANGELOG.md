@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### For Users
+
+#### Changed
+- macOS: the app is built for Apple Silicon Macs only (macOS 12 or later);
+  Intel Macs are no longer supported
+
+### For Developers
+
+#### Changed
+- Built with Flutter 3.50.3; CI and release builds use it
+- macOS release builds are arm64 only, not universal
+- macOS renders with Impeller again: the override that turned it off for
+  Intel Macs is removed
+
 ## [2.0.1] - 2026-11-07
 
 ### For Users

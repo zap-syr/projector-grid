@@ -4,8 +4,8 @@ This document covers how to set up the development environment, understand the c
 
 ## Prerequisites
 
-- [Flutter SDK](https://docs.flutter.dev/get-started/install) - stable channel, 3.47 or newer (requires Dart SDK `^3.13.0`, bundled with Flutter)
-- A desktop target: Windows or macOS
+- [Flutter SDK](https://docs.flutter.dev/get-started/install) - stable channel, 3.50.3 (the version CI and release builds use; requires Dart SDK `^3.13.0`, bundled with Flutter)
+- A desktop target: Windows, or macOS on Apple Silicon (macOS 12 or later)
 - [Node.js](https://nodejs.org/) 24.15 or newer - only to build the Web Access page (`web_ui/`)
 
 Verify your setup:
@@ -252,6 +252,7 @@ After changing what the API returns, regenerate the fixtures:
 ```bash
 (cd web_ui && npm ci && npm run build)   # first: the Web Access page
 flutter build windows --release
+flutter config --enable-macos-arm64-only   # once per machine: macOS builds are Apple Silicon only
 flutter build macos --release
 ```
 
