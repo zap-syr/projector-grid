@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/app_set
 import 'package:projector_grid/features/workspace/presentation/providers/project_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/project_file_failure_dialog.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/app_harness.dart';
@@ -110,7 +112,7 @@ void main() {
       await failSave(tester, path: path);
 
       expect(find.text('Project not saved'), findsOneWidget);
-      expect(find.text(path), findsOneWidget);
+      expect(find.text(pathBreakingAtSeparators(path)), findsOneWidget);
       expect(find.text(_saveSentence), findsOneWidget);
       expect(find.text('Cancel'), findsOneWidget);
       expect(find.text('Save As...'), findsOneWidget);
@@ -123,16 +125,102 @@ void main() {
     await pump(tester);
     final longName =
         '${List.filled(12, 'a-very-long-folder-name').join('-')}.pgrid';
+    final path = unwritablePath(longName);
 
-    await failSave(tester, path: unwritablePath(longName));
+    await failSave(tester, path: path);
 
     expect(tester.takeException(), isNull);
     final dialog = tester.getRect(_dialogCard());
     expect(dialog.width, lessThanOrEqualTo(440));
-    final path = tester.getRect(find.textContaining('a-very-long-folder-name'));
-    expect(path.right, lessThanOrEqualTo(dialog.right));
-    expect(path.height, greaterThan(30), reason: 'it wrapped');
+    final shown = tester.getRect(find.text(pathBreakingAtSeparators(path)));
+    expect(shown.right, lessThanOrEqualTo(dialog.right));
+    expect(shown.height, greaterThan(30), reason: 'it wrapped');
   });
+
+  /// The lines the dialog's path is laid out in, each turned back into the
+  /// plain path text (no break marks, plain spaces).
+  List<String> pathLines(WidgetTester tester, String path) {
+    final zeroWidthSpace = String.fromCharCode(0x200B);
+    final wordJoiner = String.fromCharCode(0x2060);
+    final noBreakSpace = String.fromCharCode(0xA0);
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.text(pathBreakingAtSeparators(path)),
+    );
+    final painter = TextPainter(
+      text: paragraph.text,
+      textDirection: TextDirection.ltr,
+      textScaler: paragraph.textScaler,
+    )..layout(maxWidth: paragraph.size.width);
+    addTearDown(painter.dispose);
+    final text = paragraph.text.toPlainText();
+    final lines = <String>[];
+    var offset = 0;
+    while (offset < text.length) {
+      final line = painter.getLineBoundary(TextPosition(offset: offset));
+      lines.add(
+        text
+            .substring(line.start, line.end)
+            .replaceAll(zeroWidthSpace, '')
+            .replaceAll(wordJoiner, '')
+            .replaceAll(noBreakSpace, ' '),
+      );
+      offset = line.end > offset ? line.end : offset + 1;
+    }
+    return lines;
+  }
+
+  testWidgets('a long path breaks only after a folder separator at 800 x 600', (
+    tester,
+  ) async {
+    await pump(tester);
+    tester.view.physicalSize = const Size(800, 600);
+    await tester.pumpAndSettle();
+    // Cyrillic folder names with spaces and hyphens, which would otherwise be
+    // break chances inside a name.
+    final shows =
+        '${String.fromCharCodes([0x428, 0x43E, 0x443])} 2026 - '
+        '${String.fromCharCodes([0x437, 0x430, 0x43B])}';
+    final week =
+        '${String.fromCharCodes([0x41D, 0x435, 0x434, 0x435, 0x43B, 0x44F])} 3';
+    final backups =
+        '${String.fromCharCodes([0x420, 0x435, 0x437, 0x435, 0x440, 0x432])} '
+        '${String.fromCharCodes([0x43A, 0x43E, 0x43F, 0x438, 0x438])}';
+    final sep = Platform.pathSeparator;
+    final path = unwritablePath(
+      [shows, week, backups, shows, week, 'project.pgrid'].join(sep),
+    );
+
+    await failSave(tester, path: path);
+
+    expect(tester.takeException(), isNull);
+    final lines = pathLines(tester, path);
+    expect(lines.length, greaterThan(1), reason: 'it wrapped');
+    for (final line in lines.take(lines.length - 1)) {
+      expect(line, endsWith(sep), reason: 'line "$line" ends inside a name');
+    }
+    expect(lines.join(), path, reason: 'nothing is cut off');
+    final dialog = tester.getRect(_dialogCard());
+    final shown = tester.getRect(find.text(pathBreakingAtSeparators(path)));
+    expect(shown.right, lessThanOrEqualTo(dialog.right));
+  });
+
+  testWidgets(
+    'a single name longer than the line still wraps, nothing is cut',
+    (tester) async {
+      await pump(tester);
+      final path = unwritablePath('${'x' * 120}.pgrid');
+
+      await failSave(tester, path: path);
+
+      expect(tester.takeException(), isNull);
+      final lines = pathLines(tester, path);
+      expect(lines.length, greaterThan(2));
+      expect(lines.join(), path);
+      final dialog = tester.getRect(_dialogCard());
+      final shown = tester.getRect(find.text(pathBreakingAtSeparators(path)));
+      expect(shown.right, lessThanOrEqualTo(dialog.right));
+    },
+  );
 
   testWidgets('Cancel closes the dialog and changes nothing', (tester) async {
     await pump(tester);
@@ -165,12 +253,13 @@ void main() {
   ) async {
     await pump(tester);
     await failSave(tester);
-    saveAnswers = [saveAnswers.first, unwritablePath('b.pgrid')];
+    final second = unwritablePath('b.pgrid');
+    saveAnswers = [saveAnswers.first, second];
 
     await mouseTap(tester, find.text('Save As...'));
 
     expect(find.text('Project not saved'), findsOneWidget);
-    expect(find.textContaining('b.pgrid'), findsOneWidget);
+    expect(find.text(pathBreakingAtSeparators(second)), findsOneWidget);
   });
 
   testWidgets('a held Enter opens one Save As dialog, not two', (tester) async {
@@ -224,7 +313,7 @@ void main() {
       await settle(tester);
 
       expect(find.text('Project not opened'), findsOneWidget);
-      expect(find.text(path), findsOneWidget);
+      expect(find.text(pathBreakingAtSeparators(path)), findsOneWidget);
       expect(
         find.text('The file no longer exists. It was removed from Recent.'),
         findsOneWidget,
@@ -246,7 +335,7 @@ void main() {
       await settle(tester);
 
       expect(find.text('Project not opened'), findsOneWidget);
-      expect(find.text(bad.path), findsOneWidget);
+      expect(find.text(pathBreakingAtSeparators(bad.path)), findsOneWidget);
       expect(find.text('The file could not be read.'), findsOneWidget);
       expect(find.text('OK'), findsOneWidget);
     });

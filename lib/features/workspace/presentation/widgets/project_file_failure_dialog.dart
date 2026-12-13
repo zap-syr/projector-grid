@@ -4,6 +4,32 @@ import '../providers/project_provider.dart';
 import 'common/confirm_dialog.dart';
 import 'network_setup/activation_key_guard.dart';
 
+/// [path] as the dialog shows it: a line may break only after a folder
+/// separator, so no folder name is split across two lines. Spaces become
+/// no-break spaces and a word joiner sits between the other characters, which
+/// takes away their own break chances (spaces, hyphens); a single name longer
+/// than the line still breaks inside, because the text engine splits a run
+/// that cannot fit, so nothing is cut off.
+String pathBreakingAtSeparators(String path) {
+  const zeroWidthSpace = 0x200B;
+  const wordJoiner = 0x2060;
+  const space = 0x20;
+  const noBreakSpace = 0xA0;
+  bool isSeparator(int rune) => rune == 0x5C || rune == 0x2F;
+  final runes = path.runes.toList();
+  final out = StringBuffer();
+  for (var i = 0; i < runes.length; i++) {
+    final rune = runes[i];
+    out.writeCharCode(rune == space ? noBreakSpace : rune);
+    if (isSeparator(rune)) {
+      out.writeCharCode(zeroWidthSpace);
+    } else if (i + 1 < runes.length && !isSeparator(runes[i + 1])) {
+      out.writeCharCode(wordJoiner);
+    }
+  }
+  return out.toString();
+}
+
 /// What the failure dialog's buttons answer.
 enum _FailureAnswer { saveAs }
 
@@ -59,7 +85,7 @@ class _ProjectFileFailureDialogState extends State<_ProjectFileFailureDialog> {
         icon: Icons.error_outline,
         destructive: true,
         title: saving ? 'Project not saved' : 'Project not opened',
-        subtitle: failure.path,
+        subtitle: pathBreakingAtSeparators(failure.path),
         monoSubtitle: true,
         detail: switch (failure.kind) {
           ProjectFileFailureKind.save =>
