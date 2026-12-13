@@ -176,7 +176,7 @@ final class WarpDiagnosticsProvider
   }
 }
 
-String _$warpDiagnosticsHash() => r'0482f2dfaa8285eb4052a616e3635558948132d8';
+String _$warpDiagnosticsHash() => r'6b5b6198351176f766b897a9930ea48c44e50f46';
 
 /// A read-only survey of one projector's free grid memories, saved as a text
 /// file for a model whose table format the app does not understand. Manual:

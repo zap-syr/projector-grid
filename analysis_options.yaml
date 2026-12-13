@@ -3,8 +3,8 @@
 #
 # The issues identified by the analyzer are surfaced in the UI of Dart-enabled
 # IDEs (https://dart.dev/tools#ides-and-editors). The analyzer can also be
-# invoked from the command line by running `dart analyze --fatal-infos .`
-# (`flutter analyze` does not report analyzer-plugin diagnostics).
+# invoked from the command line by running `dart analyze --fatal-infos .`,
+# the gate CI runs (it includes the riverpod_lint plugin diagnostics).
 
 # The following line activates a set of recommended lints for Flutter apps,
 # packages, and plugins designed to encourage good coding practices.

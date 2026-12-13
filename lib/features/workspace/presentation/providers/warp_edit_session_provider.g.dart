@@ -82,7 +82,7 @@ final class WarpEditSessionProvider
   }
 }
 
-String _$warpEditSessionHash() => r'8071a9a5e13385181ea774116695b626e812d511';
+String _$warpEditSessionHash() => r'f84cd01f1917e9908386d64628e7f292e1f4a5fc';
 
 /// The free grid editor's session with one projector: the memory PC-1 to
 /// PC-3 it shows, and every read and write of it. Not `keepAlive`: it lives

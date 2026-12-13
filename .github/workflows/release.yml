@@ -54,7 +54,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.47.9
+          flutter-version: 3.50.3
 
       - name: Install dependencies
         run: flutter pub get
@@ -97,7 +97,7 @@ jobs:
           files: installer/output/ProjectorGrid_Setup.exe
 
   build-macos:
-    name: macOS (Universal)
+    name: macOS (Apple Silicon)
     needs: ci
     runs-on: macos-latest
     steps:
@@ -128,7 +128,12 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.47.9
+          flutter-version: 3.50.3
+
+      # Apple Silicon only: Flutter no longer tests Intel Macs, so release
+      # builds are arm64 instead of universal.
+      - name: Build for Apple Silicon only
+        run: flutter config --enable-macos-arm64-only
 
       - name: Install dependencies
         run: flutter pub get
@@ -155,6 +160,15 @@ jobs:
           PG_DEVICE_SETUP_ID: ${{ secrets.PG_DEVICE_SETUP_ID }}
           PG_DEVICE_SETUP_KEY: ${{ secrets.PG_DEVICE_SETUP_KEY }}
         run: flutter build macos --release --build-name=${{ steps.version.outputs.VERSION }} --build-number=${{ steps.version.outputs.BUILD_NUMBER }} --dart-define=PG_DEVICE_SETUP_ID="$PG_DEVICE_SETUP_ID" --dart-define=PG_DEVICE_SETUP_KEY="$PG_DEVICE_SETUP_KEY"
+
+      - name: Check the app is arm64 only
+        run: |
+          archs=$(lipo -archs "build/macos/Build/Products/Release/Projector Grid.app/Contents/MacOS/Projector Grid")
+          echo "Architectures: $archs"
+          if [ "$archs" != "arm64" ]; then
+            echo "::error::Expected an arm64-only app, got: $archs"
+            exit 1
+          fi
 
       - name: Create DMG
         run: |
