@@ -1,4 +1,4 @@
-// OSC Integration Test Tool — dart run tool/osc_test.dart
+// OSC Integration Test Tool - dart run tool/osc_test.dart [--bundle]
 // App must be running with OSC enabled (Preferences → OSC tab).
 // App listens on 0.0.0.0:8000, sends status back to 127.0.0.1:9000.
 
@@ -88,13 +88,30 @@ const String appHost = '127.0.0.1';
 const int appReceivePort = 8000; // port the app listens on
 const int testListenPort = 9000; // port we listen on (app sends status here)
 
+/// One OSC bundle holding [message] as its only element (time tag 1 = now).
+List<int> buildOscBundle(List<int> message) {
+  final size = Uint8List(4);
+  ByteData.view(size.buffer).setInt32(0, message.length);
+  return [
+    ..._encodeString('#bundle'),
+    ...[0, 0, 0, 0, 0, 0, 0, 1],
+    ...size,
+    ...message,
+  ];
+}
+
+// Pass --bundle to send every test message wrapped in an OSC bundle.
+bool _bundled = false;
+
 void _send(RawDatagramSocket socket, String address, [List<Object> args = const []]) {
-  final bytes = buildOscMessage(address, args);
+  var bytes = buildOscMessage(address, args);
+  if (_bundled) bytes = buildOscBundle(bytes);
   final sent = socket.send(bytes, InternetAddress(appHost), appReceivePort);
   print('→ Sent [$address] ($sent bytes)');
 }
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
+  _bundled = args.contains('--bundle');
   print('═══════════════════════════════════════════════');
   print(' OSC Integration Test');
   print(' App receive: $appHost:$appReceivePort');

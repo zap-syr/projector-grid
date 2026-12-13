@@ -136,6 +136,19 @@ class OscNotifier extends _$OscNotifier {
               );
         };
 
+    _service.onUnreadablePacket = (sender, reason) {
+      ref
+          .read(eventLogProvider.notifier)
+          .log(
+            LogEvent(
+              severity: LogSeverity.warning,
+              type: LogEventType.osc,
+              message: 'OSC packet could not be read: $reason',
+              oscSender: sender,
+            ),
+          );
+    };
+
     _service.getStatus = () {
       final nodes = ref.read(workspaceProvider);
       final online = nodes
