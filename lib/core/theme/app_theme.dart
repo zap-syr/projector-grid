@@ -401,6 +401,9 @@ class AppTheme {
       // instead of floating above it.
       dialogTheme: DialogThemeData(
         backgroundColor: colorScheme.surfaceContainerLow,
+        // material_ui 1.12 lowered the Material 3 default to a 32% scrim;
+        // keep the darker barrier every dialog was designed against.
+        barrierColor: Colors.black54,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(dialogRadius),
         ),
