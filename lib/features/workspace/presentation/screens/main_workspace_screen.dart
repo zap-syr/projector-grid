@@ -25,6 +25,7 @@ import '../widgets/mac_menu_bar.dart';
 import '../widgets/monitoring/monitoring_shortcuts.dart';
 import '../widgets/projector_workspace.dart';
 import '../widgets/monitoring_table.dart';
+import '../widgets/project_file_failure_dialog.dart';
 import '../widgets/status_bar.dart';
 import '../widgets/toolbar.dart';
 import '../widgets/top_menu_bar.dart';
@@ -269,6 +270,17 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
     windowManager.setTitle(title);
   }
 
+  /// The one place a failed project save or open reaches the user, whichever
+  /// menu, shortcut or close flow started it. It never closes the window: that
+  /// stays with [onWindowClose].
+  Future<void> _showProjectFailure(ProjectFileFailure failure) async {
+    final project = ref.read(projectStateProvider.notifier);
+    project.clearFailure();
+    if (await showProjectFileFailure(context, failure) && mounted) {
+      await project.saveProjectAs();
+    }
+  }
+
   @override
   void onWindowClose() async {
     if (!mounted) {
@@ -287,7 +299,13 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(projectStateProvider, (_, next) => _updateWindowTitle(next));
+    ref.listen(projectStateProvider, (previous, next) {
+      _updateWindowTitle(next);
+      final failure = next.failure;
+      if (failure != null && !identical(failure, previous?.failure)) {
+        _showProjectFailure(failure);
+      }
+    });
 
     final projectNotifier = ref.read(projectStateProvider.notifier);
     final workspaceNotifier = ref.read(workspaceProvider.notifier);
