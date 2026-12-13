@@ -137,7 +137,7 @@ Projector Grid talks to projectors over NTCONTROL, the control protocol built in
 | Platform | Download | Requires |
 |---|---|---|
 | Windows | [Windows installer](https://github.com/zap-syr/projector-grid/releases/latest/download/ProjectorGrid_Setup.exe) | Windows 10 (64-bit) or later |
-| macOS | [macOS disk image](https://github.com/zap-syr/projector-grid/releases/latest/download/ProjectorGrid-macOS.dmg) | macOS 12 or later, Intel and Apple Silicon |
+| macOS | [macOS disk image](https://github.com/zap-syr/projector-grid/releases/latest/download/ProjectorGrid-macOS.dmg) | Mac with Apple Silicon, macOS 12 or later |
 
 ## Contributing
 

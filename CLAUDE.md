@@ -39,8 +39,8 @@ flutter run -d windows        # or: -d macos
 dart analyze --fatal-infos .  # must be clean before committing; runs riverpod_lint
 # Suppress a riverpod_lint finding with `// ignore: riverpod_lint/<rule>` (the plain rule
 # name does not work), above the doc comment if the member has one.
-# (not `flutter analyze`: on Flutter 3.47 it skips analyzer-plugin diagnostics; and
-# not `dart analyze lib test`: plugins only report for the package root or single files)
+# (on Flutter 3.50 `flutter analyze` and `dart analyze lib test` report riverpod_lint too,
+# but CI and this file keep `dart analyze --fatal-infos .`, the gate checked since 3.47)
 dart format .                 # must be run before committing
 flutter test                  # full suite: test/unit, test/providers, test/widgets
 flutter test test/unit/telemetry_parsing_test.dart   # a single file
@@ -91,8 +91,9 @@ re-run `build_runner` first.
   `dart analyze --fatal-infos .` and `flutter test` on Windows and macOS, and a `web` job that
   checks `types.gen.ts` matches `openapi.yaml`, then `check`, `lint`, `test` and `build`
   in `web_ui/`. The release workflow builds `web_ui/` before the Flutter build.
-- CI and release pin Flutter 3.47.9 (`flutter-version` in both workflows); lift the pin when
-  upgrading to 3.50 (`projector-grid-notes/plans/CODE_AUDIT_PLAN.md` D3).
+- CI and release pin Flutter 3.50.3 (`flutter-version`, three steps in the two workflows);
+  move all three together. macOS release builds are Apple Silicon only
+  (`flutter config --enable-macos-arm64-only` in `release.yml`).
 
 ### Standalone protocol scripts (`tool/`)
 
