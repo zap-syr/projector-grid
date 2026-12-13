@@ -217,7 +217,7 @@ const String oscReferenceHtml = '''<!DOCTYPE html>
   </p>
 
   <div class="note">
-    OSC messages do not carry arguments: the address alone determines the action. Arguments are ignored.<br>
+    The address alone determines the action; any arguments are ignored.<br>
     OSC bundles are accepted: each message inside runs immediately, in order. Bundle time tags are ignored.
   </div>
 

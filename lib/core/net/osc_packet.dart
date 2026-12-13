@@ -96,9 +96,8 @@ void _packet(Uint8List d, int start, int end, int depth, List<String> out) {
     final size = view.getInt32(i);
     i += 4;
     if (size <= 0) throw _Bad('a bundle element has size $size');
-    if (size % 4 != 0) {
-      throw _Bad('a bundle element size ($size) is not a multiple of 4');
-    }
+    // A size that is not a multiple of 4 is out of spec, but it still says
+    // where the next element starts, and only the address is read: accepted.
     if (size > end - i) {
       throw _Bad(
         'a bundle element is $size bytes but only ${end - i} are left',

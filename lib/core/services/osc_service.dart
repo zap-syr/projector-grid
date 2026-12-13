@@ -338,6 +338,7 @@ class OscService {
     _socket = null;
     _isActive = false;
     _lastCommandTimes.clear();
+    _lastUnreadableWarning.clear();
     _outbox.clear();
   }
 

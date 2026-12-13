@@ -161,11 +161,20 @@ void main() {
       expect(error([...bundle([]), ...i32(0)]), contains('size 0'));
     });
 
-    test('a size that is not a multiple of 4', () {
-      final e = msg('/a', ',');
+    test('a size that is not a multiple of 4 is still read', () {
+      // Out of spec, but the size says where the next element starts, and
+      // only the address is needed.
+      final unpadded = [...utf8.encode('/abc'), 0];
+      final next = msg('/b', ',');
       expect(
-        error([...bundle([]), ...i32(e.length - 1), ...e]),
-        contains('multiple of 4'),
+        addresses([
+          ...bundle([]),
+          ...i32(unpadded.length),
+          ...unpadded,
+          ...i32(next.length),
+          ...next,
+        ]),
+        ['/abc', '/b'],
       );
     });
 
