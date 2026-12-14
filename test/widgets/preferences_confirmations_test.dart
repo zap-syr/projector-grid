@@ -501,6 +501,67 @@ void main() {
     expect(page.pixels, 0);
   });
 
+  /// Whether the cell under [key] wears its 2 px focus border.
+  bool borderShown(WidgetTester tester, Key key) =>
+      tester
+          .widget<AnimatedContainer>(
+            find.descendant(
+              of: find.byKey(key),
+              matching: find.byType(AnimatedContainer),
+            ),
+          )
+          .foregroundDecoration !=
+      null;
+
+  testWidgets('the dropdown shows no focus border after a mouse pick', (
+    tester,
+  ) async {
+    await openPreferences(tester);
+    await openTab(tester);
+    final key = choiceKey(ConfirmGroup.lensSteps, desktop: true);
+    expect(borderShown(tester, key), isFalse);
+
+    await tester.tap(find.byKey(key), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(borderShown(tester, key), isTrue, reason: 'open');
+    await tester.tap(
+      find.widgetWithText(MenuItemButton, ConfirmWhen.always.label),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(valueOf(tester, key), ConfirmWhen.always);
+    // The focus is on the cell, but the mouse put it there.
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<SettingsDropdown<ConfirmWhen>>()
+          ?.key,
+      key,
+    );
+    expect(borderShown(tester, key), isFalse);
+
+    // A key press now brings it in.
+    await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    expect(borderShown(tester, key), isTrue);
+  });
+
+  testWidgets('the dropdown shows its focus border after Tab', (tester) async {
+    await openPreferences(tester);
+    await openTab(tester);
+    final key = choiceKeys.first;
+    while (FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<SettingsDropdown<ConfirmWhen>>()
+            ?.key !=
+        key) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+    }
+    expect(borderShown(tester, key), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(borderShown(tester, key), isFalse);
+  });
+
   testWidgets('Tab onto a dropdown near the edge still scrolls it clear', (
     tester,
   ) async {

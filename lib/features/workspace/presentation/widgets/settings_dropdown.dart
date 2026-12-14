@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'common/focus_ring.dart';
+
 class SettingsDropdownEntry<T> {
   const SettingsDropdownEntry({
     required this.value,
@@ -62,9 +64,22 @@ class _SettingsDropdownState<T> extends State<SettingsDropdown<T>> {
   var _open = false;
 
   @override
+  void initState() {
+    super.initState();
+    // The focus border follows the keyboard, so a key press after a click
+    // has to bring it in.
+    FocusRing.listen(_onInputChanged);
+  }
+
+  @override
   void dispose() {
+    FocusRing.unlisten(_onInputChanged);
     _buttonFocus.dispose();
     super.dispose();
+  }
+
+  void _onInputChanged() {
+    if (mounted) setState(() {});
   }
 
   void _toggle() =>
@@ -84,7 +99,9 @@ class _SettingsDropdownState<T> extends State<SettingsDropdown<T>> {
         : _hovered
         ? Color.alphaBlend(colors.onSurface.withValues(alpha: 0.06), base)
         : base;
-    final strong = _open || _buttonFocus.hasFocus;
+    // Open, or focused by the keyboard: a cell the mouse just used wears no
+    // border.
+    final strong = _open || (_buttonFocus.hasFocus && FocusRing.keyboardDriven);
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: colors.onSurfaceVariant.withValues(alpha: 0.75),
     );
