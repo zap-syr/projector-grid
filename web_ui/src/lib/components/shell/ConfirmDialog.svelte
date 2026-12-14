@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { PressGuard } from '../../logic/pressGuard';
+  import { ACTIVATION_KEYS, PressGuard } from '../../logic/pressGuard';
   import { control } from '../../state/control.svelte';
   import Icon from '../Icon.svelte';
 
@@ -7,8 +7,13 @@
   let confirmButton = $state<HTMLButtonElement>();
   let cancelButton = $state<HTMLButtonElement>();
   const guard = new PressGuard();
-  /** The Escape that closed the dialog is still down: its repeats must not reach the page behind. */
-  let escapeConsumed = false;
+  /**
+   * The key that closed the dialog (Escape, or Enter / Space on a dialog button) while it is
+   * still down: its repeats must not reach the page behind, wherever the focus went.
+   */
+  let consumedKey: string | null = null;
+  /** What opened the dialog: a pointer press leaves no focus ring on the button that takes the focus. */
+  let lastInput: 'pointer' | 'key' = 'key';
 
   $effect(() => () => guard.dispose());
 
@@ -17,10 +22,24 @@
     // Whoever had the focus gets it back when the dialog goes, however it closes.
     const opener = document.activeElement;
     guard.open(performance.now());
-    confirmButton.focus();
+    if (lastInput === 'pointer') confirmButton.focus({ focusVisible: false } as FocusOptions);
+    else confirmButton.focus();
     return () => {
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
+  });
+
+  // A scrolling address list shows by a soft fade at its edges that more is out of sight.
+  let ips = $state<HTMLElement>();
+  let fadeTop = $state(false);
+  let fadeBottom = $state(false);
+  const measure = () => {
+    if (!ips) return;
+    fadeTop = ips.scrollTop > 0;
+    fadeBottom = ips.scrollTop + ips.clientHeight < ips.scrollHeight - 1;
+  };
+  $effect(() => {
+    if (ips) measure();
   });
 
   // The dialog is modal: Tab cycles between its two buttons and never reaches the page behind.
@@ -47,22 +66,32 @@
 <svelte:window
   onkeydowncapture={(e) => {
     guard.keydown(e.code);
-    if (e.key === 'Tab' && p) trapTab(e);
-    if (e.key !== 'Escape') return;
-    // Marked handled, so the sheet and the toolbar leave this Esc alone,
-    // and so do its repeats after the dialog is gone.
-    if (p) {
-      escapeConsumed = true;
+    lastInput = 'key';
+    if (!p) {
+      // Its repeats are marked handled, so they press nothing the focus returned to.
+      if (consumedKey === e.code) e.preventDefault();
+      return;
+    }
+    if (e.key === 'Tab') trapTab(e);
+    if (e.key === 'Escape') {
+      // Marked handled, so the sheet and the toolbar leave this Esc alone.
+      consumedKey = e.code;
       e.preventDefault();
       control.cancel();
-    } else if (escapeConsumed) {
-      e.preventDefault();
+    } else if (
+      ACTIVATION_KEYS.has(e.code) &&
+      (document.activeElement === cancelButton || document.activeElement === confirmButton)
+    ) {
+      // The browser answers the dialog with this key: not stopped, but its repeats are.
+      consumedKey = e.code;
     }
   }}
-  onblur={() => (escapeConsumed = false)}
+  onpointerdowncapture={() => (lastInput = 'pointer')}
+  onresize={measure}
+  onblur={() => (consumedKey = null)}
   onkeyupcapture={(e) => {
     guard.keyup(e.code);
-    if (e.key === 'Escape') escapeConsumed = false;
+    if (e.code === consumedKey) consumedKey = null;
   }}
 />
 
@@ -85,7 +114,13 @@
         {@const n = p.confirmation.hidden.length}
         <div class="hidden">
           <span>{n === 1 ? '1 of them is' : `${n} of them are`} hidden by the filter</span>
-          <span class="ips">{p.confirmation.hidden.join(', ')}</span>
+          <span
+            class="ips"
+            class:fade-top={fadeTop}
+            class:fade-bottom={fadeBottom}
+            bind:this={ips}
+            onscroll={measure}>{p.confirmation.hidden.join(', ')}</span
+          >
         </div>
       {/if}
       <div class="row">
@@ -243,5 +278,23 @@
     min-height: 0;
     overflow-y: auto;
     scrollbar-width: thin;
+  }
+
+  .ips.fade-bottom {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+  }
+
+  .ips.fade-top {
+    mask-image: linear-gradient(to bottom, transparent, #000 24px);
+  }
+
+  .ips.fade-top.fade-bottom {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      #000 24px,
+      #000 calc(100% - 24px),
+      transparent
+    );
   }
 </style>

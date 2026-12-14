@@ -451,6 +451,103 @@ describe('the dialog is modal and keeps the screen', () => {
     });
   });
 
+  describe('the key that answered keeps pressing nothing until it is released', () => {
+    for (const [key, code] of [
+      ['Enter', 'Enter'],
+      [' ', 'Space'],
+    ]) {
+      test(`${code}: repeats on the opener are refused, a fresh press works`, async () => {
+        vi.spyOn(api, 'act').mockResolvedValue(result);
+        const standby = document.createElement('button');
+        document.body.append(standby);
+        standby.focus();
+        render(ConfirmDialog);
+        open();
+        await new Promise((r) => setTimeout(r, 520));
+        const primary = screen.getByRole('button', { name: 'Standby' });
+        expect(document.activeElement).toBe(primary);
+
+        // The browser answers the dialog with this key, then the focus goes back.
+        await fireEvent.keyDown(primary, { key, code });
+        control.confirm();
+        flushSync();
+        expect(document.activeElement).toBe(standby);
+
+        expect(await fireEvent.keyDown(standby, { key, code, repeat: true })).toBe(false);
+        expect(control.pending).toBeNull();
+
+        await fireEvent.keyUp(standby, { key, code });
+        expect(await fireEvent.keyDown(standby, { key, code })).toBe(true);
+        standby.remove();
+      });
+    }
+  });
+
+  describe('a dialog opened by a pointer leaves no focus ring', () => {
+    const focused = (spy: MockInstance<HTMLElement['focus']>) =>
+      spy.mock.calls.filter(
+        (_, n) => (spy.mock.contexts[n] as HTMLElement).textContent === 'Standby',
+      );
+
+    test('pointer: focus without the ring; keyboard: plain focus', async () => {
+      const spy = vi.spyOn(HTMLElement.prototype, 'focus');
+      render(ConfirmDialog);
+      await fireEvent.pointerDown(document.body);
+      open();
+      expect(focused(spy)).toEqual([[{ focusVisible: false }]]);
+
+      control.cancel();
+      flushSync();
+      spy.mockClear();
+      await fireEvent.keyDown(window, { key: 'Enter', code: 'Enter' });
+      await fireEvent.keyUp(window, { key: 'Enter', code: 'Enter' });
+      open();
+      expect(focused(spy)).toEqual([[]]);
+    });
+  });
+
+  describe('a long hidden list fades where more is out of sight', () => {
+    const sizes = (scrollTop: number) => {
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(100);
+      vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(300);
+      vi.spyOn(Element.prototype, 'scrollTop', 'get').mockReturnValue(scrollTop);
+    };
+    const openLong = () => {
+      live.projectors = Array.from({ length: 62 }, (_, n) => pj(String(n + 1)));
+      selection.set(new Set(live.projectors.map((p) => p.id)));
+      view.search = 'no such projector';
+      control.request(act.power(false), label);
+      flushSync();
+      return screen.getByRole('alertdialog').querySelector('.ips') as HTMLElement;
+    };
+
+    test('bottom fade at the start, top fade once scrolled, both in the middle', async () => {
+      sizes(0);
+      render(ConfirmDialog);
+      const ips = openLong();
+      expect(ips.className).toContain('fade-bottom');
+      expect(ips.className).not.toContain('fade-top');
+
+      vi.restoreAllMocks();
+      sizes(200);
+      await fireEvent.scroll(ips);
+      expect(ips.className).not.toContain('fade-bottom');
+      expect(ips.className).toContain('fade-top');
+
+      vi.restoreAllMocks();
+      sizes(100);
+      await fireEvent.scroll(ips);
+      expect(ips.className).toContain('fade-top');
+      expect(ips.className).toContain('fade-bottom');
+    });
+
+    test('a list that fits has no fade', () => {
+      render(ConfirmDialog);
+      const ips = openLong();
+      expect(ips.className).not.toContain('fade');
+    });
+  });
+
   test('a press on the scrim does not take the focus off the dialog', async () => {
     const { container } = render(ConfirmDialog);
     open();

@@ -2,7 +2,7 @@
 export const DOUBLE_CLICK_MS = 500;
 
 /** The keys that press a focused button. */
-const ACTIVATION_KEYS = new Set(['Enter', 'NumpadEnter', 'Space']);
+export const ACTIVATION_KEYS = new Set(['Enter', 'NumpadEnter', 'Space']);
 
 /**
  * Keeps the press that opened a dialog from also pressing its buttons: the
