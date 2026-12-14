@@ -30,7 +30,8 @@
         </span>
         <div class="txt">
           <h4 id="confirm-title">{p.confirmation.question}</h4>
-          <p>{p.confirmation.title}</p>
+          {#if p.projector}<p class="mono">{p.projector}</p>{/if}
+          {#if p.confirmation.warning}<p>{p.confirmation.warning}</p>{/if}
         </div>
       </div>
       {#if p.confirmation.hidden.length > 0}
@@ -120,6 +121,12 @@
     margin: 0;
     color: var(--muted);
     font-size: 12.5px;
+  }
+
+  p.mono {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0;
   }
 
   .row {

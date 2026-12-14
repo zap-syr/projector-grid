@@ -1,6 +1,8 @@
 import { api, ApiError } from '../api/client';
 import type { Action, DispatchResult } from '../api/types';
 import { type Confirmation, confirmationFor, dispatchToast, isLensStep } from '../logic/actions';
+import { projectorLabel } from '../logic/preview';
+import { confirmations } from './confirmations.svelte';
 import { live } from './live.svelte';
 import { selection } from './selection.svelte';
 import { view } from './view.svelte';
@@ -9,7 +11,12 @@ interface Pending {
   action: Action;
   ids: string[];
   confirmation: Confirmation;
+  /** Model and address of the one projector the dialog is about; null for several. */
+  projector: string | null;
 }
+
+/** The same set of targets, whatever order they were picked in. */
+const setKey = (ids: readonly string[]): string => JSON.stringify([...ids].sort());
 
 export interface Toast {
   text: string;
@@ -21,24 +28,63 @@ class ControlState {
   pending = $state<Pending | null>(null);
   toast = $state<Toast | null>(null);
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * The set of targets the operator approved lens steps for, and the policy
+   * version it was approved under. Lens steps repeat too fast to ask every
+   * time, so they ask once per set; a changed policy asks again.
+   */
+  #armed: { key: string; version: number } | null = null;
 
-  /** [codeLabel] names a pattern / input / lens code in the confirm question. */
-  request(action: Action, codeLabel: (code: string) => string): void {
-    const ids = selection.projectors.map((p) => p.id);
-    if (ids.length === 0) return;
-    const hidden = view.hiddenSelected.map((p) => p.ip);
-    const confirmation = confirmationFor(action, ids.length, codeLabel, hidden);
-    if (confirmation) {
-      this.pending = { action, ids, confirmation };
-    } else {
+  /**
+   * Sends [action] to the selection, or opens the confirm dialog first when
+   * the policy asks. Returns whether the command went out, so a held lens
+   * button knows to stop repeating once a dialog took over. [codeLabel] names
+   * a pattern / input / lens code in the confirm question.
+   */
+  request(action: Action, codeLabel: (code: string) => string): boolean {
+    // One question at a time: a held lens button keeps pressing behind it.
+    if (this.pending) return false;
+    const selected = selection.projectors;
+    const ids = selected.map((p) => p.id);
+    if (ids.length === 0) return false;
+    if (isLensStep(action) && this.#isArmed(ids)) {
       void this.#send(action, ids);
+      return true;
     }
+    const hidden = view.hiddenSelected.map((p) => p.ip);
+    const confirmation = confirmationFor(
+      action,
+      ids.length,
+      codeLabel,
+      hidden,
+      confirmations.value,
+    );
+    if (!confirmation) {
+      void this.#send(action, ids);
+      return true;
+    }
+    const one = selected.length === 1 ? selected[0] : undefined;
+    this.pending = {
+      action,
+      ids,
+      confirmation,
+      projector: one ? projectorLabel(one.name, one.ip) : null,
+    };
+    return false;
   }
 
   confirm(): void {
     const p = this.pending;
     this.pending = null;
-    if (p) void this.#send(p.action, p.ids);
+    if (!p) return;
+    // The step of the press that opened the dialog goes out once; the next
+    // ones, for the same targets, no longer ask.
+    if (isLensStep(p.action)) this.#armed = { key: setKey(p.ids), version: confirmations.version };
+    void this.#send(p.action, p.ids);
+  }
+
+  #isArmed(ids: readonly string[]): boolean {
+    return this.#armed?.key === setKey(ids) && this.#armed.version === confirmations.version;
   }
 
   cancel(): void {
