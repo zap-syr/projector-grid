@@ -816,6 +816,7 @@ export interface paths {
          *     | `project` | `ProjectEvent` | another project was opened or saved under a new name |
          *     | `alignment` | `Alignment` | after `snapshot`, and whenever Alignment mode changes (from the app or any page) |
          *     | `alerts` | `Alerts` | after `alignment`, and whenever an alert is raised, changes, clears or is acknowledged |
+         *     | `confirmations` | `Confirmations` | after `alerts` (so a page that was away is current again on every reconnect), and whenever the app's confirmation choices for the page change |
          *     | `access` | `Access` | this session was unlocked / locked (in another tab too), or *Allow control* was switched |
          *     | `signedOut` | `SignedOutEvent` | the session ended (PIN changed, *Sign out all clients*, Web Access off); the stream then closes |
          */
@@ -1209,6 +1210,32 @@ export interface components {
                 label: string;
                 patterns: string[];
             }[];
+            confirmations: components["schemas"]["Confirmations"];
+        };
+        /**
+         * @description When a group of commands asks before it is sent. `twoOrMore` asks only when the
+         *     command goes to more than one projector.
+         * @enum {string}
+         */
+        ConfirmWhen: "never" | "twoOrMore" | "always";
+        /**
+         * @description When the page asks before it sends, set in the app's Preferences (Confirmations);
+         *     the page only reads it. The same for every role. `lensSteps` asks once per set of
+         *     targets, not per step. `askWhenHidden` asks about a command that reaches projectors
+         *     a search or filter hides, even for a group set to `never`. Lens type, OSD and Lens
+         *     lock belong to no group: they ask only for hidden targets, while `askWhenHidden`
+         *     is on. The server never asks: `POST /api/actions` sends what it is given.
+         */
+        Confirmations: {
+            power: components["schemas"]["ConfirmWhen"];
+            shutter: components["schemas"]["ConfirmWhen"];
+            /** @description Lens home and lens calibration. */
+            lensHome: components["schemas"]["ConfirmWhen"];
+            lensSteps: components["schemas"]["ConfirmWhen"];
+            /** @description Showing a pattern and turning it off. */
+            testPattern: components["schemas"]["ConfirmWhen"];
+            input: components["schemas"]["ConfirmWhen"];
+            askWhenHidden: boolean;
         };
         /** @enum {string} */
         AlignmentPresetId: "geometry" | "color" | "custom";

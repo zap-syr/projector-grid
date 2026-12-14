@@ -24,6 +24,7 @@ import type {
   AlignmentPresetId,
   AlignmentStepOrder,
   Config,
+  Confirmations,
   ErrorItem,
   Group,
   Problem,
@@ -313,6 +314,8 @@ export function mockApi(): Plugin {
   const projectors = wall();
   const previews = mockPreview(projectors);
   let alertList = seedAlerts(projectors);
+  /** The app's default web policy; `POST /api/mock/confirmations` changes it, e.g. `{"power":"never"}`. */
+  let confirmations = load<Config>('config').confirmations;
   for (const p of projectors) p.status = statusOf(p, alertList);
   const alertsJson = () => ({ now: new Date().toISOString(), alerts: alertList });
   /** A projector's event, with its status worked out again like the app's. */
@@ -699,7 +702,21 @@ export function mockApi(): Plugin {
         sessions.delete(token(req) ?? '');
         return send(res, 204, undefined, { 'set-cookie': 'pg_session=; Path=/; Max-Age=0' });
       case '/api/config':
-        return send(res, 200, { ...load<object>('config'), projectName: 'Main Hall (mock)' });
+        return send(res, 200, {
+          ...load<object>('config'),
+          projectName: 'Main Hall (mock)',
+          confirmations,
+        });
+      case '/api/mock/confirmations': {
+        // Stands in for the app's Preferences: merges the posted choices into
+        // the policy and tells every open page, as the real server does.
+        confirmations = {
+          ...confirmations,
+          ...(JSON.parse((await readBody(req)) || '{}') as Partial<Confirmations>),
+        };
+        for (const s of streams) sse(s, 'confirmations', confirmations);
+        return send(res, 200, confirmations);
+      }
       case '/api/projectors':
         return send(res, 200, projectors);
       case '/api/groups':
@@ -723,6 +740,7 @@ export function mockApi(): Plugin {
         });
         sse(res, 'alignment', alignment);
         sse(res, 'alerts', alertsJson());
+        sse(res, 'confirmations', confirmations);
         streams.add(res);
         req.on('close', () => streams.delete(res));
         return;
