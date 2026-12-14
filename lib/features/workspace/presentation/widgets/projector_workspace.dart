@@ -32,6 +32,7 @@ import 'remote_preview_dialog.dart';
 import 'quick_status_popover.dart';
 import 'monitoring/monitoring_actions.dart' show showInMonitoring;
 import 'common/confirm_dialog.dart';
+import 'control_bar/confirm_send.dart';
 import 'dialog_title_bar.dart' show projectorLabel;
 
 /// Shared by the Delete key and the card's context menu. [single] names the
@@ -961,7 +962,11 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                         },
                       ),
                       SendCommandIntent: CallbackAction<SendCommandIntent>(
-                        onInvoke: (intent) => notifier.sendCommandToSelected(
+                        // Arrow keys (lens steps) and I / O (shutter) ask by
+                        // the same desktop choices as the control bar.
+                        onInvoke: (intent) => sendWithConfirmation(
+                          context,
+                          ref,
                           intent.command,
                           source: CommandSource.shortcut,
                         ),

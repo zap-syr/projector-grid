@@ -2,12 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../../core/theme/app_theme.dart';
+import '../../../domain/command_source.dart';
 import '../../../domain/custom_command.dart';
 import '../../providers/custom_commands_provider.dart';
 import '../common/confirm_dialog.dart';
 import '../common/dashed_border.dart';
 import '../common/dialog_parts.dart';
 import '../custom_command_dialog.dart';
+import 'confirm_send.dart';
 import 'control_bar_parts.dart';
 import 'control_bar_scroll.dart';
 
@@ -49,7 +51,15 @@ class CustomTab extends ConsumerWidget {
                       index: index,
                       command: cmd,
                       showDivider: index > 0,
-                      onRun: () => sendToSelected(ref, cmd.command),
+                      // Asked about by the Custom commands choice, whatever
+                      // the command says.
+                      onRun: () => sendWithConfirmation(
+                        context,
+                        ref,
+                        cmd.command,
+                        source: CommandSource.controlBar,
+                        customName: cmd.name,
+                      ),
                       onEdit: () => showDialog<void>(
                         context: context,
                         builder: (_) => CustomCommandDialog(existing: cmd),

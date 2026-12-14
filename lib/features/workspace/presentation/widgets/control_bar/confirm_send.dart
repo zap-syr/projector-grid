@@ -1,0 +1,118 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../domain/command_source.dart';
+import '../../../domain/confirm_wording.dart';
+import '../../../domain/confirmation_policy.dart';
+import '../../providers/app_settings_provider.dart';
+import '../../providers/confirm_open_provider.dart';
+import '../../providers/selection_provider.dart';
+import '../../providers/workspace_provider.dart';
+import '../common/confirm_dialog.dart';
+import '../dialog_title_bar.dart';
+
+/// Sends [cmd] to the selected projectors, asking first when the desktop
+/// choice for its group says so. Every control of the bar and every canvas
+/// shortcut goes through here; the notifier below it is shared with OSC,
+/// schedules, the Web page and Retry, which never ask.
+///
+/// A command in no group is sent at once. [customName] is the name of a custom
+/// command being run: it is asked about as a custom command whatever its text
+/// is. The command goes to the projectors the question named, even if the
+/// selection changed while it was open. Without a selection nothing happens.
+Future<void> sendWithConfirmation(
+  BuildContext context,
+  WidgetRef ref,
+  String cmd, {
+  required CommandSource source,
+  String? customName,
+}) async {
+  final workspace = ref.read(workspaceProvider.notifier);
+  final selected = ref.read(selectionProvider);
+  final nodes = [
+    for (final n in ref.read(workspaceProvider))
+      if (selected.contains(n.id)) n,
+  ];
+  if (nodes.isEmpty) return;
+  final ids = [for (final n in nodes) n.id];
+  Future<void> send() => workspace.sendCommandToNodes(ids, cmd, source: source);
+
+  final wording = confirmWordingFor(cmd, customName: customName);
+  if (wording == null) return send();
+
+  // A question is open: a held key repeats into it, and those repeats are
+  // neither a second question nor a command behind the first.
+  if (ref.read(confirmOpenProvider)) return;
+
+  final group = wording.group;
+  final lensGroup =
+      group == ConfirmGroup.lensHome || group == ConfirmGroup.lensSteps;
+  // Nothing would move: the command is skipped for every target, and the
+  // log says so, so there is nothing to ask about.
+  if (lensGroup && nodes.every((n) => n.lensLocked)) return send();
+
+  final policy = ref.read(appSettingsProvider).confirmations;
+  // The desktop has no search or filter that hides a selected projector.
+  final ask = shouldConfirm(
+    policy.desktopFor(group),
+    count: nodes.length,
+    hidden: 0,
+    askWhenHidden: policy.askWhenHidden,
+  );
+  if (!ask) return send();
+
+  final one = nodes.length == 1;
+  final notes = confirmNotes(
+    wording,
+    lensGroup ? nodes.where((n) => n.lensLocked).length : 0,
+  );
+  final open = ref.read(confirmOpenProvider.notifier);
+  open.set(open: true);
+  final bool? ok;
+  try {
+    ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => ConfirmDialog<bool>(
+        icon: _icon(wording.kind),
+        title: wording.title(nodes.length),
+        subtitle: one
+            ? projectorLabel(nodes.single.name, nodes.single.ipAddress)
+            : null,
+        monoSubtitle: one,
+        detail: notes.isEmpty ? null : notes.join(' '),
+        targets: one
+            ? const []
+            : [for (final n in nodes) projectorLabel(n.name, n.ipAddress)],
+        destructive: wording.destructive,
+        guardPresses: true,
+        actions: [
+          const ConfirmAction(label: 'Cancel', value: false),
+          ConfirmAction(
+            label: wording.button,
+            value: true,
+            kind: wording.destructive
+                ? ConfirmActionKind.destructive
+                : ConfirmActionKind.filled,
+          ),
+        ],
+      ),
+    );
+  } finally {
+    open.set(open: false);
+  }
+  if (ok != true) return;
+  return send();
+}
+
+IconData _icon(ConfirmKind kind) => switch (kind) {
+  ConfirmKind.powerOn || ConfirmKind.standby => Icons.power_settings_new,
+  ConfirmKind.shutterOpen ||
+  ConfirmKind.shutterClose => Icons.table_rows_outlined,
+  ConfirmKind.lensHome ||
+  ConfirmKind.calibration ||
+  ConfirmKind.lensStep => Icons.adjust,
+  ConfirmKind.patternShow => Icons.grid_on,
+  ConfirmKind.patternOff => Icons.grid_off,
+  ConfirmKind.input => Icons.input,
+  ConfirmKind.custom => Icons.play_arrow,
+};
