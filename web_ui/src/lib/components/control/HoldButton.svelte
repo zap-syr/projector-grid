@@ -1,6 +1,9 @@
 <!--
   Lens step button: fires once on press, then repeats while held. The server
   drops a step while the previous one is still running on that projector.
+  [onstep] answers whether the step went out: when it didn't (a confirm dialog
+  took over, or one is open) the repeat stops, so a hold that began before the
+  answer doesn't burst afterwards; a new press repeats as usual.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -10,7 +13,7 @@
     disabled = false,
     onstep,
     children,
-  }: { label: string; disabled?: boolean; onstep: () => void; children: Snippet } = $props();
+  }: { label: string; disabled?: boolean; onstep: () => boolean; children: Snippet } = $props();
 
   const REPEAT_MS = 250;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -20,8 +23,12 @@
     if (disabled || e.button !== 0) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     held = true;
-    onstep();
-    timer = setInterval(onstep, REPEAT_MS);
+    if (onstep()) timer = setInterval(repeat, REPEAT_MS);
+    else stop();
+  }
+
+  function repeat() {
+    if (!onstep()) stop();
   }
 
   function stop() {

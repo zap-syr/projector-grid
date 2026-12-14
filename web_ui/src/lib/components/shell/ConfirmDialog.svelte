@@ -1,22 +1,43 @@
 <script lang="ts">
+  import { PressGuard } from '../../logic/pressGuard';
   import { control } from '../../state/control.svelte';
   import Icon from '../Icon.svelte';
 
   const p = $derived(control.pending);
   let confirmButton = $state<HTMLButtonElement>();
+  const guard = new PressGuard();
+  /** The Escape that closed the dialog is still down: its repeats must not reach the page behind. */
+  let escapeConsumed = false;
 
   $effect(() => {
-    confirmButton?.focus();
+    if (!confirmButton) return;
+    guard.open(performance.now());
+    confirmButton.focus();
   });
+
+  const press = (e: MouseEvent, run: () => void) => {
+    if (!guard.blocks(e.detail, performance.now())) run();
+  };
 </script>
 
+<!-- Capture phase: this Esc is handled before anything behind the dialog sees it. -->
 <svelte:window
-  onkeydown={(e) => {
-    // Marked handled, so the sheet and the toolbar leave this Esc alone.
-    if (e.key === 'Escape' && p) {
+  onkeydowncapture={(e) => {
+    guard.keydown(e.code);
+    if (e.key !== 'Escape') return;
+    // Marked handled, so the sheet and the toolbar leave this Esc alone,
+    // and so do its repeats after the dialog is gone.
+    if (p) {
+      escapeConsumed = true;
       e.preventDefault();
       control.cancel();
+    } else if (escapeConsumed) {
+      e.preventDefault();
     }
+  }}
+  onkeyupcapture={(e) => {
+    guard.keyup(e.code);
+    if (e.key === 'Escape') escapeConsumed = false;
   }}
 />
 
@@ -42,12 +63,12 @@
         </div>
       {/if}
       <div class="row">
-        <button class="btn text" onclick={() => control.cancel()}>Cancel</button>
+        <button class="btn text" onclick={(e) => press(e, () => control.cancel())}>Cancel</button>
         <button
           class="btn primary"
           class:danger={p.confirmation.danger}
           bind:this={confirmButton}
-          onclick={() => control.confirm()}>{p.confirmation.confirmLabel}</button
+          onclick={(e) => press(e, () => control.confirm())}>{p.confirmation.confirmLabel}</button
         >
       </div>
     </div>
