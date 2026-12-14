@@ -5,6 +5,7 @@
 
   const p = $derived(control.pending);
   let confirmButton = $state<HTMLButtonElement>();
+  let cancelButton = $state<HTMLButtonElement>();
   const guard = new PressGuard();
   /** The Escape that closed the dialog is still down: its repeats must not reach the page behind. */
   let escapeConsumed = false;
@@ -13,9 +14,29 @@
 
   $effect(() => {
     if (!confirmButton) return;
+    // Whoever had the focus gets it back when the dialog goes, however it closes.
+    const opener = document.activeElement;
     guard.open(performance.now());
     confirmButton.focus();
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
   });
+
+  // The dialog is modal: Tab cycles between its two buttons and never reaches the page behind.
+  const trapTab = (e: KeyboardEvent) => {
+    if (!cancelButton || !confirmButton) return;
+    e.preventDefault();
+    const [first, last] = [cancelButton, confirmButton];
+    const active = document.activeElement;
+    if (e.shiftKey) (active === last ? first : last).focus();
+    else (active === first ? last : first).focus();
+  };
+
+  // A press that is not on a button must not pull the focus off the dialog.
+  const keepFocus = (e: MouseEvent) => {
+    if (!(e.target as Element).closest('button')) e.preventDefault();
+  };
 
   const press = (e: MouseEvent, run: () => void) => {
     if (!guard.blocks(e.detail, performance.now())) run();
@@ -26,6 +47,7 @@
 <svelte:window
   onkeydowncapture={(e) => {
     guard.keydown(e.code);
+    if (e.key === 'Tab' && p) trapTab(e);
     if (e.key !== 'Escape') return;
     // Marked handled, so the sheet and the toolbar leave this Esc alone,
     // and so do its repeats after the dialog is gone.
@@ -45,7 +67,8 @@
 />
 
 {#if p}
-  <div class="overlay">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="overlay" onmousedown={keepFocus}>
     <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
       <!-- The app's ConfirmDialog: round mark, the question as the title, no title bar. -->
       <div class="top">
@@ -66,7 +89,11 @@
         </div>
       {/if}
       <div class="row">
-        <button class="btn text" onclick={(e) => press(e, () => control.cancel())}>Cancel</button>
+        <button
+          class="btn text"
+          bind:this={cancelButton}
+          onclick={(e) => press(e, () => control.cancel())}>Cancel</button
+        >
         <button
           class="btn primary"
           class:danger={p.confirmation.danger}
@@ -93,6 +120,8 @@
   .dialog {
     width: 100%;
     max-width: 440px;
+    /* Never taller than the screen: the title and the buttons stay, the address list scrolls. */
+    max-height: calc(100dvh - 32px);
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -193,6 +222,7 @@
   }
 
   .hidden {
+    min-height: 0;
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -210,5 +240,8 @@
     letter-spacing: 0;
     font-size: 12px;
     word-break: break-word;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
   }
 </style>

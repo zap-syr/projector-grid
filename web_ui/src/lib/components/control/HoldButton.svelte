@@ -47,6 +47,7 @@
   title={label}
   {disabled}
   onpointerdown={start}
+  onmousedown={(e) => e.preventDefault()}
   onpointerup={stop}
   onpointercancel={stop}
   onlostpointercapture={stop}

@@ -201,6 +201,29 @@ describe('a held lens button', () => {
     expect(sent).toHaveBeenCalledTimes(4);
   });
 
+  test('the mouse press that opens the dialog leaves the focus on Move lens', async () => {
+    vi.useRealTimers();
+    // A set no earlier test armed.
+    select('1', '6');
+    render(ConfirmDialog);
+    const button = hold();
+    await fireEvent.pointerDown(button);
+    flushSync();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move lens' }));
+
+    // The browser's mousedown would move the focus to the lens button: it must be refused.
+    expect(await fireEvent.mouseDown(button)).toBe(false);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move lens' }));
+    // And the scrim does not drop it either; Enter then answers the dialog.
+    const overlay = document.querySelector('.overlay') as HTMLElement;
+    expect(await fireEvent.mouseDown(overlay)).toBe(false);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move lens' }));
+    await new Promise((r) => setTimeout(r, 520));
+    await fireEvent.click(document.activeElement as HTMLElement);
+    expect(control.pending).toBeNull();
+    expect(sent).toHaveBeenCalledTimes(1);
+  });
+
   test('a touch hold behaves the same', () => {
     select('6', '3');
     const button = hold();

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from 'vitest';
 
@@ -359,6 +359,128 @@ describe('the dialog', () => {
     expect(screen.getByText('1 of them is hidden by the filter')).toBeTruthy();
     expect(screen.getByText('10.0.0.2')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Move to home' }).className).not.toContain('danger');
+  });
+});
+
+describe('the dialog is modal and keeps the screen', () => {
+  const open = () => {
+    selection.set(new Set(['1', '2']));
+    control.request(act.power(false), label);
+    flushSync();
+  };
+
+  beforeEach(() => {
+    live.projectors = [pj('1'), pj('2'), pj('3')];
+    confirmations.fromStream(policy());
+  });
+
+  afterEach(() => {
+    control.cancel();
+    selection.clear();
+    view.search = '';
+    live.projectors = [];
+    confirmations.streamClosed();
+    vi.restoreAllMocks();
+  });
+
+  test('Tab and Shift+Tab wrap between Cancel and the primary button', async () => {
+    render(ConfirmDialog);
+    open();
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    const primary = screen.getByRole('button', { name: 'Standby' });
+    expect(document.activeElement).toBe(primary);
+
+    expect(await fireEvent.keyDown(window, { key: 'Tab', code: 'Tab' })).toBe(false);
+    expect(document.activeElement).toBe(cancel);
+    await fireEvent.keyDown(window, { key: 'Tab', code: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(primary);
+    await fireEvent.keyDown(window, { key: 'Tab', code: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(cancel);
+    await fireEvent.keyDown(window, { key: 'Tab', code: 'Tab' });
+    expect(document.activeElement).toBe(primary);
+  });
+
+  test('Tab is the page own when no dialog is open', async () => {
+    render(ConfirmDialog);
+    expect(await fireEvent.keyDown(window, { key: 'Tab', code: 'Tab' })).toBe(true);
+  });
+
+  describe('the focus goes back to where it was', () => {
+    const opener = () => {
+      const standby = document.createElement('button');
+      document.body.append(standby);
+      standby.focus();
+      return standby;
+    };
+
+    test('after Escape', async () => {
+      const standby = opener();
+      render(ConfirmDialog);
+      open();
+      expect(document.activeElement).not.toBe(standby);
+      await fireEvent.keyDown(window, { key: 'Escape', code: 'Escape' });
+      flushSync();
+      expect(document.activeElement).toBe(standby);
+      standby.remove();
+    });
+
+    test('after the primary button and after Cancel', async () => {
+      vi.spyOn(api, 'act').mockResolvedValue(result);
+      const standby = opener();
+      render(ConfirmDialog);
+      for (const name of ['Standby', 'Cancel']) {
+        standby.focus();
+        open();
+        await new Promise((r) => setTimeout(r, 520));
+        await fireEvent.click(screen.getByRole('button', { name }));
+        flushSync();
+        expect(control.pending).toBeNull();
+        expect(document.activeElement).toBe(standby);
+      }
+      standby.remove();
+    });
+
+    test('an opener that left the page is not focused', async () => {
+      const standby = opener();
+      render(ConfirmDialog);
+      open();
+      standby.remove();
+      await fireEvent.keyDown(window, { key: 'Escape', code: 'Escape' });
+      flushSync();
+      expect(document.activeElement).toBe(document.body);
+    });
+  });
+
+  test('a press on the scrim does not take the focus off the dialog', async () => {
+    const { container } = render(ConfirmDialog);
+    open();
+    const overlay = container.querySelector('.overlay') as HTMLElement;
+    expect(await fireEvent.mouseDown(overlay)).toBe(false);
+    expect(await fireEvent.mouseDown(screen.getByRole('alertdialog'))).toBe(false);
+    expect(await fireEvent.mouseDown(screen.getByRole('button', { name: 'Cancel' }))).toBe(true);
+  });
+
+  test('a long hidden list scrolls inside the dialog and the buttons stay outside it', () => {
+    live.projectors = Array.from({ length: 62 }, (_, n) => pj(String(n + 1)));
+    render(ConfirmDialog);
+    selection.set(new Set(live.projectors.map((p) => p.id)));
+    view.search = 'no such projector';
+    control.request(act.power(false), label);
+    flushSync();
+
+    const dialog = screen.getByRole('alertdialog');
+    const ips = dialog.querySelector('.ips') as HTMLElement;
+    expect(ips.textContent?.split(', ')).toHaveLength(62);
+    // jsdom does not apply component styles: check the rules in the source.
+    const css = readFileSync(
+      resolve(import.meta.dirname, '../src/lib/components/shell/ConfirmDialog.svelte'),
+      'utf8',
+    );
+    expect(css).toMatch(/\.dialog \{[^}]*max-height: calc\(100dvh - 32px\);/);
+    expect(css).toMatch(/\.ips \{[^}]*overflow-y: auto;/);
+    expect(ips.contains(screen.getByRole('button', { name: 'Cancel' }))).toBe(false);
+    expect(ips.contains(screen.getByRole('button', { name: 'Standby' }))).toBe(false);
+    expect(dialog.querySelector('h4')).not.toBeNull();
   });
 });
 
