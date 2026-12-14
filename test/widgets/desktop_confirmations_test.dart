@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -30,6 +31,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/common/sc
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/lens_card.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/dialog_title_bar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/event_log/event_log_batch_row.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/event_log_panel.dart';
@@ -144,6 +146,13 @@ void main() {
     of: dialog,
     matching: find.widgetWithText(FilledButton, label),
   );
+
+  /// A row of the target list is two texts: the model, which gives way when
+  /// the row is narrow, and the address, which never does.
+  Finder modelOf(String name) =>
+      find.descendant(of: dialog, matching: find.text(name));
+  Finder addressOf(String ip) =>
+      find.descendant(of: dialog, matching: find.text(' ($ip)'));
 
   /// A click as a mouse makes it, after the double-click interval of the
   /// previous answer: a question absorbs clicks for that long once answered.
@@ -496,21 +505,18 @@ void main() {
         'the locked lenses that are skipped', (tester) async {
       await pumpUi(tester, count: 3, policy: _allAlways, lensLocked: {'2'});
       await click(tester, find.byKey(const ValueKey('lens-home')));
-      expect(
-        find.text('The lens will move. 1 lens locked is skipped.'),
-        findsOneWidget,
-      );
+      expect(find.text('The lens will move.'), findsOneWidget);
+      expect(find.text('1 lens locked is skipped.'), findsOneWidget);
       await waitOutOpenLock(tester);
       await click(tester, find.text('Cancel'));
 
       await openLensSetup(tester);
       await click(tester, button('Set').at(1));
       expect(
-        find.text(
-          'The lens runs through its whole range. 1 lens locked is skipped.',
-        ),
+        find.text('The lens runs through its whole range.'),
         findsOneWidget,
       );
+      expect(find.text('1 lens locked is skipped.'), findsOneWidget);
       await waitOutOpenLock(tester);
       await click(tester, find.text('Cancel'));
 
@@ -592,14 +598,11 @@ void main() {
       );
       expect(inDialog, findsNothing);
       for (final n in container.read(workspaceProvider)) {
-        expect(find.text(projectorLabel(n.name, n.ipAddress)), findsOneWidget);
+        expect(modelOf(n.name), findsOneWidget);
+        expect(addressOf(n.ipAddress), findsOneWidget);
       }
       // Three rows of 28 px.
-      final rows = find.descendant(
-        of: dialog,
-        matching: find.text(projectorLabel('Proj 1', '10.0.0.1')),
-      );
-      expect(tester.getSize(rows).height, lessThan(28));
+      expect(tester.getSize(modelOf('Proj 1')).height, lessThan(28));
     });
 
     testWidgets('twelve targets scroll in a list of five rows and a peek', (
@@ -617,8 +620,9 @@ void main() {
       expect(scrollbar.thumbVisibility, isTrue);
 
       // The first rows are in selection order and the sixth peeks.
-      expect(find.text('Proj 1 (10.0.0.1)'), findsOneWidget);
-      expect(find.text('Proj 5 (10.0.0.5)'), findsOneWidget);
+      expect(modelOf('Proj 1'), findsOneWidget);
+      expect(addressOf('10.0.0.1'), findsOneWidget);
+      expect(addressOf('10.0.0.5'), findsOneWidget);
       final fade = tester.state<ScrollFadeState>(
         find.descendant(of: dialog, matching: find.byType(ScrollFade)),
       );
@@ -626,7 +630,7 @@ void main() {
 
       await tester.drag(list, const Offset(0, -2000));
       await tester.pumpAndSettle();
-      expect(find.text('Proj 12 (10.0.0.12)'), findsOneWidget);
+      expect(addressOf('10.0.0.12'), findsOneWidget);
       expect(fade.faded, (top: true, bottom: false));
     });
 
@@ -722,11 +726,7 @@ void main() {
       await click(tester, button('Standby'));
       final listed = {
         for (final n in container.read(workspaceProvider))
-          if (find
-              .text(projectorLabel(n.name, n.ipAddress))
-              .evaluate()
-              .isNotEmpty)
-            n.ipAddress,
+          if (addressOf(n.ipAddress).evaluate().isNotEmpty) n.ipAddress,
       };
       expect(listed, {'10.0.0.1', '10.0.0.2', '10.0.0.3'});
       await waitOutOpenLock(tester);
@@ -1479,20 +1479,16 @@ void main() {
       const web = CommandSource.web(ip: '10.0.0.9', role: 'operator');
       ws.setLensLocked(['1'], true, source: web);
       await tester.pumpAndSettle();
-      expect(
-        find.text('The lens will move. 1 lens locked is skipped.'),
-        findsOneWidget,
-      );
+      expect(find.text('The lens will move.'), findsOneWidget);
+      expect(find.text('1 lens locked is skipped.'), findsOneWidget);
       ws.setLensLocked(['2'], true, source: web);
       await tester.pumpAndSettle();
-      expect(
-        find.text('The lens will move. 2 lens locked are skipped.'),
-        findsOneWidget,
-      );
+      expect(find.text('2 lens locked are skipped.'), findsOneWidget);
       // And back.
       ws.setLensLocked(['1', '2'], false, source: web);
       await tester.pumpAndSettle();
       expect(find.text('The lens will move.'), findsOneWidget);
+      expect(find.textContaining('lens locked'), findsNothing);
     });
 
     testWidgets('a new address for an armed projector asks again', (
@@ -1521,6 +1517,434 @@ void main() {
 
       await click(tester, lensStep());
       expect(dialog, findsOneWidget);
+    });
+  });
+
+  group('clicks after an answer', () {
+    Finder cancelButton() => find.descendant(
+      of: dialog,
+      matching: find.widgetWithText(TextButton, 'Cancel'),
+    );
+
+    for (final answer in ['Escape', 'Enter']) {
+      testWidgets('a click 250 ms after a keyboard $answer acts', (
+        tester,
+      ) async {
+        await pumpUi(
+          tester,
+          count: 2,
+          policy: _only(ConfirmGroup.shutter, ConfirmWhen.always),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyI);
+        await tester.pumpAndSettle();
+        expect(dialog, findsOneWidget);
+        await waitOutOpenLock(tester);
+        await tester.sendKeyEvent(
+          answer == 'Escape'
+              ? LogicalKeyboardKey.escape
+              : LogicalKeyboardKey.enter,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        // No double click to guard: the answer came from the keyboard.
+        await tester.tap(button('On').first, kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+        expect(
+          sent(),
+          answer == 'Escape'
+              ? ['PON', 'PON']
+              : ['OSH:1', 'OSH:1', 'PON', 'PON'],
+        );
+      });
+    }
+
+    testWidgets('a click 250 ms after a pointer answer is taken, and works '
+        'once the interval is over', (tester) async {
+      await pumpUi(
+        tester,
+        count: 2,
+        policy: _only(ConfirmGroup.shutter, ConfirmWhen.always),
+      );
+      await click(tester, button('Close'));
+      await waitOutOpenLock(tester);
+      await tester.tap(cancelButton(), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(button('On').first, kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(sent(), isEmpty);
+
+      await click(tester, button('On').first);
+      expect(sent(), ['PON', 'PON']);
+    });
+
+    testWidgets('a dialog opened inside the click guard takes its clicks', (
+      tester,
+    ) async {
+      await pumpUi(
+        tester,
+        count: 2,
+        policy: _only(ConfirmGroup.shutter, ConfirmWhen.always),
+      );
+      await click(tester, button('Close'));
+      await waitOutOpenLock(tester);
+      await tester.tap(cancelButton(), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Another dialog, with no open lock of its own, inside the interval.
+      final answer = confirmDestructive(
+        tester.element(find.byType(ControlBar)),
+        title: 'Remove it?',
+        confirmLabel: 'Remove',
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(find.text('Remove'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(find.text('Remove'), findsNothing);
+      expect(await answer, isTrue);
+    });
+
+    testWidgets('a question opened inside the click guard takes clicks once '
+        'its own open lock is over', (tester) async {
+      await pumpUi(
+        tester,
+        count: 2,
+        policy: _only(ConfirmGroup.shutter, ConfirmWhen.always),
+      );
+      await click(tester, button('Close'));
+      await waitOutOpenLock(tester);
+      await tester.tap(cancelButton(), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Open the shutter on 2 projectors?'), findsOneWidget);
+      await waitOutOpenLock(tester);
+      await tester.tap(primary('Open shutter'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      expect(sent(), ['OSH:0', 'OSH:0']);
+    });
+  });
+
+  group('a question that keeps its shape', () {
+    Finder cancelButton() => find.descendant(
+      of: dialog,
+      matching: find.widgetWithText(TextButton, 'Cancel'),
+    );
+
+    for (final count in [1, 2]) {
+      for (final steps in [true, false]) {
+        testWidgets('a lock made under an open question does not move its '
+            'buttons: $count projector${count == 1 ? '' : 's'}, '
+            '${steps ? 'lens steps' : 'lens home'}', (tester) async {
+          await pumpUi(
+            tester,
+            count: count,
+            policy: _only(
+              steps ? ConfirmGroup.lensSteps : ConfirmGroup.lensHome,
+              ConfirmWhen.always,
+            ),
+          );
+          if (steps) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+            await tester.pumpAndSettle();
+          } else {
+            await click(tester, find.byKey(const ValueKey('lens-home')));
+          }
+          expect(dialog, findsOneWidget);
+          final box = find.descendant(
+            of: dialog,
+            matching: find.byType(Column),
+          );
+          Rect cancel() => tester.getRect(cancelButton());
+          Rect confirm() =>
+              tester.getRect(primary(steps ? 'Move lens' : 'Move to home'));
+          Rect surface() => tester.getRect(box.first);
+          final (cancelBefore, confirmBefore, surfaceBefore) = (
+            cancel(),
+            confirm(),
+            surface(),
+          );
+          final titleBefore = tester.getTopLeft(
+            find.text(
+              steps
+                  ? (count == 1
+                        ? 'Move the lens?'
+                        : 'Move the lens on $count projectors?')
+                  : (count == 1
+                        ? 'Move the lens to home?'
+                        : 'Move the lens to home on $count projectors?'),
+            ),
+          );
+
+          final ws = container.read(workspaceProvider.notifier);
+          const web = CommandSource.web(ip: '10.0.0.9', role: 'operator');
+          ws.setLensLocked(['1'], true, source: web);
+          await tester.pumpAndSettle();
+          expect(find.text('1 lens locked is skipped.'), findsOneWidget);
+          expect(cancel(), cancelBefore);
+          expect(confirm(), confirmBefore);
+          expect(surface(), surfaceBefore);
+
+          ws.setLensLocked(['1'], false, source: web);
+          await tester.pumpAndSettle();
+          expect(find.textContaining('lens locked'), findsNothing);
+          expect(cancel(), cancelBefore);
+          expect(confirm(), confirmBefore);
+          expect(surface(), surfaceBefore);
+          // The title does not move either.
+          expect(
+            tester.getTopLeft(
+              find.descendant(
+                of: dialog,
+                matching: find.textContaining('Move the lens'),
+              ),
+            ),
+            titleBefore,
+          );
+        });
+      }
+    }
+
+    testWidgets('the warning and the locked line are lines of their own', (
+      tester,
+    ) async {
+      await pumpUi(tester, count: 3, policy: _allAlways, lensLocked: {'2'});
+      await openLensSetup(tester);
+      await click(tester, button('Set').at(1));
+      final warning = find.text('The lens runs through its whole range.');
+      final locked = find.text('1 lens locked is skipped.');
+      expect(warning, findsOneWidget);
+      expect(locked, findsOneWidget);
+      // One line each, the second under the first and starting at its edge.
+      expect(tester.getSize(warning).height, tester.getSize(locked).height);
+      expect(
+        tester.getSize(warning).height,
+        lessThan(AppText.of(tester.element(warning)).description.fontSize! * 2),
+      );
+      expect(
+        tester.getTopLeft(locked).dy,
+        closeTo(tester.getBottomLeft(warning).dy, 0.5),
+      );
+      expect(tester.getTopLeft(locked).dx, tester.getTopLeft(warning).dx);
+    });
+
+    testWidgets('the shutter questions use the icons of the control bar', (
+      tester,
+    ) async {
+      await pumpUi(tester, count: 2, policy: _allAlways);
+      for (final (label, primaryLabel) in [
+        ('Open', 'Open shutter'),
+        ('Close', 'Close shutter'),
+      ]) {
+        final icon = tester.widget<CommandButton>(button(label)).icon;
+        expect(icon, isNotNull);
+        await click(tester, button(label));
+        expect(tester.widget<ConfirmDialog<bool>>(dialog).icon, icon);
+        expect(
+          find.descendant(of: dialog, matching: find.byIcon(icon!)),
+          findsOneWidget,
+        );
+        expect(primary(primaryLabel), findsOneWidget);
+        await waitOutOpenLock(tester);
+        await click(tester, cancelButton());
+      }
+      expect(
+        find.descendant(
+          of: find.byType(ControlBar),
+          matching: find.byIcon(Icons.table_rows_outlined),
+        ),
+        findsNothing,
+      );
+    });
+  });
+
+  group('the target list', () {
+    Finder cancelButton() => find.descendant(
+      of: dialog,
+      matching: find.widgetWithText(TextButton, 'Cancel'),
+    );
+    ScrollPosition listPosition(WidgetTester tester) => tester
+        .state<ScrollableState>(
+          find.descendant(of: dialog, matching: find.byType(Scrollable)),
+        )
+        .position;
+
+    testWidgets('Page Down scrolls the list while the focus stays on the '
+        'primary button', (tester) async {
+      await pumpUi(
+        tester,
+        count: 12,
+        policy: _only(ConfirmGroup.shutter, ConfirmWhen.always),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyI);
+      await tester.pumpAndSettle();
+      expect(find.text('Close the shutter on 12 projectors?'), findsOneWidget);
+      await waitOutOpenLock(tester);
+      expect(listPosition(tester).pixels, 0);
+      expect(focusInside(primary('Close shutter')), isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await tester.pumpAndSettle();
+      expect(listPosition(tester).pixels, greaterThan(0));
+      expect(focusInside(primary('Close shutter')), isTrue);
+      expect(sent(), isEmpty);
+      // A page: the sixth row is in view, the first no longer.
+      expect(addressOf('10.0.0.7'), findsOneWidget);
+      expect(addressOf('10.0.0.1'), findsNothing);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+      await tester.pumpAndSettle();
+      expect(listPosition(tester).pixels, 0);
+      expect(sent(), isEmpty);
+
+      // The arrows are left to the lens steps: they never scroll the list.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(listPosition(tester).pixels, 0);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      expect(sent(), isEmpty);
+    });
+
+    testWidgets('a row that is too wide cuts the model, never the address', (
+      tester,
+    ) async {
+      const model = 'PT-RZ34K-WITH-A-NAME-OF-46-CHARACTERS-01234567';
+      expect(model, hasLength(46));
+      await pumpUi(
+        tester,
+        count: 7,
+        policy: _allAlways,
+        names: List.filled(7, model),
+      );
+      await click(tester, button('Standby'));
+      expect(tester.takeException(), isNull);
+
+      final listRight = tester
+          .getRect(find.descendant(of: dialog, matching: find.byType(ListView)))
+          .right;
+      final address = addressOf('10.0.0.1');
+      expect(address, findsOneWidget);
+      final paragraph = tester.renderObject<RenderParagraph>(address);
+      // Painted whole: as wide as the text is, and not shortened.
+      expect(paragraph.didExceedMaxLines, isFalse);
+      expect(
+        paragraph.size.width,
+        closeTo(paragraph.getMaxIntrinsicWidth(double.infinity), 0.5),
+      );
+      // Clear of the scrollbar's thumb.
+      expect(tester.getRect(address).right, lessThanOrEqualTo(listRight - 10));
+      expect(
+        tester
+            .renderObject<RenderParagraph>(modelOf(model).first)
+            .didExceedMaxLines,
+        isTrue,
+      );
+
+      // A cut row says the whole of it in Plex Mono.
+      // The mouse of the click that opened the question is still there.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.moveTo(tester.getCenter(modelOf(model).first));
+      await tester.pump(const Duration(milliseconds: 800));
+      final bubble = find.byType(TooltipBubble);
+      expect(bubble, findsOneWidget);
+      final said = tester.widget<Text>(
+        find.descendant(of: bubble, matching: find.byType(Text)).first,
+      );
+      expect(said.data, '$model (10.0.0.1)');
+      expect(
+        said.style?.fontFamily,
+        AppText.of(tester.element(bubble)).mono.fontFamily,
+      );
+      await mouse.moveTo(Offset.zero);
+      await tester.pump(const Duration(milliseconds: 100));
+    });
+
+    testWidgets('a locked lens is marked in the list of the lens questions', (
+      tester,
+    ) async {
+      await pumpUi(
+        tester,
+        count: 3,
+        policy: _allAlways,
+        lensLocked: {'2'},
+        names: ['RZ34K', 'RZ34K', 'RZ34K'],
+      );
+      final tag = find.descendant(of: dialog, matching: find.text('Locked'));
+      final lock = find.descendant(
+        of: dialog,
+        matching: find.byIcon(Icons.lock_outline),
+      );
+
+      await click(tester, find.byKey(const ValueKey('lens-home')));
+      expect(tag, findsOneWidget);
+      expect(lock, findsOneWidget);
+      final text = AppText.of(tester.element(tag));
+      expect(tester.widget<Text>(tag).style, text.caption);
+      final icon = tester.widget<Icon>(lock);
+      expect(icon.size, 14);
+      expect(icon.color, text.tertiary);
+      // On the row of projector 2 and at its end; the address is whole.
+      expect(
+        tester.getCenter(tag).dy,
+        closeTo(tester.getCenter(addressOf('10.0.0.2')).dy, 0.5),
+      );
+      expect(
+        tester.getRect(tag).right,
+        closeTo(tester.getRect(find.text('3 projectors')).right, 0.5),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(
+        addressOf('10.0.0.2'),
+      );
+      expect(paragraph.didExceedMaxLines, isFalse);
+      expect(
+        paragraph.size.width,
+        closeTo(paragraph.getMaxIntrinsicWidth(double.infinity), 0.5),
+      );
+
+      // The tag follows a lock made while the question is open, and a row
+      // that carries it does not move the buttons.
+      final confirmBefore = tester.getRect(primary('Move to home'));
+      final cancelBefore = tester.getRect(cancelButton());
+      final ws = container.read(workspaceProvider.notifier);
+      const web = CommandSource.web(ip: '10.0.0.9', role: 'operator');
+      ws.setLensLocked(['3'], true, source: web);
+      await tester.pumpAndSettle();
+      expect(tag, findsNWidgets(2));
+      ws.setLensLocked(['2', '3'], false, source: web);
+      await tester.pumpAndSettle();
+      expect(tag, findsNothing);
+      expect(tester.getRect(primary('Move to home')), confirmBefore);
+      expect(tester.getRect(cancelButton()), cancelBefore);
+      ws.setLensLocked(['2'], true, source: web);
+      await tester.pumpAndSettle();
+      expect(tag, findsOneWidget);
+      await waitOutOpenLock(tester);
+      await click(tester, cancelButton());
+
+      // Calibration and lens steps mark it too; the other groups do not.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(tag, findsOneWidget);
+      await waitOutOpenLock(tester);
+      await click(tester, cancelButton());
+      await openLensSetup(tester);
+      await click(tester, button('Set').at(1));
+      expect(tag, findsOneWidget);
+      await waitOutOpenLock(tester);
+      await click(tester, cancelButton());
+      await click(tester, button('Standby'));
+      expect(dialog, findsOneWidget);
+      expect(tag, findsNothing);
+      expect(lock, findsNothing);
     });
   });
 }

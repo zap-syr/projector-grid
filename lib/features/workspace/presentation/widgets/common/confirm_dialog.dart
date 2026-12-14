@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -54,10 +56,31 @@ final _guardedRepeatKeys = {
   ..._arrowKeys,
 };
 
+/// One projector in a [ConfirmDialog]'s list of targets: its model and its
+/// address, which tell projectors apart, so a row that is too narrow cuts the
+/// model and never the address.
+class ConfirmTarget {
+  const ConfirmTarget({
+    required String model,
+    required this.address,
+    this.locked = false,
+  }) : model = model == address ? '' : model;
+
+  /// Empty when the projector has no model of its own to show.
+  final String model;
+  final String address;
+
+  /// The row carries a quiet "Locked" tag.
+  final bool locked;
+
+  /// The row as one string: `RZ34K (192.168.0.15)`.
+  String get label => model.isEmpty ? address : '$model ($address)';
+}
+
 /// The one confirmation layout of the app: round icon, title, a short line,
 /// an optional list of the projectors it is about or "What changes" box and
-/// the buttons. No title bar and no ✕: it is answered with the buttons or Esc
-/// (which returns null).
+/// the buttons. No title bar and no close button: it is answered with the
+/// buttons or Esc (which returns null).
 class ConfirmDialog<T> extends StatefulWidget {
   const ConfirmDialog({
     super.key,
@@ -69,7 +92,8 @@ class ConfirmDialog<T> extends StatefulWidget {
     this.targets = const [],
     this.destructive = false,
     this.monoSubtitle = false,
-    this.detail,
+    this.details = const [],
+    this.detailSlots = 0,
     this.guardPresses = false,
   });
 
@@ -80,16 +104,23 @@ class ConfirmDialog<T> extends StatefulWidget {
   /// The subtitle in Plex Mono: it names a projector by model and address.
   final bool monoSubtitle;
 
-  /// A second line in the description style under the subtitle, for a mono
-  /// subtitle that names a thing and a sentence that says what is wrong with it.
-  final String? detail;
+  /// Lines in the description style under the subtitle, one each: a mono
+  /// subtitle that names a thing and the sentences that say what is wrong
+  /// with it.
+  final List<String> details;
+
+  /// How many lines of [details] are laid out at least, the missing ones
+  /// blank. For a line that can appear while the question is open: the
+  /// dialog keeps its size, so the buttons stay where the pointer is.
+  final int detailSlots;
   final List<ConfirmChange> changes;
 
   /// The projectors the command goes to, one Plex Mono row each (model and
   /// address), under a count. Up to [targetRowsShown] rows the box is as tall
   /// as its rows; with more it shows that many and a peek of the next and
-  /// scrolls, so the dialog is as tall for 6 projectors as for 48.
-  final List<String> targets;
+  /// scrolls, so the dialog is as tall for 6 projectors as for 48. Page Up
+  /// and Page Down scroll the list while a button keeps the focus.
+  final List<ConfirmTarget> targets;
   final List<ConfirmAction<T>> actions;
 
   /// Error-coloured icon; the neutral variant uses the primary colour.
@@ -112,6 +143,9 @@ class ConfirmDialog<T> extends StatefulWidget {
 class _ConfirmDialogState<T> extends State<ConfirmDialog<T>> {
   late final PressLock _openLock;
 
+  /// The target list's, held here so the keyboard can scroll it too.
+  final _targetsScroll = ScrollController();
+
   @override
   void initState() {
     super.initState();
@@ -122,6 +156,7 @@ class _ConfirmDialogState<T> extends State<ConfirmDialog<T>> {
   @override
   void dispose() {
     _openLock.dispose();
+    _targetsScroll.dispose();
     super.dispose();
   }
 
@@ -158,9 +193,12 @@ class _ConfirmDialogState<T> extends State<ConfirmDialog<T>> {
     final cs = Theme.of(context).colorScheme;
     final t = AppText.of(context);
     final w = widget;
+    final detailLines = math.max(w.details.length, w.detailSlots);
     // A title with nothing under it sits on the icon's middle; with a line
-    // under it the title stays at the top, level with the icon's top.
-    final centred = w.subtitle == null && w.detail == null;
+    // under it the title stays at the top, level with the icon's top. A line
+    // that is only kept a place for counts, so a line arriving later does
+    // not move the title.
+    final centred = w.subtitle == null && detailLines == 0;
     Widget content = ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 440),
       child: Padding(
@@ -202,9 +240,16 @@ class _ConfirmDialogState<T> extends State<ConfirmDialog<T>> {
                           style: w.monoSubtitle ? t.monoSmall : t.description,
                         ),
                       ],
-                      if (w.detail != null) ...[
+                      if (detailLines > 0) ...[
                         SizedBox(height: w.subtitle == null ? 4 : 6),
-                        Text(w.detail!, style: t.description),
+                        for (var i = 0; i < detailLines; i++)
+                          if (i < w.details.length)
+                            Text(w.details[i], style: t.description)
+                          else
+                            // A blank line as tall as a real one.
+                            ExcludeSemantics(
+                              child: Text(' ', style: t.description),
+                            ),
                       ],
                     ],
                   ),
@@ -213,7 +258,7 @@ class _ConfirmDialogState<T> extends State<ConfirmDialog<T>> {
             ),
             if (w.targets.isNotEmpty) ...[
               const SizedBox(height: 18),
-              _TargetsBox(targets: w.targets),
+              _TargetsBox(targets: w.targets, controller: _targetsScroll),
             ],
             if (w.changes.isNotEmpty) ...[
               const SizedBox(height: 18),
@@ -233,6 +278,16 @@ class _ConfirmDialogState<T> extends State<ConfirmDialog<T>> {
         ),
       ),
     );
+    if (w.targets.length > ConfirmDialog.targetRowsShown) {
+      // Page Up and Page Down act on the primary scroll controller of the
+      // focused widget, and the focus is on a button, not in the list; the
+      // arrows stay free for the lens steps.
+      content = PrimaryScrollController(
+        controller: _targetsScroll,
+        automaticallyInheritForPlatforms: TargetPlatform.values.toSet(),
+        child: content,
+      );
+    }
     if (w.guardPresses) {
       content = PopScope(
         canPop: false,
@@ -285,33 +340,22 @@ BoxDecoration _boxDecoration(ColorScheme cs) => BoxDecoration(
 );
 
 /// The projectors a command goes to: a count and one row each.
-class _TargetsBox extends StatefulWidget {
-  const _TargetsBox({required this.targets});
+class _TargetsBox extends StatelessWidget {
+  const _TargetsBox({required this.targets, required this.controller});
 
-  final List<String> targets;
+  final List<ConfirmTarget> targets;
+
+  /// The list's, when it scrolls.
+  final ScrollController controller;
 
   /// One row; the list is [ConfirmDialog.targetRowsShown] and a half of them
   /// tall when it scrolls, so the sixth row peeks.
   static const double rowHeight = 28;
 
   @override
-  State<_TargetsBox> createState() => _TargetsBoxState();
-}
-
-class _TargetsBoxState extends State<_TargetsBox> {
-  final _controller = ScrollController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = AppText.of(context);
-    final targets = widget.targets;
     final scrolls = targets.length > ConfirmDialog.targetRowsShown;
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
@@ -323,22 +367,21 @@ class _TargetsBoxState extends State<_TargetsBox> {
           Text('${targets.length} projectors', style: t.label),
           const SizedBox(height: 8),
           if (!scrolls)
-            for (final label in targets) _TargetRow(label: label)
+            for (final target in targets) _TargetRow(target: target)
           else
             SizedBox(
-              height:
-                  _TargetsBox.rowHeight * (ConfirmDialog.targetRowsShown + 0.5),
+              height: rowHeight * (ConfirmDialog.targetRowsShown + 0.5),
               child: Scrollbar(
-                controller: _controller,
+                controller: controller,
                 thumbVisibility: true,
                 child: ScrollFade(
                   child: ListView.builder(
-                    controller: _controller,
+                    controller: controller,
                     padding: EdgeInsets.zero,
-                    itemExtent: _TargetsBox.rowHeight,
+                    itemExtent: rowHeight,
                     itemCount: targets.length,
                     itemBuilder: (_, i) => _TargetRow(
-                      label: targets[i],
+                      target: targets[i],
                       // Clear of the scrollbar's thumb.
                       endInset: 10,
                     ),
@@ -353,47 +396,85 @@ class _TargetsBoxState extends State<_TargetsBox> {
 }
 
 class _TargetRow extends StatelessWidget {
-  const _TargetRow({required this.label, this.endInset = 0});
+  const _TargetRow({required this.target, this.endInset = 0});
 
-  final String label;
+  final ConfirmTarget target;
   final double endInset;
 
   @override
   Widget build(BuildContext context) {
-    final style = AppText.of(context).mono;
+    final t = AppText.of(context);
+    final style = t.mono;
+    final label = target.label;
     return SizedBox(
       height: _TargetsBox.rowHeight,
       child: Padding(
         padding: EdgeInsets.only(right: endInset),
-        child: LayoutBuilder(
-          builder: (context, box) {
-            // Measured with the ambient font: an AppText style carries none.
-            final painter = TextPainter(
-              text: TextSpan(
-                text: label,
-                style: DefaultTextStyle.of(context).style.merge(style),
+        child: Row(
+          children: [
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  // Measured with the ambient font: an AppText style carries
+                  // none.
+                  final painter = TextPainter(
+                    text: TextSpan(
+                      text: label,
+                      style: DefaultTextStyle.of(context).style.merge(style),
+                    ),
+                    textDirection: Directionality.of(context),
+                    textScaler: MediaQuery.textScalerOf(context),
+                    maxLines: 1,
+                  )..layout();
+                  final cut = painter.width > box.maxWidth;
+                  painter.dispose();
+                  return CustomTooltip(
+                    enabled: cut,
+                    insideDialog: true,
+                    monoMessage: true,
+                    message: label,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      // The model gives way, the address never does: it is
+                      // what tells two projectors of one model apart.
+                      child: target.model.isEmpty
+                          ? Text(
+                              target.address,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: style,
+                            )
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    target.model,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: style,
+                                  ),
+                                ),
+                                Text(
+                                  ' (${target.address})',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: style,
+                                ),
+                              ],
+                            ),
+                    ),
+                  );
+                },
               ),
-              textDirection: Directionality.of(context),
-              textScaler: MediaQuery.textScalerOf(context),
-              maxLines: 1,
-            )..layout();
-            final cut = painter.width > box.maxWidth;
-            painter.dispose();
-            return CustomTooltip(
-              enabled: cut,
-              insideDialog: true,
-              message: label,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: style,
-                ),
-              ),
-            );
-          },
+            ),
+            if (target.locked) ...[
+              const SizedBox(width: 8),
+              Icon(Icons.lock_outline, size: 14, color: t.tertiary),
+              const SizedBox(width: 5),
+              Text('Locked', style: t.caption),
+            ],
+          ],
         ),
       ),
     );

@@ -416,7 +416,7 @@ void main() {
                 icon: Icons.info_outline,
                 title: 'Title',
                 subtitle: 'Subtitle',
-                detail: detail,
+                details: [?detail],
                 actions: const [ConfirmAction(label: 'OK', value: true)],
               ),
             ),

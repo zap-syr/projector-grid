@@ -78,6 +78,8 @@ Future<void> sendWithConfirmation(
   final open = ref.read(confirmOpenProvider.notifier);
   final arming = ref.read(lensStepArmingProvider.notifier);
   open.set(open: true);
+  final input = AnswerInput();
+  var byPointer = false;
   final bool? ok;
   try {
     ok = await showDialog<bool>(
@@ -85,16 +87,22 @@ Future<void> sendWithConfirmation(
       // A lock made under the open question (the Web page, OSC) shows in it.
       builder: (_) => Consumer(
         builder: (_, ref, _) {
-          final locked = lensGroup
-              ? ref.watch(
-                  workspaceProvider.select(
-                    (s) => s
-                        .where((n) => idSet.contains(n.id) && n.lensLocked)
-                        .length,
-                  ),
-                )
-              : 0;
-          final notes = confirmNotes(wording, locked);
+          // The ids, not a count: the list marks which rows are locked.
+          final lockedIds = lensGroup
+              ? ref
+                    .watch(
+                      workspaceProvider.select(
+                        (s) => [
+                          for (final n in s)
+                            if (idSet.contains(n.id) && n.lensLocked) n.id,
+                        ].join(','),
+                      ),
+                    )
+                    .split(',')
+                    .where((id) => id.isNotEmpty)
+                    .toSet()
+              : const <String>{};
+          final notes = confirmNotes(wording, lockedIds.length);
           return ConfirmDialog<bool>(
             icon: _icon(wording.kind),
             title: wording.title(nodes.length),
@@ -102,10 +110,20 @@ Future<void> sendWithConfirmation(
                 ? projectorLabel(nodes.single.name, nodes.single.ipAddress)
                 : null,
             monoSubtitle: one,
-            detail: notes.isEmpty ? null : notes.join(' '),
+            details: notes,
+            // A lock can add the line at any time: its place is kept, so the
+            // buttons stay where the pointer found them.
+            detailSlots: lensGroup ? (wording.warning == null ? 1 : 2) : 0,
             targets: one
                 ? const []
-                : [for (final n in nodes) projectorLabel(n.name, n.ipAddress)],
+                : [
+                    for (final n in nodes)
+                      ConfirmTarget(
+                        model: n.name,
+                        address: n.ipAddress,
+                        locked: lockedIds.contains(n.id),
+                      ),
+                  ],
             destructive: wording.destructive,
             guardPresses: true,
             actions: [
@@ -124,11 +142,14 @@ Future<void> sendWithConfirmation(
     );
   } finally {
     open.set(open: false);
+    byPointer = input.byPointer;
+    input.dispose();
   }
   // The answer is given: what is still held or clicking must not go on to
-  // press what the focus or the pointer lands on next.
+  // press what the focus or the pointer lands on next. A key answer has no
+  // second click to guard against.
   swallowHeldAnswerKeys();
-  if (context.mounted) absorbClicksAfterAnswer(context);
+  if (byPointer && context.mounted) absorbClicksAfterAnswer(context);
   if (ok != true) return;
   // The step that opened the question runs once, and the set is armed.
   if (group == ConfirmGroup.lensSteps) arming.arm(targetKeys);
@@ -137,8 +158,9 @@ Future<void> sendWithConfirmation(
 
 IconData _icon(ConfirmKind kind) => switch (kind) {
   ConfirmKind.powerOn || ConfirmKind.standby => Icons.power_settings_new,
-  ConfirmKind.shutterOpen ||
-  ConfirmKind.shutterClose => Icons.table_rows_outlined,
+  // The icons of the control bar's Open and Close buttons.
+  ConfirmKind.shutterOpen => Icons.visibility_outlined,
+  ConfirmKind.shutterClose => Icons.visibility_off_outlined,
   ConfirmKind.lensHome ||
   ConfirmKind.calibration ||
   ConfirmKind.lensStep => Icons.adjust,
