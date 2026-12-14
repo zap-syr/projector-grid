@@ -32,6 +32,7 @@ import 'remote_preview_dialog.dart';
 import 'quick_status_popover.dart';
 import 'monitoring/monitoring_actions.dart' show showInMonitoring;
 import 'common/confirm_dialog.dart';
+import 'control_bar/answer_guard.dart' show dropHeldAnswerKeyRepeats;
 import 'control_bar/confirm_send.dart';
 import 'dialog_title_bar.dart' show projectorLabel;
 
@@ -1009,6 +1010,9 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                       focusNode: _canvasFocus,
                       autofocus: true,
                       canRequestFocus: true,
+                      // The Esc that answered a question must not go on, as
+                      // its repeats, to leave Alignment mode.
+                      onKeyEvent: dropHeldAnswerKeyRepeats,
                       // Outer listener: Captures middle-mouse panning independently of scroll contents
                       child: Listener(
                         onPointerDown: (event) {

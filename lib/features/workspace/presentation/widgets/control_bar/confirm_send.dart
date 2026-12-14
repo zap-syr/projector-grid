@@ -11,6 +11,7 @@ import '../../providers/selection_provider.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/confirm_dialog.dart';
 import '../dialog_title_bar.dart';
+import 'answer_guard.dart';
 
 /// Sends [cmd] to the selected projectors, asking first when the desktop
 /// choice for its group says so. Every control of the bar and every canvas
@@ -62,17 +63,18 @@ Future<void> sendWithConfirmation(
   );
   // A lens step asks once per set of targets, then runs freely until the
   // set changes.
-  final idSet = ids.toSet();
+  // The address is part of the key: the same id at a new address is another
+  // projector to the operator.
+  final targetKeys = {
+    for (final n in nodes) '${n.id}@${n.ipAddress}:${n.port}',
+  };
   if (ask && group == ConfirmGroup.lensSteps) {
-    ask = ref.read(lensStepArmingProvider).needsAsk(idSet);
+    ask = ref.read(lensStepArmingProvider).needsAsk(targetKeys);
   }
   if (!ask) return send();
 
   final one = nodes.length == 1;
-  final notes = confirmNotes(
-    wording,
-    lensGroup ? nodes.where((n) => n.lensLocked).length : 0,
-  );
+  final idSet = ids.toSet();
   final open = ref.read(confirmOpenProvider.notifier);
   final arming = ref.read(lensStepArmingProvider.notifier);
   open.set(open: true);
@@ -80,37 +82,56 @@ Future<void> sendWithConfirmation(
   try {
     ok = await showDialog<bool>(
       context: context,
-      builder: (_) => ConfirmDialog<bool>(
-        icon: _icon(wording.kind),
-        title: wording.title(nodes.length),
-        subtitle: one
-            ? projectorLabel(nodes.single.name, nodes.single.ipAddress)
-            : null,
-        monoSubtitle: one,
-        detail: notes.isEmpty ? null : notes.join(' '),
-        targets: one
-            ? const []
-            : [for (final n in nodes) projectorLabel(n.name, n.ipAddress)],
-        destructive: wording.destructive,
-        guardPresses: true,
-        actions: [
-          const ConfirmAction(label: 'Cancel', value: false),
-          ConfirmAction(
-            label: wording.button,
-            value: true,
-            kind: wording.destructive
-                ? ConfirmActionKind.destructive
-                : ConfirmActionKind.filled,
-          ),
-        ],
+      // A lock made under the open question (the Web page, OSC) shows in it.
+      builder: (_) => Consumer(
+        builder: (_, ref, _) {
+          final locked = lensGroup
+              ? ref.watch(
+                  workspaceProvider.select(
+                    (s) => s
+                        .where((n) => idSet.contains(n.id) && n.lensLocked)
+                        .length,
+                  ),
+                )
+              : 0;
+          final notes = confirmNotes(wording, locked);
+          return ConfirmDialog<bool>(
+            icon: _icon(wording.kind),
+            title: wording.title(nodes.length),
+            subtitle: one
+                ? projectorLabel(nodes.single.name, nodes.single.ipAddress)
+                : null,
+            monoSubtitle: one,
+            detail: notes.isEmpty ? null : notes.join(' '),
+            targets: one
+                ? const []
+                : [for (final n in nodes) projectorLabel(n.name, n.ipAddress)],
+            destructive: wording.destructive,
+            guardPresses: true,
+            actions: [
+              const ConfirmAction(label: 'Cancel', value: false),
+              ConfirmAction(
+                label: wording.button,
+                value: true,
+                kind: wording.destructive
+                    ? ConfirmActionKind.destructive
+                    : ConfirmActionKind.filled,
+              ),
+            ],
+          );
+        },
       ),
     );
   } finally {
     open.set(open: false);
   }
+  // The answer is given: what is still held or clicking must not go on to
+  // press what the focus or the pointer lands on next.
+  swallowHeldAnswerKeys();
+  if (context.mounted) absorbClicksAfterAnswer(context);
   if (ok != true) return;
   // The step that opened the question runs once, and the set is armed.
-  if (group == ConfirmGroup.lensSteps) arming.arm(idSet);
+  if (group == ConfirmGroup.lensSteps) arming.arm(targetKeys);
   return send();
 }
 

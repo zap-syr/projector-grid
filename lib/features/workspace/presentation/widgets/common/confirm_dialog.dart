@@ -36,6 +36,13 @@ class ConfirmAction<T> {
   final ConfirmActionKind kind;
 }
 
+final _arrowKeys = {
+  LogicalKeyboardKey.arrowUp,
+  LogicalKeyboardKey.arrowDown,
+  LogicalKeyboardKey.arrowLeft,
+  LogicalKeyboardKey.arrowRight,
+};
+
 /// The keys whose repeats a [ConfirmDialog.guardPresses] dialog swallows: the
 /// one that opened it may still be held, and a repeat would press the focused
 /// button (Enter, Space) or walk the focus off it (the arrows).
@@ -44,10 +51,7 @@ final _guardedRepeatKeys = {
   LogicalKeyboardKey.numpadEnter,
   LogicalKeyboardKey.space,
   LogicalKeyboardKey.escape,
-  LogicalKeyboardKey.arrowUp,
-  LogicalKeyboardKey.arrowDown,
-  LogicalKeyboardKey.arrowLeft,
-  LogicalKeyboardKey.arrowRight,
+  ..._arrowKeys,
 };
 
 /// The one confirmation layout of the app: round icon, title, a short line,
@@ -129,6 +133,14 @@ class _ConfirmDialogState<T> extends State<ConfirmDialog<T>> {
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyRepeatEvent &&
         _guardedRepeatKeys.contains(event.logicalKey)) {
+      return KeyEventResult.handled;
+    }
+    // Tapping an arrow for fine steps opened this question: a fresh press
+    // inside the interval is one more tap of the same hand, and would walk
+    // the focus off the primary button.
+    if (_openLock.locked &&
+        event is KeyDownEvent &&
+        _arrowKeys.contains(event.logicalKey)) {
       return KeyEventResult.handled;
     }
     // Esc answers at once even inside the interval: it cancels, so there is

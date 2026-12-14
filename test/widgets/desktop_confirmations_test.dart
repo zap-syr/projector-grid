@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:osc/osc.dart';
@@ -14,6 +15,7 @@ import 'package:projector_grid/features/workspace/domain/lens_commands.dart';
 import 'package:projector_grid/features/workspace/domain/log_event.dart';
 import 'package:projector_grid/features/workspace/domain/osc_status.dart';
 import 'package:projector_grid/features/workspace/domain/scheduled_task.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/alignment_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/osc_provider.dart';
@@ -34,6 +36,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/event_log
 import 'package:projector_grid/features/workspace/presentation/widgets/projector_workspace.dart';
 
 import '../helpers/app_fonts.dart';
+import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
@@ -142,8 +145,10 @@ void main() {
     matching: find.widgetWithText(FilledButton, label),
   );
 
-  /// A click as a mouse makes it.
+  /// A click as a mouse makes it, after the double-click interval of the
+  /// previous answer: a question absorbs clicks for that long once answered.
   Future<void> click(WidgetTester tester, Finder finder) async {
+    await tester.pump(_afterOpenLock);
     await tester.ensureVisible(finder);
     await tester.pumpAndSettle();
     await tester.tap(finder, kind: PointerDeviceKind.mouse);
@@ -1227,6 +1232,295 @@ void main() {
       await tester.pumpAndSettle();
       expect(dialog, findsNothing);
       expect(sentIps('OSH:1'), {'10.0.0.2', '10.0.0.3'});
+    });
+  });
+
+  bool focusInside(Finder finder) {
+    final focused = FocusManager.instance.primaryFocus?.context;
+    if (focused == null) return false;
+    return find
+        .ancestor(
+          of: find.byElementPredicate((e) => identical(e, focused)),
+          matching: finder,
+        )
+        .evaluate()
+        .isNotEmpty;
+  }
+
+  /// The whole app, as it is run, at [size].
+  Future<void> pumpFullApp(
+    WidgetTester tester, {
+    int count = 2,
+    ConfirmationPolicy policy = const ConfirmationPolicy(),
+    Size size = const Size(1920, 1080),
+  }) async {
+    for (var i = 1; i <= count; i++) {
+      fake.pollResults['10.0.0.$i'] = (ProbeResult.online, telemetry());
+    }
+    await pumpApp(tester, fake);
+    tester.view.physicalSize = size;
+    await tester.pumpAndSettle();
+    container = appContainer(tester);
+    container.read(appSettingsProvider.notifier).setConfirmations(policy);
+    container.read(workspaceProvider.notifier).setNodes([
+      for (var i = 1; i <= count; i++)
+        node('$i', x: 40.0 + (i - 1) * 8, y: 40.0 + (i - 1) * 8),
+    ]);
+    container.read(selectionProvider.notifier).set({
+      for (var i = 1; i <= count; i++) '$i',
+    });
+    await tester.pumpAndSettle();
+  }
+
+  /// Gives the keyboard focus to the button with [label], as a keyboard user
+  /// reaches it.
+  Future<void> focusButton(WidgetTester tester, Finder button) async {
+    Focus.of(
+      tester.element(
+        find.descendant(
+          of: button,
+          matching: find.byWidgetPredicate((w) => w is Text || w is SvgPicture),
+        ),
+      ),
+    ).requestFocus();
+    await tester.pump();
+  }
+
+  group('keys held after a question is answered', () {
+    testWidgets('an Escape held to cancel a question does not leave '
+        'alignment mode', (tester) async {
+      // What alignment mode reads on entry.
+      fake.rawResponses.addAll({
+        'QSH': '0',
+        'QTS': '00',
+        'QVX:SEFS1': 'SEFS1=0.0',
+        'QVX:SEFS2': 'SEFS2=0.0',
+      });
+      await pumpUi(
+        tester,
+        count: 2,
+        policy: _only(ConfirmGroup.lensSteps, ConfirmWhen.always),
+      );
+      await container.read(alignmentProvider.notifier).enter();
+      await tester.pumpAndSettle();
+      expect(container.read(alignmentProvider).active, isTrue);
+      fake.sentCommands.clear();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(dialog, findsOneWidget);
+      await waitOutOpenLock(tester);
+
+      // Esc cancels at once; the finger stays down a moment longer, so the
+      // key repeats.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      for (var i = 0; i < 4; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(dialog, findsNothing);
+      expect(sent(), isEmpty);
+      expect(container.read(alignmentProvider).active, isTrue);
+
+      // A new Esc press afterwards still leaves the mode.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(container.read(alignmentProvider).active, isFalse);
+    });
+
+    for (final (name, key) in [
+      ('Enter', LogicalKeyboardKey.enter),
+      ('Space', LogicalKeyboardKey.space),
+    ]) {
+      testWidgets('an $name held on Move lens sends the one step', (
+        tester,
+      ) async {
+        await pumpUi(
+          tester,
+          policy: _only(ConfirmGroup.lensSteps, ConfirmWhen.always),
+        );
+        await focusButton(tester, lensStep());
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(dialog, findsOneWidget);
+        await waitOutOpenLock(tester);
+
+        await tester.sendKeyDownEvent(key);
+        await tester.pump();
+        for (var i = 0; i < 6; i++) {
+          await tester.sendKeyRepeatEvent(key);
+          await tester.pump(const Duration(milliseconds: 40));
+        }
+        await tester.sendKeyUpEvent(key);
+        await tester.pumpAndSettle();
+
+        expect(sent(), [lensStepCmd]);
+        expect(dialog, findsNothing);
+      });
+
+      testWidgets('an $name held on Standby does not open a second '
+          'question', (tester) async {
+        await pumpUi(
+          tester,
+          count: 2,
+          policy: _only(ConfirmGroup.power, ConfirmWhen.always),
+        );
+        await focusButton(tester, button('Standby'));
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(dialog, findsOneWidget);
+        await waitOutOpenLock(tester);
+
+        await tester.sendKeyDownEvent(key);
+        await tester.pump();
+        for (var i = 0; i < 6; i++) {
+          await tester.sendKeyRepeatEvent(key);
+          await tester.pump(const Duration(milliseconds: 40));
+        }
+        await tester.sendKeyUpEvent(key);
+        await tester.pumpAndSettle();
+
+        expect(sent(), ['POF', 'POF']);
+        expect(dialog, findsNothing);
+
+        // The next press is a new one and asks again.
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(dialog, findsOneWidget);
+      });
+    }
+
+    testWidgets('a fresh arrow tap inside the open lock keeps the focus on '
+        'Move lens', (tester) async {
+      await pumpUi(
+        tester,
+        policy: _only(ConfirmGroup.lensSteps, ConfirmWhen.always),
+      );
+      // Tapping the arrow for fine steps: the first tap asks, the next taps
+      // come 150 ms apart.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(dialog, findsOneWidget);
+      expect(focusInside(primary('Move lens')), isTrue);
+      expect(sent(), isEmpty);
+
+      // After the interval an arrow is a normal key of the question.
+      await waitOutOpenLock(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(focusInside(primary('Move lens')), isFalse);
+    });
+  });
+
+  group('a double click on the answering button', () {
+    for (final size in const [Size(800, 600), Size(1920, 1080)]) {
+      for (final answer in ['Standby', 'Cancel']) {
+        testWidgets('does nothing the second time: $answer, full app '
+            '${size.width.toInt()} x ${size.height.toInt()}', (tester) async {
+          await pumpFullApp(tester, policy: _allAlways, size: size);
+          final selectionBefore = container.read(selectionProvider);
+          await click(tester, button('Standby'));
+          expect(dialog, findsOneWidget);
+          await waitOutOpenLock(tester);
+
+          final at = tester.getCenter(
+            answer == 'Standby'
+                ? primary('Standby')
+                : find.descendant(of: dialog, matching: find.text('Cancel')),
+          );
+          await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+          await tester.pumpAndSettle();
+
+          expect(sent(), answer == 'Standby' ? ['POF', 'POF'] : isEmpty);
+          expect(dialog, findsNothing, reason: 'a second question opened');
+          expect(container.read(selectionProvider), selectionBefore);
+          expect(
+            find.text('HDMI 2'),
+            findsNothing,
+            reason: 'the second click opened the Input menu under it',
+          );
+          expect(
+            FocusManager.instance.primaryFocus?.context?.widget,
+            isNot(isA<EditableText>()),
+          );
+
+          // Once the interval is over clicks work again.
+          await click(tester, button('Standby'));
+          expect(dialog, findsOneWidget);
+        });
+      }
+    }
+  });
+
+  group('the question keeps checking what it is about', () {
+    testWidgets('the locked line follows a lock made while the question is '
+        'open', (tester) async {
+      await pumpUi(
+        tester,
+        count: 2,
+        policy: _only(ConfirmGroup.lensHome, ConfirmWhen.always),
+      );
+      await click(tester, find.byKey(const ValueKey('lens-home')));
+      expect(find.text('The lens will move.'), findsOneWidget);
+
+      // The web page (or OSC) locks one lens under the open question, then
+      // the other.
+      final ws = container.read(workspaceProvider.notifier);
+      const web = CommandSource.web(ip: '10.0.0.9', role: 'operator');
+      ws.setLensLocked(['1'], true, source: web);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('The lens will move. 1 lens locked is skipped.'),
+        findsOneWidget,
+      );
+      ws.setLensLocked(['2'], true, source: web);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('The lens will move. 2 lens locked are skipped.'),
+        findsOneWidget,
+      );
+      // And back.
+      ws.setLensLocked(['1', '2'], false, source: web);
+      await tester.pumpAndSettle();
+      expect(find.text('The lens will move.'), findsOneWidget);
+    });
+
+    testWidgets('a new address for an armed projector asks again', (
+      tester,
+    ) async {
+      await pumpUi(
+        tester,
+        count: 2,
+        policy: _only(ConfirmGroup.lensSteps, ConfirmWhen.always),
+      );
+      await click(tester, lensStep());
+      await waitOutOpenLock(tester);
+      await click(tester, primary('Move lens'));
+      expect(sent(), [lensStepCmd, lensStepCmd]);
+
+      // Projector 2 is pointed at another unit (Edit projector).
+      final n2 = container
+          .read(workspaceProvider)
+          .firstWhere((n) => n.id == '2');
+      container
+          .read(workspaceProvider.notifier)
+          .updateNode('2', '10.0.0.99', n2.port, n2.login, n2.password);
+      await tester.pumpAndSettle();
+      container.read(selectionProvider.notifier).set({'1', '2'});
+      await tester.pumpAndSettle();
+
+      await click(tester, lensStep());
+      expect(dialog, findsOneWidget);
     });
   });
 }
