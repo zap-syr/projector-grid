@@ -111,7 +111,7 @@ Future<void> sendWithConfirmation(
             monoSubtitle: one,
             // A lock made while the question is open adds a tag, not a
             // line: the buttons stay where the pointer found them.
-            subtitleLocked: one && lockedIds.isNotEmpty,
+            subtitleLocked: one && lensGroup ? lockedIds.isNotEmpty : null,
             details: [?wording.warning],
             targets: one
                 ? const []

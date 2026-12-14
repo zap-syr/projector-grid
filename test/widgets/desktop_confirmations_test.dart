@@ -148,6 +148,27 @@ void main() {
     matching: find.widgetWithText(FilledButton, label),
   );
 
+  /// The "Locked" tags shown in the question. A one-projector lens question
+  /// keeps the place of its tag while it is hidden, so a hidden one is in the
+  /// tree without being seen.
+  Finder lockedTag() => find.descendant(
+    of: dialog,
+    matching: find.byElementPredicate((e) {
+      final w = e.widget;
+      if (w is! Text || w.data != 'Locked') return false;
+      var shown = true;
+      e.visitAncestorElements((a) {
+        final aw = a.widget;
+        if (aw is Visibility && !aw.visible) {
+          shown = false;
+          return false;
+        }
+        return true;
+      });
+      return shown;
+    }),
+  );
+
   /// A row of the target list is two texts: the model, which gives way when
   /// the row is narrow, and the address, which never does.
   Finder modelOf(String name) =>
@@ -1687,10 +1708,7 @@ void main() {
 
           final ws = container.read(workspaceProvider.notifier);
           const web = CommandSource.web(ip: '10.0.0.9', role: 'operator');
-          final tag = find.descendant(
-            of: dialog,
-            matching: find.text('Locked'),
-          );
+          final tag = lockedTag();
           ws.setLensLocked(['1'], true, source: web);
           await tester.pumpAndSettle();
           expect(tag, findsOneWidget);
@@ -1821,7 +1839,7 @@ void main() {
         policy: _only(ConfirmGroup.lensHome, ConfirmWhen.always),
       );
       await click(tester, find.byKey(const ValueKey('lens-home')));
-      final tag = find.descendant(of: dialog, matching: find.text('Locked'));
+      final tag = lockedTag();
       final address = find.text(projectorLabel('RZ34K', '10.0.0.1'));
       expect(tag, findsNothing);
       final surfaceBefore = tester.getRect(
@@ -1841,7 +1859,7 @@ void main() {
       expect(tag, findsOneWidget);
       expect(
         tester.getCenter(tag).dy,
-        closeTo(tester.getCenter(address).dy, 0.5),
+        closeTo(tester.getCenter(address).dy, 2),
       );
       expect(
         tester.getRect(tag).left,
@@ -1856,6 +1874,59 @@ void main() {
       expect(tester.getRect(cancelButton()), cancelBefore);
       expect(tester.getRect(primary('Move to home')), confirmBefore);
     });
+
+    for (final size in const [Size(1280, 800), Size(800, 600)]) {
+      testWidgets('a long address wraps the same with and without the Locked '
+          'tag (${size.width.toInt()} x ${size.height.toInt()})', (
+        tester,
+      ) async {
+        const model = 'PT-RZ34K-STAGE-LEFT-UPPER';
+        await pumpUi(
+          tester,
+          size: size,
+          names: [model],
+          policy: _only(ConfirmGroup.lensHome, ConfirmWhen.always),
+        );
+        container.read(workspaceProvider.notifier).setNodes([
+          for (final n in container.read(workspaceProvider))
+            n.copyWith(ipAddress: '192.168.100.200'),
+        ]);
+        container.read(selectionProvider.notifier).set({'1'});
+        await tester.pumpAndSettle();
+        await click(tester, find.byKey(const ValueKey('lens-home')));
+        final address = find.text(projectorLabel(model, '192.168.100.200'));
+        expect(address, findsOneWidget);
+        final surface = find
+            .descendant(of: dialog, matching: find.byType(Column))
+            .first;
+        final surfaceBefore = tester.getRect(surface);
+        final cancelBefore = tester.getRect(cancelButton());
+        final addressBefore = tester.getRect(address);
+
+        final ws = container.read(workspaceProvider.notifier);
+        const web = CommandSource.web(ip: '10.0.0.9', role: 'operator');
+        ws.setLensLocked(['1'], true, source: web);
+        await tester.pumpAndSettle();
+        final tag = lockedTag();
+        expect(tag, findsOneWidget);
+        expect(tester.getRect(surface), surfaceBefore);
+        expect(tester.getRect(cancelButton()), cancelBefore);
+        expect(tester.getRect(address), addressBefore);
+        // Level with the first line of the address.
+        final tagRow = find.ancestor(of: tag, matching: find.byType(Row)).first;
+        expect(
+          tester.getTopLeft(tagRow).dy,
+          closeTo(tester.getTopLeft(address).dy, 1),
+        );
+
+        ws.setLensLocked(['1'], false, source: web);
+        await tester.pumpAndSettle();
+        expect(tag, findsNothing);
+        expect(tester.getRect(surface), surfaceBefore);
+        expect(tester.getRect(cancelButton()), cancelBefore);
+        expect(tester.getRect(address), addressBefore);
+      });
+    }
 
     testWidgets('the shutter questions use the icons of the control bar', (
       tester,
@@ -2001,7 +2072,7 @@ void main() {
         lensLocked: {'2'},
         names: ['RZ34K', 'RZ34K', 'RZ34K'],
       );
-      final tag = find.descendant(of: dialog, matching: find.text('Locked'));
+      final tag = lockedTag();
       final lock = find.descendant(
         of: dialog,
         matching: find.byIcon(Icons.lock_outline),

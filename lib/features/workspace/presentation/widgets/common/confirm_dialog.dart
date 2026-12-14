@@ -92,7 +92,7 @@ class ConfirmDialog<T> extends StatefulWidget {
     this.destructive = false,
     this.monoSubtitle = false,
     this.details = const [],
-    this.subtitleLocked = false,
+    this.subtitleLocked,
     this.guardPresses = false,
   });
 
@@ -104,9 +104,11 @@ class ConfirmDialog<T> extends StatefulWidget {
   final bool monoSubtitle;
 
   /// A quiet "Locked" tag at the end of the subtitle line, as on a row of the
-  /// target list. It takes no height of its own, so it can come and go while
-  /// the question is open without moving the buttons.
-  final bool subtitleLocked;
+  /// target list: null for none, false for a place kept for it (the subtitle
+  /// wraps as it will with the tag) and true to show it. The tag takes no
+  /// height of its own, so it can come and go while the question is open
+  /// without moving the buttons.
+  final bool? subtitleLocked;
 
   /// Lines in the description style under the subtitle, one each: a mono
   /// subtitle that names a thing and the sentences that say what is wrong
@@ -231,21 +233,32 @@ class _ConfirmDialogState<T> extends State<ConfirmDialog<T>> {
                       Text(w.title, style: t.dialogTitle),
                       if (w.subtitle != null) ...[
                         const SizedBox(height: 4),
-                        if (w.subtitleLocked)
+                        if (w.subtitleLocked != null)
                           Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Flexible(
                                 child: Text(w.subtitle!, style: t.monoSmall),
                               ),
                               const SizedBox(width: 8),
-                              // Overflows its zero-height slot, so the tag
-                              // never makes the line taller.
+                              // Always laid out, shown or not, so the width
+                              // the address wraps at never changes; and in a
+                              // zero-height slot that overflows downwards, so
+                              // the tag never makes the line taller. It sits
+                              // level with the first line of the address.
                               SizedBox(
                                 height: 0,
                                 child: OverflowBox(
                                   maxHeight: 24,
+                                  alignment: Alignment.topLeft,
                                   fit: OverflowBoxFit.deferToChild,
-                                  child: const _LockedTag(),
+                                  child: Visibility(
+                                    visible: w.subtitleLocked!,
+                                    maintainSize: true,
+                                    maintainAnimation: true,
+                                    maintainState: true,
+                                    child: const _LockedTag(),
+                                  ),
                                 ),
                               ),
                             ],
