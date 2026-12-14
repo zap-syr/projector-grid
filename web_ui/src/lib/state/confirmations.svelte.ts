@@ -1,5 +1,6 @@
 import type { Confirmations } from '../api/types';
 import { ASK_EVERYTHING } from '../logic/actions';
+import { session } from './session.svelte';
 
 const same = (a: Confirmations, b: Confirmations): boolean =>
   (Object.keys(a) as (keyof Confirmations)[]).every((k) => a[k] === b[k]);
@@ -33,6 +34,12 @@ class ConfirmationsState {
     this.#streamed = false;
   }
 
+  /** Signed out: unknown again until the next sign-in's config or stream says. */
+  reset(): void {
+    this.#streamed = false;
+    this.#set(ASK_EVERYTHING);
+  }
+
   #set(c: Confirmations): void {
     if (same(this.value, c)) return;
     this.value = c;
@@ -41,3 +48,4 @@ class ConfirmationsState {
 }
 
 export const confirmations = new ConfirmationsState();
+session.onSignedOut(() => confirmations.reset());

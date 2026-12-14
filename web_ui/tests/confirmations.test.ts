@@ -27,6 +27,7 @@ import { confirmations } from '../src/lib/state/confirmations.svelte';
 import { control } from '../src/lib/state/control.svelte';
 import { live } from '../src/lib/state/live.svelte';
 import { selection } from '../src/lib/state/selection.svelte';
+import { session } from '../src/lib/state/session.svelte';
 import { view } from '../src/lib/state/view.svelte';
 
 const fixture = <T>(name: string): T =>
@@ -580,5 +581,69 @@ describe('the page takes the policy from the app', () => {
     await config.load();
     expect(confirmations.value.testPattern).toBe('never');
     vi.restoreAllMocks();
+  });
+});
+
+describe('nothing of one sign-in reaches the next', () => {
+  const step = () => control.request(act.lensStep('shiftH', true, 'normal'), label);
+
+  beforeEach(() => {
+    live.projectors = ['1', '2', '3'].map(pj);
+    confirmations.fromStream(policy({ lensSteps: 'always' }));
+    vi.spyOn(api, 'logout').mockResolvedValue(undefined as never);
+    vi.spyOn(api, 'act').mockResolvedValue(result);
+  });
+
+  afterEach(() => {
+    control.reset();
+    selection.clear();
+    live.projectors = [];
+    confirmations.streamClosed();
+    vi.restoreAllMocks();
+  });
+
+  test('an open dialog is gone after the session ended', async () => {
+    selection.set(new Set(['1', '2']));
+    control.request(act.power(false), label);
+    expect(control.pending).not.toBeNull();
+
+    // The server ended it: the page asks again and is told it is signed out.
+    vi.spyOn(api, 'session').mockResolvedValue({
+      projectName: 'X',
+      authenticated: false,
+      controlAllowed: true,
+    });
+    await session.ended();
+    expect(control.pending).toBeNull();
+  });
+
+  test('an open dialog is gone after a logout', async () => {
+    selection.set(new Set(['1']));
+    control.request(act.power(false), label);
+    await session.logout();
+    expect(control.pending).toBeNull();
+  });
+
+  test('the armed lens-step set does not outlive the sign-out', async () => {
+    selection.set(new Set(['1', '2']));
+    step();
+    control.confirm();
+    expect(step()).toBe(true);
+
+    await session.logout();
+    // The next sign-in sends the same policy again.
+    confirmations.fromStream(policy({ lensSteps: 'always' }));
+    expect(step()).toBe(false);
+    expect(control.pending).not.toBeNull();
+  });
+
+  test('the policy is unknown again after the sign-out', async () => {
+    confirmations.fromStream(policy({ power: 'never' }));
+    await session.logout();
+    expect(confirmations.value).toEqual(ASK_EVERYTHING);
+
+    // The earlier stream no longer counts, so the next sign-in's config is taken.
+    confirmations.fromConfig(policy({ power: 'never' }));
+    expect(confirmations.value.power).toBe('never');
   });
 });

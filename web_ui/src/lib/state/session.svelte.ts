@@ -13,6 +13,7 @@ function pinRefused(e: unknown, fallback: string): string {
 }
 
 class SessionState {
+  #signedOutHooks: (() => void)[] = [];
   status = $state<Status>('loading');
   projectName = $state('');
   role = $state<Role | null>(null);
@@ -21,12 +22,28 @@ class SessionState {
   /** Shown on the login page after the server ended the session. */
   notice = $state<string | null>(null);
 
+  /**
+   * [hook] runs whenever the page is signed out (a logout, or the session
+   * found gone), so state that belongs to one sign-in doesn't reach the next.
+   * Registered by the state modules themselves: they import this one, not
+   * the other way round.
+   */
+  onSignedOut(hook: () => void): void {
+    this.#signedOutHooks.push(hook);
+  }
+
+  #signedOut(): void {
+    this.status = 'signedOut';
+    for (const hook of this.#signedOutHooks) hook();
+  }
+
   async refresh(): Promise<void> {
     const s = await api.session();
     this.projectName = s.projectName;
     this.role = s.role ?? null;
     this.controlAllowed = s.controlAllowed;
-    this.status = s.authenticated ? 'signedIn' : 'signedOut';
+    if (s.authenticated) this.status = 'signedIn';
+    else this.#signedOut();
   }
 
   /** Null on success, else the message to show under the PIN field. */
@@ -65,7 +82,7 @@ class SessionState {
   async logout(): Promise<void> {
     await api.logout();
     this.role = null;
-    this.status = 'signedOut';
+    this.#signedOut();
   }
 
   /** The server closed our session (PIN changed, signed out, app restarted). */

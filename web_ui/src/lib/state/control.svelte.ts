@@ -5,6 +5,7 @@ import { projectorLabel } from '../logic/preview';
 import { confirmations } from './confirmations.svelte';
 import { live } from './live.svelte';
 import { selection } from './selection.svelte';
+import { session } from './session.svelte';
 import { view } from './view.svelte';
 
 interface Pending {
@@ -83,6 +84,12 @@ class ControlState {
     void this.#send(p.action, p.ids);
   }
 
+  /** Signed out: a dialog left open and an approval belong to that sign-in only. */
+  reset(): void {
+    this.pending = null;
+    this.#armed = null;
+  }
+
   #isArmed(ids: readonly string[]): boolean {
     return this.#armed?.key === setKey(ids) && this.#armed.version === confirmations.version;
   }
@@ -124,3 +131,4 @@ class ControlState {
 }
 
 export const control = new ControlState();
+session.onSignedOut(() => control.reset());

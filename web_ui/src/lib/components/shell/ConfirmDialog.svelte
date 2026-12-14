@@ -9,6 +9,8 @@
   /** The Escape that closed the dialog is still down: its repeats must not reach the page behind. */
   let escapeConsumed = false;
 
+  $effect(() => () => guard.dispose());
+
   $effect(() => {
     if (!confirmButton) return;
     guard.open(performance.now());
@@ -35,6 +37,7 @@
       e.preventDefault();
     }
   }}
+  onblur={() => (escapeConsumed = false)}
   onkeyupcapture={(e) => {
     guard.keyup(e.code);
     if (e.key === 'Escape') escapeConsumed = false;
@@ -148,6 +151,8 @@
     font-family: var(--mono);
     font-size: 12px;
     letter-spacing: 0;
+    /* A long model and address have no break points: wrap inside a narrow dialog. */
+    overflow-wrap: anywhere;
   }
 
   .row {

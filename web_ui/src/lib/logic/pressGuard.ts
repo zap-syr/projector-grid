@@ -17,6 +17,25 @@ export class PressGuard {
   /** The activation keys that were down when the dialog opened, until they come up. */
   #held = new Set<string>();
 
+  /**
+   * A key released while the window was not looking (Alt-Tab, a focus
+   * change) never sends its keyup, so what is tracked would stay down for
+   * good: the window losing focus forgets every key.
+   */
+  constructor() {
+    window.addEventListener('blur', this.#forget);
+  }
+
+  /** Stops listening; the guard of a dialog that goes away calls it. */
+  dispose(): void {
+    window.removeEventListener('blur', this.#forget);
+  }
+
+  #forget = (): void => {
+    this.#down.clear();
+    this.#held.clear();
+  };
+
   keydown(code: string): void {
     this.#down.add(code);
   }

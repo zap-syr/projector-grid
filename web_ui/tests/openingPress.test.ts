@@ -127,6 +127,39 @@ describe('the opening press does not press the dialog', () => {
   });
 });
 
+describe('key tracking survives a lost keyup (window blur)', () => {
+  test('a stale held Enter does not block the keyboard on a later dialog', () => {
+    const guard = new PressGuard();
+    guard.keydown('Enter');
+    // Alt-Tab: the keyup never reaches the page.
+    window.dispatchEvent(new Event('blur'));
+    guard.open(0);
+    expect(guard.blocks(0, 1000)).toBe(false);
+    guard.dispose();
+  });
+
+  test('a stale held Space, seen at opening, is forgotten by a blur too', () => {
+    const guard = new PressGuard();
+    guard.keydown('Space');
+    guard.open(0);
+    expect(guard.blocks(0, 1000)).toBe(true);
+    window.dispatchEvent(new Event('blur'));
+    expect(guard.blocks(0, 1000)).toBe(false);
+    guard.dispose();
+  });
+
+  test('Escape consumed by the dialog does not swallow a later Escape after a blur', async () => {
+    render(ConfirmDialog);
+    select('1', '2');
+    control.request(act.power(false), label);
+    flushSync();
+    await fireEvent.keyDown(window, { key: 'Escape', code: 'Escape' });
+    expect(control.pending).toBeNull();
+    window.dispatchEvent(new Event('blur'));
+    expect(await fireEvent.keyDown(window, { key: 'Escape', code: 'Escape' })).toBe(true);
+  });
+});
+
 describe('a held lens button', () => {
   let sent: MockInstance<typeof api.act>;
   const step = () => control.request(act.lensStep('shiftH', true, 'normal'), label);
