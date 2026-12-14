@@ -101,6 +101,68 @@ void main() {
     );
   });
 
+  test('a policy with missing entries answers with the defaults', () {
+    const empty = ConfirmationPolicy(desktop: {}, web: {});
+    final emptied = const ConfirmationPolicy()
+        .withDesktop(ConfirmGroup.power, ConfirmWhen.always)
+        .copyWith(web: {});
+    for (final g in ConfirmGroup.values) {
+      expect(empty.desktopFor(g), ConfirmWhen.never, reason: g.name);
+    }
+    for (final g in ConfirmGroup.webGroups) {
+      expect(empty.webFor(g), ConfirmationPolicy.defaultWeb[g], reason: g.name);
+      expect(
+        emptied.webFor(g),
+        ConfirmationPolicy.defaultWeb[g],
+        reason: g.name,
+      );
+    }
+    // What was set stays set next to what is missing.
+    expect(emptied.desktopFor(ConfirmGroup.power), ConfirmWhen.always);
+    expect(emptied.desktopFor(ConfirmGroup.input), ConfirmWhen.never);
+    expect(
+      const ConfirmationPolicy(
+        desktop: {ConfirmGroup.input: ConfirmWhen.always},
+      ).withDesktop(ConfirmGroup.power, ConfirmWhen.twoOrMore),
+      isNot(const ConfirmationPolicy()),
+    );
+  });
+
+  test('toJson of a partial policy writes every group', () {
+    const partial = ConfirmationPolicy(
+      desktop: {ConfirmGroup.shutter: ConfirmWhen.always},
+      web: {},
+    );
+    final json = partial.toJson();
+    expect((json['desktop'] as Map).keys, [
+      for (final g in ConfirmGroup.values) g.name,
+    ]);
+    expect((json['web'] as Map).keys, [
+      for (final g in ConfirmGroup.webGroups) g.name,
+    ]);
+    expect((json['desktop'] as Map)['shutter'], 'always');
+    expect((json['desktop'] as Map)['power'], 'never');
+    expect((json['web'] as Map)['power'], 'always');
+    expect(ConfirmationPolicy.fromJson(json), partial);
+  });
+
+  test('two policies equal when one spells out the defaults', () {
+    const spelled = ConfirmationPolicy(
+      desktop: ConfirmationPolicy.defaultDesktop,
+      web: ConfirmationPolicy.defaultWeb,
+    );
+    const empty = ConfirmationPolicy(desktop: {}, web: {});
+    expect(empty, spelled);
+    expect(empty.hashCode, spelled.hashCode);
+    expect(empty, const ConfirmationPolicy());
+    expect(
+      const ConfirmationPolicy(
+        desktop: {ConfirmGroup.power: ConfirmWhen.always},
+      ),
+      isNot(empty),
+    );
+  });
+
   test('a missing or wrong entry falls back to its own default only', () {
     final policy = ConfirmationPolicy.fromJson({
       'desktop': {

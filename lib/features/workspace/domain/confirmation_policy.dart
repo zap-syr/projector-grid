@@ -64,10 +64,12 @@ class ConfirmationPolicy {
     ConfirmGroup.input: ConfirmWhen.twoOrMore,
   };
 
-  /// Every [ConfirmGroup] has an entry.
+  /// The groups that differ from [defaultDesktop]; read through [desktopFor],
+  /// which answers for every group.
   final Map<ConfirmGroup, ConfirmWhen> desktop;
 
-  /// Every group but [ConfirmGroup.customCommands] has an entry.
+  /// The groups that differ from [defaultWeb]; read through [webFor], which
+  /// answers for every group the page has.
   final Map<ConfirmGroup, ConfirmWhen> web;
 
   /// Ask when part of the selection is hidden, whatever the group says.
@@ -79,10 +81,13 @@ class ConfirmationPolicy {
     this.askWhenHidden = true,
   });
 
-  ConfirmWhen desktopFor(ConfirmGroup group) => desktop[group]!;
+  /// A group the map leaves out reads as its default.
+  ConfirmWhen desktopFor(ConfirmGroup group) =>
+      desktop[group] ?? defaultDesktop[group]!;
 
-  /// [group] must be on the web page ([ConfirmGroup.onWeb]).
-  ConfirmWhen webFor(ConfirmGroup group) => web[group]!;
+  /// [group] must be on the web page ([ConfirmGroup.onWeb]). A group the map
+  /// leaves out reads as its default.
+  ConfirmWhen webFor(ConfirmGroup group) => web[group] ?? defaultWeb[group]!;
 
   ConfirmationPolicy withDesktop(ConfirmGroup group, ConfirmWhen when) =>
       copyWith(desktop: {...desktop, group: when});
@@ -107,19 +112,21 @@ class ConfirmationPolicy {
   bool operator ==(Object other) =>
       other is ConfirmationPolicy &&
       other.askWhenHidden == askWhenHidden &&
-      ConfirmGroup.values.every((g) => other.desktop[g] == desktop[g]) &&
-      ConfirmGroup.values.every((g) => other.web[g] == web[g]);
+      ConfirmGroup.values.every((g) => other.desktopFor(g) == desktopFor(g)) &&
+      ConfirmGroup.webGroups.every((g) => other.webFor(g) == webFor(g));
 
   @override
   int get hashCode => Object.hash(
     askWhenHidden,
-    Object.hashAll([for (final g in ConfirmGroup.values) desktop[g]]),
-    Object.hashAll([for (final g in ConfirmGroup.values) web[g]]),
+    Object.hashAll([for (final g in ConfirmGroup.values) desktopFor(g)]),
+    Object.hashAll([for (final g in ConfirmGroup.webGroups) webFor(g)]),
   );
 
   Map<String, dynamic> toJson() => {
-    'desktop': {for (final g in ConfirmGroup.values) g.name: desktop[g]!.name},
-    'web': {for (final g in ConfirmGroup.webGroups) g.name: web[g]!.name},
+    'desktop': {
+      for (final g in ConfirmGroup.values) g.name: desktopFor(g).name,
+    },
+    'web': {for (final g in ConfirmGroup.webGroups) g.name: webFor(g).name},
     'askWhenHidden': askWhenHidden,
   };
 
