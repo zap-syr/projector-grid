@@ -74,6 +74,7 @@ class _FocusClearOfFadeState extends State<FocusClearOfFade> {
         context,
         margin: widget.margin,
         below: FocusClearBelow.of(context),
+        above: FocusClearAbove.of(context),
       );
     });
   }
@@ -108,14 +109,36 @@ class FocusClearBelow extends InheritedWidget {
       extent != oldWidget.extent;
 }
 
+/// Marks [extent] px over the controls inside [child] that must be clear of
+/// the top fade together with a focused control (the column titles over the
+/// first row of a table). Only [FocusClearOfFade]'s top edge reads it.
+class FocusClearAbove extends InheritedWidget {
+  const FocusClearAbove({
+    super.key,
+    required this.extent,
+    required super.child,
+  });
+
+  final double extent;
+
+  /// The extent that applies to [context]; 0 outside a [FocusClearAbove].
+  static double of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<FocusClearAbove>()?.extent ?? 0;
+
+  @override
+  bool updateShouldNotify(FocusClearAbove oldWidget) =>
+      extent != oldWidget.extent;
+}
+
 /// Scrolls the vertical scroll view around [context] so the widget keeps
-/// [margin] px free at both viewport edges, [below] more px of related
-/// content at the bottom one. Does nothing when it already does, or when the
-/// target is out of the scroll range's reach.
+/// [margin] px free at both viewport edges, [above] more px of related
+/// content at the top one and [below] at the bottom one. Does nothing when
+/// it already does, or when the target is out of the scroll range's reach.
 void scrollClearOfFade(
   BuildContext context, {
   required double margin,
   double below = 0,
+  double above = 0,
 }) {
   final scrollable = Scrollable.maybeOf(context);
   final object = context.findRenderObject();
@@ -130,8 +153,8 @@ void scrollClearOfFade(
   final top = object.localToGlobal(Offset.zero, ancestor: viewport).dy;
   final bottom = top + object.size.height + below;
   var target = position.pixels;
-  if (top < margin) {
-    target += top - margin;
+  if (top - above < margin) {
+    target += top - above - margin;
   } else if (bottom > viewport.size.height - margin) {
     target += bottom - (viewport.size.height - margin);
   }

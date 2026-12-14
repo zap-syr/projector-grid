@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/confirmation_policy.dart';
+import '../common/focus_clear_of_fade.dart';
 import '../settings_dropdown.dart';
 import '../settings_rows.dart';
 
@@ -12,6 +13,10 @@ const String kHiddenProjectorsHint = 'By a search or filter on the web page';
 /// A choice's width: the longest entry, `2 or more`, fits with its chevron.
 const double _cellWidth = 112;
 const double _cellGap = 10;
+
+/// From the top of the group title line to the top of the first row's cells:
+/// the line (about 16 + 6), the panel border and the cell's offset in its row.
+const double _titleLineAbove = 34;
 
 /// The Confirmations tab of Preferences: when each kind of command asks
 /// before it is sent, on the desktop and on the web page. Edits a copy of the
@@ -61,30 +66,38 @@ class ConfirmationsSection extends StatelessWidget {
               titleTrailing: const _ColumnTitles(),
               children: [
                 for (final group in ConfirmGroup.values)
-                  SettingsRow(
-                    label: group.label,
-                    hint: group.hint,
-                    controlWidth: _cellWidth * 2 + _cellGap,
-                    control: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: _cellGap,
-                      children: [
-                        _choice(group, desktop: true),
-                        if (group.onWeb)
-                          _choice(group, desktop: false)
-                        else
-                          SizedBox(
-                            width: _cellWidth,
-                            child: Padding(
-                              padding: const EdgeInsets.only(left: 10),
-                              child: Text(
-                                'Desktop only',
-                                maxLines: 1,
-                                style: t.caption,
+                  FocusClearAbove(
+                    // The first row's cells are named by the column titles
+                    // over them: a focus that scrolls to it keeps them in
+                    // view too.
+                    extent: group == ConfirmGroup.values.first
+                        ? _titleLineAbove
+                        : 0,
+                    child: SettingsRow(
+                      label: group.label,
+                      hint: group.hint,
+                      controlWidth: _cellWidth * 2 + _cellGap,
+                      control: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: _cellGap,
+                        children: [
+                          _choice(group, desktop: true),
+                          if (group.onWeb)
+                            _choice(group, desktop: false)
+                          else
+                            SizedBox(
+                              width: _cellWidth,
+                              child: Padding(
+                                padding: const EdgeInsets.only(left: 10),
+                                child: Text(
+                                  'Desktop only',
+                                  maxLines: 1,
+                                  style: t.caption,
+                                ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
               ],

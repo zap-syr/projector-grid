@@ -639,6 +639,45 @@ void main() {
     }
   });
 
+  testWidgets('Shift+Tab back to the first row shows the column titles', (
+    tester,
+  ) async {
+    await openPreferences(tester);
+    await openTab(tester);
+    final page = pageOf(tester);
+    Key? focusedCell() => FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<SettingsDropdown<ConfirmWhen>>()
+        ?.key;
+    Future<void> tab({bool back = false}) async {
+      if (back) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      if (back) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+    }
+
+    // Forward to the last cell, which scrolls the page down.
+    final last = choiceKeys.last;
+    for (var i = 0; i < 40 && focusedCell() != last; i++) {
+      await tab();
+    }
+    expect(focusedCell(), last);
+    expect(page.pixels, greaterThan(0));
+
+    for (var i = 0; i < 40 && focusedCell() != choiceKeys.first; i++) {
+      await tab(back: true);
+    }
+    expect(focusedCell(), choiceKeys.first);
+    // The titles that name the cell are in view, clear of the top fade.
+    final viewport = tester.getRect(find.byType(DialogScrollBody));
+    for (final title in ['DESKTOP APP', 'WEB PAGE']) {
+      expect(
+        tester.getTopLeft(find.text(title)).dy,
+        greaterThanOrEqualTo(viewport.top + ScrollFade.defaultExtent),
+        reason: title,
+      );
+    }
+  });
+
   testWidgets('Tab onto a dropdown near the edge still scrolls it clear', (
     tester,
   ) async {
