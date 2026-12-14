@@ -147,6 +147,14 @@ class _SettingsDropdownState<T> extends State<SettingsDropdown<T>> {
           child: Focus(
             focusNode: _buttonFocus,
             onFocusChange: (_) => setState(() {}),
+            // The Escape that closed the menu gives the focus back to this
+            // cell, and its key repeats would go on to close the dialog and
+            // drop what was edited: only a new press may.
+            onKeyEvent: (_, event) =>
+                event is KeyRepeatEvent &&
+                    event.logicalKey == LogicalKeyboardKey.escape
+                ? KeyEventResult.handled
+                : KeyEventResult.ignored,
             child: Semantics(
               label: widget.semanticLabel,
               button: true,

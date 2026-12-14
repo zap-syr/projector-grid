@@ -562,6 +562,36 @@ void main() {
     expect(borderShown(tester, key), isFalse);
   });
 
+  testWidgets('holding Escape on an open menu closes only the menu', (
+    tester,
+  ) async {
+    await openPreferences(tester);
+    await openTab(tester);
+    final key = choiceKey(ConfirmGroup.power, desktop: true);
+    await tester.tap(find.byKey(key), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(find.byType(MenuItemButton), findsNWidgets(3));
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(MenuItemButton), findsNothing);
+    expect(find.byType(PreferencesDialog), findsOneWidget);
+
+    for (var i = 0; i < 3; i++) {
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    }
+    expect(find.byType(PreferencesDialog), findsOneWidget);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(PreferencesDialog), findsOneWidget);
+
+    // A new press closes it.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(PreferencesDialog), findsNothing);
+  });
+
   testWidgets('Tab onto a dropdown near the edge still scrolls it clear', (
     tester,
   ) async {
