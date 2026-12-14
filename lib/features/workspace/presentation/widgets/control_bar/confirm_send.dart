@@ -102,7 +102,6 @@ Future<void> sendWithConfirmation(
                     .where((id) => id.isNotEmpty)
                     .toSet()
               : const <String>{};
-          final notes = confirmNotes(wording, lockedIds.length);
           return ConfirmDialog<bool>(
             icon: _icon(wording.kind),
             title: wording.title(nodes.length),
@@ -110,10 +109,10 @@ Future<void> sendWithConfirmation(
                 ? projectorLabel(nodes.single.name, nodes.single.ipAddress)
                 : null,
             monoSubtitle: one,
-            details: notes,
-            // A lock can add the line at any time: its place is kept, so the
-            // buttons stay where the pointer found them.
-            detailSlots: lensGroup ? (wording.warning == null ? 1 : 2) : 0,
+            // A lock made while the question is open adds a tag, not a
+            // line: the buttons stay where the pointer found them.
+            subtitleLocked: one && lockedIds.isNotEmpty,
+            details: [?wording.warning],
             targets: one
                 ? const []
                 : [

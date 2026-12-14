@@ -35,6 +35,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/custom_to
 import 'package:projector_grid/features/workspace/presentation/widgets/dialog_title_bar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/event_log/event_log_batch_row.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/event_log_panel.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/projector_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/projector_workspace.dart';
 
 import '../helpers/app_fonts.dart';
@@ -501,12 +502,12 @@ void main() {
       );
     });
 
-    testWidgets('home and calibration warn that the lens moves, and name '
-        'the locked lenses that are skipped', (tester) async {
+    testWidgets('home and calibration warn that the lens moves, and the list '
+        'names the locked lenses that are skipped', (tester) async {
       await pumpUi(tester, count: 3, policy: _allAlways, lensLocked: {'2'});
       await click(tester, find.byKey(const ValueKey('lens-home')));
       expect(find.text('The lens will move.'), findsOneWidget);
-      expect(find.text('1 lens locked is skipped.'), findsOneWidget);
+      expect(find.text('3 projectors, 1 locked'), findsOneWidget);
       await waitOutOpenLock(tester);
       await click(tester, find.text('Cancel'));
 
@@ -516,17 +517,19 @@ void main() {
         find.text('The lens runs through its whole range.'),
         findsOneWidget,
       );
-      expect(find.text('1 lens locked is skipped.'), findsOneWidget);
+      expect(find.text('3 projectors, 1 locked'), findsOneWidget);
+      // The description holds the command's warning and nothing about locks.
+      expect(find.textContaining('lens locked'), findsNothing);
       await waitOutOpenLock(tester);
       await click(tester, find.text('Cancel'));
 
-      // A step has no warning of its own, but the skip line still shows.
+      // A step has no warning of its own, but the heading still counts.
       container
           .read(workspaceProvider.notifier)
           .setLensLocked(['3'], true, source: CommandSource.controlBar);
       await tester.pumpAndSettle();
       await click(tester, lensStep());
-      expect(find.text('2 lens locked are skipped.'), findsOneWidget);
+      expect(find.text('3 projectors, 2 locked'), findsOneWidget);
       expect(find.text('The lens will move.'), findsNothing);
     });
 
@@ -1031,7 +1034,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pumpAndSettle();
       expect(find.text('Move the lens on 2 projectors?'), findsOneWidget);
-      expect(find.text('1 lens locked is skipped.'), findsOneWidget);
+      expect(find.text('2 projectors, 1 locked'), findsOneWidget);
     });
   });
 
@@ -1480,15 +1483,15 @@ void main() {
       ws.setLensLocked(['1'], true, source: web);
       await tester.pumpAndSettle();
       expect(find.text('The lens will move.'), findsOneWidget);
-      expect(find.text('1 lens locked is skipped.'), findsOneWidget);
+      expect(find.text('2 projectors, 1 locked'), findsOneWidget);
       ws.setLensLocked(['2'], true, source: web);
       await tester.pumpAndSettle();
-      expect(find.text('2 lens locked are skipped.'), findsOneWidget);
+      expect(find.text('2 projectors, 2 locked'), findsOneWidget);
       // And back.
       ws.setLensLocked(['1', '2'], false, source: web);
       await tester.pumpAndSettle();
       expect(find.text('The lens will move.'), findsOneWidget);
-      expect(find.textContaining('lens locked'), findsNothing);
+      expect(find.text('2 projectors'), findsOneWidget);
     });
 
     testWidgets('a new address for an armed projector asks again', (
@@ -1684,16 +1687,24 @@ void main() {
 
           final ws = container.read(workspaceProvider.notifier);
           const web = CommandSource.web(ip: '10.0.0.9', role: 'operator');
+          final tag = find.descendant(
+            of: dialog,
+            matching: find.text('Locked'),
+          );
           ws.setLensLocked(['1'], true, source: web);
           await tester.pumpAndSettle();
-          expect(find.text('1 lens locked is skipped.'), findsOneWidget);
+          expect(tag, findsOneWidget);
+          if (count == 2) {
+            expect(find.text('2 projectors, 1 locked'), findsOneWidget);
+          }
           expect(cancel(), cancelBefore);
           expect(confirm(), confirmBefore);
           expect(surface(), surfaceBefore);
 
           ws.setLensLocked(['1'], false, source: web);
           await tester.pumpAndSettle();
-          expect(find.textContaining('lens locked'), findsNothing);
+          expect(tag, findsNothing);
+          expect(find.textContaining('locked'), findsNothing);
           expect(cancel(), cancelBefore);
           expect(confirm(), confirmBefore);
           expect(surface(), surfaceBefore);
@@ -1711,27 +1722,139 @@ void main() {
       }
     }
 
-    testWidgets('the warning and the locked line are lines of their own', (
+    testWidgets('a lock under an open 6-target lens home counts in the '
+        'heading and tags the row, without moving anything', (tester) async {
+      await pumpUi(
+        tester,
+        count: 6,
+        policy: _only(ConfirmGroup.lensHome, ConfirmWhen.always),
+      );
+      await click(tester, find.byKey(const ValueKey('lens-home')));
+      final tag = find.descendant(of: dialog, matching: find.text('Locked'));
+      final box = find.descendant(of: dialog, matching: find.byType(Column));
+      expect(find.text('6 projectors'), findsOneWidget);
+      expect(tag, findsNothing);
+      final (surfaceBefore, cancelBefore, confirmBefore) = (
+        tester.getRect(box.first),
+        tester.getRect(cancelButton()),
+        tester.getRect(primary('Move to home')),
+      );
+
+      final ws = container.read(workspaceProvider.notifier);
+      const web = CommandSource.web(ip: '10.0.0.9', role: 'operator');
+      ws.setLensLocked(['1'], true, source: web);
+      await tester.pumpAndSettle();
+      expect(find.text('6 projectors, 1 locked'), findsOneWidget);
+      expect(find.text('6 projectors'), findsNothing);
+      expect(tag, findsOneWidget);
+      expect(
+        tester.getCenter(tag).dy,
+        closeTo(tester.getCenter(addressOf('10.0.0.1')).dy, 0.5),
+      );
+      expect(tester.getRect(box.first), surfaceBefore);
+      expect(tester.getRect(cancelButton()), cancelBefore);
+      expect(tester.getRect(primary('Move to home')), confirmBefore);
+
+      ws.setLensLocked(['1'], false, source: web);
+      await tester.pumpAndSettle();
+      expect(find.text('6 projectors'), findsOneWidget);
+      expect(find.textContaining(', 1 locked'), findsNothing);
+      expect(tag, findsNothing);
+      expect(tester.getRect(box.first), surfaceBefore);
+      expect(tester.getRect(cancelButton()), cancelBefore);
+      expect(tester.getRect(primary('Move to home')), confirmBefore);
+    });
+
+    testWidgets('a many-projector lens step centres its title on the icon', (
       tester,
     ) async {
-      await pumpUi(tester, count: 3, policy: _allAlways, lensLocked: {'2'});
-      await openLensSetup(tester);
-      await click(tester, button('Set').at(1));
-      final warning = find.text('The lens runs through its whole range.');
-      final locked = find.text('1 lens locked is skipped.');
-      expect(warning, findsOneWidget);
-      expect(locked, findsOneWidget);
-      // One line each, the second under the first and starting at its edge.
-      expect(tester.getSize(warning).height, tester.getSize(locked).height);
+      await pumpUi(
+        tester,
+        count: 6,
+        policy: _only(ConfirmGroup.lensSteps, ConfirmWhen.always),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      final icon = tester.getCenter(
+        find.descendant(of: dialog, matching: find.byIcon(Icons.adjust)),
+      );
+      final title = tester.getCenter(
+        find.text('Move the lens on 6 projectors?'),
+      );
+      expect(title.dy, closeTo(icon.dy, 0.5));
+    });
+
+    testWidgets('a one-projector lens step is as tall as a power question', (
+      tester,
+    ) async {
+      await pumpUi(
+        tester,
+        policy: ConfirmationPolicy(
+          desktop: {
+            ConfirmGroup.lensSteps: ConfirmWhen.always,
+            ConfirmGroup.power: ConfirmWhen.always,
+          },
+        ),
+      );
+      Future<double> height(Future<void> Function() open) async {
+        await open();
+        final h = tester
+            .getSize(
+              find.descendant(of: dialog, matching: find.byType(Column)).first,
+            )
+            .height;
+        await waitOutOpenLock(tester);
+        await click(tester, cancelButton());
+        return h;
+      }
+
+      final power = await height(() => click(tester, button('On').first));
+      final step = await height(() => click(tester, lensStep()));
+      expect(step, power);
+    });
+
+    testWidgets('a one-projector lens home gets a Locked tag on the address '
+        'line when its lens is locked under the question', (tester) async {
+      await pumpUi(
+        tester,
+        names: ['RZ34K'],
+        policy: _only(ConfirmGroup.lensHome, ConfirmWhen.always),
+      );
+      await click(tester, find.byKey(const ValueKey('lens-home')));
+      final tag = find.descendant(of: dialog, matching: find.text('Locked'));
+      final address = find.text(projectorLabel('RZ34K', '10.0.0.1'));
+      expect(tag, findsNothing);
+      final surfaceBefore = tester.getRect(
+        find.descendant(of: dialog, matching: find.byType(Column)).first,
+      );
+      final cancelBefore = tester.getRect(cancelButton());
+      final confirmBefore = tester.getRect(primary('Move to home'));
+
+      container
+          .read(workspaceProvider.notifier)
+          .setLensLocked(
+            ['1'],
+            true,
+            source: const CommandSource.web(ip: '10.0.0.9', role: 'operator'),
+          );
+      await tester.pumpAndSettle();
+      expect(tag, findsOneWidget);
       expect(
-        tester.getSize(warning).height,
-        lessThan(AppText.of(tester.element(warning)).description.fontSize! * 2),
+        tester.getCenter(tag).dy,
+        closeTo(tester.getCenter(address).dy, 0.5),
       );
       expect(
-        tester.getTopLeft(locked).dy,
-        closeTo(tester.getBottomLeft(warning).dy, 0.5),
+        tester.getRect(tag).left,
+        greaterThan(tester.getRect(address).right),
       );
-      expect(tester.getTopLeft(locked).dx, tester.getTopLeft(warning).dx);
+      expect(
+        tester.getRect(
+          find.descendant(of: dialog, matching: find.byType(Column)).first,
+        ),
+        surfaceBefore,
+      );
+      expect(tester.getRect(cancelButton()), cancelBefore);
+      expect(tester.getRect(primary('Move to home')), confirmBefore);
     });
 
     testWidgets('the shutter questions use the icons of the control bar', (
@@ -1899,7 +2022,7 @@ void main() {
       );
       expect(
         tester.getRect(tag).right,
-        closeTo(tester.getRect(find.text('3 projectors')).right, 0.5),
+        closeTo(tester.getRect(find.text('3 projectors, 1 locked')).right, 0.5),
       );
       final paragraph = tester.renderObject<RenderParagraph>(
         addressOf('10.0.0.2'),
@@ -1945,6 +2068,140 @@ void main() {
       expect(dialog, findsOneWidget);
       expect(tag, findsNothing);
       expect(lock, findsNothing);
+    });
+  });
+
+  group('clicks after an answer, over the canvas', () {
+    Finder card(String id) => find
+        .ancestor(
+          of: find.text('Proj $id'),
+          matching: find.byType(ProjectorCard),
+        )
+        .first;
+
+    /// Moves card [id] so its centre is at [at].
+    Future<void> placeCardUnder(
+      WidgetTester tester,
+      String id,
+      Offset at,
+    ) async {
+      for (var i = 0; i < 3; i++) {
+        final d = at - tester.getCenter(card(id));
+        container.read(workspaceProvider.notifier).setNodes([
+          for (final n in container.read(workspaceProvider))
+            n.id == id ? n.copyWith(x: n.x + d.dx, y: n.y + d.dy) : n,
+        ]);
+        await tester.pumpAndSettle();
+      }
+    }
+
+    Finder cancelButton() => find.descendant(
+      of: dialog,
+      matching: find.widgetWithText(TextButton, 'Cancel'),
+    );
+
+    const sizes = [Size(800, 600), Size(1280, 800), Size(1920, 1080)];
+    final questions =
+        <({String name, String primary, String cmd, Finder Function() open})>[
+          (
+            name: 'Standby',
+            primary: 'Standby',
+            cmd: 'POF',
+            open: () => button('Standby'),
+          ),
+          (
+            name: 'a lens step',
+            primary: 'Move lens',
+            cmd: lensStepCmd,
+            open: lensStep,
+          ),
+        ];
+    for (final size in sizes) {
+      for (final q in questions) {
+        for (final answer in ['primary', 'Cancel']) {
+          // At 800 x 600 only Cancel is checked: the primary button of a
+          // lens step lies over the control bar there.
+          if (size.width == 800 && answer == 'primary') continue;
+          testWidgets('a double click on $answer of ${q.name} selects nothing '
+              'under the dialog (${size.width.toInt()} x '
+              '${size.height.toInt()})', (tester) async {
+            await pumpUi(
+              tester,
+              count: 3,
+              select: {'1', '2'},
+              policy: _allAlways,
+              size: size,
+            );
+            Finder target() =>
+                answer == 'primary' ? primary(q.primary) : cancelButton();
+            await click(tester, q.open());
+            await waitOutOpenLock(tester);
+            final at = tester.getCenter(target());
+            await click(tester, find.text('Cancel'));
+            await waitOutOpenLock(tester);
+
+            final canvas = tester.getRect(find.byType(ProjectorWorkspace));
+            if (canvas.contains(at)) {
+              // An unselected card right under the answer.
+              await placeCardUnder(tester, '3', at);
+              container.read(selectionProvider.notifier).set({'1', '2'});
+              await tester.pumpAndSettle();
+            }
+            fake.sentCommands.clear();
+
+            await click(tester, q.open());
+            expect(dialog, findsOneWidget);
+            await waitOutOpenLock(tester);
+            await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 400));
+            await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+            await tester.pumpAndSettle();
+
+            expect(dialog, findsNothing);
+            expect(sent(), answer == 'primary' ? [q.cmd, q.cmd] : isEmpty);
+            expect(container.read(selectionProvider), {
+              '1',
+              '2',
+            }, reason: 'the second click selected what lies under the dialog');
+          });
+        }
+      }
+    }
+
+    testWidgets('a press on an unselected card selects it only once the '
+        'interval after a click answer is over', (tester) async {
+      await pumpUi(
+        tester,
+        count: 3,
+        select: {'1', '2'},
+        policy: _only(ConfirmGroup.power, ConfirmWhen.always),
+      );
+      container.read(workspaceProvider.notifier).setNodes([
+        for (final n in container.read(workspaceProvider))
+          n.id == '3' ? n.copyWith(x: 400, y: 400) : n,
+      ]);
+      container.read(selectionProvider.notifier).set({'1', '2'});
+      await tester.pumpAndSettle();
+      await click(tester, button('Standby'));
+      await waitOutOpenLock(tester);
+      await tester.tap(cancelButton(), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tapAt(
+        tester.getCenter(card('3')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(container.read(selectionProvider), {'1', '2'});
+
+      await tester.pump(_afterOpenLock);
+      await tester.tapAt(
+        tester.getCenter(card('3')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(container.read(selectionProvider), {'3'});
     });
   });
 }

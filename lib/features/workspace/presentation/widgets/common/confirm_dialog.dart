@@ -1,5 +1,4 @@
-import 'dart:math' as math;
-
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -93,7 +92,7 @@ class ConfirmDialog<T> extends StatefulWidget {
     this.destructive = false,
     this.monoSubtitle = false,
     this.details = const [],
-    this.detailSlots = 0,
+    this.subtitleLocked = false,
     this.guardPresses = false,
   });
 
@@ -104,15 +103,15 @@ class ConfirmDialog<T> extends StatefulWidget {
   /// The subtitle in Plex Mono: it names a projector by model and address.
   final bool monoSubtitle;
 
+  /// A quiet "Locked" tag at the end of the subtitle line, as on a row of the
+  /// target list. It takes no height of its own, so it can come and go while
+  /// the question is open without moving the buttons.
+  final bool subtitleLocked;
+
   /// Lines in the description style under the subtitle, one each: a mono
   /// subtitle that names a thing and the sentences that say what is wrong
   /// with it.
   final List<String> details;
-
-  /// How many lines of [details] are laid out at least, the missing ones
-  /// blank. For a line that can appear while the question is open: the
-  /// dialog keeps its size, so the buttons stay where the pointer is.
-  final int detailSlots;
   final List<ConfirmChange> changes;
 
   /// The projectors the command goes to, one Plex Mono row each (model and
@@ -193,12 +192,9 @@ class _ConfirmDialogState<T> extends State<ConfirmDialog<T>> {
     final cs = Theme.of(context).colorScheme;
     final t = AppText.of(context);
     final w = widget;
-    final detailLines = math.max(w.details.length, w.detailSlots);
     // A title with nothing under it sits on the icon's middle; with a line
-    // under it the title stays at the top, level with the icon's top. A line
-    // that is only kept a place for counts, so a line arriving later does
-    // not move the title.
-    final centred = w.subtitle == null && detailLines == 0;
+    // under it the title stays at the top, level with the icon's top.
+    final centred = w.subtitle == null && w.details.isEmpty;
     Widget content = ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 440),
       child: Padding(
@@ -235,21 +231,35 @@ class _ConfirmDialogState<T> extends State<ConfirmDialog<T>> {
                       Text(w.title, style: t.dialogTitle),
                       if (w.subtitle != null) ...[
                         const SizedBox(height: 4),
-                        Text(
-                          w.subtitle!,
-                          style: w.monoSubtitle ? t.monoSmall : t.description,
-                        ),
+                        if (w.subtitleLocked)
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(w.subtitle!, style: t.monoSmall),
+                              ),
+                              const SizedBox(width: 8),
+                              // Overflows its zero-height slot, so the tag
+                              // never makes the line taller.
+                              SizedBox(
+                                height: 0,
+                                child: OverflowBox(
+                                  maxHeight: 24,
+                                  fit: OverflowBoxFit.deferToChild,
+                                  child: const _LockedTag(),
+                                ),
+                              ),
+                            ],
+                          )
+                        else
+                          Text(
+                            w.subtitle!,
+                            style: w.monoSubtitle ? t.monoSmall : t.description,
+                          ),
                       ],
-                      if (detailLines > 0) ...[
+                      if (w.details.isNotEmpty) ...[
                         SizedBox(height: w.subtitle == null ? 4 : 6),
-                        for (var i = 0; i < detailLines; i++)
-                          if (i < w.details.length)
-                            Text(w.details[i], style: t.description)
-                          else
-                            // A blank line as tall as a real one.
-                            ExcludeSemantics(
-                              child: Text(' ', style: t.description),
-                            ),
+                        for (final line in w.details)
+                          Text(line, style: t.description),
                       ],
                     ],
                   ),
@@ -364,7 +374,14 @@ class _TargetsBox extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('${targets.length} projectors', style: t.label),
+          // Board-style count: the locked ones are named while there are any.
+          Text(
+            targets.any((x) => x.locked)
+                ? '${targets.length} projectors, '
+                      '${targets.where((x) => x.locked).length} locked'
+                : '${targets.length} projectors',
+            style: t.label,
+          ),
           const SizedBox(height: 8),
           if (!scrolls)
             for (final target in targets) _TargetRow(target: target)
@@ -470,13 +487,30 @@ class _TargetRow extends StatelessWidget {
             ),
             if (target.locked) ...[
               const SizedBox(width: 8),
-              Icon(Icons.lock_outline, size: 14, color: t.tertiary),
-              const SizedBox(width: 5),
-              Text('Locked', style: t.caption),
+              const _LockedTag(),
             ],
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The quiet tag of a projector whose lens is locked, so a lens command skips
+/// it: a small lock and the word, in the caption colour.
+class _LockedTag extends StatelessWidget {
+  const _LockedTag();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppText.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.lock_outline, size: 14, color: t.tertiary),
+        const SizedBox(width: 5),
+        Text('Locked', style: t.caption),
+      ],
     );
   }
 }

@@ -163,12 +163,3 @@ ConfirmWording? confirmWordingFor(String cmd, {String? customName}) {
       throw ArgumentError.value(cmd, 'cmd', 'a custom command needs a name');
   }
 }
-
-/// The lines under the target of a confirmation that moves the lens: the
-/// warning of the command, then how many of [lockedCount] lenses are locked
-/// and so skipped. Empty when neither applies.
-List<String> confirmNotes(ConfirmWording wording, int lockedCount) => [
-  ?wording.warning,
-  if (lockedCount > 0)
-    '$lockedCount lens locked ${lockedCount == 1 ? 'is' : 'are'} skipped.',
-];
