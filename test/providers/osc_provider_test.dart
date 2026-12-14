@@ -44,7 +44,10 @@ void main() {
       // While the new bind is pending the old failure doesn't show.
       expect(c.read(oscProvider), const OscOff());
       await starting;
-      expect(c.read(oscProvider), const OscListening(0));
+      expect(
+        c.read(oscProvider),
+        isA<OscListening>().having((s) => s.port, 'port', isNot(0)),
+      );
       expect(c.read(appSettingsProvider).oscActive, isTrue);
       expect(states.whereType<OscBindFailed>(), isEmpty);
 
@@ -78,7 +81,10 @@ void main() {
 
       await osc.restart();
       expect(states.whereType<OscBindFailed>(), isEmpty);
-      expect(c.read(oscProvider), const OscListening(0));
+      expect(
+        c.read(oscProvider),
+        isA<OscListening>().having((s) => s.port, 'port', isNot(0)),
+      );
       await osc.stop();
     });
   });
@@ -118,18 +124,16 @@ void main() {
           node('3', groupId: 'g2'),
           node('4'),
         ]);
-      // The provider reports the port it was given, so take a free one.
-      final probe = await RawDatagramSocket.bind(
-        InternetAddress.loopbackIPv4,
-        0,
-      );
-      port = probe.port;
-      probe.close();
+      // Port 0 lets the system pick; binding a probe port and closing it
+      // first would race other sockets for that port.
       c.read(appSettingsProvider.notifier)
         ..setOscNetworkDevice('127.0.0.1')
-        ..setOscReceivePort(port);
+        ..setOscReceivePort(0);
       await c.read(oscProvider.notifier).start();
-      expect(c.read(oscProvider), OscListening(port));
+      final listening = c.read(oscProvider);
+      expect(listening, isA<OscListening>());
+      port = (listening as OscListening).port;
+      expect(port, isNot(0));
       sender = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(sender.close);
       addTearDown(() => c.read(oscProvider.notifier).stop());

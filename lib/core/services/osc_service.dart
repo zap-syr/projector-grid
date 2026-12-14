@@ -218,6 +218,11 @@ class OscService {
   String _sendIp = '127.0.0.1';
   int _sendPort = 9000;
 
+  /// The port the receive socket is bound on, null when not listening. It
+  /// differs from the requested `receivePort` only when that was 0 (the system
+  /// picks a free port).
+  int? get boundPort => _socket?.port;
+
   // Per-address cooldown: the same OSC address cannot trigger more than once
   // per _commandCooldown. This prevents a runaway show controller from
   // flooding the app with concurrent TCP operations.
