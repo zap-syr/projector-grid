@@ -525,26 +525,41 @@ describe('the dialog is modal and keeps the screen', () => {
       sizes(0);
       render(ConfirmDialog);
       const ips = openLong();
-      expect(ips.className).toContain('fade-bottom');
-      expect(ips.className).not.toContain('fade-top');
+      const fades = () => ({
+        top: document.querySelector('.fade-top') !== null,
+        bottom: document.querySelector('.fade-bottom') !== null,
+      });
+      expect(fades()).toEqual({ top: false, bottom: true });
 
       vi.restoreAllMocks();
       sizes(200);
       await fireEvent.scroll(ips);
-      expect(ips.className).not.toContain('fade-bottom');
-      expect(ips.className).toContain('fade-top');
+      expect(fades()).toEqual({ top: true, bottom: false });
 
       vi.restoreAllMocks();
       sizes(100);
       await fireEvent.scroll(ips);
-      expect(ips.className).toContain('fade-top');
-      expect(ips.className).toContain('fade-bottom');
+      expect(fades()).toEqual({ top: true, bottom: true });
+    });
+
+    test('the fades leave the scrollbar width free', async () => {
+      sizes(100);
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(300);
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(285);
+      render(ConfirmDialog);
+      const ips = openLong();
+      await fireEvent.scroll(ips);
+      for (const fade of document.querySelectorAll<HTMLElement>('.fade')) {
+        expect(fade.style.right).toBe('15px');
+        expect(ips.contains(fade)).toBe(false);
+      }
+      expect(document.querySelectorAll('.fade')).toHaveLength(2);
     });
 
     test('a list that fits has no fade', () => {
       render(ConfirmDialog);
-      const ips = openLong();
-      expect(ips.className).not.toContain('fade');
+      openLong();
+      expect(document.querySelector('.fade')).toBeNull();
     });
   });
 

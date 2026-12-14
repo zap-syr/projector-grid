@@ -29,12 +29,16 @@
     };
   });
 
-  // A scrolling address list shows by a soft fade at its edges that more is out of sight.
+  // A scrolling address list shows by a soft fade at its edges that more is out of sight. The
+  // fades are overlays, not a mask on the list, so a classic scrollbar keeps its full contrast.
   let ips = $state<HTMLElement>();
   let fadeTop = $state(false);
   let fadeBottom = $state(false);
+  /** Width of the list's own scrollbar (0 for overlay ones): the fades stop short of it. */
+  let scrollbar = $state(0);
   const measure = () => {
     if (!ips) return;
+    scrollbar = ips.offsetWidth - ips.clientWidth;
     fadeTop = ips.scrollTop > 0;
     fadeBottom = ips.scrollTop + ips.clientHeight < ips.scrollHeight - 1;
   };
@@ -114,13 +118,13 @@
         {@const n = p.confirmation.hidden.length}
         <div class="hidden">
           <span>{n === 1 ? '1 of them is' : `${n} of them are`} hidden by the filter</span>
-          <span
-            class="ips"
-            class:fade-top={fadeTop}
-            class:fade-bottom={fadeBottom}
-            bind:this={ips}
-            onscroll={measure}>{p.confirmation.hidden.join(', ')}</span
-          >
+          <div class="ipsbox">
+            <span class="ips" bind:this={ips} onscroll={measure}
+              >{p.confirmation.hidden.join(', ')}</span
+            >
+            {#if fadeTop}<span class="fade fade-top" style:right="{scrollbar}px"></span>{/if}
+            {#if fadeBottom}<span class="fade fade-bottom" style:right="{scrollbar}px"></span>{/if}
+          </div>
         </div>
       {/if}
       <div class="row">
@@ -280,21 +284,27 @@
     scrollbar-width: thin;
   }
 
-  .ips.fade-bottom {
-    mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+  .ipsbox {
+    position: relative;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
 
-  .ips.fade-top {
-    mask-image: linear-gradient(to bottom, transparent, #000 24px);
+  .fade {
+    position: absolute;
+    left: 0;
+    height: 24px;
+    pointer-events: none;
   }
 
-  .ips.fade-top.fade-bottom {
-    mask-image: linear-gradient(
-      to bottom,
-      transparent,
-      #000 24px,
-      #000 calc(100% - 24px),
-      transparent
-    );
+  .fade-top {
+    top: 0;
+    background: linear-gradient(to bottom, var(--surface-2), transparent);
+  }
+
+  .fade-bottom {
+    bottom: 0;
+    background: linear-gradient(to top, var(--surface-2), transparent);
   }
 </style>
