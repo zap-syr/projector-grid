@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -45,26 +46,83 @@ KeyEventResult dropHeldAnswerKeyRepeats(FocusNode node, KeyEvent event) {
   return KeyEventResult.handled;
 }
 
-/// For the double-click interval after a question is answered, takes every
-/// pointer press: the second click of a double click on the answering button
-/// would otherwise fall through the closing barrier onto what is under the
-/// dialog (the canvas, a dropdown). Held by the overlay, so the timer goes
-/// with the window.
+/// Follows what answers a question while it is open: whether the last thing
+/// the operator did was press a pointer button or a key. A click on a button
+/// or the barrier can be the first half of a double click, which the second
+/// half must not carry onto what is under the dialog; a key answer has no
+/// second half. Call [dispose] once the question has closed.
+class AnswerInput {
+  AnswerInput() {
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  bool _byPointer = false;
+
+  /// True when a pointer press, not a key press, came last.
+  bool get byPointer => _byPointer;
+
+  void _onPointer(PointerEvent event) {
+    if (event is PointerDownEvent) _byPointer = true;
+  }
+
+  bool _onKey(KeyEvent event) {
+    if (event is KeyDownEvent) _byPointer = false;
+    // Only watching: the key still goes to the focused widget.
+    return false;
+  }
+
+  void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
+    HardwareKeyboard.instance.removeHandler(_onKey);
+  }
+}
+
+/// The entry of the click absorber that is running, if any.
+OverlayEntry? _absorber;
+
+/// For the double-click interval after a question was answered with the
+/// pointer, takes the pointer presses (and only those: wheel, hover and moves
+/// go on to what is under the pointer): the second click of a double click on
+/// the answering button would otherwise fall through the closing barrier onto
+/// what is under the dialog (the canvas, a dropdown). A new press is claimed
+/// in the gesture arena, so the buttons, fields and canvas under it see it
+/// cancelled. It stands back while another route is open, so a question
+/// opened inside the interval takes its clicks. The entry holds the timer, so
+/// it goes with the window.
 void absorbClicksAfterAnswer(BuildContext context) {
   final overlay = Navigator.of(context, rootNavigator: true).overlay;
   if (overlay == null) return;
+  _endAbsorber();
   late final OverlayEntry entry;
   entry = OverlayEntry(
-    builder: (_) => Positioned.fill(
-      child: _ClickAbsorber(
-        onDone: () {
-          entry.remove();
-          entry.dispose();
-        },
-      ),
+    builder: (_) => _ClickAbsorber(
+      onDone: () {
+        if (identical(_absorber, entry)) _absorber = null;
+        entry.remove();
+        entry.dispose();
+      },
     ),
   );
+  _absorber = entry;
   overlay.insert(entry);
+}
+
+void _endAbsorber() {
+  final running = _absorber;
+  _absorber = null;
+  if (running == null) return;
+  running.remove();
+  running.dispose();
+}
+
+/// A member of the gesture arena that wins every press it is added to.
+class _ArenaWinner implements GestureArenaMember {
+  @override
+  void acceptGesture(int pointer) {}
+
+  @override
+  void rejectGesture(int pointer) {}
 }
 
 class _ClickAbsorber extends StatefulWidget {
@@ -77,23 +135,32 @@ class _ClickAbsorber extends StatefulWidget {
 }
 
 class _ClickAbsorberState extends State<_ClickAbsorber> {
+  final _winner = _ArenaWinner();
   Timer? _timer;
 
   @override
   void initState() {
     super.initState();
     _timer = Timer(kDesktopDoubleClickInterval, widget.onDone);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
   }
 
   @override
   void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
     _timer?.cancel();
     super.dispose();
   }
 
+  void _onPointer(PointerEvent event) {
+    if (event is! PointerDownEvent) return;
+    // Another route (a question of its own) owns the clicks now.
+    if (Navigator.maybeOf(context)?.canPop() ?? false) return;
+    GestureBinding.instance.gestureArena
+        .add(event.pointer, _winner)
+        .resolve(GestureDisposition.accepted);
+  }
+
   @override
-  Widget build(BuildContext context) => const Listener(
-    behavior: HitTestBehavior.opaque,
-    child: SizedBox.expand(),
-  );
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
