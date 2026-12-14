@@ -8,6 +8,8 @@ class ScrollFade extends StatefulWidget {
     super.key,
     required this.child,
     this.extent = defaultExtent,
+    this.topSlack = 0,
+    this.bottomSlack = 0,
   });
 
   /// The fade's height unless a scroll view asks for another.
@@ -17,6 +19,12 @@ class ScrollFade extends StatefulWidget {
 
   /// Height of each fade.
   final double extent;
+
+  /// How far the content may be scrolled before an edge fades: the scroll
+  /// view's own padding on that side. Scrolling only empty padding out of
+  /// view hides nothing, so it dims nothing.
+  final double topSlack;
+  final double bottomSlack;
 
   /// Each fade's share of a viewport [height]: [extent], but at most a sixth
   /// of the viewport, so a short list keeps rows that are not dimmed.
@@ -38,8 +46,8 @@ class ScrollFadeState extends State<ScrollFade> {
 
   bool _onMetrics(ScrollMetrics m) {
     if (m.axis != Axis.vertical) return false;
-    final top = m.pixels > m.minScrollExtent + 0.5;
-    final bottom = m.pixels < m.maxScrollExtent - 0.5;
+    final top = m.pixels > m.minScrollExtent + widget.topSlack + 0.5;
+    final bottom = m.pixels < m.maxScrollExtent - widget.bottomSlack - 0.5;
     if (top != _top || bottom != _bottom) {
       setState(() {
         _top = top;

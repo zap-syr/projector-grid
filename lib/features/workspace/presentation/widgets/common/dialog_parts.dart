@@ -582,8 +582,11 @@ class _DialogScrollBodyState extends State<DialogScrollBody> {
 
   // Whether the content is larger than the viewport, from the scroll
   // metrics: the thumb rests on the body then, so a cut-off card or list says
-  // there is more (the soft fades alone are easy to miss).
+  // there is more (the soft fades alone are easy to miss). Not when all that
+  // is out of view is the body's own bottom padding: nothing is cut off then.
   bool _overflows = false;
+
+  EdgeInsets get _padding => widget.padding ?? const EdgeInsets.all(24);
 
   @override
   void dispose() {
@@ -592,14 +595,15 @@ class _DialogScrollBodyState extends State<DialogScrollBody> {
   }
 
   bool _onMetrics(ScrollMetrics m) {
-    final overflows = m.maxScrollExtent > m.minScrollExtent + 0.5;
+    final overflows =
+        m.maxScrollExtent > m.minScrollExtent + _padding.bottom + 0.5;
     if (overflows != _overflows) setState(() => _overflows = overflows);
     return false;
   }
 
   @override
   Widget build(BuildContext context) {
-    final padding = widget.padding ?? const EdgeInsets.all(24);
+    final padding = _padding;
     final fill = widget.fill;
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
@@ -609,6 +613,8 @@ class _DialogScrollBodyState extends State<DialogScrollBody> {
           controller: _controller,
           thumbVisibility: _overflows,
           child: ScrollFade(
+            topSlack: padding.top,
+            bottomSlack: padding.bottom,
             child: fill == null
                 ? SingleChildScrollView(
                     controller: _controller,

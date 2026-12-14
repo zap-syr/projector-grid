@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/services/web_auth.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../domain/alert_rule.dart';
+import '../../domain/confirmation_policy.dart';
 import '../../domain/osc_status.dart';
 import '../../domain/web_clients.dart';
 import '../../domain/web_pins.dart';
@@ -16,14 +17,18 @@ import '../providers/osc_provider.dart';
 import '../providers/web_clients_provider.dart';
 import '../providers/web_server_provider.dart';
 import '../providers/workspace_provider.dart';
+import 'common/dialog_parts.dart';
+import 'common/focus_clear_of_fade.dart';
 import 'common/segmented_tabs.dart';
 import 'dialog_title_bar.dart';
+import 'preferences/confirmations_section.dart';
 import 'settings_dropdown.dart';
 import 'settings_rows.dart';
 import 'settings_value_field.dart';
 
 enum PreferencesSection {
   general('General', Icons.tune),
+  confirmations('Confirmations', Icons.verified_user_outlined),
   alerts('Alerts', Icons.notifications_outlined),
   osc('OSC', Icons.sensors),
   web('Web Access', Icons.language);
@@ -56,6 +61,9 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
   // General
   late final TextEditingController _intervalController;
   late ThemeMode _selectedTheme;
+
+  // Confirmations: a copy until Save.
+  late ConfirmationPolicy _confirmations;
 
   // Alerts: thresholds live in their own fields until Save.
   late AlertSettings _alerts;
@@ -93,6 +101,7 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
       text: settings.pollingIntervalSeconds.toString(),
     );
     _selectedTheme = settings.themeMode;
+    _confirmations = settings.confirmations;
     _alerts = settings.alerts;
     String degrees(double c) => c.round().toString();
     _intakeWarmController = TextEditingController(
@@ -230,8 +239,12 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
     }
     ref.read(appSettingsProvider.notifier).setThemeMode(_selectedTheme);
 
-    // Alerts
     final settingsNotifier = ref.read(appSettingsProvider.notifier);
+
+    // Confirmations
+    settingsNotifier.setConfirmations(_confirmations);
+
+    // Alerts
     settingsNotifier.setAlertSettings(
       _alerts.copyWith(
         intake: (warm: intakeWarm!.toDouble(), hot: intakeHot!.toDouble()),
@@ -814,7 +827,7 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
     final saveError = _saveError;
 
     Color? dotFor(_Section section) => switch (section) {
-      _Section.general => null,
+      _Section.general || _Section.confirmations => null,
       _Section.alerts => _alertsHaveError ? theme.colorScheme.error : null,
       _Section.osc => switch (oscStatus) {
         OscListening() => AppStatusColors.of(context).success,
@@ -835,96 +848,140 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
       // about 720×550 inside the Dialog insets.
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 760, maxHeight: 560),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const DialogTitleBar(
-              icon: Icons.settings_outlined,
-              title: 'Preferences',
-            ),
-            Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(
-                    width: 196,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainer,
-                      border: Border(
-                        right: BorderSide(
-                          color: theme.colorScheme.outlineVariant,
+        // Tab goes title bar, sections, the page, footer: by position a
+        // control below the fold of a tab that scrolls would come after
+        // Cancel and Save.
+        child: FocusTraversalGroup(
+          policy: OrderedTraversalPolicy(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const FocusTraversalOrder(
+                order: NumericFocusOrder(0),
+                child: DialogTitleBar(
+                  icon: Icons.settings_outlined,
+                  title: 'Preferences',
+                ),
+              ),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FocusTraversalOrder(
+                      order: const NumericFocusOrder(1),
+                      child: FocusTraversalGroup(
+                        child: Container(
+                          width: 196,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.surfaceContainer,
+                            border: Border(
+                              right: BorderSide(
+                                color: theme.colorScheme.outlineVariant,
+                              ),
+                            ),
+                          ),
+                          child: Column(
+                            spacing: 2,
+                            children: [
+                              for (final section in _Section.values)
+                                _NavItem(
+                                  label: section.label,
+                                  icon: section.icon,
+                                  selected: section == _section,
+                                  dotColor: dotFor(section),
+                                  onTap: () =>
+                                      setState(() => _section = section),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                    child: Column(
-                      spacing: 2,
-                      children: [
-                        for (final section in _Section.values)
-                          _NavItem(
-                            label: section.label,
-                            icon: section.icon,
-                            selected: section == _section,
-                            dotColor: dotFor(section),
-                            onTap: () => setState(() => _section = section),
+                    Expanded(
+                      child: FocusTraversalOrder(
+                        order: const NumericFocusOrder(2),
+                        child: FocusTraversalGroup(
+                          child: DialogScrollBody(
+                            // Each section opens scrolled to the top.
+                            key: ValueKey(_section),
+                            padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+                            // A control reached by Tab must not end under the
+                            // fade at the foot of a tab that scrolls.
+                            child: FocusClearOfFade(
+                              // The top padding, the tab's heading and the
+                              // gap under it: going up past this shows the
+                              // heading whole.
+                              snapToTop: 72,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                spacing: 20,
+                                children: [
+                                  Text(
+                                    _section.label,
+                                    style: theme.textTheme.titleLarge,
+                                  ),
+                                  switch (_section) {
+                                    _Section.general => _buildGeneral(),
+                                    _Section.confirmations =>
+                                      ConfirmationsSection(
+                                        policy: _confirmations,
+                                        onChanged: (policy) => setState(
+                                          () => _confirmations = policy,
+                                        ),
+                                      ),
+                                    _Section.alerts => _buildAlerts(),
+                                    _Section.osc => _buildOsc(oscStatus),
+                                    _Section.web => _buildWeb(
+                                      webRunning,
+                                      settings,
+                                    ),
+                                  },
+                                ],
+                              ),
+                            ),
                           ),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      // Each section opens scrolled to the top.
-                      key: ValueKey(_section),
-                      padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 20,
-                        children: [
-                          Text(
-                            _section.label,
-                            style: theme.textTheme.titleLarge,
-                          ),
-                          switch (_section) {
-                            _Section.general => _buildGeneral(),
-                            _Section.alerts => _buildAlerts(),
-                            _Section.osc => _buildOsc(oscStatus),
-                            _Section.web => _buildWeb(webRunning, settings),
-                          },
-                        ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
 
-            // Footer
-            const Divider(height: 1),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      saveError ?? '',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.error,
+              // Footer
+              const Divider(height: 1),
+              FocusTraversalOrder(
+                order: const NumericFocusOrder(3),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          saveError ?? '',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.error,
+                          ),
+                        ),
                       ),
-                    ),
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text('Cancel'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(onPressed: _save, child: const Text('Save')),
+                    ],
                   ),
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Cancel'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(onPressed: _save, child: const Text('Save')),
-                ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

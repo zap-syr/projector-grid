@@ -9,6 +9,7 @@ import '../../../../core/services/atomic_file.dart';
 import '../../../../core/services/lenient_json.dart';
 import '../../domain/alert_rule.dart';
 import '../../domain/alignment.dart';
+import '../../domain/confirmation_policy.dart';
 
 part 'app_settings_provider.g.dart';
 
@@ -88,6 +89,10 @@ class AppSettings {
 
   final AlertSettings alerts;
 
+  /// Which commands ask before they are sent, on the desktop and on the web
+  /// page.
+  final ConfirmationPolicy confirmations;
+
   /// The projector login of the last Add Projectors, prefilled the next
   /// time: a rig usually shares one. Plain JSON like the rest of the file.
   final String lastProjectorLogin;
@@ -135,6 +140,7 @@ class AppSettings {
     this.alignmentStepOrder = AlignmentStepOrder.layout,
     this.pendingFadeRestores = const {},
     this.alerts = const AlertSettings(),
+    this.confirmations = const ConfirmationPolicy(),
     this.lastProjectorLogin = '',
     this.lastProjectorPassword = '',
     this.freeGridCursorOn = true,
@@ -171,6 +177,7 @@ class AppSettings {
     AlignmentStepOrder? alignmentStepOrder,
     Map<String, ShutterFade>? pendingFadeRestores,
     AlertSettings? alerts,
+    ConfirmationPolicy? confirmations,
     String? lastProjectorLogin,
     String? lastProjectorPassword,
     bool? freeGridCursorOn,
@@ -210,6 +217,7 @@ class AppSettings {
       alignmentStepOrder: alignmentStepOrder ?? this.alignmentStepOrder,
       pendingFadeRestores: pendingFadeRestores ?? this.pendingFadeRestores,
       alerts: alerts ?? this.alerts,
+      confirmations: confirmations ?? this.confirmations,
       lastProjectorLogin: lastProjectorLogin ?? this.lastProjectorLogin,
       lastProjectorPassword:
           lastProjectorPassword ?? this.lastProjectorPassword,
@@ -251,6 +259,7 @@ class AppSettings {
         e.key: {'in': e.value.fadeIn, 'out': e.value.fadeOut},
     },
     'alerts': alerts.toJson(),
+    'confirmations': confirmations.toJson(),
     'lastProjectorLogin': lastProjectorLogin,
     'lastProjectorPassword': lastProjectorPassword,
     'freeGridCursorOn': freeGridCursorOn,
@@ -264,6 +273,7 @@ class AppSettings {
   factory AppSettings.fromJson(Map<String, dynamic> json) {
     final j = LenientJson(json, 'App settings');
     final alerts = j.readObject('alerts');
+    final confirmations = j.readObject('confirmations');
     // Web Access is never on without the PINs it asks for (Preferences does
     // not allow it, and the server reads the viewer hash as set). A hash that
     // was reset because its key was damaged must not leave it on.
@@ -334,6 +344,9 @@ class AppSettings {
       alerts: alerts == null
           ? const AlertSettings()
           : AlertSettings.read(alerts),
+      confirmations: confirmations == null
+          ? const ConfirmationPolicy()
+          : ConfirmationPolicy.read(confirmations),
       lastProjectorLogin: j.readString('lastProjectorLogin', ''),
       lastProjectorPassword: j.readString('lastProjectorPassword', ''),
       freeGridCursorOn: j.readBool('freeGridCursorOn', true),
@@ -519,6 +532,11 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
 
   void setAlertSettings(AlertSettings alerts) {
     state = state.copyWith(alerts: alerts);
+    _save(state);
+  }
+
+  void setConfirmations(ConfirmationPolicy confirmations) {
+    state = state.copyWith(confirmations: confirmations);
     _save(state);
   }
 

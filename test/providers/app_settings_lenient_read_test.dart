@@ -57,6 +57,26 @@ const Map<String, Object?> _good = {
     'grouping': 'alert',
     'byProjectGroups': false,
   },
+  'confirmations': {
+    'desktop': {
+      'power': 'always',
+      'shutter': 'twoOrMore',
+      'lensHome': 'always',
+      'lensSteps': 'twoOrMore',
+      'testPattern': 'always',
+      'input': 'always',
+      'customCommands': 'twoOrMore',
+    },
+    'web': {
+      'power': 'never',
+      'shutter': 'always',
+      'lensHome': 'never',
+      'lensSteps': 'always',
+      'testPattern': 'never',
+      'input': 'never',
+    },
+    'askWhenHidden': false,
+  },
 };
 
 const _bool = <Object?>['false', 1, 0.5, [], {}];
@@ -113,6 +133,7 @@ const Map<String, List<Object?>> _bad = {
   'freeGridOverlayRgb': _int,
   'networkSetupInterface': _text,
   'alerts': _object,
+  'confirmations': _object,
 };
 
 /// Wrong values per key of the alert settings.
@@ -128,6 +149,32 @@ const Map<String, List<Object?>> _badAlerts = {
   'grouping': _enum,
   'byProjectGroups': _bool,
 };
+
+/// Wrong values per key of the confirmation policy, by the path to it.
+const Map<String, List<Object?>> _badConfirmations = {
+  'askWhenHidden': _bool,
+  'desktop': _object,
+  'web': _object,
+};
+
+/// The groups inside `desktop` and `web`.
+const _desktopGroups = [
+  'power',
+  'shutter',
+  'lensHome',
+  'lensSteps',
+  'testPattern',
+  'input',
+  'customCommands',
+];
+const _webGroups = [
+  'power',
+  'shutter',
+  'lensHome',
+  'lensSteps',
+  'testPattern',
+  'input',
+];
 
 void main() {
   final configDir = useTempConfigDir();
@@ -229,6 +276,87 @@ void main() {
         );
       }
     });
+  }
+
+  for (final MapEntry(:key, value: wrongs) in _badConfirmations.entries) {
+    test('confirmations.$key of the wrong type resets only that key', () {
+      final good = _good['confirmations']! as Map<String, Object?>;
+      final base = baseline['confirmations'] as Map<String, dynamic>;
+      final fallback = defaults['confirmations'] as Map<String, dynamic>;
+      for (final wrong in wrongs) {
+        warnings.clear();
+        final loaded = load({
+          ..._good,
+          'confirmations': {...good, key: wrong},
+        });
+        final confirmations = loaded['confirmations'] as Map<String, dynamic>;
+        expect(
+          confirmations[key],
+          equals(fallback[key]),
+          reason: 'confirmations.$key = ${jsonEncode(wrong)}',
+        );
+        for (final other in base.keys.where((k) => k != key)) {
+          expect(confirmations[other], equals(base[other]), reason: other);
+        }
+        for (final other in baseline.keys.where((k) => k != 'confirmations')) {
+          expect(loaded[other], equals(baseline[other]), reason: other);
+        }
+        expect(quarantined(), isEmpty);
+        expect(
+          warnings.where((w) => w.contains('"confirmations.$key"')),
+          hasLength(1),
+        );
+      }
+    });
+  }
+
+  for (final (side, groups) in [
+    ('desktop', _desktopGroups),
+    ('web', _webGroups),
+  ]) {
+    for (final group in groups) {
+      test('confirmations.$side.$group of the wrong type resets only that '
+          'group', () {
+        final good = _good['confirmations']! as Map<String, Object?>;
+        final goodSide = good[side]! as Map<String, Object?>;
+        final base =
+            (baseline['confirmations'] as Map<String, dynamic>)[side]
+                as Map<String, dynamic>;
+        final fallback =
+            (defaults['confirmations'] as Map<String, dynamic>)[side]
+                as Map<String, dynamic>;
+        for (final wrong in _enum) {
+          warnings.clear();
+          final loaded = load({
+            ..._good,
+            'confirmations': {
+              ...good,
+              side: {...goodSide, group: wrong},
+            },
+          });
+          final confirmations = loaded['confirmations'] as Map<String, dynamic>;
+          final loadedSide = confirmations[side] as Map<String, dynamic>;
+          expect(
+            loadedSide[group],
+            equals(fallback[group]),
+            reason: 'confirmations.$side.$group = ${jsonEncode(wrong)}',
+          );
+          for (final other in base.keys.where((k) => k != group)) {
+            expect(loadedSide[other], equals(base[other]), reason: other);
+          }
+          final otherSide = side == 'desktop' ? 'web' : 'desktop';
+          expect(
+            confirmations[otherSide],
+            equals((baseline['confirmations'] as Map)[otherSide]),
+          );
+          expect(confirmations['askWhenHidden'], isFalse);
+          expect(
+            warnings.where((w) => w.contains('"confirmations.$side.$group"')),
+            hasLength(1),
+          );
+        }
+      });
+    }
   }
 
   test('a wrong threshold value resets that value, not its pair', () {
