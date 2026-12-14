@@ -45,14 +45,22 @@ class _FocusClearOfFadeState extends State<FocusClearOfFade> {
   void initState() {
     super.initState();
     FocusManager.instance.addListener(_onFocusChange);
+    // Keeps `FocusRing.keyboardDriven` current wherever this is used, also
+    // where no ring is mounted: without it a click that puts focus on a
+    // control reads as keyboard focus and scrolls the page.
+    FocusRing.listen(_onPointerOrKey);
   }
 
   @override
   void dispose() {
+    FocusRing.unlisten(_onPointerOrKey);
     FocusManager.instance.removeListener(_onFocusChange);
     _scope.dispose();
     super.dispose();
   }
+
+  // Only there to keep the signal registered; nothing to redraw.
+  void _onPointerOrKey() {}
 
   void _onFocusChange() {
     final node = FocusManager.instance.primaryFocus;

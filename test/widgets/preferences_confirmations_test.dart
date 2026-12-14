@@ -3,7 +3,8 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' hide testWidgets;
+import 'package:flutter_test/flutter_test.dart' as flutter_test;
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/confirmation_policy.dart';
@@ -23,6 +24,25 @@ import '../helpers/test_config_dir.dart';
 void main() {
   useTempConfigDir();
   setUpAll(loadAppFonts);
+
+  // Every test runs with a desktop's focus highlight: a mouse click leaves
+  // Flutter's mode on traditional there, which is what the focus rules have to
+  // cope with (the test default switches to touch on a click).
+  void testWidgets(String description, WidgetTesterCallback body) =>
+      flutter_test.testWidgets(description, (tester) async {
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.alwaysTraditional;
+        try {
+          await body(tester);
+        } finally {
+          FocusManager.instance.highlightStrategy =
+              FocusHighlightStrategy.automatic;
+        }
+      });
+
+  // The smallest window, a little shorter: at rest the Input web cell is in
+  // view, 28 px above the page's foot.
+  const nearEdgeWindow = Size(800, 590);
 
   Key choiceKey(ConfirmGroup g, {required bool desktop}) =>
       ValueKey('confirm-${desktop ? 'desktop' : 'web'}-${g.name}');
@@ -449,6 +469,58 @@ void main() {
       order.add(focused());
     }
     expect(order, [...choiceKeys, 'switch', 'Cancel', 'Save']);
+  });
+
+  ScrollPosition pageOf(WidgetTester tester) => tester
+      .state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byType(DialogScrollBody),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      )
+      .position;
+
+  testWidgets('a mouse click on a dropdown does not scroll the page', (
+    tester,
+  ) async {
+    await openPreferences(tester, size: nearEdgeWindow);
+    await openTab(tester);
+    final page = pageOf(tester);
+    expect(page.pixels, 0);
+    final key = choiceKey(ConfirmGroup.input, desktop: false);
+    final viewport = tester.getRect(find.byType(DialogScrollBody));
+    // Fully in view, but inside the band a keyboard focus would clear.
+    final gap = viewport.bottom - tester.getRect(find.byKey(key)).bottom;
+    expect(gap, inExclusiveRange(0, 35));
+
+    await tester.tap(find.byKey(key), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(find.byType(MenuItemButton), findsNWidgets(3));
+    expect(page.pixels, 0);
+  });
+
+  testWidgets('Tab onto a dropdown near the edge still scrolls it clear', (
+    tester,
+  ) async {
+    await openPreferences(tester, size: nearEdgeWindow);
+    await openTab(tester);
+    final page = pageOf(tester);
+    final key = choiceKey(ConfirmGroup.input, desktop: false);
+    while (FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<SettingsDropdown<ConfirmWhen>>()
+            ?.key !=
+        key) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+    }
+    expect(page.pixels, greaterThan(0));
+    final viewport = tester.getRect(find.byType(DialogScrollBody));
+    expect(
+      viewport.bottom - tester.getRect(find.byKey(key)).bottom,
+      greaterThanOrEqualTo(24),
+    );
   });
 
   testWidgets('a dropdown opens with Enter, Escape closes it and leaves '
