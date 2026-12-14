@@ -1,0 +1,495 @@
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:projector_grid/core/theme/app_theme.dart';
+import 'package:projector_grid/features/workspace/domain/confirmation_policy.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/dialog_title_bar.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/preferences/confirmations_section.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/preferences_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/settings_dropdown.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/settings_rows.dart';
+
+import '../helpers/app_fonts.dart';
+import '../helpers/fake_protocol_service.dart';
+import '../helpers/test_config_dir.dart';
+
+void main() {
+  useTempConfigDir();
+  setUpAll(loadAppFonts);
+
+  Key choiceKey(ConfirmGroup g, {required bool desktop}) =>
+      ValueKey('confirm-${desktop ? 'desktop' : 'web'}-${g.name}');
+
+  /// Every choice dropdown in reading order: row by row, desktop then web.
+  final choiceKeys = [
+    for (final g in ConfirmGroup.values) ...[
+      choiceKey(g, desktop: true),
+      if (g.onWeb) choiceKey(g, desktop: false),
+    ],
+  ];
+
+  // The app's minimum window; the dialog gets about 720 x 550 of it.
+  Future<void> openPreferences(
+    WidgetTester tester, {
+    ThemeData? theme,
+    Size size = const Size(800, 600),
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          protocolServiceProvider.overrideWithValue(FakeProtocolService()),
+        ],
+        child: MaterialApp(
+          theme: theme ?? AppTheme.darkTheme,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => const PreferencesDialog(),
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openTab(WidgetTester tester) async {
+    await tester.tap(
+      find.text('Confirmations').first,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+  }
+
+  ProviderContainer containerOf(WidgetTester tester) =>
+      ProviderScope.containerOf(tester.element(find.byType(PreferencesDialog)));
+
+  Future<void> showFully(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+  }
+
+  /// Picks [when] in the dropdown under [key], as a user does with a mouse.
+  Future<void> pick(WidgetTester tester, Key key, ConfirmWhen when) async {
+    await showFully(tester, find.byKey(key));
+    await tester.tap(find.byKey(key), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(MenuItemButton, when.label),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+  }
+
+  ConfirmWhen valueOf(WidgetTester tester, Key key) =>
+      tester.widget<SettingsDropdown<ConfirmWhen>>(find.byKey(key)).value!;
+
+  /// The label a dropdown shows, read from what is painted.
+  String shownIn(WidgetTester tester, Key key) {
+    final label = valueOf(tester, key).label;
+    expect(
+      find.descendant(
+        of: find.byKey(key),
+        matching: find.text(label, findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    return label;
+  }
+
+  testWidgets('the Confirmations tab sits between General and Alerts', (
+    tester,
+  ) async {
+    expect(PreferencesSection.values.take(3), [
+      PreferencesSection.general,
+      PreferencesSection.confirmations,
+      PreferencesSection.alerts,
+    ]);
+    await openPreferences(tester);
+    // The section list (General is also the heading of the open tab).
+    final general = tester.getTopLeft(find.text('General').first).dy;
+    final confirmations = tester.getTopLeft(find.text('Confirmations')).dy;
+    final alerts = tester.getTopLeft(find.text('Alerts')).dy;
+    expect(general, lessThan(confirmations));
+    expect(confirmations, lessThan(alerts));
+    expect(find.byIcon(Icons.verified_user_outlined), findsOneWidget);
+
+    await openTab(tester);
+    // The nav item and the heading.
+    expect(find.text('Confirmations'), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('it shows the defaults: desktop Never everywhere, web as today', (
+    tester,
+  ) async {
+    await openPreferences(tester);
+    await openTab(tester);
+
+    expect(find.text('ASK BEFORE SENDING'), findsOneWidget);
+    expect(find.text('DESKTOP APP'), findsOneWidget);
+    expect(find.text('WEB PAGE'), findsOneWidget);
+    expect(find.text('HIDDEN PROJECTORS'), findsOneWidget);
+    for (final g in ConfirmGroup.values) {
+      await showFully(tester, find.text(g.label));
+      expect(find.text(g.label), findsOneWidget, reason: g.label);
+      expect(find.text(g.hint), findsOneWidget, reason: g.hint);
+    }
+
+    const web = {
+      ConfirmGroup.power: 'Always',
+      ConfirmGroup.shutter: '2 or more',
+      ConfirmGroup.lensHome: 'Always',
+      ConfirmGroup.lensSteps: 'Never',
+      ConfirmGroup.testPattern: '2 or more',
+      ConfirmGroup.input: '2 or more',
+    };
+    for (final g in ConfirmGroup.values) {
+      await showFully(tester, find.byKey(choiceKey(g, desktop: true)));
+      expect(
+        shownIn(tester, choiceKey(g, desktop: true)),
+        'Never',
+        reason: 'desktop ${g.name}',
+      );
+      if (g.onWeb) {
+        expect(
+          shownIn(tester, choiceKey(g, desktop: false)),
+          web[g],
+          reason: 'web ${g.name}',
+        );
+      }
+    }
+    for (final line in const [
+      '2 or more asks only when a command goes to more than one projector.',
+      'OSC messages and scheduled tasks never ask.',
+      'Lens steps ask once per selection, not on every press.',
+    ]) {
+      expect(find.text(line), findsOneWidget, reason: line);
+    }
+    expect(find.text(kHiddenProjectorsHint), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Save stores a changed choice; Cancel drops it', (tester) async {
+    await openPreferences(tester);
+    await openTab(tester);
+    final container = containerOf(tester);
+
+    await pick(
+      tester,
+      choiceKey(ConfirmGroup.power, desktop: true),
+      ConfirmWhen.always,
+    );
+    await pick(
+      tester,
+      choiceKey(ConfirmGroup.lensSteps, desktop: false),
+      ConfirmWhen.twoOrMore,
+    );
+    expect(
+      valueOf(tester, choiceKey(ConfirmGroup.power, desktop: true)),
+      ConfirmWhen.always,
+    );
+    // Not stored until Save.
+    expect(
+      container.read(appSettingsProvider).confirmations,
+      const ConfirmationPolicy(),
+    );
+
+    await tester.tap(find.text('Cancel'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(find.byType(PreferencesDialog), findsNothing);
+    expect(
+      container.read(appSettingsProvider).confirmations,
+      const ConfirmationPolicy(),
+    );
+
+    // A fresh dialog starts from what is stored.
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await openTab(tester);
+    expect(
+      valueOf(tester, choiceKey(ConfirmGroup.power, desktop: true)),
+      ConfirmWhen.never,
+    );
+
+    await pick(
+      tester,
+      choiceKey(ConfirmGroup.power, desktop: true),
+      ConfirmWhen.always,
+    );
+    await pick(
+      tester,
+      choiceKey(ConfirmGroup.lensSteps, desktop: false),
+      ConfirmWhen.twoOrMore,
+    );
+    await tester.tap(find.text('Save'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(find.byType(PreferencesDialog), findsNothing);
+    expect(
+      container.read(appSettingsProvider).confirmations,
+      const ConfirmationPolicy()
+          .withDesktop(ConfirmGroup.power, ConfirmWhen.always)
+          .withWeb(ConfirmGroup.lensSteps, ConfirmWhen.twoOrMore),
+    );
+  });
+
+  testWidgets('the switch for hidden projectors is on by default and saves '
+      'off', (tester) async {
+    await openPreferences(tester);
+    await openTab(tester);
+    final container = containerOf(tester);
+    final switchFinder = find.byType(Switch);
+
+    await showFully(tester, switchFinder);
+    expect(
+      find.text('Ask when part of the selection is hidden'),
+      findsOneWidget,
+    );
+    expect(tester.widget<Switch>(switchFinder).value, isTrue);
+
+    await tester.tap(switchFinder, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(switchFinder).value, isFalse);
+    expect(
+      container.read(appSettingsProvider).confirmations.askWhenHidden,
+      true,
+    );
+
+    await tester.tap(find.text('Save'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(
+      container.read(appSettingsProvider).confirmations.askWhenHidden,
+      isFalse,
+    );
+  });
+
+  testWidgets('Custom commands has no web control', (tester) async {
+    await openPreferences(tester);
+    await openTab(tester);
+
+    await showFully(tester, find.text('Custom commands'));
+    expect(find.text('Desktop only'), findsOneWidget);
+    expect(
+      find.byKey(choiceKey(ConfirmGroup.customCommands, desktop: true)),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('confirm-web-customCommands')),
+      findsNothing,
+    );
+    expect(find.byType(SettingsDropdown<ConfirmWhen>), findsNWidgets(13));
+  });
+
+  testWidgets('a dropdown keeps its size when its value changes', (
+    tester,
+  ) async {
+    await openPreferences(tester);
+    await openTab(tester);
+
+    final keys = [
+      choiceKey(ConfirmGroup.power, desktop: true),
+      choiceKey(ConfirmGroup.shutter, desktop: false),
+    ];
+    for (final key in keys) {
+      await showFully(tester, find.byKey(key));
+    }
+    // Scrolling moves a cell, so the size is compared, and the position
+    // after a change with the scroll left where it is.
+    final before = {for (final k in keys) k: tester.getSize(find.byKey(k))};
+    final offsets = {
+      for (final k in keys) k: tester.getTopLeft(find.byKey(k)).dx,
+    };
+    for (final size in before.values) {
+      expect(size, const Size(112, 32));
+    }
+    for (final when in [
+      ConfirmWhen.twoOrMore,
+      ConfirmWhen.always,
+      ConfirmWhen.never,
+    ]) {
+      for (final k in keys) {
+        await pick(tester, k, when);
+        expect(tester.getSize(find.byKey(k)), before[k], reason: when.label);
+        expect(
+          tester.getTopLeft(find.byKey(k)).dx,
+          offsets[k],
+          reason: when.label,
+        );
+      }
+    }
+
+    // The longest entry fits its cell on one line with the real font.
+    await pick(tester, keys.first, ConfirmWhen.twoOrMore);
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(
+        of: find.byKey(keys.first),
+        matching: find.text('2 or more', findRichText: true),
+      ),
+    );
+    expect(paragraph.didExceedMaxLines, isFalse);
+  });
+
+  testWidgets('every row is one height', (tester) async {
+    await openPreferences(tester);
+    await openTab(tester);
+    final heights = {
+      for (final g in ConfirmGroup.values)
+        g: tester
+            .getSize(
+              find.ancestor(
+                of: find.text(g.label),
+                matching: find.byType(SettingsRow),
+              ),
+            )
+            .height,
+    };
+    expect(heights.values.toSet(), hasLength(1), reason: '$heights');
+  });
+
+  testWidgets('it fits the 800 x 600 window without overflow', (tester) async {
+    await openPreferences(tester);
+    await openTab(tester);
+    expect(tester.takeException(), isNull);
+
+    // The Dialog widget includes its insets; the card is the title bar's
+    // width and runs from its top to the footer's bottom.
+    final title = tester.getRect(find.byType(DialogTitleBar));
+    final footer = tester.getRect(find.text('Save'));
+    expect(title.width, lessThanOrEqualTo(720));
+    expect(footer.bottom - title.top, lessThanOrEqualTo(550));
+    expect(title.top, greaterThanOrEqualTo(0));
+    expect(footer.bottom, lessThanOrEqualTo(600));
+
+    final scroll = find.descendant(
+      of: find.byType(DialogScrollBody),
+      matching: find.byType(Scrollable),
+    );
+    final position = tester.state<ScrollableState>(scroll.first).position;
+    expect(position.maxScrollExtent, greaterThan(0), reason: 'it scrolls');
+    expect(position.pixels, 0);
+
+    await tester.drag(scroll.first, const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    expect(position.pixels, position.maxScrollExtent);
+    // The last row ends inside the viewport.
+    final viewport = tester.getRect(scroll.first);
+    final panel = tester.getRect(find.byType(Switch));
+    expect(panel.bottom, lessThanOrEqualTo(viewport.bottom));
+    expect(find.text('Desktop only'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final (name, theme) in [
+    ('light', AppTheme.lightTheme),
+    ('dark', AppTheme.darkTheme),
+  ]) {
+    testWidgets('the tab builds in the $name theme without exceptions', (
+      tester,
+    ) async {
+      await openPreferences(tester, theme: theme);
+      await openTab(tester);
+      await showFully(tester, find.byType(Switch));
+      expect(find.byType(ConfirmationsSection), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Tab reaches every dropdown in reading order, then the switch '
+      'and the footer', (tester) async {
+    await openPreferences(tester);
+    await openTab(tester);
+
+    Object? focused() {
+      final context = FocusManager.instance.primaryFocus?.context;
+      if (context == null) return null;
+      final dropdown = context
+          .findAncestorWidgetOfExactType<SettingsDropdown<ConfirmWhen>>();
+      if (dropdown != null) return dropdown.key;
+      if (context.findAncestorWidgetOfExactType<Switch>() != null ||
+          context.widget is Switch) {
+        return 'switch';
+      }
+      return context.findAncestorWidgetOfExactType<TextButton>() != null
+          ? 'Cancel'
+          : context.findAncestorWidgetOfExactType<FilledButton>() != null
+          ? 'Save'
+          : null;
+    }
+
+    // Past the title bar and the section list.
+    var guard = 0;
+    while (focused() != choiceKeys.first && guard++ < 30) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+    }
+    expect(focused(), choiceKeys.first);
+
+    final order = <Object?>[focused()];
+    for (var i = 0; i < choiceKeys.length + 2; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      order.add(focused());
+    }
+    expect(order, [...choiceKeys, 'switch', 'Cancel', 'Save']);
+  });
+
+  testWidgets('a dropdown opens with Enter, Escape closes it and leaves '
+      'Preferences open', (tester) async {
+    await openPreferences(tester);
+    await openTab(tester);
+    final key = choiceKey(ConfirmGroup.power, desktop: true);
+
+    while (FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<SettingsDropdown<ConfirmWhen>>()
+            ?.key !=
+        key) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.byType(MenuItemButton), findsNWidgets(3));
+
+    // The menu opens on the current value; arrows move from there.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.byType(MenuItemButton), findsNothing);
+    expect(valueOf(tester, key), ConfirmWhen.twoOrMore);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(find.byType(MenuItemButton), findsNWidgets(3));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(MenuItemButton), findsNothing);
+    expect(find.byType(PreferencesDialog), findsOneWidget);
+    expect(valueOf(tester, key), ConfirmWhen.twoOrMore);
+    // Focus came back to the dropdown, so the next Escape is not lost.
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<SettingsDropdown<ConfirmWhen>>()
+          ?.key,
+      key,
+    );
+  });
+}

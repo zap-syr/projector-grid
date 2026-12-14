@@ -11,10 +11,25 @@ class SettingsGroup extends StatelessWidget {
     required this.title,
     required this.children,
     this.dimmed = false,
+    this.titleTrailing,
   });
 
   final String title;
   final List<Widget> children;
+
+  /// Column titles at the end of the title line, set in [titleStyle] and
+  /// sized to line up with the controls of the rows below.
+  final Widget? titleTrailing;
+
+  /// The small caps of a group title and of column titles.
+  static TextStyle? titleStyle(BuildContext context) {
+    final theme = Theme.of(context);
+    return theme.textTheme.labelSmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.8,
+    );
+  }
 
   /// Fades the rows while their service is off. They stay editable so the
   /// service can be configured before it's switched on.
@@ -22,20 +37,20 @@ class SettingsGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final titleText = Text(title.toUpperCase(), style: titleStyle(context));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.only(left: 4, bottom: 6),
-          child: Text(
-            title.toUpperCase(),
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.8,
-            ),
-          ),
+          child: titleTrailing == null
+              ? titleText
+              : Row(
+                  children: [
+                    Expanded(child: titleText),
+                    titleTrailing!,
+                  ],
+                ),
         ),
         SettingsPanel(
           child: Opacity(

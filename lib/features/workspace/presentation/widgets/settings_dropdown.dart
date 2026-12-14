@@ -32,14 +32,21 @@ class SettingsDropdown<T> extends StatefulWidget {
     this.icon = Icons.lan_outlined,
     this.width = 240,
     this.placeholder = 'None',
+    this.semanticLabel,
   });
 
   /// Shown as-is when no entry has it (an interface that has since gone).
   final T? value;
   final List<SettingsDropdownEntry<T>> entries;
   final ValueChanged<T> onSelected;
-  final IconData icon;
+
+  /// Null leaves the icon out (a short choice such as `Never`).
+  final IconData? icon;
   final double width;
+
+  /// What a screen reader says for the control, when its row's label does
+  /// not reach it (one row holding two of them).
+  final String? semanticLabel;
 
   /// Shown while [value] is null.
   final String placeholder;
@@ -123,78 +130,79 @@ class _SettingsDropdownState<T> extends State<SettingsDropdown<T>> {
           child: Focus(
             focusNode: _buttonFocus,
             onFocusChange: (_) => setState(() {}),
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              onEnter: (_) => setState(() => _hovered = true),
-              onExit: (_) => setState(() => _hovered = false),
-              child: GestureDetector(
-                onTap: () {
-                  _buttonFocus.requestFocus();
-                  _toggle();
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 120),
-                  width: widget.width,
-                  height: 32,
-                  padding: const EdgeInsets.only(left: 10, right: 6),
-                  decoration: BoxDecoration(
-                    color: fill,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  foregroundDecoration: strong
-                      ? BoxDecoration(
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: colors.primary, width: 2),
-                        )
-                      : null,
-                  child: Row(
-                    spacing: 8,
-                    children: [
-                      Icon(
-                        widget.icon,
-                        size: 16,
-                        color: colors.onSurfaceVariant,
-                      ),
-                      // One line rather than two flexible texts: those split
-                      // the width in half and cut the IP while the name
-                      // left room unused. Here only the name's tail is cut.
-                      Expanded(
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(
-                                text: label ?? widget.placeholder,
-                                style: TextStyle(
-                                  fontWeight: label == null
-                                      ? FontWeight.w400
-                                      : FontWeight.w600,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                  color: label == null
-                                      ? colors.onSurfaceVariant
-                                      : null,
+            child: Semantics(
+              label: widget.semanticLabel,
+              button: true,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                onEnter: (_) => setState(() => _hovered = true),
+                onExit: (_) => setState(() => _hovered = false),
+                child: GestureDetector(
+                  onTap: () {
+                    _buttonFocus.requestFocus();
+                    _toggle();
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 120),
+                    width: widget.width,
+                    height: 32,
+                    padding: const EdgeInsets.only(left: 10, right: 6),
+                    decoration: BoxDecoration(
+                      color: fill,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    foregroundDecoration: strong
+                        ? BoxDecoration(
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: colors.primary, width: 2),
+                          )
+                        : null,
+                    child: Row(
+                      spacing: widget.icon == null ? 0 : 8,
+                      children: [
+                        if (widget.icon case final icon?)
+                          Icon(icon, size: 16, color: colors.onSurfaceVariant),
+                        // One line rather than two flexible texts: those split
+                        // the width in half and cut the IP while the name
+                        // left room unused. Here only the name's tail is cut.
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(
+                                  text: label ?? widget.placeholder,
+                                  style: TextStyle(
+                                    fontWeight: label == null
+                                        ? FontWeight.w400
+                                        : FontWeight.w600,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                    color: label == null
+                                        ? colors.onSurfaceVariant
+                                        : null,
+                                  ),
                                 ),
-                              ),
-                              if (current?.detail case final detail?)
-                                TextSpan(text: '   $detail', style: muted),
-                            ],
+                                if (current?.detail case final detail?)
+                                  TextSpan(text: '   $detail', style: muted),
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium,
                         ),
-                      ),
-                      AnimatedRotation(
-                        turns: _open ? 0.5 : 0,
-                        duration: const Duration(milliseconds: 150),
-                        child: Icon(
-                          Icons.expand_more,
-                          size: 20,
-                          color: colors.onSurfaceVariant,
+                        AnimatedRotation(
+                          turns: _open ? 0.5 : 0,
+                          duration: const Duration(milliseconds: 150),
+                          child: Icon(
+                            Icons.expand_more,
+                            size: 20,
+                            color: colors.onSurfaceVariant,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
