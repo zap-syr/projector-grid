@@ -6,6 +6,7 @@ import '../../../domain/confirm_wording.dart';
 import '../../../domain/confirmation_policy.dart';
 import '../../providers/app_settings_provider.dart';
 import '../../providers/confirm_open_provider.dart';
+import '../../providers/lens_step_arming_provider.dart';
 import '../../providers/selection_provider.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/confirm_dialog.dart';
@@ -53,12 +54,18 @@ Future<void> sendWithConfirmation(
 
   final policy = ref.read(appSettingsProvider).confirmations;
   // The desktop has no search or filter that hides a selected projector.
-  final ask = shouldConfirm(
+  var ask = shouldConfirm(
     policy.desktopFor(group),
     count: nodes.length,
     hidden: 0,
     askWhenHidden: policy.askWhenHidden,
   );
+  // A lens step asks once per set of targets, then runs freely until the
+  // set changes.
+  final idSet = ids.toSet();
+  if (ask && group == ConfirmGroup.lensSteps) {
+    ask = ref.read(lensStepArmingProvider).needsAsk(idSet);
+  }
   if (!ask) return send();
 
   final one = nodes.length == 1;
@@ -67,6 +74,7 @@ Future<void> sendWithConfirmation(
     lensGroup ? nodes.where((n) => n.lensLocked).length : 0,
   );
   final open = ref.read(confirmOpenProvider.notifier);
+  final arming = ref.read(lensStepArmingProvider.notifier);
   open.set(open: true);
   final bool? ok;
   try {
@@ -101,6 +109,8 @@ Future<void> sendWithConfirmation(
     open.set(open: false);
   }
   if (ok != true) return;
+  // The step that opened the question runs once, and the set is armed.
+  if (group == ConfirmGroup.lensSteps) arming.arm(idSet);
   return send();
 }
 
