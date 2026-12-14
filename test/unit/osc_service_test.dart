@@ -105,6 +105,22 @@ void main() {
     });
   });
 
+  test('boundPort is the port the system picked for port 0, and null once '
+      'stopped', () async {
+    expect(osc.boundPort, isNull);
+    await osc.start(
+      networkDevice: '127.0.0.1',
+      receivePort: 0,
+      sendIp: '127.0.0.1',
+      sendPort: 9,
+    );
+    expect(osc.isActive, isTrue);
+    expect(osc.boundPort, greaterThan(0));
+
+    await osc.stop();
+    expect(osc.boundPort, isNull);
+  });
+
   group('raw datagrams', () {
     List<int> str(String s) {
       final b = utf8.encode(s);
@@ -126,18 +142,16 @@ void main() {
     late int port;
 
     setUp(() async {
-      final probe = await RawDatagramSocket.bind(
-        InternetAddress.loopbackIPv4,
-        0,
-      );
-      port = probe.port;
-      probe.close();
+      // Port 0 lets the system pick; binding a probe port and closing it
+      // first would race other sockets for that port.
       await osc.start(
         networkDevice: '127.0.0.1',
-        receivePort: port,
+        receivePort: 0,
         sendIp: '127.0.0.1',
         sendPort: 9,
       );
+      port = osc.boundPort!;
+      expect(port, greaterThan(0));
       sender = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(sender.close);
     });
