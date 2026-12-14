@@ -12,6 +12,7 @@
   import { control } from '../../state/control.svelte';
   import { details } from '../../state/details.svelte';
   import { device } from '../../state/device.svelte';
+  import { lensSpeed } from '../../state/lensSpeed.svelte';
   import { selection } from '../../state/selection.svelte';
   import { view } from '../../state/view.svelte';
   import Icon from '../Icon.svelte';
@@ -101,7 +102,7 @@
   ] as const;
   const one = $derived(count === 1 ? selection.projectors[0] : undefined);
   /** Touch lens block only: the mouse layout has a button per speed, like the app. */
-  let speed = $state<LensSpeed>('normal');
+  const speed = $derived(lensSpeed.value);
   const speeds: LensSpeed[] = ['slow', 'normal', 'fast'];
   const FAST_TO_SLOW: LensSpeed[] = ['fast', 'normal', 'slow'];
   const SLOW_TO_FAST: LensSpeed[] = ['slow', 'normal', 'fast'];
@@ -411,7 +412,7 @@
        can't hit Focus for Zoom. -->
   <div class="seg" role="group" aria-label="Lens speed">
     {#each speeds as s (s)}
-      <button aria-pressed={speed === s} onclick={() => (speed = s)}>{cap(s)}</button>
+      <button aria-pressed={speed === s} onclick={() => lensSpeed.set(s)}>{cap(s)}</button>
     {/each}
   </div>
   <div class="dpad">
