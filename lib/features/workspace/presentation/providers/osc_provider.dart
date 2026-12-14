@@ -206,7 +206,7 @@ class OscNotifier extends _$OscNotifier {
     // Only an explicit bind result sets the failure, so "on in the settings
     // but not listening yet" (launch, restart) never reads as port busy.
     state = _service.isActive
-        ? OscListening(settings.oscReceivePort)
+        ? OscListening(_service.boundPort!)
         : OscBindFailed(settings.oscReceivePort);
     // Persist what actually happened, not the request. A failed bind (receive
     // port in use, bad network device) leaves the service inactive; recording

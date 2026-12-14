@@ -44,7 +44,10 @@ void main() {
       // While the new bind is pending the old failure doesn't show.
       expect(c.read(oscProvider), const OscOff());
       await starting;
-      expect(c.read(oscProvider), const OscListening(0));
+      expect(
+        c.read(oscProvider),
+        isA<OscListening>().having((s) => s.port, 'port', isNot(0)),
+      );
       expect(c.read(appSettingsProvider).oscActive, isTrue);
       expect(states.whereType<OscBindFailed>(), isEmpty);
 
@@ -78,7 +81,10 @@ void main() {
 
       await osc.restart();
       expect(states.whereType<OscBindFailed>(), isEmpty);
-      expect(c.read(oscProvider), const OscListening(0));
+      expect(
+        c.read(oscProvider),
+        isA<OscListening>().having((s) => s.port, 'port', isNot(0)),
+      );
       await osc.stop();
     });
   });
