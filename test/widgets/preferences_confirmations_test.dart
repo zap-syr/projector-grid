@@ -676,6 +676,11 @@ void main() {
         reason: title,
       );
     }
+    // Only the heading is left above, so the page is at the top and the
+    // heading is whole, not cut by the fade.
+    expect(page.pixels, 0);
+    final heading = tester.getRect(find.text('Confirmations').last);
+    expect(heading.top, greaterThanOrEqualTo(viewport.top));
   });
 
   testWidgets('Tab onto a dropdown near the edge still scrolls it clear', (

@@ -19,9 +19,16 @@ class FocusClearOfFade extends StatefulWidget {
     super.key,
     required this.child,
     this.ringOutside = 7,
+    this.snapToTop = 0,
   });
 
   final Widget child;
+
+  /// When a control reached going up would leave no more than this many px
+  /// of the content above the viewport (a page heading and its padding),
+  /// scroll to the very top instead, so the heading is not left half cut by
+  /// the fade. 0 never snaps.
+  final double snapToTop;
 
   /// How far a focused control's ring is painted past its box.
   final double ringOutside;
@@ -75,6 +82,7 @@ class _FocusClearOfFadeState extends State<FocusClearOfFade> {
         margin: widget.margin,
         below: FocusClearBelow.of(context),
         above: FocusClearAbove.of(context),
+        snapToTop: widget.snapToTop,
       );
     });
   }
@@ -132,13 +140,16 @@ class FocusClearAbove extends InheritedWidget {
 
 /// Scrolls the vertical scroll view around [context] so the widget keeps
 /// [margin] px free at both viewport edges, [above] more px of related
-/// content at the top one and [below] at the bottom one. Does nothing when
+/// content at the top one and [below] at the bottom one. When that would
+/// leave no more than [snapToTop] px above the viewport, it goes to the very
+/// top. Does nothing when
 /// it already does, or when the target is out of the scroll range's reach.
 void scrollClearOfFade(
   BuildContext context, {
   required double margin,
   double below = 0,
   double above = 0,
+  double snapToTop = 0,
 }) {
   final scrollable = Scrollable.maybeOf(context);
   final object = context.findRenderObject();
@@ -155,6 +166,8 @@ void scrollClearOfFade(
   var target = position.pixels;
   if (top - above < margin) {
     target += top - above - margin;
+    // Going up and only a heading is left above: show it whole.
+    if (target <= snapToTop) target = position.minScrollExtent;
   } else if (bottom > viewport.size.height - margin) {
     target += bottom - (viewport.size.height - margin);
   }

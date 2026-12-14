@@ -912,6 +912,10 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
                             // A control reached by Tab must not end under the
                             // fade at the foot of a tab that scrolls.
                             child: FocusClearOfFade(
+                              // The top padding, the tab's heading and the
+                              // gap under it: going up past this shows the
+                              // heading whole.
+                              snapToTop: 72,
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 spacing: 20,
