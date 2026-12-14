@@ -11,6 +11,7 @@ import 'package:projector_grid/features/workspace/domain/confirmation_policy.dar
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/scroll_fade.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/dialog_title_bar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/preferences/confirmations_section.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/preferences_dialog.dart';
@@ -590,6 +591,52 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.byType(PreferencesDialog), findsNothing);
+  });
+
+  Future<void> openSection(WidgetTester tester, PreferencesSection s) async {
+    // The section list comes before the page, so its label is the first.
+    await tester.tap(find.text(s.label).first, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a tab that fits shows no fade or scrollbar', (tester) async {
+    await openPreferences(tester, size: const Size(1280, 800));
+    await openSection(tester, PreferencesSection.osc);
+    final page = pageOf(tester);
+    // The page scrolls, but only by its own bottom padding.
+    expect(page.maxScrollExtent, inExclusiveRange(0, 24));
+    expect(tester.state<ScrollFadeState>(find.byType(ScrollFade)).faded, (
+      top: false,
+      bottom: false,
+    ));
+    expect(
+      tester.widget<Scrollbar>(find.byType(Scrollbar)).thumbVisibility,
+      isFalse,
+    );
+    expect(find.text('Target port'), findsOneWidget);
+  });
+
+  testWidgets('a fade or a scrollbar shows only when more than padding is '
+      'out of view', (tester) async {
+    for (final size in const [Size(1280, 800), Size(800, 600)]) {
+      await openPreferences(tester, size: size);
+      for (final section in PreferencesSection.values) {
+        await openSection(tester, section);
+        final page = pageOf(tester);
+        final fade = tester.state<ScrollFadeState>(find.byType(ScrollFade));
+        final thumb = tester
+            .widget<Scrollbar>(find.byType(Scrollbar))
+            .thumbVisibility;
+        final hidden = page.maxScrollExtent - page.pixels;
+        final reason = '${section.name} at $size';
+        expect(fade.faded.bottom, hidden > 24, reason: reason);
+        expect(fade.faded.top, isFalse, reason: reason);
+        expect(thumb, page.maxScrollExtent > 24, reason: reason);
+      }
+      // Back to a fresh dialog for the next size.
+      await tester.tap(find.text('Cancel'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets('Tab onto a dropdown near the edge still scrolls it clear', (
