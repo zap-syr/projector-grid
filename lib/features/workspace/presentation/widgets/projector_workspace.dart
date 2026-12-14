@@ -32,7 +32,8 @@ import 'remote_preview_dialog.dart';
 import 'quick_status_popover.dart';
 import 'monitoring/monitoring_actions.dart' show showInMonitoring;
 import 'common/confirm_dialog.dart';
-import 'control_bar/answer_guard.dart' show dropHeldAnswerKeyRepeats;
+import 'control_bar/answer_guard.dart'
+    show clickGuardActive, dropHeldAnswerKeyRepeats;
 import 'control_bar/confirm_send.dart';
 import 'dialog_title_bar.dart' show projectorLabel;
 
@@ -1238,6 +1239,11 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                                                 _dragAborted = false;
                                                 _grabInCard =
                                                     details.localPosition;
+                                                // The second click of a double
+                                                // click on a confirm button
+                                                // lands on the card under the
+                                                // dialog: it selects nothing.
+                                                if (clickGuardActive) return;
                                                 if (_isMultiSelect &&
                                                     ref
                                                         .read(alignmentProvider)

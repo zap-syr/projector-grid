@@ -116,6 +116,17 @@ void _endAbsorber() {
   running.dispose();
 }
 
+_ClickAbsorberState? _running;
+
+/// True while a press is being taken (see [absorbClicksAfterAnswer]). Handlers
+/// that act on a raw press, before the gesture arena decides (a card selecting
+/// itself on pan down), read it and do nothing: the press is the second half
+/// of a double click, not a choice.
+bool get clickGuardActive {
+  final running = _running;
+  return running != null && !running._done && !running._routeOpen;
+}
+
 /// A member of the gesture arena that wins every press it is added to.
 class _ArenaWinner implements GestureArenaMember {
   @override
@@ -138,15 +149,26 @@ class _ClickAbsorberState extends State<_ClickAbsorber> {
   final _winner = _ArenaWinner();
   Timer? _timer;
 
+  /// The interval is over; the entry is on its way out.
+  bool _done = false;
+
+  /// Another route (a question of its own) owns the clicks now.
+  bool get _routeOpen => Navigator.maybeOf(context)?.canPop() ?? false;
+
   @override
   void initState() {
     super.initState();
-    _timer = Timer(kDesktopDoubleClickInterval, widget.onDone);
+    _timer = Timer(kDesktopDoubleClickInterval, () {
+      _done = true;
+      widget.onDone();
+    });
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+    _running = this;
   }
 
   @override
   void dispose() {
+    if (identical(_running, this)) _running = null;
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
     _timer?.cancel();
     super.dispose();
@@ -154,8 +176,7 @@ class _ClickAbsorberState extends State<_ClickAbsorber> {
 
   void _onPointer(PointerEvent event) {
     if (event is! PointerDownEvent) return;
-    // Another route (a question of its own) owns the clicks now.
-    if (Navigator.maybeOf(context)?.canPop() ?? false) return;
+    if (_routeOpen) return;
     GestureBinding.instance.gestureArena
         .add(event.pointer, _winner)
         .resolve(GestureDisposition.accepted);
