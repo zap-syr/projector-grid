@@ -143,7 +143,12 @@ class CanvasLegend extends StatelessWidget {
     // Blending's Black Level tab) doesn't make the footer shorter and move
     // the drawing above it.
     final painter = TextPainter(
-      text: TextSpan(text: 'Ag', style: t.caption),
+      // The ambient style first, as the Text below gets it: measured alone the
+      // line comes out shorter and the FittedBox always scales the row down.
+      text: TextSpan(
+        text: 'Ag',
+        style: DefaultTextStyle.of(context).style.merge(t.caption),
+      ),
       textDirection: TextDirection.ltr,
       textScaler: MediaQuery.textScalerOf(context),
       maxLines: 1,

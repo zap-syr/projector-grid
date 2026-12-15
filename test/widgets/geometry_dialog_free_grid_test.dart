@@ -38,6 +38,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/geometry_
 import 'package:projector_grid/features/workspace/presentation/widgets/sleek_stepper_input.dart';
 
 import '../helpers/app_fonts.dart';
+import '../helpers/canvas_legend_probe.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -305,6 +306,17 @@ void main() {
   }
 
   // ------------------------------------------------------------------ tile
+
+  group('the canvas legend', () {
+    for (final size in [full, minimum]) {
+      dialogTest('draws at full size when it fits at '
+          '${size.width.toInt()} x ${size.height.toInt()}', (tester) async {
+        await openDialog(tester, mode: 3, size: size);
+        expectLegendAtFullSize(tester, reason: 'Free Grid');
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
 
   group('the Free Grid tile', () {
     dialogTest('is shown after Corner Correction for a supported model', (
