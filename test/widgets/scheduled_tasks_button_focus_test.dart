@@ -171,10 +171,24 @@ void main() {
     await expectRingedButton(
       tester,
       picker,
-      // The field's prefix slot makes it a 40 px circle, as high as the field.
-      radius: 20,
-      face: const Size(40, 40),
+      // A 24 px circle centred in the field's 40 px slot.
+      radius: 12,
+      face: const Size(24, 24),
       stationary: false,
+    );
+    final field = find.ancestor(
+      of: picker,
+      matching: find.byType(InputDecorator),
+    );
+    expectRingInside(tester, picker, field);
+    // The ring ends clear of the date's text, which starts right of the slot.
+    final text = find.descendant(
+      of: field,
+      matching: find.byType(EditableText),
+    );
+    expect(
+      tester.getRect(picker).inflate(4).right,
+      lessThanOrEqualTo(tester.getRect(text).left),
     );
   }, variant: windows);
 

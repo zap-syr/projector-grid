@@ -646,7 +646,8 @@ class AddOwnLoginPopover extends StatelessWidget {
                       child: const Text('Cancel'),
                     ),
                   ),
-                  const SizedBox(width: 4),
+                  // As the dialogs' footers: the two rings keep their air.
+                  const SizedBox(width: 8),
                   RingFocus(
                     radius: RingFocus.buttonRadius,
                     child: FilledButton(

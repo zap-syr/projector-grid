@@ -156,7 +156,7 @@ void main() {
       );
     }, variant: windows);
 
-    testWidgets('Show password is as high as its field (a 32 x 40 px pill)', (
+    testWidgets('Show password is a 24 px circle, its ring inside the field', (
       tester,
     ) async {
       await openConfigure(tester);
@@ -164,14 +164,11 @@ void main() {
         of: find.byTooltip('Show password'),
         matching: find.byType(IconButton),
       );
-      // The field's suffix slot stretches the button over the field's whole
-      // height (the 28 px the code asks for is a minimum the slot beats), so
-      // the ring goes around that pill, 4 px past the field's border.
       await expectRingedButton(
         tester,
         reveal,
-        radius: 16,
-        face: const Size(32, 40),
+        radius: 12,
+        face: const Size(24, 24),
         stationary: false,
       );
       final field = find.ancestor(
@@ -179,7 +176,12 @@ void main() {
         matching: find.byType(InputDecorator),
       );
       expect(tester.getSize(field.first).height, 40);
-      expect(tester.getRect(reveal).top, tester.getRect(field.first).top);
+      // 4 px inside the field's border on every side: the ring is 32 px.
+      expectRingInside(tester, reveal, field);
+      expect(
+        tester.getRect(reveal).inflate(4).top - tester.getRect(field.first).top,
+        4,
+      );
     }, variant: windows);
   });
 
@@ -471,6 +473,13 @@ void main() {
           stationary: false,
         );
       }
+      // As the dialogs' footers: 8 px between Cancel and Use, so the two
+      // rings keep their air.
+      expect(
+        tester.getRect(_key('add-own-use')).left -
+            tester.getRect(_key('add-own-cancel')).right,
+        8,
+      );
     }, variant: windows);
   });
 }

@@ -55,6 +55,60 @@ final plainFieldStyle = TextStyle(
 /// alike, so a row of them lines up.
 const double dialogFieldHeight = 40;
 
+/// An icon button in a text field's prefix or suffix slot (show password,
+/// clear, a calendar): a [face] px circle centred in a [slotWidth] wide slot.
+/// The field makes its slot as high as itself, so a bigger face would be an
+/// oval or a circle as high as the field, and its focus ring (4 px out) would
+/// cross the field's border and the text beside it. At 24 px the ring is
+/// 32 px, 4 px inside the 40 px field.
+class FieldSlotButton extends StatelessWidget {
+  const FieldSlotButton({
+    super.key,
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+    this.color,
+    this.slotWidth = 32,
+    this.iconSize = 16,
+  });
+
+  /// The face's diameter.
+  static const double face = 24;
+
+  final String tooltip;
+  final IconData icon;
+  final double iconSize;
+
+  /// Null disables the button.
+  final VoidCallback? onPressed;
+  final Color? color;
+  final double slotWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: slotWidth,
+      child: Center(
+        child: SizedBox.square(
+          dimension: face,
+          child: RingFocus(
+            radius: face / 2,
+            child: IconButton(
+              tooltip: tooltip,
+              iconSize: iconSize,
+              color: color,
+              padding: EdgeInsets.zero,
+              style: RingFocus.style(),
+              icon: Icon(icon),
+              onPressed: onPressed,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The outlined field of these dialogs: [dialogFieldHeight] tall, radius 10,
 /// label above it (see [LabeledField]) rather than inside, so the help line
 /// can sit under.

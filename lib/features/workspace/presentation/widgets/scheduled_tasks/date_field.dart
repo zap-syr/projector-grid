@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../common/dialog_parts.dart';
-import '../common/ring_focus.dart';
 
 /// A date typed as DD/MM/YYYY or picked from a calendar that opens from the
 /// field's icon. Reports every edit: the parsed day, or null while the text
@@ -170,20 +169,13 @@ class _TaskDateFieldState extends State<TaskDateField> {
                 hintText: 'DD/MM/YYYY',
                 error: widget.error,
               ).copyWith(
-                prefixIcon: RingFocus(
-                  // The field's prefix slot makes the face a 40 px circle,
-                  // as high as the field.
-                  radius: 20,
-                  child: IconButton(
-                    tooltip: 'Pick a date',
-                    style: RingFocus.style(),
-                    icon: Icon(
-                      Icons.calendar_today_outlined,
-                      size: 18,
-                      color: open ? cs.primary : cs.onSurfaceVariant,
-                    ),
-                    onPressed: _toggleCalendar,
-                  ),
+                prefixIcon: FieldSlotButton(
+                  tooltip: 'Pick a date',
+                  slotWidth: 40,
+                  iconSize: 18,
+                  icon: Icons.calendar_today_outlined,
+                  color: open ? cs.primary : cs.onSurfaceVariant,
+                  onPressed: _toggleCalendar,
                 ),
               ),
           onChanged: (text) => widget.onChanged(_parse(text)),

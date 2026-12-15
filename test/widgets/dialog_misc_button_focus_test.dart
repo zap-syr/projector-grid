@@ -82,7 +82,7 @@ void main() {
     );
   }, variant: windows);
 
-  testWidgets('Clear search in the shortcuts dialog is a 32 px circle', (
+  testWidgets('Clear search in the shortcuts dialog is a 24 px circle', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1000, 700);
@@ -97,13 +97,27 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'new');
     await tester.pumpAndSettle();
+    final clear = _iconButton('Clear search');
     await expectRingedButton(
       tester,
-      _iconButton('Clear search'),
-      radius: 16,
-      face: const Size(32, 32),
+      clear,
+      radius: 12,
+      face: const Size(24, 24),
       stationary: false,
     );
+    final field = find.ancestor(
+      of: clear,
+      matching: find.byType(InputDecorator),
+    );
+    expectRingInside(tester, clear, field);
+    // The count to its left is not under the ring.
+    final count = find.text('1 shortcut');
+    if (count.evaluate().isNotEmpty) {
+      expect(
+        tester.getRect(clear).inflate(4).left,
+        greaterThanOrEqualTo(tester.getRect(count).right),
+      );
+    }
   }, variant: windows);
 
   group('the projector login card password buttons', () {
@@ -132,25 +146,50 @@ void main() {
       await tester.pump();
     }
 
-    // Both are 28 px circles inside the field's 40 px, the ring 4 px past.
-    testWidgets('Show password is a 28 px circle', (tester) async {
+    // Both are 24 px circles in 28 px slots: the two rings do not touch each
+    // other's button, and the last one stays inside the field.
+    testWidgets('Show password is a 24 px circle', (tester) async {
       await pumpCard(tester);
+      final show = _iconButton('Show password');
       await expectRingedButton(
         tester,
-        _iconButton('Show password'),
-        radius: 14,
-        face: const Size(28, 28),
+        show,
+        radius: 12,
+        face: const Size(24, 24),
         stationary: false,
+      );
+      expectRingInside(
+        tester,
+        show,
+        find.ancestor(of: show, matching: find.byType(InputDecorator)),
+      );
+      expect(
+        tester.getRect(show).inflate(4).left,
+        greaterThanOrEqualTo(
+          tester.getRect(_iconButton('Clear password')).right,
+        ),
+        reason: 'the ring does not reach the Clear button',
       );
     }, variant: windows);
 
-    testWidgets('Clear password is a 28 px circle', (tester) async {
+    testWidgets('Clear password is a 24 px circle', (tester) async {
       await pumpCard(tester);
+      final clear = _iconButton('Clear password');
+      expectRingInside(
+        tester,
+        clear,
+        find.ancestor(of: clear, matching: find.byType(InputDecorator)),
+      );
+      expect(
+        tester.getRect(clear).inflate(4).right,
+        lessThanOrEqualTo(tester.getRect(_iconButton('Show password')).left),
+        reason: 'the ring does not reach the Show password button',
+      );
       await expectRingedButton(
         tester,
-        _iconButton('Clear password'),
-        radius: 14,
-        face: const Size(28, 28),
+        clear,
+        radius: 12,
+        face: const Size(24, 24),
         stationary: false,
       );
     }, variant: windows);

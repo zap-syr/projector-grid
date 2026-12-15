@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../common/dialog_parts.dart';
-import '../common/ring_focus.dart';
 
 const _loginHint = 'Sent only if the projector is in protected mode';
 
@@ -504,8 +503,9 @@ class _ClearButton extends StatelessWidget {
   }
 }
 
-/// 28 px, so it stays inside the field's 40 px: the default tap target
-/// would make the field taller than the others.
+/// A 24 px circle in a 28 px slot: the two buttons of the password field sit
+/// side by side, and a bigger face would put each ring on the other's icon and
+/// the last one on the field's border.
 class _SmallIconButton extends StatelessWidget {
   const _SmallIconButton({
     required this.tooltip,
@@ -520,24 +520,13 @@ class _SmallIconButton extends StatelessWidget {
   final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context) {
-    return RingFocus(
-      // The 28 px face is a circle.
-      radius: 14,
-      child: IconButton(
-        tooltip: tooltip,
-        iconSize: 16,
-        color: color,
-        padding: EdgeInsets.zero,
-        constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-        style: RingFocus.style(
-          const ButtonStyle(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-        ),
-        icon: Icon(icon),
-        onPressed: onPressed,
-      ),
-    );
-  }
+  Widget build(BuildContext context) => FieldSlotButton(
+    tooltip: tooltip,
+    icon: icon,
+    color: color,
+    slotWidth: 28,
+    onPressed: onPressed,
+  );
 }
 
 class _OptionalPill extends StatelessWidget {
