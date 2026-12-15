@@ -31,6 +31,7 @@ import '../helpers/app_fonts.dart';
 import '../helpers/easynt_fake_device.dart';
 import '../helpers/fake_easynt_service.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/focus_clear_probe.dart';
 import '../helpers/focus_ring_probe.dart';
 import '../helpers/provider_harness.dart' show node;
 import '../helpers/test_config_dir.dart';
@@ -406,6 +407,26 @@ void main() {
         expect(shownFocusRing(tester, target), isNull);
       },
     );
+
+    testWidgets('Tab onto the network switch scrolls it clear of the fade at '
+        '800 x 600', (tester) async {
+      await _open(
+        tester,
+        FakeEasyntService(),
+        _notSetUp(),
+        window: const Size(800, 600),
+      );
+      final target = find.ancestor(
+        of: _key('configure-network-switch'),
+        matching: find.byType(AppSwitch),
+      );
+      expect(await tabTo(tester, target), isTrue);
+      expectClearOfBottomFade(
+        tester,
+        switchRing(tester, target),
+        inside: find.byType(DialogScrollBody).first,
+      );
+    });
 
     testWidgets('both themes build both kinds of unit at 800 x 600', (
       tester,

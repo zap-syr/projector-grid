@@ -10,12 +10,14 @@ import 'package:projector_grid/features/workspace/domain/geometry_values.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_switch.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/mode_tile.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry_preview_painter.dart';
 
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/focus_clear_probe.dart';
 import '../helpers/test_config_dir.dart';
 
 /// Holds every query starting with a prefix given to [hold] until
@@ -258,6 +260,22 @@ void main() {
         'VXX:GMKI7=+00000',
       ]);
       expect(find.text('2.0'), findsOneWidget, reason: 'throw ratio kept');
+    });
+
+    testWidgets('Tab onto Curved Maintain aspect ratio scrolls it clear of '
+        'the fade at 800 x 600', (tester) async {
+      fake.rawResponses['QVX:GMCIA'] = 'GMCIA=+00001';
+      await pumpDialog(tester, mode: '+00002', size: small);
+      final aspect = find.byType(AppSwitch);
+      expect(aspect, findsOneWidget);
+      expect(await tabTo(tester, aspect), isTrue);
+      expectClearOfBottomFade(
+        tester,
+        switchRing(tester, aspect),
+        inside: find
+            .ancestor(of: aspect, matching: find.byType(DialogScrollBody))
+            .first,
+      );
     });
 
     testWidgets('Curved resets arcs, keystone and balance', (tester) async {

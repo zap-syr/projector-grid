@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import 'dialog_parts.dart';
+import 'focus_clear_of_fade.dart';
 
 /// A small pill in a card header. Neutral (`Extended inward range`) unless
 /// it shows state: [selected] for a selection (`Upper right`).
@@ -56,20 +57,28 @@ class ControlsCard extends StatelessWidget {
       color: Theme.of(context).colorScheme.outlineVariant
           .withValues(alpha: 0.6),
     );
-    return DialogCard(
-      child: DialogScrollBody(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final (i, g) in groups.indexed) ...[
-              if (i > 0) divider,
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: g,
-              ),
-            ],
-          ],
+    // Its own traversal group: Tab walks the card's controls together, so a
+    // wrap does not land on a control scrolled out of view before the canvas
+    // buttons. A control that takes keyboard focus is scrolled clear of the
+    // fades with its ring unclipped.
+    return FocusTraversalGroup(
+      child: DialogCard(
+        child: DialogScrollBody(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          child: FocusClearOfFade(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, g) in groups.indexed) ...[
+                  if (i > 0) divider,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: g,
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );
