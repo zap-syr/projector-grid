@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../common/focus_ring.dart';
+import '../common/ring_focus.dart';
 
 /// The Retry button of the Brightness footers. It always keeps its place, and
 /// it never lets the keyboard focus fall on a control that writes to the
@@ -86,10 +87,14 @@ class _RetrySlotState extends State<RetrySlot> {
         maintainSize: true,
         maintainAnimation: true,
         maintainState: true,
-        child: TextButton(
-          focusNode: _focus,
-          onPressed: widget.onPressed,
-          child: Text(widget.label),
+        child: RingFocus(
+          radius: RingFocus.buttonRadius,
+          child: TextButton(
+            focusNode: _focus,
+            style: RingFocus.style(),
+            onPressed: widget.onPressed,
+            child: Text(widget.label),
+          ),
         ),
       ),
     );

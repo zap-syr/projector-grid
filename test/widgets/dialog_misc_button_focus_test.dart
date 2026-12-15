@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,8 +8,10 @@ import 'package:projector_grid/features/workspace/presentation/providers/protoco
 import 'package:projector_grid/features/workspace/presentation/widgets/add_projector/discover_tab.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/add_projector_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/brightness/multi_brightness_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/brightness_control_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/color_correction_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/ring_focus.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/step_buttons.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/keyboard_shortcuts_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/projector_form/projector_login_card.dart';
 
@@ -286,6 +289,56 @@ void main() {
       radius: RingFocus.buttonRadius,
       face: const Size(32, 32),
       stationary: false,
+    );
+  }, variant: windows);
+
+  testWidgets('Retry in the Brightness footer is a 32 px pill', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final fake = FakeProtocolService();
+    fake.rawResponses.addAll({
+      'QVX:OPEI1': 'OPEI1=+00000',
+      'QVX:LOPI2': 'LOPI2=+00500',
+      'QVX:LOPI3': 'LOPI3=+00800',
+      // The send of a Light output + press fails.
+      'VXX:LOPI2=+00501': null,
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [protocolServiceProvider.overrideWithValue(fake)],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const Scaffold(
+            body: BrightnessControlDialog(
+              node: ProjectorNode(
+                id: '1',
+                name: 'P',
+                ipAddress: '10.0.0.1',
+                x: 0,
+                y: 0,
+                connectionStatus: ConnectionStatus.connected,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(
+      find.byType(StepButton).at(1),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    final retry = find.widgetWithText(TextButton, 'Retry');
+    expect(find.text('Not sent: no reply'), findsOneWidget);
+    await expectRingedButton(
+      tester,
+      retry,
+      radius: RingFocus.buttonRadius,
+      height: 32,
     );
   }, variant: windows);
 }
