@@ -67,7 +67,22 @@ class AppDropdown<T> extends StatefulWidget {
 
 class _AppDropdownState<T> extends State<AppDropdown<T>> {
   final _menuController = MenuController();
-  final _text = TextEditingController();
+  var _text = TextEditingController();
+  Object? _textKey;
+
+  /// One controller per DropdownMenu key. The re-keyed menu's initState writes
+  /// its label into the controller it is given while the old menu's field,
+  /// already inactive, still listens to it: that throws. So a new key gets a
+  /// new controller, and the old one goes once the old field is gone.
+  void _textFor(Object key) {
+    if (_textKey == key) return;
+    if (_textKey != null) {
+      final old = _text;
+      _text = TextEditingController();
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    }
+    _textKey = key;
+  }
 
   /// Only watches whether focus is somewhere inside the dropdown.
   final _focusWatch = FocusNode(
@@ -300,6 +315,10 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
         );
     final idle = cs.outline.withValues(alpha: 0.6);
     final focusedByKeyboard = _ringShown = _ringNow;
+    final menuKey = ValueKey(
+      Object.hashAll([value, ...items.map((i) => i.value)]),
+    );
+    _textFor(menuKey);
     // Only a list that has pictures gets the leading slot, so every other
     // dropdown keeps its exact layout.
     final hasLeading = items.any((i) => i.leading != null);
@@ -342,7 +361,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
           // A new list of items (e.g. interfaces read later) must rebuild the
           // field's text, which DropdownMenu only reads from initialSelection
           // on first build.
-          key: ValueKey(Object.hashAll([value, ...items.map((i) => i.value)])),
+          key: menuKey,
           menuController: _menuController,
           controller: _text,
           // Stands in for the default decoration (same prefix icon, and the
