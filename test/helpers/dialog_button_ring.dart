@@ -274,13 +274,23 @@ Finder buttonsIn([Finder? within]) {
 /// inside a [RingFocus] of their own, as `Type#key at rect` lines. Skipped:
 /// the parts of a menu or a dropdown (other controls with their own look),
 /// and a button laid out invisibly only to size a neighbour (under a
-/// `Visibility` that is off).
-List<String> buttonsWithoutRing(WidgetTester tester, {Finder? within}) {
+/// `Visibility` that is off). Buttons below a widget [except] finds are
+/// skipped too (a shared card another sweep owns).
+List<String> buttonsWithoutRing(
+  WidgetTester tester, {
+  Finder? within,
+  Finder? except,
+}) {
   final lines = <String>[];
+  final skipped = except?.evaluate().toSet() ?? const <Element>{};
   for (final element in buttonsIn(within).evaluate()) {
     var ringed = false;
     var exempt = false;
     element.visitAncestorElements((a) {
+      if (skipped.contains(a)) {
+        exempt = true;
+        return false;
+      }
       final w = a.widget;
       if (w is RingFocus) {
         ringed = true;
