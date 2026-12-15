@@ -312,7 +312,7 @@ class _ActiveAlertsPanelState extends ConsumerState<ActiveAlertsPanel> {
             open: ackedOpen,
             onTap: () => setState(() => _ackedOpen = !ackedOpen),
           ),
-          height: AcknowledgedHeader.height,
+          height: AcknowledgedHeader.heightOf(open: ackedOpen),
           counts: false,
         ),
       if (ackedOpen)

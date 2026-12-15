@@ -103,7 +103,7 @@ class _ProjectorAlertPanelState extends ConsumerState<ProjectorAlertPanel> {
             open: ackedOpen,
             onTap: () => setState(() => _ackedOpen = !ackedOpen),
           ),
-          height: AcknowledgedHeader.height,
+          height: AcknowledgedHeader.heightOf(open: ackedOpen),
           counts: false,
         ),
       if (ackedOpen)

@@ -233,6 +233,14 @@ class AcknowledgedHeader extends StatelessWidget {
 
   static const double height = 40;
 
+  /// What an open header adds below itself: with the 4 px gap between rows,
+  /// 4 px of air between its focus ring and the first acknowledged row.
+  static const double openExtra = 3;
+
+  /// The header's entry height: [openExtra] taller while the fold is [open].
+  static double heightOf({required bool open}) =>
+      open ? height + openExtra : height;
+
   /// The header's corner radius, also its focus ring's.
   static const double radius = 8;
 
@@ -281,6 +289,7 @@ class AcknowledgedHeader extends StatelessWidget {
             ),
           ),
         ),
+        if (open) const SizedBox(height: openExtra),
       ],
     );
   }
