@@ -257,8 +257,8 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
   /// field's menu anchor has its own Dismiss shortcut and action, always on,
   /// which would swallow it before any handler above the field, so this runs
   /// ahead of the focus tree: the dismiss is looked up above the field and run
-  /// from here. With none to run, focus leaves the field first, so the key
-  /// reaches the workspace's own handlers. A repeat of the Escape that closed
+  /// from here. With none to run, focus leaves the field for its scope first,
+  /// so the key reaches the workspace's own handlers. A repeat of the Escape that closed
   /// the list does nothing.
   KeyEventResult _onEarlyKey(KeyEvent event) {
     if (event.logicalKey != LogicalKeyboardKey.escape) {
@@ -284,18 +284,11 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
       return KeyEventResult.handled;
     }
     final manager = FocusManager.instance;
-    // Back through what had the focus before (the field's hidden node and the
-    // arrow come first), to the workspace's own focus.
-    for (var i = 0; i < 3 && _focusWatch.hasFocus; i++) {
-      manager.primaryFocus?.unfocus(
-        disposition: UnfocusDisposition.previouslyFocusedChild,
-      );
-      manager.applyFocusChangesIfNeeded();
-    }
-    if (_focusWatch.hasFocus) {
-      manager.primaryFocus?.unfocus();
-      manager.applyFocusChangesIfNeeded();
-    }
+    // To the enclosing scope, never back along the focus history: in the
+    // workspace that is the Tab path, whose previous stop is a sibling
+    // control.
+    manager.primaryFocus?.unfocus();
+    manager.applyFocusChangesIfNeeded();
     return KeyEventResult.ignored;
   }
 
