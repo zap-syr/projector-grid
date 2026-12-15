@@ -233,6 +233,9 @@ class AcknowledgedHeader extends StatelessWidget {
 
   static const double height = 40;
 
+  /// The header's corner radius, also its focus ring's.
+  static const double radius = 8;
+
   final int count;
   final bool open;
   final VoidCallback onTap;
@@ -247,28 +250,33 @@ class AcknowledgedHeader extends StatelessWidget {
         const SizedBox(height: 5),
         Divider(height: 1, thickness: 1, color: cs.outlineVariant),
         Expanded(
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Row(
-                spacing: 8,
-                children: [
-                  AlertChevron(open: open),
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        const TextSpan(text: 'Acknowledged '),
-                        TextSpan(
-                          text: '$count',
-                          style: TextStyle(color: t.tertiary),
-                        ),
-                      ],
+          child: RingFocus(
+            radius: radius,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(radius),
+              // The ring is the focus look.
+              focusColor: Colors.transparent,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    AlertChevron(open: open),
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          const TextSpan(text: 'Acknowledged '),
+                          TextSpan(
+                            text: '$count',
+                            style: TextStyle(color: t.tertiary),
+                          ),
+                        ],
+                      ),
+                      style: t.label,
                     ),
-                    style: t.label,
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

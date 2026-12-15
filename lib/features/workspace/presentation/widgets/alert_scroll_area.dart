@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import 'common/focus_clear_of_fade.dart';
 
 /// A panel row of known height, so the area can tell how many are hidden.
 typedef AlertScrollEntry = ({Widget child, double height, bool counts});
@@ -75,42 +76,70 @@ class _AlertScrollAreaState extends State<AlertScrollArea> {
       final viewport = content <= limit
           ? content
           : (limit - _moreLine).clamp(0.0, limit);
-      return _build(context, content, viewport);
+      return _build(context, content, viewport, constraints.maxWidth);
     },
   );
 
-  Widget _build(BuildContext context, double content, double viewport) {
+  /// The room a row's focus ring needs past the row: 2 px gap and 2 px stroke.
+  static const double _ringRoom = 4;
+
+  static const double _fadeTop = 28;
+  static const double _fadeBottom = 36;
+
+  Widget _build(
+    BuildContext context,
+    double content,
+    double viewport,
+    double width,
+  ) {
     final offset = _controller.hasClients ? _controller.offset : 0.0;
     final fadeTop = offset > 2;
     final fadeBottom = offset + viewport < content - 2;
     final below = fadeBottom ? _hiddenBelow(viewport) : 0;
 
+    // The scroll view is [_ringRoom] bigger on every side than the list and
+    // its rows are padded by the same, so the rows keep their place while a
+    // focused row's ring is not cut by the viewport. The extra room is paint
+    // only: the list's own size, and what a pointer reaches, are unchanged.
     final list = SizedBox(
       height: viewport,
-      child: ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (rect) {
-          final h = rect.height;
-          return LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              fadeTop ? Colors.transparent : Colors.black,
-              Colors.black,
-              Colors.black,
-              fadeBottom ? Colors.transparent : Colors.black,
-            ],
-            stops: [0, (28 / h).clamp(0, 0.5), 1 - (36 / h).clamp(0, 0.5), 1],
-          ).createShader(rect);
-        },
-        child: ListView.separated(
-          controller: _controller,
-          padding: EdgeInsets.zero,
-          itemCount: widget.entries.length,
-          separatorBuilder: (_, _) => SizedBox(height: widget.gap),
-          itemBuilder: (_, i) => SizedBox(
-            height: widget.entries[i].height,
-            child: widget.entries[i].child,
+      child: OverflowBox(
+        minWidth: width + 2 * _ringRoom,
+        maxWidth: width + 2 * _ringRoom,
+        minHeight: viewport + 2 * _ringRoom,
+        maxHeight: viewport + 2 * _ringRoom,
+        child: ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (rect) {
+            final h = rect.height;
+            return LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                fadeTop ? Colors.transparent : Colors.black,
+                Colors.black,
+                Colors.black,
+                fadeBottom ? Colors.transparent : Colors.black,
+              ],
+              stops: [
+                0,
+                ((_ringRoom + _fadeTop) / h).clamp(0, 0.5),
+                1 - ((_ringRoom + _fadeBottom) / h).clamp(0, 0.5),
+                1,
+              ],
+            ).createShader(rect);
+          },
+          child: _AlertFocusClear(
+            child: ListView.separated(
+              controller: _controller,
+              padding: const EdgeInsets.all(_ringRoom),
+              itemCount: widget.entries.length,
+              separatorBuilder: (_, _) => SizedBox(height: widget.gap),
+              itemBuilder: (_, i) => SizedBox(
+                height: widget.entries[i].height,
+                child: widget.entries[i].child,
+              ),
+            ),
           ),
         ),
       ),
@@ -136,4 +165,14 @@ class _AlertScrollAreaState extends State<AlertScrollArea> {
       ],
     );
   }
+}
+
+/// [FocusClearOfFade] for the list: a focused row is scrolled clear of the
+/// bottom fade and of its ring.
+class _AlertFocusClear extends FocusClearOfFade {
+  const _AlertFocusClear({required super.child});
+
+  @override
+  double get margin =>
+      _AlertScrollAreaState._fadeBottom + _AlertScrollAreaState._ringRoom + 4;
 }

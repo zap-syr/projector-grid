@@ -6,6 +6,7 @@ import '../../../domain/monitoring_layout.dart';
 import '../../../domain/monitoring_status.dart';
 import '../../providers/monitoring_status_provider.dart';
 import '../../providers/monitoring_view_provider.dart';
+import '../common/ring_focus.dart';
 import 'monitoring_parts.dart';
 
 /// A group's row above its projectors, a filled band in the table and the
@@ -18,6 +19,9 @@ class MonitoringGroupHeader extends ConsumerWidget {
     required this.section,
     required this.collapsed,
   });
+
+  /// The band has square corners, so its ring does too.
+  static const double radius = 0;
 
   final MonitoringSection section;
   final bool collapsed;
@@ -34,42 +38,52 @@ class MonitoringGroupHeader extends ConsumerWidget {
         ]),
       ),
     );
-    return Material(
-      color: cs.surfaceContainer,
-      child: InkWell(
-        onTap: () => ref
-            .read(monitoringViewProvider.notifier)
-            .toggleCollapsed(section.key),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Row(
-            children: [
-              Icon(
-                collapsed ? Icons.chevron_right : Icons.expand_more,
-                size: 18,
-                color: t.secondary,
-              ),
-              const SizedBox(width: 6),
-              GroupSwatch(group: section.group),
-              const SizedBox(width: 10),
-              Flexible(
-                child: Text(
-                  section.group?.name ?? 'Ungrouped',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.body.copyWith(fontWeight: FontWeight.w600),
+    // The band fills the scroll view edge to edge, so a ring outside it would
+    // be cut: the ring sits inside, 2 px in from the band's edge.
+    return RingFocus(
+      radius: radius,
+      outside: false,
+      child: Material(
+        color: cs.surfaceContainer,
+        borderRadius: BorderRadius.circular(radius),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(radius),
+          onTap: () => ref
+              .read(monitoringViewProvider.notifier)
+              .toggleCollapsed(section.key),
+          // The ring is the focus look.
+          focusColor: Colors.transparent,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                Icon(
+                  collapsed ? Icons.chevron_right : Icons.expand_more,
+                  size: 18,
+                  color: t.secondary,
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  summary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.description,
+                const SizedBox(width: 6),
+                GroupSwatch(group: section.group),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text(
+                    section.group?.name ?? 'Ungrouped',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.body.copyWith(fontWeight: FontWeight.w600),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    summary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.description,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

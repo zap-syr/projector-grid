@@ -237,6 +237,9 @@ class _AddProjectorsButton extends StatelessWidget {
   }
 }
 
+/// The corner radius of the toolbar's tool buttons, also their focus ring's.
+const double toolButtonRadius = 10;
+
 /// A tool button without an outline: icon + label, or icon only in compact
 /// mode. [active] (Alignment on) fills it with the primary container and
 /// changes nothing else, so its width stays the same.
@@ -313,38 +316,43 @@ class _ToolButtonState extends State<_ToolButton> {
       child: Semantics(
         label: widget.compact ? widget.label : null,
         button: true,
-        child: Material(
-          color: fill,
-          borderRadius: BorderRadius.circular(10),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(10),
-            hoverColor: Colors.transparent,
-            onHover: (h) => setState(() => _hovered = h),
-            onTap: widget.onPressed,
-            child: SizedBox(
-              height: 36,
-              width: widget.compact ? 38 : null,
-              child: widget.compact
-                  ? Center(child: icon)
-                  : Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 0, 12, 0),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          icon,
-                          const SizedBox(width: 8),
-                          Text(
-                            widget.label,
-                            maxLines: 1,
-                            softWrap: false,
-                            style: t.body.copyWith(
-                              color: labelColor,
-                              fontWeight: FontWeight.w500,
+        child: RingFocus(
+          radius: toolButtonRadius,
+          child: Material(
+            color: fill,
+            borderRadius: BorderRadius.circular(toolButtonRadius),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(toolButtonRadius),
+              hoverColor: Colors.transparent,
+              // The ring is the focus look.
+              focusColor: Colors.transparent,
+              onHover: (h) => setState(() => _hovered = h),
+              onTap: widget.onPressed,
+              child: SizedBox(
+                height: 36,
+                width: widget.compact ? 38 : null,
+                child: widget.compact
+                    ? Center(child: icon)
+                    : Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 0, 12, 0),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            icon,
+                            const SizedBox(width: 8),
+                            Text(
+                              widget.label,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: t.body.copyWith(
+                                color: labelColor,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
+              ),
             ),
           ),
         ),

@@ -7,6 +7,7 @@ import '../../../../core/services/external_links.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../providers/device_setup_account_provider.dart';
 import 'common/dialog_parts.dart';
+import 'common/ring_focus.dart';
 import 'common/scroll_fade.dart';
 import 'dialog_title_bar.dart';
 
@@ -283,6 +284,9 @@ class _LinkRow extends StatelessWidget {
     this.heart = false,
   });
 
+  /// The corner radius of the link, also its focus ring's.
+  static const double linkRadius = 8;
+
   final IconData icon;
   final String label;
   final String? hint;
@@ -334,27 +338,35 @@ class _LinkRow extends StatelessWidget {
             ),
             const SizedBox(width: 6),
             // Only the hint and its icon are the link, not the whole row.
-            InkWell(
-              onTap: onTap,
-              mouseCursor: onTap == null
-                  ? SystemMouseCursors.basic
-                  : SystemMouseCursors.click,
-              borderRadius: BorderRadius.circular(8),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (hint != null) ...[
-                      Text(hint!, style: t.monoSmall),
-                      const SizedBox(width: 12),
+            RingFocus(
+              radius: linkRadius,
+              child: InkWell(
+                onTap: onTap,
+                mouseCursor: onTap == null
+                    ? SystemMouseCursors.basic
+                    : SystemMouseCursors.click,
+                borderRadius: BorderRadius.circular(linkRadius),
+                // The ring is the focus look.
+                focusColor: Colors.transparent,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (hint != null) ...[
+                        Text(hint!, style: t.monoSmall),
+                        const SizedBox(width: 12),
+                      ],
+                      Icon(
+                        inApp ? Icons.chevron_right : Icons.open_in_new,
+                        size: 16,
+                        color: cs.onSurfaceVariant,
+                      ),
                     ],
-                    Icon(
-                      inApp ? Icons.chevron_right : Icons.open_in_new,
-                      size: 16,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),

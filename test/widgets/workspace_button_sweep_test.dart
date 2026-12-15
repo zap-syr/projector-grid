@@ -41,6 +41,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/toolbar.d
 import '../helpers/app_fonts.dart';
 import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/ink_ring.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 import '../helpers/workspace_button_ring.dart';
@@ -94,6 +95,9 @@ void main() {
   /// helper itself.
   const allowed = <String>[];
 
+  /// `InkWell`s that take focus and are meant not to wear a ring: none today.
+  const allowedInk = <String>[];
+
   Future<ProviderContainer> pump(WidgetTester tester) async {
     await pumpApp(
       tester,
@@ -129,6 +133,13 @@ void main() {
         if (!allowed.any(line.contains)) line,
     ];
     expect(bare, isEmpty, reason: '$where: buttons without a ring');
+    // An `InkWell` that takes keyboard focus is a control too: it wears the
+    // same ring, not the InkWell's own fill.
+    final bareInk = [
+      for (final line in inkWellsWithoutRing(tester))
+        if (!allowedInk.any(line.contains)) line,
+    ];
+    expect(bareInk, isEmpty, reason: '$where: InkWells without a ring');
   }
 
   group('every button of a workspace screen is in a ring', () {
@@ -338,6 +349,11 @@ void main() {
           buttonsWithoutRing(tester, within: owned),
           isEmpty,
           reason: name,
+        );
+        expect(
+          inkWellsWithoutRing(tester, within: owned),
+          isEmpty,
+          reason: '$name: InkWells without a ring',
         );
       }
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));

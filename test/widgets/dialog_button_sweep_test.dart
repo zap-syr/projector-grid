@@ -50,6 +50,7 @@ import '../helpers/dialog_button_ring.dart';
 import '../helpers/easynt_fake_device.dart';
 import '../helpers/fake_easynt_service.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/ink_ring.dart';
 import '../helpers/provider_harness.dart' show node;
 import '../helpers/test_config_dir.dart';
 
@@ -70,6 +71,21 @@ const _allowed = <String>[
   // before `RingFocus` existed; the two are tested by their own key.
   "#[<'network-clear-selection'>]",
   "#[<'network-configure'>]",
+];
+
+/// `InkWell`s that take focus and do not wear the ring yet (they still show
+/// the InkWell's own fill): a to-do list, each entry named by the widget that
+/// owns it. A new `InkWell` in a dialog fails here until it gets the ring.
+const _allowedInk = <String>[
+  'Material < _NavItem <',
+  'DialogCard < Semantics < TaskCard <',
+  'SizedBox < _CompletedHeader <',
+  '< _ProjectorPill <',
+  '< LinkChip <',
+  'Semantics < ColorTile <',
+  'Semantics < CommandField <',
+  'Semantics < TaskOptionTile <',
+  'Semantics < _RailItem <',
 ];
 
 const _ethernet = (name: 'Ethernet', address: '192.168.0.5');
@@ -104,6 +120,13 @@ void main() {
         if (!_allowed.any(line.contains)) line,
     ];
     expect(bare, isEmpty, reason: '$where: buttons without a ring');
+    // An `InkWell` that takes keyboard focus is a control too: it wears the
+    // same ring, not the InkWell's own fill.
+    final bareInk = [
+      for (final line in inkWellsWithoutRing(tester, within: present))
+        if (!_allowedInk.any(line.contains)) line,
+    ];
+    expect(bareInk, isEmpty, reason: '$where: InkWells without a ring');
   }
 
   void useWindow(WidgetTester tester, Size size) {

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import 'common/ring_focus.dart';
 import 'custom_tooltip.dart';
 
 /// One item of the status bar: a 28 px flat button, radius 8,
@@ -24,6 +25,9 @@ class StatusBarItem extends StatelessWidget {
 
   static const double height = 28;
 
+  /// The corner radius of the item, also its focus ring's.
+  static const double radius = 8;
+
   final List<Widget> children;
   final VoidCallback? onTap;
   final bool pressed;
@@ -40,7 +44,7 @@ class StatusBarItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(8);
+    final radius = BorderRadius.circular(StatusBarItem.radius);
     final tap = dimmed ? null : onTap;
     Widget item = Container(
       height: height,
@@ -64,13 +68,18 @@ class StatusBarItem extends StatelessWidget {
     if (tap != null) {
       // Its own Material: the bar's coloured container would otherwise hide
       // the hover, which the InkWell paints on the nearest Material below.
-      item = Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: tap,
-          borderRadius: radius,
-          hoverColor: cs.onSurface.withValues(alpha: 0.08),
-          child: item,
+      item = RingFocus(
+        radius: StatusBarItem.radius,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: tap,
+            borderRadius: radius,
+            hoverColor: cs.onSurface.withValues(alpha: 0.08),
+            // The ring is the focus look.
+            focusColor: Colors.transparent,
+            child: item,
+          ),
         ),
       );
     }

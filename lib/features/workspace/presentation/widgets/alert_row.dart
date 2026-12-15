@@ -4,6 +4,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../domain/alert_rule.dart';
 import '../../domain/alerts.dart';
 import 'common/dialog_parts.dart';
+import 'common/ring_focus.dart';
 import 'common/severity_pill.dart';
 import 'custom_tooltip.dart';
 
@@ -298,6 +299,9 @@ class AcknowledgeButton extends StatefulWidget {
 
   static const double size = 30;
 
+  /// The face's corner radius, also its focus ring's.
+  static const double radius = 9;
+
   final VoidCallback onPressed;
   final IconData icon;
   final String label;
@@ -319,23 +323,28 @@ class _AcknowledgeButtonState extends State<AcknowledgeButton> {
         label: widget.label,
         container: true,
         excludeSemantics: true,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: widget.onPressed,
-            onHover: (h) => setState(() => _hover = h),
-            borderRadius: BorderRadius.circular(9),
-            child: Ink(
-              width: AcknowledgeButton.size,
-              height: AcknowledgeButton.size,
-              decoration: BoxDecoration(
-                color: _hover ? cs.primaryContainer : null,
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: Icon(
-                widget.icon,
-                size: 18,
-                color: _hover ? cs.onPrimaryContainer : cs.onSurfaceVariant,
+        child: RingFocus(
+          radius: AcknowledgeButton.radius,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: widget.onPressed,
+              onHover: (h) => setState(() => _hover = h),
+              borderRadius: BorderRadius.circular(AcknowledgeButton.radius),
+              // The ring is the focus look; the hover fill stays.
+              focusColor: Colors.transparent,
+              child: Ink(
+                width: AcknowledgeButton.size,
+                height: AcknowledgeButton.size,
+                decoration: BoxDecoration(
+                  color: _hover ? cs.primaryContainer : null,
+                  borderRadius: BorderRadius.circular(AcknowledgeButton.radius),
+                ),
+                child: Icon(
+                  widget.icon,
+                  size: 18,
+                  color: _hover ? cs.onPrimaryContainer : cs.onSurfaceVariant,
+                ),
               ),
             ),
           ),

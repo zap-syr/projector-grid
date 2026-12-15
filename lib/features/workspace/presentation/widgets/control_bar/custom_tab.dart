@@ -99,33 +99,39 @@ class _AddCommandButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = AppText.of(context);
-    return DashedBorder(
-      radius: 10,
-      color: t.tertiary,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          key: const ValueKey('add-custom-command'),
-          borderRadius: BorderRadius.circular(10),
-          onTap: () => showDialog<void>(
-            context: context,
-            builder: (_) => const CustomCommandDialog(),
-          ),
-          child: SizedBox(
-            height: ControlBarMetrics.commandButtonHeight,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.add, size: 18, color: cs.primary),
-                const SizedBox(width: 6),
-                Text(
-                  'Add command',
-                  style: t.body.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: cs.primary,
+    // The ring goes around the dashed outline, not inside it.
+    return RingFocus(
+      radius: commandButtonRadius,
+      child: DashedBorder(
+        radius: commandButtonRadius,
+        color: t.tertiary,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            key: const ValueKey('add-custom-command'),
+            borderRadius: BorderRadius.circular(commandButtonRadius),
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (_) => const CustomCommandDialog(),
+            ),
+            // The ring is the focus look.
+            focusColor: Colors.transparent,
+            child: SizedBox(
+              height: ControlBarMetrics.commandButtonHeight,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.add, size: 18, color: cs.primary),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Add command',
+                    style: t.body.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: cs.primary,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

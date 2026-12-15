@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/group_palette.dart';
+import '../common/ring_focus.dart';
 
 /// The readable text/icon colour to paint on top of [background]; mirrors
 /// how the card's group band picks its own text colour.
@@ -33,6 +34,12 @@ class GroupColorPalette extends StatelessWidget {
 
   static const double _gap = 5;
   static const double _tileHeight = 26;
+
+  /// The corner radius of a swatch, also its focus ring's.
+  static const double swatchRadius = 7;
+
+  /// How far the selected swatch's halo reaches past it.
+  static const double _haloWidth = 4;
 
   @override
   Widget build(BuildContext context) {
@@ -104,42 +111,50 @@ class GroupColorPalette extends StatelessWidget {
       selected: isSelected,
       button: true,
       inMutuallyExclusiveGroup: true,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(7),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(color: cs.onSurface, spreadRadius: 4),
-                  BoxShadow(color: background, spreadRadius: 2),
-                ]
-              : null,
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            key: ValueKey('group-color-$value'),
-            borderRadius: BorderRadius.circular(7),
-            onTap: () => onSelected(value),
-            child: Center(
-              child: isSelected
-                  ? Icon(Icons.check, size: 16, color: contrastOn(color))
-                  : isUsed
-                  ? Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: Colors.black.withValues(alpha: 0.35),
-                          width: 1.5,
-                          strokeAlign: BorderSide.strokeAlignOutside,
+      // The ring goes outside the selected swatch's own halo, so a selected
+      // swatch that has focus shows both.
+      child: RingFocus(
+        radius: swatchRadius,
+        distance: isSelected ? _haloWidth : 2,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(swatchRadius),
+            boxShadow: isSelected
+                ? [
+                    BoxShadow(color: cs.onSurface, spreadRadius: _haloWidth),
+                    BoxShadow(color: background, spreadRadius: 2),
+                  ]
+                : null,
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: ValueKey('group-color-$value'),
+              borderRadius: BorderRadius.circular(swatchRadius),
+              onTap: () => onSelected(value),
+              // The ring is the focus look.
+              focusColor: Colors.transparent,
+              child: Center(
+                child: isSelected
+                    ? Icon(Icons.check, size: 16, color: contrastOn(color))
+                    : isUsed
+                    ? Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: Colors.black.withValues(alpha: 0.35),
+                            width: 1.5,
+                            strokeAlign: BorderSide.strokeAlignOutside,
+                          ),
                         ),
-                      ),
-                    )
-                  : null,
+                      )
+                    : null,
+              ),
             ),
           ),
         ),
