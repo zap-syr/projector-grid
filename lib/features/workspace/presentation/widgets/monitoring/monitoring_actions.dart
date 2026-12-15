@@ -14,6 +14,7 @@ import '../../providers/monitoring_view_provider.dart';
 import '../../providers/selection_provider.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/menu_check_gutter.dart';
+import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
 import '../remote_preview_dialog.dart';
 
@@ -108,6 +109,45 @@ void showQuickFilterInMonitoring(
   container.read(appSettingsProvider.notifier).setMonitoringView(true);
 }
 
+/// The clear button at the end of a search field (Monitoring's, the event
+/// log's): a 24 px circle centred in a 32 px slot. The field makes its suffix
+/// as high as itself (40 px), so a bigger face would be an oval and its ring
+/// would cross the field's border; at 24 px the ring is 32 px, 4 px inside it.
+class SearchClearButton extends StatelessWidget {
+  const SearchClearButton({super.key, required this.onPressed});
+
+  /// The slot's width and height, kept while the button is not shown.
+  static const double slot = 32;
+
+  /// The face's diameter.
+  static const double face = 24;
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.square(
+      dimension: slot,
+      child: Center(
+        child: SizedBox.square(
+          dimension: face,
+          child: RingFocus(
+            radius: face / 2,
+            child: IconButton(
+              tooltip: 'Clear search',
+              iconSize: 16,
+              padding: EdgeInsets.zero,
+              style: RingFocus.style(),
+              icon: const Icon(Icons.close),
+              onPressed: onPressed,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A table row's actions, shown on hover: Remote Preview and a ⋮ menu.
 /// [onMenuOpenChanged] keeps them shown while the menu is open, after the
 /// pointer has left the row for it.
@@ -126,6 +166,9 @@ class MonitoringRowActions extends ConsumerWidget {
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
   );
 
+  /// Half the 32 px face (a circle), also the focus ring's.
+  static const double _radius = 16;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
@@ -140,13 +183,16 @@ class MonitoringRowActions extends ConsumerWidget {
       children: [
         CustomTooltip(
           message: 'Remote Preview',
-          child: IconButton(
-            icon: const Icon(Icons.monitor_outlined, size: 18),
-            color: cs.onSurfaceVariant,
-            padding: EdgeInsets.zero,
-            constraints: constraints,
-            style: _compact,
-            onPressed: () => openMonitoringPreview(context, ref, node),
+          child: RingFocus(
+            radius: _radius,
+            child: IconButton(
+              icon: const Icon(Icons.monitor_outlined, size: 18),
+              color: cs.onSurfaceVariant,
+              padding: EdgeInsets.zero,
+              constraints: constraints,
+              style: RingFocus.style(_compact),
+              onPressed: () => openMonitoringPreview(context, ref, node),
+            ),
           ),
         ),
         MenuAnchor(
@@ -172,14 +218,17 @@ class MonitoringRowActions extends ConsumerWidget {
               child: const Text('Find on canvas'),
             ),
           ],
-          builder: (context, controller, _) => IconButton(
-            icon: const Icon(Icons.more_vert, size: 18),
-            color: cs.onSurfaceVariant,
-            padding: EdgeInsets.zero,
-            constraints: constraints,
-            style: _compact,
-            onPressed: () =>
-                controller.isOpen ? controller.close() : controller.open(),
+          builder: (context, controller, _) => RingFocus(
+            radius: _radius,
+            child: IconButton(
+              icon: const Icon(Icons.more_vert, size: 18),
+              color: cs.onSurfaceVariant,
+              padding: EdgeInsets.zero,
+              constraints: constraints,
+              style: RingFocus.style(_compact),
+              onPressed: () =>
+                  controller.isOpen ? controller.close() : controller.open(),
+            ),
           ),
         ),
       ],

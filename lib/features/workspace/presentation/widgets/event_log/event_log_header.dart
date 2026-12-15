@@ -5,7 +5,9 @@ import '../../../domain/event_log_view.dart';
 import '../../../domain/log_event.dart';
 import '../common/bar_chip.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
+import '../monitoring/monitoring_actions.dart' show SearchClearButton;
 import 'event_log_row.dart';
 
 /// The log's 56 px header: icon tile and title, the filter
@@ -116,32 +118,40 @@ class EventLogHeader extends StatelessWidget {
             color: cs.outlineVariant,
           ),
           const SizedBox(width: 2),
-          _HeaderButton(
-            key: const ValueKey('event-log-follow'),
-            icon: Icons.vertical_align_top,
-            tooltip: 'Follow new events',
-            selected: follow,
-            onPressed: onFollow,
-          ),
-          _HeaderButton(
-            key: const ValueKey('event-log-copy'),
-            icon: copiedCount == null ? Icons.copy_outlined : Icons.check,
-            tooltip: copiedCount == null
-                ? 'Copy'
-                : 'Copied $copiedCount ${copiedCount == 1 ? 'event' : 'events'}',
-            onPressed: onCopy,
-          ),
-          _HeaderButton(
-            key: const ValueKey('event-log-clear'),
-            icon: Icons.delete_outline,
-            tooltip: 'Clear',
-            onPressed: onClear,
-          ),
-          _HeaderButton(
-            key: const ValueKey('event-log-close'),
-            icon: Icons.close,
-            tooltip: 'Close',
-            onPressed: onClose,
+          // 6 px apart: a button's focus ring reaches 4 px, so 2 px of air
+          // are left before the next button's face.
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: [
+              _HeaderButton(
+                key: const ValueKey('event-log-follow'),
+                icon: Icons.vertical_align_top,
+                tooltip: 'Follow new events',
+                selected: follow,
+                onPressed: onFollow,
+              ),
+              _HeaderButton(
+                key: const ValueKey('event-log-copy'),
+                icon: copiedCount == null ? Icons.copy_outlined : Icons.check,
+                tooltip: copiedCount == null
+                    ? 'Copy'
+                    : 'Copied $copiedCount ${copiedCount == 1 ? 'event' : 'events'}',
+                onPressed: onCopy,
+              ),
+              _HeaderButton(
+                key: const ValueKey('event-log-clear'),
+                icon: Icons.delete_outline,
+                tooltip: 'Clear',
+                onPressed: onClear,
+              ),
+              _HeaderButton(
+                key: const ValueKey('event-log-close'),
+                icon: Icons.close,
+                tooltip: 'Close',
+                onPressed: onClose,
+              ),
+            ],
           ),
         ],
       ),
@@ -267,16 +277,9 @@ class _SearchField extends StatelessWidget {
             maintainSize: true,
             maintainAnimation: true,
             maintainState: true,
-            child: SizedBox.square(
-              dimension: 32,
-              child: IconButton(
-                key: const ValueKey('event-log-search-clear'),
-                tooltip: 'Clear search',
-                iconSize: 16,
-                padding: EdgeInsets.zero,
-                icon: const Icon(Icons.close),
-                onPressed: () => onChanged(''),
-              ),
+            child: SearchClearButton(
+              key: const ValueKey('event-log-search-clear'),
+              onPressed: () => onChanged(''),
             ),
           ),
         ),
@@ -301,27 +304,39 @@ class _HeaderButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool selected;
 
+  static const double _size = 36;
+  static const double _selectedRadius = 10;
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return CustomTooltip(
       message: tooltip,
-      child: IconButton(
-        icon: Icon(icon, size: 18),
-        onPressed: onPressed,
-        isSelected: selected,
-        style: selected
-            ? IconButton.styleFrom(
-                backgroundColor: cs.primaryContainer,
-                foregroundColor: cs.onPrimaryContainer,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              )
-            : null,
-        visualDensity: VisualDensity.standard,
-        padding: EdgeInsets.zero,
-        constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+      child: RingFocus(
+        // The face is a circle until it is selected, then a rounded square.
+        radius: selected ? _selectedRadius : _size / 2,
+        child: IconButton(
+          icon: Icon(icon, size: 18),
+          onPressed: onPressed,
+          isSelected: selected,
+          style: RingFocus.style(
+            selected
+                ? IconButton.styleFrom(
+                    backgroundColor: cs.primaryContainer,
+                    foregroundColor: cs.onPrimaryContainer,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(_selectedRadius),
+                    ),
+                  )
+                : null,
+          ),
+          visualDensity: VisualDensity.standard,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(
+            width: _size,
+            height: _size,
+          ),
+        ),
       ),
     );
   }

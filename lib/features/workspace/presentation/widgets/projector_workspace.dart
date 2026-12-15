@@ -21,6 +21,7 @@ import '../../domain/multi_brightness.dart' show brightnessTargets;
 import '../../domain/projector_node.dart';
 import '../../domain/projector_group.dart';
 import 'common/app_scrollbar.dart';
+import 'common/ring_focus.dart';
 import 'projector_card.dart';
 import 'edit_projector_dialog.dart';
 import 'color_correction_dialog.dart';
@@ -1541,52 +1542,67 @@ class _ZoomControl extends StatefulWidget {
 }
 
 class _ZoomControlState extends State<_ZoomControl> {
+  /// Half the 40 px round icon buttons, also their focus ring's.
+  static const double _zoomButtonRadius = 20;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    return MouseRegion(
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        height: 40,
-        decoration: BoxDecoration(
-          color: colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.1),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              icon: const Icon(Icons.zoom_out, size: 20),
-              onPressed: () {
-                final newZoom = double.parse(
-                  (widget.currentZoom - 0.1).toStringAsFixed(1),
-                );
-                widget.onZoomChanged(newZoom.clamp(0.5, 2.0));
-              },
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8.0),
-              child: Text('${(widget.currentZoom * 100).round()}%'),
-            ),
-            IconButton(
-              icon: const Icon(Icons.zoom_in, size: 20),
-              onPressed: () {
-                final newZoom = double.parse(
-                  (widget.currentZoom + 0.1).toStringAsFixed(1),
-                );
-                widget.onZoomChanged(newZoom.clamp(0.5, 2.0));
-              },
-            ),
-          ],
+    // Its own traversal group: the two buttons are one stop of the screen's
+    // order, wherever the zoom cluster lies against the control bar.
+    return FocusTraversalGroup(
+      child: MouseRegion(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          height: 40,
+          decoration: BoxDecoration(
+            color: colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.1),
+                blurRadius: 4,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RingFocus(
+                radius: _zoomButtonRadius,
+                child: IconButton(
+                  style: RingFocus.style(),
+                  icon: const Icon(Icons.zoom_out, size: 20),
+                  onPressed: () {
+                    final newZoom = double.parse(
+                      (widget.currentZoom - 0.1).toStringAsFixed(1),
+                    );
+                    widget.onZoomChanged(newZoom.clamp(0.5, 2.0));
+                  },
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                child: Text('${(widget.currentZoom * 100).round()}%'),
+              ),
+              RingFocus(
+                radius: _zoomButtonRadius,
+                child: IconButton(
+                  style: RingFocus.style(),
+                  icon: const Icon(Icons.zoom_in, size: 20),
+                  onPressed: () {
+                    final newZoom = double.parse(
+                      (widget.currentZoom + 0.1).toStringAsFixed(1),
+                    );
+                    widget.onZoomChanged(newZoom.clamp(0.5, 2.0));
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

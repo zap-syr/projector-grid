@@ -8,6 +8,7 @@ import '../../providers/custom_commands_provider.dart';
 import '../common/confirm_dialog.dart';
 import '../common/dashed_border.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 import '../custom_command_dialog.dart';
 import 'confirm_send.dart';
 import 'control_bar_parts.dart';
@@ -167,7 +168,9 @@ class _CommandRow extends StatelessWidget {
               )
             : null,
       ),
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      // 4 px on the right: the list is a clipping viewport, and the more
+      // button's focus ring reaches 4 px past its face.
+      padding: const EdgeInsets.fromLTRB(0, 10, 4, 10),
       child: Row(
         children: [
           ReorderableDragStartListener(
@@ -209,7 +212,9 @@ class _CommandRow extends StatelessWidget {
             tonal: true,
             onPressed: onRun,
           ),
-          const SizedBox(width: 2),
+          // 6 px: the more button's ring reaches 4 px, which leaves 2 px of
+          // air before Run's filled face.
+          const SizedBox(width: 6),
           _MoreMenu(
             key: ValueKey('more-${command.id}'),
             onEdit: onEdit,
@@ -245,13 +250,18 @@ class _MoreMenu extends StatelessWidget {
           child: Text('Delete', style: TextStyle(color: cs.error)),
         ),
       ],
-      builder: (context, controller, _) => IconButton(
-        iconSize: 18,
-        visualDensity: VisualDensity.compact,
-        color: t.secondary,
-        icon: const Icon(Icons.more_vert),
-        onPressed: () =>
-            controller.isOpen ? controller.close() : controller.open(),
+      builder: (context, controller, _) => RingFocus(
+        // A compact icon button is a pill 32 px high.
+        radius: RingFocus.buttonRadius,
+        child: IconButton(
+          iconSize: 18,
+          visualDensity: VisualDensity.compact,
+          color: t.secondary,
+          style: RingFocus.style(),
+          icon: const Icon(Icons.more_vert),
+          onPressed: () =>
+              controller.isOpen ? controller.close() : controller.open(),
+        ),
       ),
     );
   }

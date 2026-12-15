@@ -13,6 +13,7 @@ import '../../providers/monitoring_panel_provider.dart';
 import '../../providers/monitoring_status_provider.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 import '../common/status_pill.dart';
 import '../custom_tooltip.dart';
 import 'monitoring_actions.dart';
@@ -114,11 +115,16 @@ class ProjectorPanel extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  IconButton(
-                    tooltip: null,
-                    icon: Icon(Icons.close, size: 20, color: t.secondary),
-                    onPressed: () =>
-                        ref.read(monitoringPanelProvider.notifier).close(),
+                  RingFocus(
+                    // The 40 px face is a circle.
+                    radius: 20,
+                    child: IconButton(
+                      tooltip: null,
+                      style: RingFocus.style(),
+                      icon: Icon(Icons.close, size: 20, color: t.secondary),
+                      onPressed: () =>
+                          ref.read(monitoringPanelProvider.notifier).close(),
+                    ),
                   ),
                 ],
               ),
@@ -240,18 +246,25 @@ class _Action extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final button = FilledButton.tonalIcon(
-      style: const ButtonStyle(
-        visualDensity: VisualDensity.compact,
-        padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
-      ),
-      onPressed: onPressed,
-      icon: Icon(icon, size: 18),
-      label: Text(
-        label,
-        maxLines: 1,
-        softWrap: false,
-        overflow: TextOverflow.ellipsis,
+    final button = RingFocus(
+      radius: RingFocus.buttonRadius,
+      child: FilledButton.tonalIcon(
+        style: RingFocus.style(
+          const ButtonStyle(
+            visualDensity: VisualDensity.compact,
+            padding: WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 10),
+            ),
+          ),
+        ),
+        onPressed: onPressed,
+        icon: Icon(icon, size: 18),
+        label: Text(
+          label,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
     );
     return Expanded(

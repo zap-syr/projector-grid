@@ -14,8 +14,10 @@ import '../../providers/workspace_provider.dart';
 import '../common/bar_chip.dart';
 import '../common/dialog_parts.dart';
 import '../common/menu_check_gutter.dart';
+import '../common/ring_focus.dart';
 import '../common/segmented_tabs.dart';
 import '../custom_tooltip.dart';
+import 'monitoring_actions.dart' show SearchClearButton;
 import 'monitoring_layout_watch.dart';
 
 /// How much the bar spells out; each step is tried in turn until the
@@ -499,20 +501,14 @@ class _SearchField extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               ?count,
+              // Air between the count and the clear button's ring, which
+              // fills its 32 px slot.
+              if (count != null) const SizedBox(width: 4),
               // The clear button's slot is kept while empty, so the count
               // doesn't move when typing starts.
-              SizedBox.square(
-                dimension: 32,
-                child: controller.text.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'Clear search',
-                        iconSize: 16,
-                        padding: EdgeInsets.zero,
-                        icon: const Icon(Icons.close),
-                        onPressed: () => onChanged(''),
-                      ),
-              ),
+              controller.text.isEmpty
+                  ? const SizedBox.square(dimension: SearchClearButton.slot)
+                  : SearchClearButton(onPressed: () => onChanged('')),
             ],
           ),
         ),
@@ -623,10 +619,15 @@ class _ColumnsButton extends ConsumerWidget {
       ],
       builder: (context, controller, _) => CustomTooltip(
         message: 'Columns',
-        child: IconButton(
-          icon: const Icon(Icons.view_column_outlined, size: 20),
-          onPressed: () =>
-              controller.isOpen ? controller.close() : controller.open(),
+        child: RingFocus(
+          // The 40 px face is a circle.
+          radius: 20,
+          child: IconButton(
+            style: RingFocus.style(),
+            icon: const Icon(Icons.view_column_outlined, size: 20),
+            onPressed: () =>
+                controller.isOpen ? controller.close() : controller.open(),
+          ),
         ),
       ),
     );

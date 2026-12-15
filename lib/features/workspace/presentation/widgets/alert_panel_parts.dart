@@ -4,6 +4,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../domain/alerts.dart';
 import 'alert_scroll_area.dart';
 import 'common/dialog_parts.dart';
+import 'common/ring_focus.dart';
 import 'common/severity_pill.dart';
 import 'custom_tooltip.dart';
 
@@ -120,6 +121,9 @@ class AlertPanelIconButton extends StatelessWidget {
     this.selected,
   });
 
+  /// The corner radius of the 32 px face, also the focus ring's.
+  static const double _radius = 9;
+
   final IconData icon;
   final String label;
 
@@ -141,16 +145,23 @@ class AlertPanelIconButton extends StatelessWidget {
         label: label,
         container: true,
         excludeSemantics: true,
-        child: IconButton(
-          onPressed: onPressed,
-          icon: Icon(icon, size: 18),
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-          style: IconButton.styleFrom(
-            backgroundColor: on ? cs.primaryContainer : null,
-            foregroundColor: on ? cs.onPrimaryContainer : cs.onSurfaceVariant,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(9),
+        child: RingFocus(
+          radius: _radius,
+          child: IconButton(
+            onPressed: onPressed,
+            icon: Icon(icon, size: 18),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+            style: RingFocus.style(
+              IconButton.styleFrom(
+                backgroundColor: on ? cs.primaryContainer : null,
+                foregroundColor: on
+                    ? cs.onPrimaryContainer
+                    : cs.onSurfaceVariant,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(_radius),
+                ),
+              ),
             ),
           ),
         ),
@@ -323,19 +334,27 @@ class AlertPanelFooter extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(8, 0, 12, 0),
       child: Row(
         children: [
-          TextButton.icon(
-            key: const ValueKey('alerts-event-log'),
-            onPressed: onEventLog,
-            icon: const Icon(Icons.list, size: 18),
-            label: const Text('Event log'),
+          RingFocus(
+            radius: RingFocus.buttonRadius,
+            child: TextButton.icon(
+              key: const ValueKey('alerts-event-log'),
+              onPressed: onEventLog,
+              style: RingFocus.style(),
+              icon: const Icon(Icons.list, size: 18),
+              label: const Text('Event log'),
+            ),
           ),
           const Spacer(),
           if (onAcknowledgeAll case final ack?)
-            FilledButton.icon(
-              key: const ValueKey('alerts-acknowledge-all'),
-              onPressed: ack,
-              icon: const Icon(Icons.done_all, size: 18),
-              label: const Text('Acknowledge all'),
+            RingFocus(
+              radius: RingFocus.buttonRadius,
+              child: FilledButton.icon(
+                key: const ValueKey('alerts-acknowledge-all'),
+                onPressed: ack,
+                style: RingFocus.style(),
+                icon: const Icon(Icons.done_all, size: 18),
+                label: const Text('Acknowledge all'),
+              ),
             ),
         ],
       ),

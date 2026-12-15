@@ -136,6 +136,11 @@ class _EventLogRowFrameState extends State<EventLogRowFrame> {
         ),
       ),
       child: Stack(
+        // The hover actions' focus ring (distance 1, so it reaches 3 px) fits
+        // the 34 px row exactly: the 28 px buttons sit 3 px from its top and
+        // from its bottom (1 px of which is the row's border). Unclipped, so
+        // a rounding error cannot cut it.
+        clipBehavior: Clip.none,
         children: [
           if (edge != null)
             Positioned(
@@ -161,7 +166,9 @@ class _EventLogRowFrameState extends State<EventLogRowFrame> {
           if (overlay != null)
             Positioned(
               right: EventLogColumns.sidePadding - 6,
-              top: 0,
+              // The row's 33 px under its border, minus 1 px on top: the
+              // buttons then keep 3 px above and below them in the 34 px row.
+              top: 1,
               bottom: 0,
               child: Center(child: overlay),
             ),

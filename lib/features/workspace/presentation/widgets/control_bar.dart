@@ -27,11 +27,20 @@ class _ControlBarState extends State<ControlBar> {
   Widget build(BuildContext context) {
     // The focus goes back to a button here once its question is answered; a
     // held Enter or Space that answered it must not press the button again.
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onKeyEvent: dropHeldAnswerKeyRepeats,
-      child: _bar(context),
+    //
+    // One traversal group in build order: Tab walks the tab strip, then the
+    // cards top to bottom, whatever the bar's scroll offset has done to their
+    // positions (reading order sorts by the scrolled positions, and a card
+    // scrolled out of view then sorts before the canvas). The bar is a unit
+    // among the screen's groups.
+    return FocusTraversalGroup(
+      policy: WidgetOrderTraversalPolicy(),
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: dropHeldAnswerKeyRepeats,
+        child: _bar(context),
+      ),
     );
   }
 

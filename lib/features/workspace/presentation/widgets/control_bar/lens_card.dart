@@ -8,6 +8,7 @@ import '../../../domain/lens_commands.dart';
 import '../../providers/selected_lens_lock_provider.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
 import 'confirm_send.dart';
 import 'control_bar_parts.dart';
@@ -21,6 +22,10 @@ ValueKey<String> lensButtonKey(
   LensDirection direction,
   LensSpeed speed,
 ) => ValueKey('$prefix-${direction.name}-${speed.name}');
+
+/// The radius of the 30 px round Home and Lock buttons, also their focus
+/// ring's.
+const double _roundButtonRadius = 15;
 
 String _asset(LensDirection direction, LensSpeed speed) =>
     'assets/icons/lens_shift/${direction.name}_${speed.name}.svg';
@@ -188,16 +193,21 @@ class _LensCardState extends ConsumerState<LensCard> {
       message: 'Home position',
       child: SizedBox.square(
         dimension: 30,
-        child: OutlinedButton(
-          key: const ValueKey('lens-home'),
-          style: commandButtonStyle(
-            context,
-            height: 30,
-            padding: EdgeInsets.zero,
-            shape: const CircleBorder(),
+        child: RingFocus(
+          radius: _roundButtonRadius,
+          child: OutlinedButton(
+            key: const ValueKey('lens-home'),
+            style: RingFocus.style(
+              commandButtonStyle(
+                context,
+                height: 30,
+                padding: EdgeInsets.zero,
+                shape: const CircleBorder(),
+              ),
+            ),
+            onPressed: locked ? null : () => _send(kLensHomeCommand),
+            child: const Icon(Icons.home_outlined, size: 16),
           ),
-          onPressed: locked ? null : () => _send(kLensHomeCommand),
-          child: const Icon(Icons.home_outlined, size: 16),
         ),
       ),
     );
@@ -224,43 +234,48 @@ class _LensCardState extends ConsumerState<LensCard> {
     final Widget button = switch (lock.state) {
       LensLockState.all => FilledButton(
         key: const ValueKey('lens-lock'),
-        style: FilledButton.styleFrom(
-          minimumSize: const Size.square(30),
-          maximumSize: const Size.square(30),
-          visualDensity: VisualDensity.standard,
-          padding: EdgeInsets.zero,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          shape: shape,
-          backgroundColor: cs.primaryContainer,
-          foregroundColor: cs.onPrimaryContainer,
+        style: RingFocus.style(
+          FilledButton.styleFrom(
+            minimumSize: const Size.square(30),
+            maximumSize: const Size.square(30),
+            visualDensity: VisualDensity.standard,
+            padding: EdgeInsets.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            shape: shape,
+            backgroundColor: cs.primaryContainer,
+            foregroundColor: cs.onPrimaryContainer,
+          ),
         ),
         onPressed: toggle,
         child: const Icon(Icons.lock, size: 16),
       ),
       LensLockState.some => OutlinedButton(
         key: const ValueKey('lens-lock'),
-        style:
-            commandButtonStyle(
-              context,
-              height: 30,
-              padding: EdgeInsets.zero,
-              shape: shape,
-              iconColor: cs.primary,
-            ).copyWith(
-              side: WidgetStatePropertyAll(
-                BorderSide(color: cs.primary, width: 1.5),
-              ),
+        style: RingFocus.style(
+          commandButtonStyle(
+            context,
+            height: 30,
+            padding: EdgeInsets.zero,
+            shape: shape,
+            iconColor: cs.primary,
+          ).copyWith(
+            side: WidgetStatePropertyAll(
+              BorderSide(color: cs.primary, width: 1.5),
             ),
+          ),
+        ),
         onPressed: toggle,
         child: const Icon(Icons.lock_outline, size: 16),
       ),
       LensLockState.none => OutlinedButton(
         key: const ValueKey('lens-lock'),
-        style: commandButtonStyle(
-          context,
-          height: 30,
-          padding: EdgeInsets.zero,
-          shape: shape,
+        style: RingFocus.style(
+          commandButtonStyle(
+            context,
+            height: 30,
+            padding: EdgeInsets.zero,
+            shape: shape,
+          ),
         ),
         onPressed: toggle,
         child: const Icon(Icons.lock_open_outlined, size: 16),
@@ -273,7 +288,9 @@ class _LensCardState extends ConsumerState<LensCard> {
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            Positioned.fill(child: button),
+            Positioned.fill(
+              child: RingFocus(radius: _roundButtonRadius, child: button),
+            ),
             if (lock.state == LensLockState.some)
               Positioned(
                 top: -2,

@@ -7,6 +7,7 @@ import '../../../domain/command_source.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/app_dropdown.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 
 /// Spacing of the control bar, one set for every tab so the cards line up
 /// when switching.
@@ -101,6 +102,10 @@ class ControlBarCard extends StatelessWidget {
   }
 }
 
+/// The corner radius of the command and send buttons' faces, also their focus
+/// ring's.
+const double commandButtonRadius = 10;
+
 /// The outlined style of the control bar's command buttons: many sit
 /// side by side, so none of them fills. Text in the primary text colour
 /// rather than the M3 blue, which only means state.
@@ -110,7 +115,7 @@ ButtonStyle commandButtonStyle(
   double height = ControlBarMetrics.commandButtonHeight,
   EdgeInsets padding = const EdgeInsets.symmetric(horizontal: 10),
   OutlinedBorder shape = const RoundedRectangleBorder(
-    borderRadius: BorderRadius.all(Radius.circular(10)),
+    borderRadius: BorderRadius.all(Radius.circular(commandButtonRadius)),
   ),
   Color? iconColor,
 }) {
@@ -159,7 +164,7 @@ ButtonStyle sendButtonStyle(
     padding: const EdgeInsets.symmetric(horizontal: 12),
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.all(Radius.circular(10)),
+      borderRadius: BorderRadius.all(Radius.circular(commandButtonRadius)),
     ),
     backgroundColor: cs.primaryContainer,
     foregroundColor: cs.onPrimaryContainer,
@@ -231,24 +236,29 @@ class CommandButton extends StatelessWidget {
         ),
       ],
     );
-    return tonal
-        ? FilledButton(
-            style: sendButtonStyle(context, height: height),
-            onPressed: onPressed,
-            child: content,
-          )
-        : OutlinedButton(
-            style: commandButtonStyle(
-              context,
-              height: height,
-              padding: alignStart
-                  ? const EdgeInsets.only(left: 12, right: 10)
-                  : const EdgeInsets.symmetric(horizontal: 10),
-              iconColor: iconColor,
+    return RingFocus(
+      radius: commandButtonRadius,
+      child: tonal
+          ? FilledButton(
+              style: RingFocus.style(sendButtonStyle(context, height: height)),
+              onPressed: onPressed,
+              child: content,
+            )
+          : OutlinedButton(
+              style: RingFocus.style(
+                commandButtonStyle(
+                  context,
+                  height: height,
+                  padding: alignStart
+                      ? const EdgeInsets.only(left: 12, right: 10)
+                      : const EdgeInsets.symmetric(horizontal: 10),
+                  iconColor: iconColor,
+                ),
+              ),
+              onPressed: onPressed,
+              child: content,
             ),
-            onPressed: onPressed,
-            child: content,
-          );
+    );
   }
 }
 
@@ -390,21 +400,29 @@ class LensStepButton extends StatelessWidget {
     final t = AppText.of(context);
     return SizedBox.square(
       dimension: size,
-      child: OutlinedButton(
-        style: commandButtonStyle(
-          context,
-          height: size,
-          padding: EdgeInsets.zero,
-          shape: const CircleBorder(),
-        ),
-        onPressed: onPressed,
-        child: SvgPicture.asset(
-          asset,
-          width: 20,
-          height: 20,
-          colorFilter: ColorFilter.mode(
-            onPressed == null ? t.disabled : t.primary,
-            BlendMode.srcIn,
+      // Distance 1: the steps sit 3 px apart, so a ring (3 px out) stops at
+      // the neighbour's edge instead of running into its outline.
+      child: RingFocus(
+        radius: size / 2,
+        distance: 1,
+        child: OutlinedButton(
+          style: RingFocus.style(
+            commandButtonStyle(
+              context,
+              height: size,
+              padding: EdgeInsets.zero,
+              shape: const CircleBorder(),
+            ),
+          ),
+          onPressed: onPressed,
+          child: SvgPicture.asset(
+            asset,
+            width: 20,
+            height: 20,
+            colorFilter: ColorFilter.mode(
+              onPressed == null ? t.disabled : t.primary,
+              BlendMode.srcIn,
+            ),
           ),
         ),
       ),

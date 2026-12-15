@@ -7,6 +7,7 @@ import '../../../domain/group_palette.dart';
 import '../../../domain/projector_group.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 import 'group_actions.dart';
 import 'group_color_palette.dart';
 import 'group_name_field.dart';
@@ -96,15 +97,23 @@ class _NewGroupCardState extends ConsumerState<NewGroupCard> {
                     style: AppText.of(context).description,
                   ),
                 ),
-                TextButton(
-                  onPressed: widget.onCancel,
-                  child: const Text('Cancel'),
+                RingFocus(
+                  radius: RingFocus.buttonRadius,
+                  child: TextButton(
+                    onPressed: widget.onCancel,
+                    style: RingFocus.style(),
+                    child: const Text('Cancel'),
+                  ),
                 ),
                 const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: _create,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('Create group'),
+                RingFocus(
+                  radius: RingFocus.buttonRadius,
+                  child: FilledButton.icon(
+                    onPressed: _create,
+                    style: RingFocus.style(),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Create group'),
+                  ),
                 ),
               ],
             ),

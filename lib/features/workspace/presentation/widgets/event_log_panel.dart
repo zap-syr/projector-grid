@@ -14,6 +14,8 @@ import '../providers/event_log_request_provider.dart';
 import '../providers/workspace_provider.dart';
 import 'common/confirm_dialog.dart';
 import 'common/dialog_parts.dart';
+import 'common/focus_clear_of_fade.dart';
+import 'common/ring_focus.dart';
 import 'event_log/event_log_batch_row.dart';
 import 'event_log/event_log_header.dart';
 import 'event_log/event_log_row.dart';
@@ -457,16 +459,21 @@ class _EventLogPanelState extends ConsumerState<EventLogPanel> {
                                     ScrollUpdateNotification
                                   >(
                                     onNotification: _onScroll,
-                                    child: ListView.builder(
-                                      key: const ValueKey('event-log-list'),
-                                      controller: _scroll,
-                                      itemCount: items.length,
-                                      itemExtent: EventLogColumns.rowHeight,
-                                      itemBuilder: (_, i) => _buildItem(
-                                        items[i],
-                                        now: now,
-                                        showSource: showSource,
-                                        narrow: narrow,
+                                    // A row action reached by Tab ends clear of
+                                    // the list's top and bottom edge, its ring
+                                    // unclipped.
+                                    child: _ListFocusClear(
+                                      child: ListView.builder(
+                                        key: const ValueKey('event-log-list'),
+                                        controller: _scroll,
+                                        itemCount: items.length,
+                                        itemExtent: EventLogColumns.rowHeight,
+                                        itemBuilder: (_, i) => _buildItem(
+                                          items[i],
+                                          now: now,
+                                          showSource: showSource,
+                                          narrow: narrow,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -495,6 +502,17 @@ class _EventLogPanelState extends ConsumerState<EventLogPanel> {
       ),
     );
   }
+}
+
+/// [FocusClearOfFade] for the log's list, which has no fades: it scrolls only
+/// as far as a row action's ring needs, and not at all while the ring is
+/// already inside the list. A bigger scroll would move the row from under the
+/// pointer, which unmounts the hover actions and takes the focus with them.
+class _ListFocusClear extends FocusClearOfFade {
+  const _ListFocusClear({required super.child});
+
+  @override
+  double get margin => EventLogRowActions.ringDistance + 2;
 }
 
 /// One line of the list: a row, or a projector line of an open row.
@@ -695,7 +713,14 @@ class _NoMatchState extends StatelessWidget {
         const SizedBox(height: 4),
         Text(description, style: t.description, textAlign: TextAlign.center),
         const SizedBox(height: 4),
-        TextButton(onPressed: onShowAll, child: const Text('Show all')),
+        RingFocus(
+          radius: RingFocus.buttonRadius,
+          child: TextButton(
+            onPressed: onShowAll,
+            style: RingFocus.style(),
+            child: const Text('Show all'),
+          ),
+        ),
       ],
     );
   }
