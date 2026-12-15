@@ -349,7 +349,15 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
           // default arrow button stays because suffixIcon is left null).
           decorationBuilder: (context, controller) {
             _watchClose(picked?.label);
-            return InputDecoration(prefixIcon: leading);
+            // An open list frames its field, however it was opened. Read here
+            // rather than from the parent's build: this runs in the same
+            // build as the open itself.
+            return InputDecoration(
+              prefixIcon: leading,
+              enabledBorder: _menuController.isOpen
+                  ? border(cs.primary, 2)
+                  : null,
+            );
           },
           enabled: onChanged != null,
           requestFocusOnTap: false,

@@ -112,7 +112,8 @@ void main() {
           kind: PointerDeviceKind.mouse,
         );
         await tester.pumpAndSettle();
-        expectIdle(tester);
+        // The open list frames its field; the focus alone does not.
+        expectRing(tester);
 
         await tester.tap(
           find.widgetWithText(MenuItemButton, 'Bravo'),
