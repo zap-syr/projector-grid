@@ -14,6 +14,7 @@ import 'color_correction/white_balance_card.dart';
 import 'command_failure_notice.dart';
 import 'common/debouncer.dart';
 import 'common/dialog_parts.dart';
+import 'common/focus_clear_of_fade.dart';
 import 'common/projector_settings_client.dart';
 import 'common/segmented_tabs.dart';
 import 'common/skeleton.dart';
@@ -359,23 +360,25 @@ class _ColorCorrectionDialogState extends ConsumerState<ColorCorrectionDialog> {
     return DialogScrollBody(
       key: const ValueKey('matching-colors'),
       padding: _bodyPadding,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: _cardGap,
-        children: [
-          first,
-          ColorMatchingCard(
-            method: _method,
-            values: _values[_method]!,
-            selected: _selected,
-            onSelect: (c) => setState(() => _selected = c),
-            onChannelChanged: (ch, v) =>
-                _setRgb(_selected, _withChannel(ch, v)),
-            onChannelCommit: _commitChannel,
-            onChannelTyped: _typeChannel,
-            onReset: _resetColor,
-          ),
-        ],
+      child: FocusClearOfFade(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: _cardGap,
+          children: [
+            first,
+            ColorMatchingCard(
+              method: _method,
+              values: _values[_method]!,
+              selected: _selected,
+              onSelect: (c) => setState(() => _selected = c),
+              onChannelChanged: (ch, v) =>
+                  _setRgb(_selected, _withChannel(ch, v)),
+              onChannelCommit: _commitChannel,
+              onChannelTyped: _typeChannel,
+              onReset: _resetColor,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -407,19 +410,21 @@ class _ColorCorrectionDialogState extends ConsumerState<ColorCorrectionDialog> {
     return DialogScrollBody(
       key: const ValueKey('temperature'),
       padding: _bodyPadding,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: _cardGap,
-        children: [
-          TemperatureModeCard(
-            key: ColorCorrectionDialog.firstCardKey,
-            mode: _tempMode,
-            fixedBy: matchingOn ? _method : null,
-            loading: _loading,
-            onSelected: _selectTempMode,
-          ),
-          ?second,
-        ],
+      child: FocusClearOfFade(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: _cardGap,
+          children: [
+            TemperatureModeCard(
+              key: ColorCorrectionDialog.firstCardKey,
+              mode: _tempMode,
+              fixedBy: matchingOn ? _method : null,
+              loading: _loading,
+              onSelected: _selectTempMode,
+            ),
+            ?second,
+          ],
+        ),
       ),
     );
   }

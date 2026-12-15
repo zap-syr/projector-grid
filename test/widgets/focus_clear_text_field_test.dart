@@ -6,16 +6,20 @@ import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/easynt_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/color_correction_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/scroll_fade.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/easynt_configure_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/scheduled_tasks_dialog.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/easynt_fake_device.dart';
 import '../helpers/fake_easynt_service.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/focus_clear_probe.dart';
+import '../helpers/provider_harness.dart' show node;
 import '../helpers/test_config_dir.dart';
 
 /// The outer box (border included) of the text field the primary focus is in,
@@ -175,6 +179,110 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Throw ratio'), findsWidgets);
     final (:fields, :scrolled) = await _walkFields(tester);
+    expect(fields, greaterThanOrEqualTo(2), reason: 'the walk met the fields');
+    expect(scrolled, greaterThan(0), reason: 'some stop had a fade to clear');
+  });
+
+  testWidgets('the scheduled task editor at 800 x 600: its fields clear the '
+      'fades', (tester) async {
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          protocolServiceProvider.overrideWithValue(FakeProtocolService()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: GestureDetector(
+                onTap: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => const ScheduledTasksDialog(),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final c = ProviderScope.containerOf(tester.element(find.text('open')));
+    c.listen(workspaceProvider, (_, _) {});
+    c.read(workspaceProvider.notifier).setNodes([node('1')]);
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('new-task')));
+    await tester.pumpAndSettle();
+    final (:fields, :scrolled) = await _walkFields(tester, tabs: 80);
+    expect(fields, greaterThanOrEqualTo(2), reason: 'the walk met the fields');
+    expect(scrolled, greaterThan(0), reason: 'some stop had a fade to clear');
+  });
+
+  testWidgets('the Colour dialog at 800 x 600: its fields clear the fades', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final fake = FakeProtocolService();
+    fake.rawResponses.addAll({
+      'QVX:CMAI0': 'CMAI0=+00001',
+      'QTE': 'ER401',
+      'QMR': '2048,0096,0000',
+      'QMG': '0000,2048,0000',
+      'QMB': '0000,0000,2048',
+      for (final (i, v) in const [
+        '2048,0000,0000',
+        '0000,2048,0000',
+        '0000,0000,2048',
+        '0000,2048,2048',
+        '2048,0000,2048',
+        '2048,2048,0000',
+        '2048,2048,2048',
+      ].indexed)
+        'QVX:C7CS$i': 'C7CS$i=$v',
+      'QHR': '138',
+      'QHG': '128',
+      'QHB': '117',
+      'QOR': '113',
+      'QOG': '128',
+      'QOB': '148',
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [protocolServiceProvider.overrideWithValue(fake)],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: GestureDetector(
+                onTap: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => const ColorCorrectionDialog(
+                    node: ProjectorNode(
+                      id: '1',
+                      name: 'P',
+                      ipAddress: '10.0.0.1',
+                      x: 0,
+                      y: 0,
+                    ),
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    final (:fields, :scrolled) = await _walkFields(tester, tabs: 80);
     expect(fields, greaterThanOrEqualTo(2), reason: 'the walk met the fields');
     expect(scrolled, greaterThan(0), reason: 'some stop had a fade to clear');
   });

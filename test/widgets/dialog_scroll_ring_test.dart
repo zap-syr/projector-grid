@@ -257,6 +257,10 @@ void main() {
         await tester.tap(_key('command-field'));
         await tester.pumpAndSettle();
         await _expectUncut(tester, minStops: 4);
+        // The picker's last button sits at the bottom of its clip.
+        final enter = find.widgetWithText(TextButton, 'Enter a command string');
+        expect(await tabOnto(tester, enter), isTrue);
+        expect(clipCuttingRing(tester, enter), isNull);
       }, variant: windows);
     });
   }
