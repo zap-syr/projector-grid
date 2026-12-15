@@ -12,6 +12,7 @@ import '../../../domain/easynt_network_rules.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/dialog_parts.dart';
 import '../common/focus_clear_of_fade.dart';
+import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
 import '../dialog_title_bar.dart';
 import 'activation_key_guard.dart';
@@ -671,10 +672,14 @@ class _EasyntBulkConfigureDialogState
     // Like the cross: a click here closes, so it is not a tap outside the
     // field (Tab to it still leaves the field).
     TextFieldTapRegion(
-      child: TextButton(
-        key: const ValueKey('bulk-cancel'),
-        onPressed: _close,
-        child: const Text('Cancel'),
+      child: RingFocus(
+        radius: RingFocus.buttonRadius,
+        child: TextButton(
+          key: const ValueKey('bulk-cancel'),
+          style: RingFocus.style(),
+          onPressed: _close,
+          child: const Text('Cancel'),
+        ),
       ),
     ),
     // A click on Review while it cannot go on counts as an attempt: every
@@ -684,16 +689,21 @@ class _EasyntBulkConfigureDialogState
     TextFieldTapRegion(
       child: GestureDetector(
         onTap: check.canReview ? null : _review,
-        child: FilledButton.icon(
-          key: const ValueKey('bulk-review'),
-          focusNode: _reviewFocus,
-          // No colour fade when the button turns on or off while typing: a
-          // colour that animates is a flash.
-          style: const ButtonStyle(animationDuration: Duration.zero),
-          iconAlignment: IconAlignment.end,
-          onPressed: check.canReview ? _review : null,
-          icon: const Icon(Icons.chevron_right, size: 18),
-          label: const Text('Review'),
+        child: RingFocus(
+          radius: RingFocus.buttonRadius,
+          child: FilledButton.icon(
+            key: const ValueKey('bulk-review'),
+            focusNode: _reviewFocus,
+            // No colour fade when the button turns on or off while typing: a
+            // colour that animates is a flash.
+            style: RingFocus.style(
+              const ButtonStyle(animationDuration: Duration.zero),
+            ),
+            iconAlignment: IconAlignment.end,
+            onPressed: check.canReview ? _review : null,
+            icon: const Icon(Icons.chevron_right, size: 18),
+            label: const Text('Review'),
+          ),
         ),
       ),
     ),
@@ -701,21 +711,30 @@ class _EasyntBulkConfigureDialogState
 
   Widget _reviewFooter(BuildContext context, EasyntBulkCheck check) =>
       _footerFrame(context, [
-        TextButton(
-          key: const ValueKey('bulk-back'),
-          focusNode: _backFocus,
-          onPressed: _back,
-          child: const Text('Back'),
+        RingFocus(
+          radius: RingFocus.buttonRadius,
+          child: TextButton(
+            key: const ValueKey('bulk-back'),
+            focusNode: _backFocus,
+            style: RingFocus.style(),
+            onPressed: _back,
+            child: const Text('Back'),
+          ),
         ),
         // Off while a generated name is refused: the review says which.
         ActivationKeyGuarded(
           guard: _keyGuard,
-          child: FilledButton(
-            key: const ValueKey('bulk-submit'),
-            focusNode: _configureFocus,
-            style: const ButtonStyle(animationDuration: Duration.zero),
-            onPressed: check.canConfigure ? _configure : null,
-            child: Text('Configure ${check.changeCount}'),
+          child: RingFocus(
+            radius: RingFocus.buttonRadius,
+            child: FilledButton(
+              key: const ValueKey('bulk-submit'),
+              focusNode: _configureFocus,
+              style: RingFocus.style(
+                const ButtonStyle(animationDuration: Duration.zero),
+              ),
+              onPressed: check.canConfigure ? _configure : null,
+              child: Text('Configure ${check.changeCount}'),
+            ),
           ),
         ),
       ]);

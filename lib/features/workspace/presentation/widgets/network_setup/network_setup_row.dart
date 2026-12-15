@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/easynt_device.dart';
 import '../../../domain/easynt_table.dart';
+import '../common/ring_focus.dart';
 import '../common/selection_checkbox.dart';
 import '../common/status_pill.dart';
 import '../custom_tooltip.dart';
@@ -168,17 +169,24 @@ class _NetworkSetupRowState extends State<NetworkSetupRow> {
               message: selectable ? 'Configure' : unavailableReason,
               child: FocusTraversalOrder(
                 order: NumericFocusOrder(widget.order + 1),
-                child: IconButton(
-                  key: ValueKey('network-edit-${d.mac}'),
-                  onPressed: selectable ? widget.onConfigure : null,
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  iconSize: 18,
-                  visualDensity: VisualDensity.compact,
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size(30, 30),
-                    maximumSize: const Size(30, 30),
-                    padding: EdgeInsets.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                child: RingFocus(
+                  // The theme's compact density takes 8 px off the 30: the
+                  // face is a 22 px circle.
+                  radius: 11,
+                  child: IconButton(
+                    key: ValueKey('network-edit-${d.mac}'),
+                    onPressed: selectable ? widget.onConfigure : null,
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    iconSize: 18,
+                    visualDensity: VisualDensity.compact,
+                    style: RingFocus.style(
+                      IconButton.styleFrom(
+                        minimumSize: const Size(30, 30),
+                        maximumSize: const Size(30, 30),
+                        padding: EdgeInsets.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
                   ),
                 ),
               ),

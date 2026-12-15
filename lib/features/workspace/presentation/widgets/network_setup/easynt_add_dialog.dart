@@ -14,6 +14,7 @@ import '../../providers/event_log_provider.dart';
 import '../../providers/protocol_service_provider.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 import '../dialog_title_bar.dart';
 import 'activation_key_guard.dart';
 import 'easynt_add_parts.dart';
@@ -637,10 +638,14 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
       ),
       actions: [
         if (!outcome)
-          TextButton(
-            key: const ValueKey('add-cancel'),
-            onPressed: checking ? null : _close,
-            child: const Text('Cancel'),
+          RingFocus(
+            radius: RingFocus.buttonRadius,
+            child: TextButton(
+              key: const ValueKey('add-cancel'),
+              style: RingFocus.style(),
+              onPressed: checking ? null : _close,
+              child: const Text('Cancel'),
+            ),
           ),
         // Add to project and Done keep one width, so the button never moves.
         StableSize(
@@ -652,22 +657,25 @@ class _EasyntAddDialogState extends ConsumerState<EasyntAddDialog> {
           ),
           child: ActivationKeyGuarded(
             guard: _keyGuard,
-            child: outcome
-                ? FilledButton(
-                    key: const ValueKey('add-primary'),
-                    focusNode: _primaryFocus,
-                    style: noFade,
-                    onPressed: _done,
-                    child: const Text('Done'),
-                  )
-                : FilledButton.icon(
-                    key: const ValueKey('add-primary'),
-                    focusNode: _primaryFocus,
-                    style: noFade,
-                    onPressed: canAdd ? _add : null,
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Add to project'),
-                  ),
+            child: RingFocus(
+              radius: RingFocus.buttonRadius,
+              child: outcome
+                  ? FilledButton(
+                      key: const ValueKey('add-primary'),
+                      focusNode: _primaryFocus,
+                      style: RingFocus.style(noFade),
+                      onPressed: _done,
+                      child: const Text('Done'),
+                    )
+                  : FilledButton.icon(
+                      key: const ValueKey('add-primary'),
+                      focusNode: _primaryFocus,
+                      style: RingFocus.style(noFade),
+                      onPressed: canAdd ? _add : null,
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Add to project'),
+                    ),
+            ),
           ),
         ),
       ],
