@@ -94,6 +94,68 @@ void main() {
     });
   }
 
+  for (final pick in [LogicalKeyboardKey.enter, LogicalKeyboardKey.escape]) {
+    testWidgets('after a keyboard ${pick.keyLabel} the border follows the '
+        'focus away', (tester) async {
+      var value = 'a';
+      late StateSetter set;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                set = setState;
+                return Column(
+                  children: [
+                    AppDropdown<String>(
+                      items: _abc(),
+                      value: value,
+                      onChanged: (v) => set(() => value = v),
+                    ),
+                    const TextField(),
+                    const TextField(),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      final primary = AppTheme.darkTheme.colorScheme.primary;
+      bool ringed() => _border(tester).borderSide.color == primary;
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(ringed(), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(pick);
+      await tester.pumpAndSettle();
+
+      final inside = find
+          .descendant(
+            of: find.byType(AppDropdown<String>),
+            matching: find.byType(Focus),
+          )
+          .evaluate()
+          .any((e) => (e.widget as Focus).focusNode?.hasFocus ?? false);
+      expect(ringed(), inside);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      final insideAfter = find
+          .descendant(
+            of: find.byType(AppDropdown<String>),
+            matching: find.byType(Focus),
+          )
+          .evaluate()
+          .any((e) => (e.widget as Focus).focusNode?.hasFocus ?? false);
+      expect(ringed(), insideAfter);
+    });
+  }
+
   testWidgets('a new list with new values shows the new items', (tester) async {
     var second = false;
     await tester.pumpWidget(

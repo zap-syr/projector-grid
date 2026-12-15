@@ -81,18 +81,30 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     // The focused border follows the keyboard: a key press after a click, or
     // a pointer press, flips it without anything else rebuilding.
     _focusWatch.addListener(_onInputChanged);
+    // A pick re-keys the inner DropdownMenu and disposes the focused arrow
+    // with it, which never notifies _focusWatch: the manager does.
+    FocusManager.instance.addListener(_onInputChanged);
     FocusRing.listen(_onInputChanged);
   }
 
   @override
   void dispose() {
     FocusRing.unlisten(_onInputChanged);
+    FocusManager.instance.removeListener(_onInputChanged);
     _focusWatch.dispose();
     super.dispose();
   }
 
+  bool get _ringNow =>
+      _focusWatch.hasFocus &&
+      FocusRing.keyboardDriven &&
+      widget.onChanged != null;
+
+  /// What the last build drew, so only a real change rebuilds the field.
+  bool _ringShown = false;
+
   void _onInputChanged() {
-    if (mounted) setState(() {});
+    if (mounted && _ringNow != _ringShown) setState(() {});
   }
 
   /// Equal by what the list shows. A [AppDropdownItem.leading] widget is
@@ -209,8 +221,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
           borderSide: BorderSide(color: color, width: width),
         );
     final idle = cs.outline.withValues(alpha: 0.6);
-    final focusedByKeyboard =
-        _focusWatch.hasFocus && FocusRing.keyboardDriven && onChanged != null;
+    final focusedByKeyboard = _ringShown = _ringNow;
     // Only a list that has pictures gets the leading slot, so every other
     // dropdown keeps its exact layout.
     final hasLeading = items.any((i) => i.leading != null);
