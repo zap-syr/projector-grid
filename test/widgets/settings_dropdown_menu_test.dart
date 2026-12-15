@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,7 +11,11 @@ void main() {
     SettingsDropdownEntry(value: 'b', label: 'Bravo'),
   ];
 
-  Future<void> open(WidgetTester tester, ThemeData theme) async {
+  Future<void> open(
+    WidgetTester tester,
+    ThemeData theme, {
+    PointerDeviceKind kind = PointerDeviceKind.touch,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: theme,
@@ -26,7 +31,7 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.byType(SettingsDropdown<String>));
+    await tester.tap(find.byType(SettingsDropdown<String>), kind: kind);
     await tester.pumpAndSettle();
   }
 
@@ -64,6 +69,50 @@ void main() {
       });
     });
   }
+
+  testWidgets(
+    'opened with a mouse, Escape closes it and the cell keeps focus',
+    (tester) async {
+      await open(tester, AppTheme.darkTheme, kind: PointerDeviceKind.mouse);
+      expect(find.byType(MenuItemButton), findsNWidgets(2));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(MenuItemButton), findsNothing);
+      // The cell has the focus again: an arrow key opens the menu.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(find.byType(MenuItemButton), findsNWidgets(2));
+    },
+  );
+
+  testWidgets('a long label keeps the rows 36 px high', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SettingsDropdown<String>(
+              value: 'a',
+              entries: const [
+                SettingsDropdownEntry(
+                  value: 'a',
+                  label: '192.168.100.200 and a very long interface name',
+                  detail: 'Ethernet adapter number twelve',
+                ),
+              ],
+              onSelected: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(SettingsDropdown<String>));
+    await tester.pumpAndSettle();
+    final item = find.byType(MenuItemButton);
+    expect(tester.getSize(item).height, 36);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('arrows move the highlight, Enter picks, Escape closes', (
     tester,

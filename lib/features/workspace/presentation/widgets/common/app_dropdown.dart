@@ -95,6 +95,28 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     if (mounted) setState(() {});
   }
 
+  /// Equal by what the list shows. A [AppDropdownItem.leading] widget is
+  /// compared by identity: callers build it inline, so it always refreshes
+  /// rather than ever showing a stale picture.
+  static bool _sameItems<T>(
+    List<AppDropdownItem<T>> a,
+    List<AppDropdownItem<T>> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final x = a[i];
+      final y = b[i];
+      if (x.value != y.value ||
+          x.label != y.label ||
+          x.menuTitle != y.menuTitle ||
+          x.detail != y.detail ||
+          !identical(x.leading, y.leading)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   List<DropdownMenuEntry<T>>? _entries;
   List<AppDropdownItem<T>>? _entriesItems;
   ThemeData? _entriesTheme;
@@ -110,11 +132,12 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     final theme = Theme.of(context);
     final cached = _entries;
     if (cached != null &&
-        identical(_entriesItems, items) &&
+        _sameItems(_entriesItems!, items) &&
         _entriesTheme == theme) {
       return cached;
     }
-    _entriesItems = items;
+    // A copy: a caller may change its own list in place.
+    _entriesItems = List.of(items);
     _entriesTheme = theme;
     return _entries = [
       for (final item in items)
