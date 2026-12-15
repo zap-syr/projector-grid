@@ -39,10 +39,15 @@ class _AddProjectorDialogState extends ConsumerState<AddProjectorDialog> {
 
   // IndexedStack puts hidden tabs under ExcludeFocus, and a field's
   // autofocus fires only on its first build: a scope per tab remembers its
-  // focused field so returning to a tab focuses it again.
+  // focused field so returning to a tab focuses it again. Tab leaves a scope
+  // at its edge for the dialog's, so the title bar's close button is on the
+  // path instead of Tab looping inside the tab.
   final _scopes = {
     for (final t in _AddTab.values)
-      t: FocusScopeNode(debugLabel: 'AddProjectors ${t.name}'),
+      t: FocusScopeNode(
+        debugLabel: 'AddProjectors ${t.name}',
+        traversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+      ),
   };
 
   // One login shared by the three tabs, so switching tabs keeps it.
