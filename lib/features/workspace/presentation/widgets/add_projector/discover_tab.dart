@@ -11,6 +11,7 @@ import '../../providers/protocol_service_provider.dart';
 import '../common/app_dropdown.dart';
 import '../common/dialog_parts.dart';
 import '../common/list_selection_controller.dart';
+import '../common/ring_focus.dart';
 import '../projector_form/port_field.dart';
 import '../projector_form/projector_login_card.dart';
 import 'add_tab_shared.dart';
@@ -346,18 +347,21 @@ class _DiscoverTabState extends ConsumerState<DiscoverTab> {
       visualDensity: VisualDensity.compact,
       padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14)),
     );
-    return _scanning
-        ? FilledButton.tonalIcon(
-            style: style,
-            onPressed: _stopScan,
-            icon: const Icon(Icons.stop, size: 18),
-            label: const Text('Stop'),
-          )
-        : FilledButton.tonalIcon(
-            style: style,
-            onPressed: _canScan ? _startScan : null,
-            icon: const Icon(Icons.radar, size: 18),
-            label: Text(_scannedSubnet == null ? 'Scan' : 'Scan again'),
-          );
+    return RingFocus(
+      radius: RingFocus.buttonRadius,
+      child: _scanning
+          ? FilledButton.tonalIcon(
+              style: RingFocus.style(style),
+              onPressed: _stopScan,
+              icon: const Icon(Icons.stop, size: 18),
+              label: const Text('Stop'),
+            )
+          : FilledButton.tonalIcon(
+              style: RingFocus.style(style),
+              onPressed: _canScan ? _startScan : null,
+              icon: const Icon(Icons.radar, size: 18),
+              label: Text(_scannedSubnet == null ? 'Scan' : 'Scan again'),
+            ),
+    );
   }
 }

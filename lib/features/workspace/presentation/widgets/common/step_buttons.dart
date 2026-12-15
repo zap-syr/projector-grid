@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../custom_tooltip.dart';
+import 'ring_focus.dart';
 
 /// The − / + buttons either side of a value slider (Brightness, Kelvin):
 /// − in a muted red, + in a muted green, so they don't read as the card's
@@ -27,6 +28,9 @@ class StepButton extends StatefulWidget {
   /// Repeats at one step each before switching to [fastStride].
   static const slowSteps = 20;
   static const fastStride = 10;
+
+  /// The corner radius of the 32 px face, also the focus ring's.
+  static const double _faceRadius = 8;
 
   final bool plus;
 
@@ -114,24 +118,31 @@ class _StepButtonState extends State<StepButton> {
         child: SizedBox(
           width: 32,
           height: 32,
-          child: IconButton(
-            padding: EdgeInsets.zero,
-            onPressed: onStep == null
-                ? null
-                : () {
-                    if (!_pointerDown) onStep(1);
-                  },
-            style: IconButton.styleFrom(
-              backgroundColor: color.withValues(alpha: 0.14),
-              foregroundColor: color,
-              disabledBackgroundColor: Theme.of(context).colorScheme.onSurface
-                  .withValues(alpha: 0.05),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+          child: RingFocus(
+            radius: StepButton._faceRadius,
+            child: IconButton(
+              padding: EdgeInsets.zero,
+              onPressed: onStep == null
+                  ? null
+                  : () {
+                      if (!_pointerDown) onStep(1);
+                    },
+              style: RingFocus.style(
+                IconButton.styleFrom(
+                  backgroundColor: color.withValues(alpha: 0.14),
+                  foregroundColor: color,
+                  disabledBackgroundColor: Theme.of(context)
+                      .colorScheme
+                      .onSurface
+                      .withValues(alpha: 0.05),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(StepButton._faceRadius),
+                  ),
+                  side: BorderSide(color: color.withValues(alpha: 0.35)),
+                ),
               ),
-              side: BorderSide(color: color.withValues(alpha: 0.35)),
+              icon: Icon(widget.plus ? Icons.add : Icons.remove, size: 18),
             ),
-            icon: Icon(widget.plus ? Icons.add : Icons.remove, size: 18),
           ),
         ),
       ),

@@ -81,6 +81,36 @@ void main() {
     );
   });
 
+  testWidgets('the count sits 4 px left of the clear slot, which keeps its '
+      'place', (tester) async {
+    await pumpDialog(tester, const Size(1600, 1000));
+    final field = tester.getRect(find.byType(TextField));
+    final count = tester.getRect(find.text('40 shortcuts'));
+    final slot = tester.getRect(
+      find
+          .descendant(
+            of: find.ancestor(
+              of: find.text('40 shortcuts'),
+              matching: find.byType(Row),
+            ),
+            matching: find.byWidgetPredicate(
+              (w) => w is SizedBox && w.width == 32 && w.height == 32,
+            ),
+          )
+          .first,
+    );
+    expect(slot.size, const Size(32, 32));
+    expect(slot.left - count.right, 4);
+    // The slot is where it was before the gap: only the suffix's 6 px right
+    // padding separates it from the field's border.
+    expect(field.right - slot.right, 6);
+    // Typing fills the slot and moves nothing.
+    await tester.enterText(find.byType(TextField), 'sel');
+    await tester.pump();
+    expect(tester.getRect(find.byType(TextField)), field);
+    expect(tester.getRect(find.byTooltip('Clear search')).center, slot.center);
+  });
+
   testWidgets('search filters by description and key, hiding empty sections', (
     tester,
   ) async {

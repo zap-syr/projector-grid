@@ -4,6 +4,7 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/color_correction.dart';
 import 'card_heading.dart';
 import '../common/labeled_slider_row.dart';
+import '../common/ring_focus.dart';
 import 'channel_tile.dart';
 import 'color_swatches.dart';
 import 'color_tile.dart';
@@ -143,11 +144,15 @@ class _EditorHeading extends StatelessWidget {
             style: AppText.of(context).cardTitle,
           ),
         ),
-        TextButton.icon(
-          key: const ValueKey('color-reset'),
-          onPressed: changed ? onReset : null,
-          icon: const Icon(Icons.restart_alt, size: 18),
-          label: const Text('Reset'),
+        RingFocus(
+          radius: RingFocus.buttonRadius,
+          child: TextButton.icon(
+            key: const ValueKey('color-reset'),
+            style: RingFocus.style(),
+            onPressed: changed ? onReset : null,
+            icon: const Icon(Icons.restart_alt, size: 18),
+            label: const Text('Reset'),
+          ),
         ),
       ],
     );

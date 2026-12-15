@@ -7,6 +7,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../domain/projector_group.dart';
 import '../providers/workspace_provider.dart';
 import 'common/dialog_parts.dart';
+import 'common/ring_focus.dart';
 import 'common/scroll_fade.dart';
 import 'dialog_title_bar.dart';
 import 'groups/group_row.dart';
@@ -132,10 +133,14 @@ class _ManageGroupsDialogState extends ConsumerState<ManageGroupsDialog>
                     const SizedBox(width: 12),
                     // Filled: the dialog's main action. Disabled while the
                     // form is open, so its Create is the only filled button.
-                    FilledButton.icon(
-                      onPressed: _newOpen ? null : _openNewForm,
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('New group'),
+                    RingFocus(
+                      radius: RingFocus.buttonRadius,
+                      child: FilledButton.icon(
+                        style: RingFocus.style(),
+                        onPressed: _newOpen ? null : _openNewForm,
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('New group'),
+                      ),
                     ),
                   ],
                 ),

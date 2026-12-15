@@ -6,6 +6,8 @@ import '../../../domain/easynt_device.dart';
 import '../../../domain/easynt_table.dart';
 import '../common/app_scrollbar.dart';
 import '../common/dialog_parts.dart';
+import '../common/focus_clear_of_fade.dart';
+import '../common/ring_focus.dart';
 import '../common/status_pill.dart';
 import '../custom_tooltip.dart';
 import '../projector_form/projector_login_card.dart';
@@ -22,6 +24,16 @@ const double kAddCardHeight = 72;
 const double kAddRowHeight = 44;
 const double _rowHeight = kAddRowHeight;
 const double _headerHeight = 32;
+
+/// [FocusClearOfFade] for the rows, which have no fades: a control that takes
+/// keyboard focus is scrolled only as far as its ring needs (the 4 px of the
+/// ring and 2 of air), and not at all while the ring is inside the list.
+class _ListFocusClear extends FocusClearOfFade {
+  const _ListFocusClear({required super.child});
+
+  @override
+  double get margin => 6;
+}
 
 /// The widths the board gives the columns at the full window and at 800 x 600
 /// (the dialog is then 720 wide).
@@ -277,11 +289,13 @@ class AddTable extends StatelessWidget {
                 child: AppScrollbar(
                   controller: scroll,
                   thumbVisibility: true,
-                  child: ListView.builder(
-                    controller: scroll,
-                    itemExtent: _rowHeight,
-                    itemCount: rows.length,
-                    itemBuilder: (context, i) => _row(context, rows[i], cols),
+                  child: _ListFocusClear(
+                    child: ListView.builder(
+                      controller: scroll,
+                      itemExtent: _rowHeight,
+                      itemCount: rows.length,
+                      itemBuilder: (context, i) => _row(context, rows[i], cols),
+                    ),
                   ),
                 ),
               ),
@@ -394,14 +408,18 @@ class AddTable extends StatelessWidget {
       message: own ? 'Change its own login' : 'Use its own login',
       child: ActivationKeyGuarded(
         guard: guard,
-        child: IconButton(
-          key: ValueKey('add-edit-${r.device.mac}'),
-          focusNode: pencilFocus(addMacKey(r.device.mac)),
-          onPressed: () => onEdit(r),
-          icon: const Icon(Icons.edit_outlined, size: 18),
-          iconSize: 18,
-          visualDensity: VisualDensity.compact,
-          style:
+        child: RingFocus(
+          // The theme's compact density takes 8 px off the 30: the face is a
+          // 22 px circle.
+          radius: 11,
+          child: IconButton(
+            key: ValueKey('add-edit-${r.device.mac}'),
+            focusNode: pencilFocus(addMacKey(r.device.mac)),
+            onPressed: () => onEdit(r),
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            iconSize: 18,
+            visualDensity: VisualDensity.compact,
+            style: RingFocus.style(
               IconButton.styleFrom(
                 minimumSize: const Size(30, 30),
                 maximumSize: const Size(30, 30),
@@ -415,6 +433,8 @@ class AddTable extends StatelessWidget {
                 // A colour that fades in is a flash.
                 animationDuration: Duration.zero,
               ),
+            ),
+          ),
         ),
       ),
     );
@@ -603,29 +623,41 @@ class AddOwnLoginPopover extends StatelessWidget {
               const SizedBox(height: 14),
               Row(
                 children: [
-                  TextButton(
-                    key: const ValueKey('add-own-revert'),
-                    style: _tightText,
-                    onPressed: onRevert,
-                    child: Text(
-                      revertsToSetJustNow
-                          ? 'Use login set just now'
-                          : 'Use login above',
+                  RingFocus(
+                    radius: RingFocus.buttonRadius,
+                    child: TextButton(
+                      key: const ValueKey('add-own-revert'),
+                      style: RingFocus.style(_tightText),
+                      onPressed: onRevert,
+                      child: Text(
+                        revertsToSetJustNow
+                            ? 'Use login set just now'
+                            : 'Use login above',
+                      ),
                     ),
                   ),
                   const Spacer(),
-                  TextButton(
-                    key: const ValueKey('add-own-cancel'),
-                    style: _tightText,
-                    onPressed: onCancel,
-                    child: const Text('Cancel'),
+                  RingFocus(
+                    radius: RingFocus.buttonRadius,
+                    child: TextButton(
+                      key: const ValueKey('add-own-cancel'),
+                      style: RingFocus.style(_tightText),
+                      onPressed: onCancel,
+                      child: const Text('Cancel'),
+                    ),
                   ),
-                  const SizedBox(width: 4),
-                  FilledButton(
-                    key: const ValueKey('add-own-use'),
-                    style: const ButtonStyle(animationDuration: Duration.zero),
-                    onPressed: onUse,
-                    child: const Text('Use'),
+                  // As the dialogs' footers: the two rings keep their air.
+                  const SizedBox(width: 8),
+                  RingFocus(
+                    radius: RingFocus.buttonRadius,
+                    child: FilledButton(
+                      key: const ValueKey('add-own-use'),
+                      style: RingFocus.style(
+                        const ButtonStyle(animationDuration: Duration.zero),
+                      ),
+                      onPressed: onUse,
+                      child: const Text('Use'),
+                    ),
                   ),
                 ],
               ),

@@ -169,13 +169,12 @@ class _TaskDateFieldState extends State<TaskDateField> {
                 hintText: 'DD/MM/YYYY',
                 error: widget.error,
               ).copyWith(
-                prefixIcon: IconButton(
+                prefixIcon: FieldSlotButton(
                   tooltip: 'Pick a date',
-                  icon: Icon(
-                    Icons.calendar_today_outlined,
-                    size: 18,
-                    color: open ? cs.primary : cs.onSurfaceVariant,
-                  ),
+                  slotWidth: 40,
+                  iconSize: 18,
+                  icon: Icons.calendar_today_outlined,
+                  color: open ? cs.primary : cs.onSurfaceVariant,
                   onPressed: _toggleCalendar,
                 ),
               ),

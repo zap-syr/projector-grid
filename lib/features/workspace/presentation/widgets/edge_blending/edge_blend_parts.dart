@@ -5,6 +5,7 @@ import '../../../domain/blend_edge.dart';
 import '../common/app_checkbox.dart';
 import '../common/controls_card.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 import '../common/skeleton.dart';
 import '../custom_tooltip.dart';
 import 'edge_blend_state.dart';
@@ -100,40 +101,51 @@ class EdgeBlendToggle extends StatelessWidget {
 
   static const double size = 34;
 
+  /// The corner radius of the 34 px face, also the focus ring's.
+  static const double _radius = 8;
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final warning = this.warning;
     final onChanged = this.onChanged;
-    final button = IconButton(
-      isSelected: selected,
-      icon: Icon(icon, size: 18),
-      style: ButtonStyle(
-        fixedSize: const WidgetStatePropertyAll(Size.square(size)),
-        minimumSize: const WidgetStatePropertyAll(Size.square(size)),
-        padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-        shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        ),
-        backgroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? cs.primaryContainer : null,
-        ),
-        foregroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.disabled)
-              ? cs.onSurface.withValues(alpha: 0.38)
-              : s.contains(WidgetState.selected)
-              ? cs.onPrimaryContainer
-              : cs.onSurfaceVariant,
-        ),
-        side: WidgetStateProperty.resolveWith(
-          (s) => BorderSide(
-            color: s.contains(WidgetState.selected) && onChanged != null
-                ? cs.primary
-                : cs.outlineVariant,
+    final button = RingFocus(
+      radius: _radius,
+      child: IconButton(
+        isSelected: selected,
+        icon: Icon(icon, size: 18),
+        style: RingFocus.style(
+          ButtonStyle(
+            fixedSize: const WidgetStatePropertyAll(Size.square(size)),
+            minimumSize: const WidgetStatePropertyAll(Size.square(size)),
+            padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+            shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(_radius),
+              ),
+            ),
+            backgroundColor: WidgetStateProperty.resolveWith(
+              (s) =>
+                  s.contains(WidgetState.selected) ? cs.primaryContainer : null,
+            ),
+            foregroundColor: WidgetStateProperty.resolveWith(
+              (s) => s.contains(WidgetState.disabled)
+                  ? cs.onSurface.withValues(alpha: 0.38)
+                  : s.contains(WidgetState.selected)
+                  ? cs.onPrimaryContainer
+                  : cs.onSurfaceVariant,
+            ),
+            side: WidgetStateProperty.resolveWith(
+              (s) => BorderSide(
+                color: s.contains(WidgetState.selected) && onChanged != null
+                    ? cs.primary
+                    : cs.outlineVariant,
+              ),
+            ),
           ),
         ),
+        onPressed: onChanged == null ? null : () => onChanged(!selected),
       ),
-      onPressed: onChanged == null ? null : () => onChanged(!selected),
     );
     return CustomTooltip(
       message: tooltip,
@@ -360,30 +372,136 @@ class NoReplyView extends StatelessWidget {
   final String detail;
   final VoidCallback onRetry;
 
+  static const _sidePadding = 12.0;
+
+  /// The room the button's whole focus ring needs on each side: the ring's
+  /// 4 px outside the face and 2 px of air.
+  static const _ringRoom = 6.0;
+
+  /// The face heights of the two forms (the labelled pill, the 40 px circle).
+  static const _labelledHeight = 32.0;
+
+  /// The button's layout box is its face on every platform (no 48 px tap
+  /// target around it), so the heights above are what the layout reserves.
+  static const _shrinkWrap = ButtonStyle(
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  );
+  static const _iconHeight = 40.0;
+
+  /// The width the labelled button needs: the label and the button's 24 px of
+  /// padding each side.
+  static double _labelledWidth(BuildContext context) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: 'Retry',
+        style: DefaultTextStyle.of(context).style
+            .merge(Theme.of(context).textTheme.labelLarge),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width + 48;
+    painter.dispose();
+    return width;
+  }
+
+  /// The height [text] takes in [width], on the ambient font.
+  static double _textHeight(
+    BuildContext context,
+    String text,
+    TextStyle style,
+    double width,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: DefaultTextStyle.of(context).style.merge(style),
+      ),
+      textAlign: TextAlign.center,
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: width);
+    final height = painter.height.ceilToDouble();
+    painter.dispose();
+    return height;
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: t.body.copyWith(
-                fontWeight: FontWeight.w600,
-                color: Theme.of(context).colorScheme.error,
-              ),
+    final titleStyle = t.body.copyWith(
+      fontWeight: FontWeight.w600,
+      color: Theme.of(context).colorScheme.error,
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final textWidth = box.maxWidth - 2 * _sidePadding;
+        // A box too narrow for the label on one line gets the icon alone,
+        // never a wrapped `Retr` / `y`.
+        final labelled = textWidth >= _labelledWidth(context);
+        final buttonHeight = labelled ? _labelledHeight : _iconHeight;
+        // Retry always sits whole in the box, ring included. The text takes
+        // what is left: title and detail, the title alone (a half-cut detail
+        // line is never shown), or no text when even the title does not fit.
+        final titleHeight = _textHeight(context, title, titleStyle, textWidth);
+        final detailHeight = _textHeight(context, detail, t.caption, textWidth);
+        final withTitle = titleHeight + 10 + buttonHeight;
+        final withDetail = titleHeight + 2 + detailHeight + 10 + buttonHeight;
+        final room = box.maxHeight - 2 * _ringRoom;
+        final showTitle = withTitle <= room;
+        final showDetail = withDetail <= room;
+        final content = showDetail
+            ? withDetail
+            : showTitle
+            ? withTitle
+            : buttonHeight;
+        // Rest of the room becomes padding, at most the usual 12 px.
+        final vertical = box.maxHeight.isFinite
+            ? ((box.maxHeight - content) / 2).clamp(_ringRoom, 12.0)
+            : 12.0;
+        return Center(
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: _sidePadding,
+              vertical: vertical,
             ),
-            const SizedBox(height: 2),
-            Text(detail, textAlign: TextAlign.center, style: t.caption),
-            const SizedBox(height: 10),
-            FilledButton.tonal(onPressed: onRetry, child: const Text('Retry')),
-          ],
-        ),
-      ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (showTitle) ...[
+                  Text(title, textAlign: TextAlign.center, style: titleStyle),
+                  if (showDetail) ...[
+                    const SizedBox(height: 2),
+                    Text(detail, textAlign: TextAlign.center, style: t.caption),
+                  ],
+                  const SizedBox(height: 10),
+                ],
+                if (labelled)
+                  RingFocus(
+                    radius: RingFocus.buttonRadius,
+                    child: FilledButton.tonal(
+                      style: RingFocus.style(_shrinkWrap),
+                      onPressed: onRetry,
+                      child: const Text('Retry', softWrap: false),
+                    ),
+                  )
+                else
+                  RingFocus(
+                    // The 40 px face is a circle.
+                    radius: 20,
+                    child: IconButton.filledTonal(
+                      tooltip: 'Retry',
+                      style: RingFocus.style(_shrinkWrap),
+                      onPressed: onRetry,
+                      icon: const Icon(Icons.refresh, size: 18),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

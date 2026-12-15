@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../../providers/warp_diagnostics_provider.dart';
+import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
 
 /// Height of the strip in every state.
@@ -109,46 +110,53 @@ class WarpDiagnosticsStrip extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          TextButton(
-            onPressed: reading || choosing ? null : onSave,
-            style: TextButton.styleFrom(
-              minimumSize: const Size(0, 32),
-              // No end padding: the label ends on the right edge of the
-              // mode tiles above and the cards below.
-              padding: const EdgeInsetsDirectional.only(start: 12),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              splashFactory: NoSplash.splashFactory,
-            ),
-            // The longest label laid out invisibly under the real one sets
-            // the width, so the button never changes size.
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                const Visibility(
-                  visible: false,
-                  maintainSize: true,
-                  maintainAnimation: true,
-                  maintainState: true,
-                  child: Text(_saveLabel),
+          RingFocus(
+            // The theme's compact density takes 8 px off the 32: the face is
+            // 24 px.
+            radius: 12,
+            child: TextButton(
+              onPressed: reading || choosing ? null : onSave,
+              style: RingFocus.style(
+                TextButton.styleFrom(
+                  minimumSize: const Size(0, 32),
+                  // No end padding: the label ends on the right edge of the
+                  // mode tiles above and the cards below.
+                  padding: const EdgeInsetsDirectional.only(start: 12),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  splashFactory: NoSplash.splashFactory,
                 ),
-                if (reading)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox.square(
-                        dimension: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: t.disabled,
+              ),
+              // The longest label laid out invisibly under the real one sets
+              // the width, so the button never changes size.
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  const Visibility(
+                    visible: false,
+                    maintainSize: true,
+                    maintainAnimation: true,
+                    maintainState: true,
+                    child: Text(_saveLabel),
+                  ),
+                  if (reading)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: t.disabled,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      const Text(_readingLabel),
-                    ],
-                  )
-                else
-                  const Text(_saveLabel),
-              ],
+                        const SizedBox(width: 8),
+                        const Text(_readingLabel),
+                      ],
+                    )
+                  else
+                    const Text(_saveLabel),
+                ],
+              ),
             ),
           ),
         ],

@@ -18,6 +18,7 @@ import '../../providers/event_log_provider.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/dialog_parts.dart';
 import '../common/focus_clear_of_fade.dart';
+import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
 import '../dialog_title_bar.dart';
 import 'account_pill.dart';
@@ -1187,10 +1188,14 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
             // Like the cross: a click here closes, so it is not a tap outside
             // the field (Tab to it still leaves the field).
             child: TextFieldTapRegion(
-              child: TextButton(
-                key: const ValueKey('configure-cancel'),
-                onPressed: _phase == _Phase.sending ? null : _close,
-                child: Text(_phase == _Phase.verifying ? 'Close' : 'Cancel'),
+              child: RingFocus(
+                radius: RingFocus.buttonRadius,
+                child: TextButton(
+                  key: const ValueKey('configure-cancel'),
+                  style: RingFocus.style(),
+                  onPressed: _phase == _Phase.sending ? null : _close,
+                  child: Text(_phase == _Phase.verifying ? 'Close' : 'Cancel'),
+                ),
               ),
             ),
           ),
@@ -1205,12 +1210,15 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
           child: done
               ? ActivationKeyGuarded(
                   guard: _keyGuard,
-                  child: FilledButton(
-                    key: const ValueKey('configure-close'),
-                    focusNode: _closeFocus,
-                    style: _noFade,
-                    onPressed: _closePressed,
-                    child: const Text('Close'),
+                  child: RingFocus(
+                    radius: RingFocus.buttonRadius,
+                    child: FilledButton(
+                      key: const ValueKey('configure-close'),
+                      focusNode: _closeFocus,
+                      style: RingFocus.style(_noFade),
+                      onPressed: _closePressed,
+                      child: const Text('Close'),
+                    ),
                   ),
                 )
               // A click on Configure while it cannot send counts as an
@@ -1224,14 +1232,17 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
                     onTap: _phase == _Phase.idle && !_canSend(check)
                         ? _configure
                         : null,
-                    child: FilledButton(
-                      key: const ValueKey('configure-submit'),
-                      style: _noFade,
-                      onPressed: _phase == _Phase.idle && _canSend(check)
-                          ? _configure
-                          : null,
-                      child: Text(
-                        _phase == _Phase.idle ? 'Configure' : 'Configuring',
+                    child: RingFocus(
+                      radius: RingFocus.buttonRadius,
+                      child: FilledButton(
+                        key: const ValueKey('configure-submit'),
+                        style: RingFocus.style(_noFade),
+                        onPressed: _phase == _Phase.idle && _canSend(check)
+                            ? _configure
+                            : null,
+                        child: Text(
+                          _phase == _Phase.idle ? 'Configure' : 'Configuring',
+                        ),
                       ),
                     ),
                   ),

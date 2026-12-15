@@ -123,24 +123,12 @@ class _ConfigureTextFieldState extends State<ConfigureTextField> {
           : widget.revealable
           ? Padding(
               padding: const EdgeInsets.only(right: 4),
-              // 28 px, so it stays inside the field's 40.
-              child: IconButton(
+              child: FieldSlotButton(
                 tooltip: _visible ? 'Hide password' : 'Show password',
-                iconSize: 16,
                 color: cs.onSurfaceVariant,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints.tightFor(
-                  width: 28,
-                  height: 28,
-                ),
-                style: const ButtonStyle(
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                icon: Icon(
-                  _visible
-                      ? Icons.visibility_off_outlined
-                      : Icons.visibility_outlined,
-                ),
+                icon: _visible
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
                 onPressed: widget.enabled
                     ? () => setState(() => _visible = !_visible)
                     : null,

@@ -14,6 +14,7 @@ import '../common/controls_card.dart';
 import '../common/dialog_parts.dart';
 import '../common/mode_tile.dart';
 import '../common/projector_settings_client.dart';
+import '../common/ring_focus.dart';
 import '../common/segmented_tabs.dart';
 import '../common/status_pill.dart';
 import '../custom_tooltip.dart';
@@ -544,16 +545,21 @@ class _EdgeBlendingDialogState extends ConsumerState<EdgeBlendingDialog> {
         message: _blackTab
             ? 'Reset all border widths$ofA'
             : 'Reset all edges$ofA',
-        child: IconButton(
-          key: const ValueKey('edge-blend-reset'),
-          icon: const Icon(Icons.restart_alt, size: 18),
-          onPressed: interactive
-              ? () {
-                  for (final edge in BlendEdge.values) {
-                    _reset(_active, edge);
+        child: RingFocus(
+          // The 40 px face is a circle.
+          radius: 20,
+          child: IconButton(
+            key: const ValueKey('edge-blend-reset'),
+            style: RingFocus.style(),
+            icon: const Icon(Icons.restart_alt, size: 18),
+            onPressed: interactive
+                ? () {
+                    for (final edge in BlendEdge.values) {
+                      _reset(_active, edge);
+                    }
                   }
-                }
-              : null,
+                : null,
+          ),
         ),
       ),
     ];
@@ -633,9 +639,14 @@ class _EdgeBlendingDialogState extends ConsumerState<EdgeBlendingDialog> {
         const SizedBox(width: 2),
         CustomTooltip(
           message: 'Swap projectors',
-          child: IconButton(
-            icon: const Icon(Icons.swap_horiz, size: 18),
-            onPressed: _swap,
+          child: RingFocus(
+            // The 40 px face is a circle.
+            radius: 20,
+            child: IconButton(
+              style: RingFocus.style(),
+              icon: const Icon(Icons.swap_horiz, size: 18),
+              onPressed: _swap,
+            ),
           ),
         ),
       ],
@@ -650,13 +661,18 @@ class _EdgeBlendingDialogState extends ConsumerState<EdgeBlendingDialog> {
       return CustomTooltip(
         message: _arrangement.label,
         detail: 'Click for ${next.label.toLowerCase()}',
-        child: IconButton(
-          key: const ValueKey('edge-blend-arrangement'),
-          icon: Icon(switch (_arrangement) {
-            PairArrangement.sideBySide => Icons.view_column,
-            PairArrangement.stacked => Icons.view_agenda,
-          }, size: 18),
-          onPressed: () => setState(() => _arrangement = next),
+        child: RingFocus(
+          // The 40 px face is a circle.
+          radius: 20,
+          child: IconButton(
+            key: const ValueKey('edge-blend-arrangement'),
+            style: RingFocus.style(),
+            icon: Icon(switch (_arrangement) {
+              PairArrangement.sideBySide => Icons.view_column,
+              PairArrangement.stacked => Icons.view_agenda,
+            }, size: 18),
+            onPressed: () => setState(() => _arrangement = next),
+          ),
         ),
       );
     }

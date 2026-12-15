@@ -15,6 +15,7 @@ import '../../common/controls_card.dart';
 import '../../common/dashed_border.dart';
 import '../../common/dialog_parts.dart';
 import '../../common/key_caps.dart';
+import '../../common/ring_focus.dart';
 import '../geometry_loading.dart';
 import 'free_grid_canvas.dart';
 import 'free_grid_help.dart';
@@ -405,10 +406,14 @@ class _ReadFailed extends StatelessWidget {
             ),
             const SizedBox(height: 14),
             // The in-place secondary action, as Scan again in Discover.
-            FilledButton.tonal(
-              key: const ValueKey('free-grid-try-again'),
-              onPressed: onRetry,
-              child: const Text('Try again'),
+            RingFocus(
+              radius: RingFocus.buttonRadius,
+              child: FilledButton.tonal(
+                key: const ValueKey('free-grid-try-again'),
+                style: RingFocus.style(),
+                onPressed: onRetry,
+                child: const Text('Try again'),
+              ),
             ),
           ],
         ),

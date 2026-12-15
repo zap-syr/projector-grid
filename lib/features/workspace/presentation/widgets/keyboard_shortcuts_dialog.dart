@@ -233,17 +233,16 @@ class _SearchField extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(count, style: AppText.of(context).description),
+              const SizedBox(width: 4),
               // The clear button's slot is kept while empty, so the count
               // doesn't move when typing starts.
               SizedBox.square(
                 dimension: 32,
                 child: controller.text.isEmpty
                     ? null
-                    : IconButton(
+                    : FieldSlotButton(
                         tooltip: 'Clear search',
-                        iconSize: 16,
-                        padding: EdgeInsets.zero,
-                        icon: const Icon(Icons.close),
+                        icon: Icons.close,
                         onPressed: () {
                           controller.clear();
                           onChanged();

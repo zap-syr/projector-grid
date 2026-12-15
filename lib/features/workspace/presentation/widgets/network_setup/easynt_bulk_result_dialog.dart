@@ -20,6 +20,7 @@ import '../../providers/event_log_provider.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/app_scrollbar.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 import '../common/status_pill.dart';
 import '../custom_tooltip.dart';
 import '../dialog_title_bar.dart';
@@ -1048,19 +1049,28 @@ class _EasyntBulkResultDialogState
       // dialogs; the slot keeps its width for Retry failed.
       slot = Align(
         alignment: Alignment.centerRight,
-        child: TextButton(
-          key: const ValueKey('bulk-stop'),
-          onPressed: _phase == _Phase.sending && _stopRequested ? null : _stop,
-          child: const Text('Stop'),
+        child: RingFocus(
+          radius: RingFocus.buttonRadius,
+          child: TextButton(
+            key: const ValueKey('bulk-stop'),
+            style: RingFocus.style(),
+            onPressed: _phase == _Phase.sending && _stopRequested
+                ? null
+                : _stop,
+            child: const Text('Stop'),
+          ),
         ),
       );
     } else if (retry > 0) {
-      slot = FilledButton.tonalIcon(
-        key: const ValueKey('bulk-retry'),
-        style: _noFade,
-        onPressed: _retry,
-        icon: const Icon(Icons.refresh, size: 18),
-        label: Text('Retry failed ($retry)'),
+      slot = RingFocus(
+        radius: RingFocus.buttonRadius,
+        child: FilledButton.tonalIcon(
+          key: const ValueKey('bulk-retry'),
+          style: RingFocus.style(_noFade),
+          onPressed: _retry,
+          icon: const Icon(Icons.refresh, size: 18),
+          label: Text('Retry failed ($retry)'),
+        ),
       );
     } else {
       slot = const SizedBox.shrink();
@@ -1079,12 +1089,15 @@ class _EasyntBulkResultDialogState
         ),
         ActivationKeyGuarded(
           guard: _keyGuard,
-          child: FilledButton(
-            key: const ValueKey('bulk-done'),
-            focusNode: _doneFocus,
-            style: _noFade,
-            onPressed: _canClose ? _close : null,
-            child: const Text('Done'),
+          child: RingFocus(
+            radius: RingFocus.buttonRadius,
+            child: FilledButton(
+              key: const ValueKey('bulk-done'),
+              focusNode: _doneFocus,
+              style: RingFocus.style(_noFade),
+              onPressed: _canClose ? _close : null,
+              child: const Text('Done'),
+            ),
           ),
         ),
       ],

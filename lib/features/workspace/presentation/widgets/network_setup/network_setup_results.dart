@@ -8,6 +8,7 @@ import '../../../domain/easynt_table.dart';
 import '../../../domain/network_setup_selection.dart';
 import '../common/dialog_parts.dart';
 import '../common/focus_ring.dart';
+import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
 import 'activation_key_guard.dart';
 import 'network_setup_columns.dart';
@@ -506,7 +507,8 @@ class _SelectionBarState extends State<_SelectionBar> {
 
 /// `3 not set up`: an amber chip that ticks exactly the units without a
 /// login that can be picked. A null [onPressed] builds it disabled: neutral
-/// fill, dimmed label and dot, no click, hover or focus.
+/// fill, dimmed label and dot, no click, hover or focus. Keyboard focus is
+/// the shared ring around the chip.
 class _NotSetUpChip extends StatelessWidget {
   const _NotSetUpChip({required this.count, required this.onPressed});
 
@@ -541,22 +543,29 @@ class _NotSetUpChip extends StatelessWidget {
       message: enabled
           ? 'Select the units that are not set up'
           : kNetworkSetupUnavailableTip,
-      child: Material(
-        key: const ValueKey('network-not-set-up-chip'),
-        color: enabled ? sc.warningContainer : DialogSurfaces.of(context).soft,
-        shape: const StadiumBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: enabled
-            ? InkWell(
-                onTap: onPressed,
-                // No ink and no press highlight: a click that changes nothing
-                // visible must not flash. Hover and the keyboard focus ring
-                // stay.
-                splashFactory: NoSplash.splashFactory,
-                highlightColor: Colors.transparent,
-                child: content,
-              )
-            : content,
+      // Outside the Material: its own clip would cut the ring drawn on it.
+      child: RingFocus(
+        radius: 14,
+        child: Material(
+          key: const ValueKey('network-not-set-up-chip'),
+          color: enabled
+              ? sc.warningContainer
+              : DialogSurfaces.of(context).soft,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: enabled
+              ? InkWell(
+                  onTap: onPressed,
+                  // No ink and no press highlight: a click that changes
+                  // nothing visible must not flash. Hover stays; the ring is
+                  // the keyboard focus look.
+                  splashFactory: NoSplash.splashFactory,
+                  highlightColor: Colors.transparent,
+                  focusColor: Colors.transparent,
+                  child: content,
+                )
+              : content,
+        ),
       ),
     );
   }

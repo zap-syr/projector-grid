@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../common/ring_focus.dart';
 import 'stable_size.dart';
 
 /// What the scan button does right now.
@@ -33,14 +34,18 @@ class NetworkSetupScanButton extends StatelessWidget {
   Widget _button(NetworkScanAction a, VoidCallback? onPressed, {Key? key}) =>
       FilledButton.tonalIcon(
         key: key,
-        style: const ButtonStyle(
-          // No fade when the button turns on or off (the list of interfaces
-          // arriving, a retry): a colour that animates is a flash.
-          animationDuration: Duration.zero,
-          // The theme's compact density would take 8 px off the 40.
-          visualDensity: VisualDensity.standard,
-          minimumSize: WidgetStatePropertyAll(Size(0, 40)),
-          padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 18)),
+        style: RingFocus.style(
+          const ButtonStyle(
+            // No fade when the button turns on or off (the list of interfaces
+            // arriving, a retry): a colour that animates is a flash.
+            animationDuration: Duration.zero,
+            // The theme's compact density would take 8 px off the 40.
+            visualDensity: VisualDensity.standard,
+            minimumSize: WidgetStatePropertyAll(Size(0, 40)),
+            padding: WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 18),
+            ),
+          ),
         ),
         onPressed: onPressed,
         icon: Icon(a.icon, size: 18),
@@ -51,10 +56,14 @@ class NetworkSetupScanButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return StableSize(
       widest: _button(NetworkScanAction.again, null),
-      child: _button(
-        action,
-        onPressed,
-        key: const ValueKey('network-setup-scan'),
+      child: RingFocus(
+        // The 40 px face is a pill.
+        radius: 20,
+        child: _button(
+          action,
+          onPressed,
+          key: const ValueKey('network-setup-scan'),
+        ),
       ),
     );
   }
