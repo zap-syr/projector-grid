@@ -130,22 +130,72 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
     testWidgets(
-      'the search clear button wears a ring around its 32 x 40 pill',
+      'the search clear button is a 24 px circle whose ring stays in the field',
       (tester) async {
         await pumpPanel(tester, events: events);
-        await tester.enterText(
-          find.byKey(const ValueKey('event-log-search')),
-          'came',
-        );
+        final field = find.byKey(const ValueKey('event-log-search'));
+        await tester.enterText(field, 'came');
         await tester.pumpAndSettle();
-        // The field makes its suffix as high as itself, so the face is taller
-        // than the 32 px box asked for.
+        final clear = find.descendant(
+          of: find.byKey(const ValueKey('event-log-search-clear')),
+          matching: find.byType(IconButton),
+        );
         await expectRingedButton(
           tester,
-          find.byKey(const ValueKey('event-log-search-clear')),
-          radius: RingFocus.buttonRadius,
-          face: const Size(32, 40),
+          clear,
+          radius: 12,
+          face: const Size(24, 24),
         );
+        // The ring (4 px out) is inside the field's border, with air.
+        final ring = tester.getRect(clear).inflate(4);
+        final fieldRect = tester.getRect(field);
+        expect(fieldRect.contains(ring.topLeft), isTrue);
+        expect(fieldRect.contains(ring.bottomRight), isTrue);
+        expect(ring.top - fieldRect.top, greaterThanOrEqualTo(2));
+        expect(fieldRect.bottom - ring.bottom, greaterThanOrEqualTo(2));
+        expect(fieldRect.right - ring.right, greaterThanOrEqualTo(2));
+        // Centred in its 32 px slot, as before a face of 32 was.
+        expect(
+          tester.getCenter(clear),
+          tester.getCenter(
+            find.byKey(const ValueKey('event-log-search-clear')),
+          ),
+        );
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+
+    testWidgets('a header button keeps its tooltip with the ring around it', (
+      tester,
+    ) async {
+      await pumpPanel(tester, events: events);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(
+        location: tester.getCenter(_header('event-log-clear')),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Clear'), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+    testWidgets(
+      'the header buttons are 6 px apart, a ring leaves 2 px of air',
+      (tester) async {
+        await pumpPanel(tester, events: events);
+        final keys = [
+          'event-log-follow',
+          'event-log-copy',
+          'event-log-clear',
+          'event-log-close',
+        ];
+        final rects = [
+          for (final k in keys) tester.getRect(find.byKey(ValueKey(k))),
+        ];
+        for (var i = 0; i < 3; i++) {
+          expect(rects[i + 1].left - rects[i].right, 6, reason: keys[i]);
+          // The ring reaches 4 px out: the neighbour's face stays clear of it.
+          expect(rects[i].inflate(6).overlaps(rects[i + 1]), isFalse);
+        }
       },
       variant: TargetPlatformVariant.only(TargetPlatform.windows),
     );
@@ -196,6 +246,7 @@ void main() {
           button,
           radius: 8,
           face: Size(tester.getSize(button).width, 28),
+          distance: 1,
         );
       }
       await expectRingedButton(
@@ -203,8 +254,57 @@ void main() {
         find.byKey(const ValueKey('event-log-copy-row')),
         radius: 14,
         face: const Size(28, 28),
+        distance: 1,
       );
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+    // A long log: the list scrolls, and its first and last visible rows sit
+    // against the viewport's edges.
+    final many = [
+      for (var i = 0; i < 60; i++)
+        _e(
+          LogEventType.connectivity,
+          LogSeverity.info,
+          'Came online $i',
+          ip: '10.0.0.1',
+        ),
+    ];
+
+    for (final last in [false, true]) {
+      testWidgets(
+        'a ${last ? 'last' : 'first'} visible row\'s actions keep their ring '
+        'clear of the list',
+        (tester) async {
+          await pumpPanel(tester, events: many);
+          final list = find.byKey(const ValueKey('event-log-list'));
+          final listRect = tester.getRect(list);
+          final rows = find.byType(EventLogRow);
+          // The visible rows, top to bottom; the first or last that is whole.
+          final whole = [
+            for (var i = 0; i < rows.evaluate().length; i++)
+              if (listRect.top <= tester.getRect(rows.at(i)).top &&
+                  tester.getRect(rows.at(i)).bottom <= listRect.bottom + 0.01)
+                rows.at(i),
+          ];
+          final row = last ? whole.last : whole.first;
+          await hover(tester, row);
+          final copy = find.byKey(const ValueKey('event-log-copy-row'));
+          expect(copy, findsOneWidget);
+          await expectRingedButton(
+            tester,
+            copy,
+            radius: 14,
+            face: const Size(28, 28),
+            distance: 1,
+          );
+          // The ring is in the list, with no cut at either edge.
+          final ring = tester.getRect(copy).inflate(3);
+          expect(ring.top, greaterThanOrEqualTo(listRect.top));
+          expect(ring.bottom, lessThanOrEqualTo(listRect.bottom));
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      );
+    }
 
     testWidgets('the row and its actions keep their rects with the ring on', (
       tester,

@@ -7,6 +7,7 @@ import '../common/bar_chip.dart';
 import '../common/dialog_parts.dart';
 import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
+import '../monitoring/monitoring_actions.dart' show SearchClearButton;
 import 'event_log_row.dart';
 
 /// The log's 56 px header: icon tile and title, the filter
@@ -117,32 +118,40 @@ class EventLogHeader extends StatelessWidget {
             color: cs.outlineVariant,
           ),
           const SizedBox(width: 2),
-          _HeaderButton(
-            key: const ValueKey('event-log-follow'),
-            icon: Icons.vertical_align_top,
-            tooltip: 'Follow new events',
-            selected: follow,
-            onPressed: onFollow,
-          ),
-          _HeaderButton(
-            key: const ValueKey('event-log-copy'),
-            icon: copiedCount == null ? Icons.copy_outlined : Icons.check,
-            tooltip: copiedCount == null
-                ? 'Copy'
-                : 'Copied $copiedCount ${copiedCount == 1 ? 'event' : 'events'}',
-            onPressed: onCopy,
-          ),
-          _HeaderButton(
-            key: const ValueKey('event-log-clear'),
-            icon: Icons.delete_outline,
-            tooltip: 'Clear',
-            onPressed: onClear,
-          ),
-          _HeaderButton(
-            key: const ValueKey('event-log-close'),
-            icon: Icons.close,
-            tooltip: 'Close',
-            onPressed: onClose,
+          // 6 px apart: a button's focus ring reaches 4 px, so 2 px of air
+          // are left before the next button's face.
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: [
+              _HeaderButton(
+                key: const ValueKey('event-log-follow'),
+                icon: Icons.vertical_align_top,
+                tooltip: 'Follow new events',
+                selected: follow,
+                onPressed: onFollow,
+              ),
+              _HeaderButton(
+                key: const ValueKey('event-log-copy'),
+                icon: copiedCount == null ? Icons.copy_outlined : Icons.check,
+                tooltip: copiedCount == null
+                    ? 'Copy'
+                    : 'Copied $copiedCount ${copiedCount == 1 ? 'event' : 'events'}',
+                onPressed: onCopy,
+              ),
+              _HeaderButton(
+                key: const ValueKey('event-log-clear'),
+                icon: Icons.delete_outline,
+                tooltip: 'Clear',
+                onPressed: onClear,
+              ),
+              _HeaderButton(
+                key: const ValueKey('event-log-close'),
+                icon: Icons.close,
+                tooltip: 'Close',
+                onPressed: onClose,
+              ),
+            ],
           ),
         ],
       ),
@@ -268,21 +277,9 @@ class _SearchField extends StatelessWidget {
             maintainSize: true,
             maintainAnimation: true,
             maintainState: true,
-            child: SizedBox.square(
-              dimension: 32,
-              child: RingFocus(
-                // The 32 px face is a circle.
-                radius: RingFocus.buttonRadius,
-                child: IconButton(
-                  key: const ValueKey('event-log-search-clear'),
-                  tooltip: 'Clear search',
-                  iconSize: 16,
-                  padding: EdgeInsets.zero,
-                  style: RingFocus.style(),
-                  icon: const Icon(Icons.close),
-                  onPressed: () => onChanged(''),
-                ),
-              ),
+            child: SearchClearButton(
+              key: const ValueKey('event-log-search-clear'),
+              onPressed: () => onChanged(''),
             ),
           ),
         ),

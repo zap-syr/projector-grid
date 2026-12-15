@@ -16,6 +16,10 @@ import '../monitoring/monitoring_actions.dart';
 class EventLogRowActions extends StatelessWidget {
   const EventLogRowActions({super.key, required this.children});
 
+  /// The gap of the actions' focus rings: 1 px, so a ring reaches 3 px and
+  /// fits the 34 px row around the 28 px buttons.
+  static const double ringDistance = 1;
+
   final List<Widget> children;
 
   @override
@@ -69,6 +73,7 @@ class EventLogTextAction extends StatelessWidget {
     final icon = this.icon;
     return RingFocus(
       radius: _radius,
+      distance: EventLogRowActions.ringDistance,
       child: icon == null
           ? TextButton(onPressed: onPressed, style: style, child: Text(label))
           : TextButton.icon(
@@ -160,6 +165,7 @@ class _EventLogCopyRowButtonState extends State<EventLogCopyRowButton> {
       child: RingFocus(
         // The 28 px face is a circle.
         radius: 14,
+        distance: EventLogRowActions.ringDistance,
         child: IconButton(
           key: const ValueKey('event-log-copy-row'),
           icon: Icon(_copied ? Icons.check : Icons.copy_outlined, size: 16),

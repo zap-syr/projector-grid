@@ -14,6 +14,7 @@ import '../providers/event_log_request_provider.dart';
 import '../providers/workspace_provider.dart';
 import 'common/confirm_dialog.dart';
 import 'common/dialog_parts.dart';
+import 'common/focus_clear_of_fade.dart';
 import 'common/ring_focus.dart';
 import 'event_log/event_log_batch_row.dart';
 import 'event_log/event_log_header.dart';
@@ -458,16 +459,21 @@ class _EventLogPanelState extends ConsumerState<EventLogPanel> {
                                     ScrollUpdateNotification
                                   >(
                                     onNotification: _onScroll,
-                                    child: ListView.builder(
-                                      key: const ValueKey('event-log-list'),
-                                      controller: _scroll,
-                                      itemCount: items.length,
-                                      itemExtent: EventLogColumns.rowHeight,
-                                      itemBuilder: (_, i) => _buildItem(
-                                        items[i],
-                                        now: now,
-                                        showSource: showSource,
-                                        narrow: narrow,
+                                    // A row action reached by Tab ends clear of
+                                    // the list's top and bottom edge, its ring
+                                    // unclipped.
+                                    child: FocusClearOfFade(
+                                      child: ListView.builder(
+                                        key: const ValueKey('event-log-list'),
+                                        controller: _scroll,
+                                        itemCount: items.length,
+                                        itemExtent: EventLogColumns.rowHeight,
+                                        itemBuilder: (_, i) => _buildItem(
+                                          items[i],
+                                          now: now,
+                                          showSource: showSource,
+                                          narrow: narrow,
+                                        ),
                                       ),
                                     ),
                                   ),
