@@ -5,6 +5,7 @@ import '../../../domain/group_naming.dart';
 import '../../../domain/projector_group.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 import 'group_color_palette.dart';
 import 'group_name_field.dart';
 
@@ -92,12 +93,23 @@ class _GroupInlineEditorState extends ConsumerState<GroupInlineEditor> {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              TextButton(
-                onPressed: widget.onClose,
-                child: const Text('Cancel'),
+              RingFocus(
+                radius: RingFocus.buttonRadius,
+                child: TextButton(
+                  onPressed: widget.onClose,
+                  style: RingFocus.style(),
+                  child: const Text('Cancel'),
+                ),
               ),
               const SizedBox(width: 8),
-              FilledButton(onPressed: _save, child: const Text('Save')),
+              RingFocus(
+                radius: RingFocus.buttonRadius,
+                child: FilledButton(
+                  onPressed: _save,
+                  style: RingFocus.style(),
+                  child: const Text('Save'),
+                ),
+              ),
             ],
           ),
         ],

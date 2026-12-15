@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/projector_group.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 import 'group_actions.dart';
 import 'group_inline_editor.dart';
 
@@ -112,25 +113,34 @@ class GroupRow extends ConsumerWidget {
                 ),
               ],
               const SizedBox(width: 6),
-              IconButton(
-                onPressed: onToggle,
-                iconSize: 18,
-                visualDensity: VisualDensity.compact,
-                tooltip: expanded ? 'Collapse' : 'Edit ${group.name}',
-                icon: Icon(
-                  expanded ? Icons.expand_less : Icons.edit_outlined,
-                  color: cs.onSurfaceVariant,
+              // A compact icon button is a pill 32 px high.
+              RingFocus(
+                radius: RingFocus.buttonRadius,
+                child: IconButton(
+                  onPressed: onToggle,
+                  iconSize: 18,
+                  visualDensity: VisualDensity.compact,
+                  style: RingFocus.style(),
+                  tooltip: expanded ? 'Collapse' : 'Edit ${group.name}',
+                  icon: Icon(
+                    expanded ? Icons.expand_less : Icons.edit_outlined,
+                    color: cs.onSurfaceVariant,
+                  ),
                 ),
               ),
               // In the row, not the editor, and shown either way, so the
               // edit button never moves when the row opens.
-              IconButton(
-                key: ValueKey('delete-group-${group.id}'),
-                onPressed: () => confirmDeleteGroup(context, ref, group),
-                iconSize: 18,
-                visualDensity: VisualDensity.compact,
-                tooltip: 'Delete ${group.name}',
-                icon: Icon(Icons.delete_outline, color: cs.error),
+              RingFocus(
+                radius: RingFocus.buttonRadius,
+                child: IconButton(
+                  key: ValueKey('delete-group-${group.id}'),
+                  onPressed: () => confirmDeleteGroup(context, ref, group),
+                  iconSize: 18,
+                  visualDensity: VisualDensity.compact,
+                  style: RingFocus.style(),
+                  tooltip: 'Delete ${group.name}',
+                  icon: Icon(Icons.delete_outline, color: cs.error),
+                ),
               ),
             ],
           ),
