@@ -108,7 +108,13 @@ class _WorkspaceBodyState extends ConsumerState<_WorkspaceBody> {
     // have already updated before we call requestFocus.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      (isMonitoring ? _monitoringScopeNode : _controlsScopeNode).requestFocus();
+      // setFirstFocus on the scope above both views: with the focus in this
+      // route it focuses the view as requestFocus does; with a dialog holding
+      // the focus it only moves the view to the top of the focus history, so
+      // the dialog keeps its keys and the view is focused when it closes.
+      FocusScope.of(
+        context,
+      ).setFirstFocus(isMonitoring ? _monitoringScopeNode : _controlsScopeNode);
     });
   }
 
