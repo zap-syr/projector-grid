@@ -188,6 +188,21 @@ void main() {
       );
     });
 
+    test('the shared overlay rule: transparent for focused only', () {
+      final inner = WidgetStatePropertyAll<Color?>(Colors.red);
+      final bare = RingFocus.focusOverlayOff();
+      final wrapped = RingFocus.focusOverlayOff(inner);
+      for (final p in [bare, wrapped]) {
+        expect(p.resolve({WidgetState.focused}), Colors.transparent);
+      }
+      for (final other in [WidgetState.hovered, WidgetState.pressed]) {
+        expect(wrapped.resolve({WidgetState.focused, other}), Colors.red);
+        expect(bare.resolve({WidgetState.focused, other}), isNull);
+      }
+      expect(wrapped.resolve({}), Colors.red);
+      expect(bare.resolve({}), isNull);
+    });
+
     testWidgets('without a style of its own the other states fall through', (
       tester,
     ) async {

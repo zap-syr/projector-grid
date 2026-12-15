@@ -6,6 +6,7 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/easynt_bulk_network_rules.dart';
 import '../../../domain/easynt_bulk_rules.dart';
 import '../../../domain/easynt_table.dart';
+import '../common/app_switch.dart';
 import '../common/dialog_parts.dart';
 import '../common/status_pill.dart';
 import '../custom_tooltip.dart';
@@ -325,8 +326,8 @@ class _Bar extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          Switch(
-            key: const ValueKey('bulk-problems-switch'),
+          AppSwitch(
+            switchKey: const ValueKey('bulk-problems-switch'),
             value: filterOn,
             onChanged: onFilter,
           ),

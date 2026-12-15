@@ -11,6 +11,7 @@ import '../../../../domain/warp_control_grid.dart';
 import '../../../../domain/warp_session_state.dart';
 import '../../../providers/app_settings_provider.dart';
 import '../../../providers/free_grid_edit_provider.dart';
+import '../../common/app_switch.dart';
 import '../../common/dialog_parts.dart';
 import '../../common/focus_clear_of_fade.dart';
 import '../../common/focus_ring.dart';
@@ -695,11 +696,16 @@ class _ProjectorGroup extends StatelessWidget {
           value: settings.cursorOn,
           onChanged: usable ? onCursor : null,
         ),
-        _SwitchRow(
-          switchKey: const ValueKey('free-grid-switch-overlay'),
-          label: 'Grid overlay',
-          value: settings.gridOverlayOn,
-          onChanged: usable ? onGridOverlay : null,
+        // 40 px from the row above: the focus ring of this switch reaches 4
+        // px past its track and must leave air over the one above.
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: _SwitchRow(
+            switchKey: const ValueKey('free-grid-switch-overlay'),
+            label: 'Grid overlay',
+            value: settings.gridOverlayOn,
+            onChanged: usable ? onGridOverlay : null,
+          ),
         ),
         _ColorRow(
           rgb: settings.overlayRgb,
@@ -745,7 +751,7 @@ class _SwitchRow extends StatelessWidget {
             ),
           ),
         ),
-        Switch(key: switchKey, value: value, onChanged: onChanged),
+        AppSwitch(switchKey: switchKey, value: value, onChanged: onChanged),
       ],
     );
   }

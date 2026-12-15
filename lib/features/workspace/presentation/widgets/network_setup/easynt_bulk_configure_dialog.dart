@@ -11,6 +11,7 @@ import '../../../domain/easynt_device.dart';
 import '../../../domain/easynt_network_rules.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/dialog_parts.dart';
+import '../common/focus_clear_of_fade.dart';
 import '../custom_tooltip.dart';
 import '../dialog_title_bar.dart';
 import 'activation_key_guard.dart';
@@ -465,7 +466,9 @@ class _EasyntBulkConfigureDialogState
                                       24,
                                       20,
                                     ),
-                                    child: _form(context, check),
+                                    child: FocusClearOfFade(
+                                      child: _form(context, check),
+                                    ),
                                   ),
                                 ),
                                 if (reviewing)

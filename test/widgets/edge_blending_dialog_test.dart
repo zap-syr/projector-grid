@@ -4,6 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_checkbox.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_switch.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/labeled_slider_row.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/edge_blending/black_level_state.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/edge_blending/edge_blend_canvas.dart';
@@ -13,6 +16,8 @@ import 'package:projector_grid/features/workspace/presentation/widgets/edge_blen
 import 'package:projector_grid/features/workspace/presentation/widgets/sleek_stepper_input.dart';
 
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/focus_clear_probe.dart';
+import '../helpers/focus_ring_probe.dart';
 import '../helpers/test_config_dir.dart';
 
 const _a = ProjectorNode(
@@ -382,6 +387,63 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+  });
+
+  group('keyboard focus in the scrolling card at 800 x 600', () {
+    Finder card() => find.byKey(edgeBlendControlsCardKey);
+
+    testWidgets('Tab onto the last edge switch leaves its ring clear of the '
+        'fade', (tester) async {
+      await pump(tester, size: _small);
+      final last = find.byType(AppSwitch).last;
+      expect(await tabTo(tester, last), isTrue);
+      expectClearOfBottomFade(tester, switchRing(tester, last), inside: card());
+    });
+
+    testWidgets('Tab onto the last black level checkbox leaves its ring clear '
+        'of the fade', (tester) async {
+      await pump(tester, size: _small);
+      await tapTab(tester, 'Black Level');
+      final last = find.byType(AppCheckbox).last;
+      expect(await tabTo(tester, last), isTrue);
+      final ring = tester.getRect(
+        find.descendant(of: last, matching: find.byType(FocusRing)).first,
+      );
+      expectClearOfBottomFade(tester, ring, inside: card());
+    });
+
+    testWidgets('Tab wrapping to the Upper edge switch scrolls it into view', (
+      tester,
+    ) async {
+      await pump(tester, size: _small);
+      final first = find.byType(AppSwitch).first;
+      final last = find.byType(AppSwitch).last;
+      expect(await tabTo(tester, last), isTrue);
+      expect(await tabTo(tester, first), isTrue, reason: 'the wrap');
+      expectInView(
+        switchRing(tester, first),
+        bodyViewport(tester, inside: card()),
+      );
+      // And Shift+Tab back down to the last one scrolls it clear again.
+      expect(await tabTo(tester, last, shift: true), isTrue);
+      expectClearOfBottomFade(tester, switchRing(tester, last), inside: card());
+    });
+
+    testWidgets('Tab goes through the card as one group', (tester) async {
+      await pump(tester, size: _small);
+      final switches = find.byType(AppSwitch);
+      final count = switches.evaluate().length;
+      final seen = <int>[];
+      for (var i = 0; i < 80; i++) {
+        await tabOnce(tester);
+        for (var s = 0; s < count; s++) {
+          if (hasFocusInside(tester, switches.at(s))) seen.add(s);
+        }
+      }
+      // The card's controls come one after the other, in order, each round.
+      final round = [for (var s = 0; s < count; s++) s];
+      expect(seen.take(count).toList(), round);
+    });
   });
 
   testWidgets('the Black Level tab pill is there before the tab opens', (

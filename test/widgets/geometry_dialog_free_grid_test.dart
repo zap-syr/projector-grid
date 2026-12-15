@@ -1286,6 +1286,24 @@ void main() {
       expect(tester.getSize(fields.at(0)).height, lessThanOrEqualTo(32));
     });
 
+    dialogTest('the Grid overlay ring clears the Cursor track by 2 px', (
+      tester,
+    ) async {
+      _seed(fake, WarpSlot.pc1, _gridTable());
+      await openDialog(tester, mode: 3);
+      final cursor = tester.getRect(
+        find.byKey(const ValueKey('free-grid-switch-cursor')),
+      );
+      final overlay = tester.getRect(
+        find.byKey(const ValueKey('free-grid-switch-overlay')),
+      );
+      // The boxes are 4 px taller than the 32 px tracks, 40 px between rows.
+      expect(overlay.top - cursor.top, 40);
+      final cursorTrackBottom = cursor.center.dy + 16;
+      final ringTop = overlay.center.dy - 16 - 4;
+      expect(ringTop - cursorTrackBottom, greaterThanOrEqualTo(2));
+    });
+
     dialogTest('On the projector: defaults, and the overlay is off', (
       tester,
     ) async {

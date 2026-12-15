@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/confirmation_policy.dart';
+import '../common/app_switch.dart';
 import '../common/focus_clear_of_fade.dart';
 import '../settings_dropdown.dart';
 import '../settings_rows.dart';
@@ -126,7 +127,7 @@ class ConfirmationsSection extends StatelessWidget {
               label: 'Ask when part of the selection is hidden',
               hint: kHiddenProjectorsHint,
               controlWidth: 52,
-              control: Switch(
+              control: AppSwitch(
                 value: policy.askWhenHidden,
                 onChanged: (on) =>
                     onChanged(policy.copyWith(askWhenHidden: on)),

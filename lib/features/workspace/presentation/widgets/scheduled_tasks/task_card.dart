@@ -7,6 +7,7 @@ import '../../../domain/schedule_next_run.dart';
 import '../../../domain/schedule_status.dart';
 import '../../../domain/scheduled_commands.dart';
 import '../../../domain/scheduled_task.dart';
+import '../common/app_switch.dart';
 import '../common/dashed_border.dart';
 import '../common/dialog_parts.dart';
 import 'target_chip.dart';
@@ -63,6 +64,11 @@ class TaskCard extends StatelessWidget {
     final quiet = finished ? t.secondary : null;
     final command = scheduledCommandLabel(task.command, task.commandLabel);
 
+    // A paused card dims its text and pills, not its switch: the switch is
+    // what resumes it, and its focus ring stays at full strength.
+    Widget dim(Widget child) =>
+        paused ? Opacity(opacity: 0.55, child: child) : child;
+
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -71,9 +77,11 @@ class TaskCard extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  taskTimeLabel(task),
-                  style: _timeStyle(t).copyWith(color: quiet),
+                child: dim(
+                  Text(
+                    taskTimeLabel(task),
+                    style: _timeStyle(t).copyWith(color: quiet),
+                  ),
                 ),
               ),
               if (isNew)
@@ -98,28 +106,30 @@ class TaskCard extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 6),
-        SizedBox(
-          height: 22,
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  command.isEmpty ? 'No command yet' : command,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.body.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: command.isEmpty ? t.tertiary : quiet,
+        dim(
+          SizedBox(
+            height: 22,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    command.isEmpty ? 'No command yet' : command,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.body.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: command.isEmpty ? t.tertiary : quiet,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              TargetChip(task: task, groups: groups),
-            ],
+                const SizedBox(width: 8),
+                TargetChip(task: task, groups: groups),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 6),
-        SizedBox(height: 20, child: _bottomRow(context, status)),
+        dim(SizedBox(height: 20, child: _bottomRow(context, status))),
       ],
     );
 
@@ -155,10 +165,7 @@ class TaskCard extends StatelessWidget {
           color: Colors.transparent,
           child: InkWell(
             onTap: onTap,
-            child: Padding(
-              padding: _cardPadding,
-              child: Opacity(opacity: paused ? 0.55 : 1, child: content),
-            ),
+            child: Padding(padding: _cardPadding, child: content),
           ),
         ),
       ),
@@ -262,15 +269,11 @@ class _SmallSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 24,
-      child: FittedBox(
-        child: Switch(
-          value: value,
-          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          onChanged: onChanged,
-        ),
-      ),
+    return AppSwitch(
+      fitHeight: 24,
+      value: value,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      onChanged: onChanged,
     );
   }
 }

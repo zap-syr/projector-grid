@@ -11,6 +11,7 @@ import 'package:projector_grid/features/workspace/domain/confirmation_policy.dar
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_switch.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/scroll_fade.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/dialog_title_bar.dart';
@@ -21,6 +22,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/settings_
 
 import '../helpers/app_fonts.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/focus_ring_probe.dart';
 import '../helpers/test_config_dir.dart';
 
 void main() {
@@ -471,6 +473,25 @@ void main() {
       order.add(focused());
     }
     expect(order, [...choiceKeys, 'switch', 'Cancel', 'Save']);
+  });
+
+  testWidgets('the switch wears the focus ring on Tab, none after a click', (
+    tester,
+  ) async {
+    await openPreferences(tester);
+    await openTab(tester);
+    final target = find.byType(AppSwitch);
+    var guard = 0;
+    while (!hasFocusInside(tester, target) && guard++ < 30) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+    }
+    expect(hasFocusInside(tester, target), isTrue);
+    expect(shownFocusRing(tester, target), isNotNull);
+
+    await tester.tap(find.byType(Switch), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(shownFocusRing(tester, target), isNull);
   });
 
   ScrollPosition pageOf(WidgetTester tester) => tester

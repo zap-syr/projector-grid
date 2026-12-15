@@ -20,6 +20,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/easynt_
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_switch.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/dialog_title_bar.dart';
@@ -30,6 +31,8 @@ import '../helpers/app_fonts.dart';
 import '../helpers/easynt_fake_device.dart';
 import '../helpers/fake_easynt_service.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/focus_clear_probe.dart';
+import '../helpers/focus_ring_probe.dart';
 import '../helpers/provider_harness.dart' show node;
 import '../helpers/test_config_dir.dart';
 
@@ -375,6 +378,54 @@ void main() {
       expect(sw.onChanged, isNotNull);
       expect(_key('configure-net-ip'), findsNothing);
       expect(find.text('Use DHCP'), findsNothing);
+    });
+
+    testWidgets(
+      'the network switch wears the focus ring on Tab, none on click',
+      (tester) async {
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.alwaysTraditional;
+        addTearDown(
+          () => FocusManager.instance.highlightStrategy =
+              FocusHighlightStrategy.automatic,
+        );
+        await _open(tester, FakeEasyntService(), _notSetUp());
+        final target = find.ancestor(
+          of: _key('configure-network-switch'),
+          matching: find.byType(AppSwitch),
+        );
+        var guard = 0;
+        while (!hasFocusInside(tester, target) && guard++ < 30) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+        }
+        expect(hasFocusInside(tester, target), isTrue);
+        expect(shownFocusRing(tester, target), isNotNull);
+
+        await tester.tap(target, kind: PointerDeviceKind.mouse);
+        await tester.pump();
+        expect(shownFocusRing(tester, target), isNull);
+      },
+    );
+
+    testWidgets('Tab onto the network switch scrolls it clear of the fade at '
+        '800 x 600', (tester) async {
+      await _open(
+        tester,
+        FakeEasyntService(),
+        _notSetUp(),
+        window: const Size(800, 600),
+      );
+      final target = find.ancestor(
+        of: _key('configure-network-switch'),
+        matching: find.byType(AppSwitch),
+      );
+      expect(await tabTo(tester, target), isTrue);
+      expectClearOfBottomFade(
+        tester,
+        switchRing(tester, target),
+        inside: find.byType(DialogScrollBody).first,
+      );
     });
 
     testWidgets('both themes build both kinds of unit at 800 x 600', (

@@ -17,6 +17,7 @@ import '../../providers/easynt_service_provider.dart';
 import '../../providers/event_log_provider.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/dialog_parts.dart';
+import '../common/focus_clear_of_fade.dart';
 import '../custom_tooltip.dart';
 import '../dialog_title_bar.dart';
 import 'account_pill.dart';
@@ -1039,7 +1040,11 @@ class _EasyntConfigureDialogState extends ConsumerState<EasyntConfigureDialog> {
                           order: const NumericFocusOrder(1),
                           child: DialogScrollBody(
                             padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-                            child: _body(context, check),
+                            // A control that takes keyboard focus scrolls clear
+                            // of the fades with its ring unclipped.
+                            child: FocusClearOfFade(
+                              child: _body(context, check),
+                            ),
                           ),
                         ),
                       ),

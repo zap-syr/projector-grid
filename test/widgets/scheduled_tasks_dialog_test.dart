@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,10 +9,12 @@ import 'package:projector_grid/features/workspace/domain/scheduled_task.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/scheduled_tasks_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_switch.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/scheduled_tasks_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/task_list.dart';
 
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/focus_ring_probe.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -456,6 +459,55 @@ void main() {
     expect(
       find.descendant(of: _card('a'), matching: find.text('Paused')),
       findsOneWidget,
+    );
+  });
+
+  testWidgets('the card switch wears the focus ring on Tab, none on click', (
+    tester,
+  ) async {
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTraditional;
+    addTearDown(
+      () => FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.automatic,
+    );
+    _useWindow(tester, const Size(1280, 900));
+    await _pump(tester, tasks: [_daily('a')]);
+    final target = find.descendant(
+      of: _card('a'),
+      matching: find.byType(AppSwitch),
+    );
+    var guard = 0;
+    while (!hasFocusInside(tester, target) && guard++ < 30) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+    }
+    expect(hasFocusInside(tester, target), isTrue);
+    expect(shownFocusRing(tester, target), isNotNull);
+
+    await tester.tap(target, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(shownFocusRing(tester, target), isNull);
+  });
+
+  testWidgets('a paused card dims its text, not its switch', (tester) async {
+    _useWindow(tester, const Size(1280, 900));
+    await _pump(tester, tasks: [_daily('a', enabled: false)]);
+    final card = _card('a');
+    final sw = find.descendant(of: card, matching: find.byType(AppSwitch));
+    expect(sw, findsOneWidget);
+    final dimmedAbove = find.ancestor(
+      of: sw,
+      matching: find.byWidgetPredicate((w) => w is Opacity && w.opacity < 1),
+    );
+    expect(dimmedAbove, findsNothing);
+    // The rest of the card is still dimmed.
+    expect(
+      find.descendant(
+        of: card,
+        matching: find.byWidgetPredicate((w) => w is Opacity && w.opacity < 1),
+      ),
+      findsWidgets,
     );
   });
 
