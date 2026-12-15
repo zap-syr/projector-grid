@@ -20,6 +20,7 @@ import '../providers/workspace_provider.dart';
 import 'common/app_switch.dart';
 import 'common/dialog_parts.dart';
 import 'common/focus_clear_of_fade.dart';
+import 'common/ring_focus.dart';
 import 'common/segmented_tabs.dart';
 import 'dialog_title_bar.dart';
 import 'preferences/confirmations_section.dart';
@@ -554,11 +555,17 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
               spacing: 6,
               children: [
                 // The critical sound: the one an operator must recognise.
-                IconButton(
-                  tooltip: 'Play sample',
-                  icon: const Icon(Icons.volume_up_outlined, size: 20),
-                  onPressed: () =>
-                      ref.read(alertSoundServiceProvider).play(critical: true),
+                RingFocus(
+                  // The 40 px face is a circle.
+                  radius: 20,
+                  child: IconButton(
+                    tooltip: 'Play sample',
+                    style: RingFocus.style(),
+                    icon: const Icon(Icons.volume_up_outlined, size: 20),
+                    onPressed: () => ref
+                        .read(alertSoundServiceProvider)
+                        .play(critical: true),
+                  ),
                 ),
                 AppSwitch(
                   value: _alerts.sound,
@@ -760,16 +767,23 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
               hint: 'Forces every browser to enter the PIN again',
               // Just the button's width, so the hint keeps one line.
               controlWidth: 140,
-              control: OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              control: RingFocus(
+                // The theme's compact density takes 8 px off the 36: the
+                // face is 28 px.
+                radius: 14,
+                child: OutlinedButton(
+                  style: RingFocus.style(
+                    OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+                  onPressed: running
+                      ? ref.read(webServerProvider.notifier).signOutAll
+                      : null,
+                  child: const Text('Sign out all'),
                 ),
-                onPressed: running
-                    ? ref.read(webServerProvider.notifier).signOutAll
-                    : null,
-                child: const Text('Sign out all'),
               ),
             ),
             if (running) ..._clientRows(),
@@ -799,11 +813,16 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
           hint: _clientStatus(c),
           leading: _ClientDot(online: c.online),
           controlWidth: 40,
-          control: IconButton(
-            icon: const Icon(Icons.logout, size: 18),
-            tooltip: 'Sign out ${c.ip}',
-            visualDensity: VisualDensity.compact,
-            onPressed: () => notifier.signOut(c.id),
+          control: RingFocus(
+            // The 34 x 32 px face is a pill.
+            radius: 16,
+            child: IconButton(
+              icon: const Icon(Icons.logout, size: 18),
+              tooltip: 'Sign out ${c.ip}',
+              style: RingFocus.style(),
+              visualDensity: VisualDensity.compact,
+              onPressed: () => notifier.signOut(c.id),
+            ),
           ),
         ),
     ];
@@ -971,12 +990,23 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
                           ),
                         ),
                       ),
-                      TextButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: const Text('Cancel'),
+                      RingFocus(
+                        radius: RingFocus.buttonRadius,
+                        child: TextButton(
+                          style: RingFocus.style(),
+                          onPressed: () => Navigator.of(context).pop(),
+                          child: const Text('Cancel'),
+                        ),
                       ),
                       const SizedBox(width: 8),
-                      FilledButton(onPressed: _save, child: const Text('Save')),
+                      RingFocus(
+                        radius: RingFocus.buttonRadius,
+                        child: FilledButton(
+                          style: RingFocus.style(),
+                          onPressed: _save,
+                          child: const Text('Save'),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -1056,13 +1086,18 @@ class _LinkField extends StatelessWidget {
               style: AppText.of(context).mono,
             ),
           ),
-          IconButton(
-            tooltip: 'Copy',
-            iconSize: 16,
-            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-            padding: EdgeInsets.zero,
-            icon: const Icon(Icons.copy),
-            onPressed: () => Clipboard.setData(ClipboardData(text: url)),
+          RingFocus(
+            // The 28 px face is a circle.
+            radius: 14,
+            child: IconButton(
+              tooltip: 'Copy',
+              iconSize: 16,
+              constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+              padding: EdgeInsets.zero,
+              style: RingFocus.style(),
+              icon: const Icon(Icons.copy),
+              onPressed: () => Clipboard.setData(ClipboardData(text: url)),
+            ),
           ),
         ],
       ),

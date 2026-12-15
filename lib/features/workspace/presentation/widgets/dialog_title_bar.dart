@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../providers/workspace_provider.dart';
+import 'common/ring_focus.dart';
 import 'common/status_pill.dart';
 
 /// The title bar every dialog in the app uses: an icon tile, a title and a
@@ -120,14 +121,19 @@ class DialogTitleBar extends StatelessWidget {
               SizedBox(
                 width: 40,
                 height: 40,
-                child: IconButton(
-                  icon: const Icon(Icons.close),
-                  iconSize: 20,
-                  color: cs.onSurfaceVariant,
-                  tooltip: 'Close',
-                  onPressed: closeEnabled
-                      ? onClose ?? () => Navigator.of(context).pop()
-                      : null,
+                // The 40 px face is a circle.
+                child: RingFocus(
+                  radius: 20,
+                  child: IconButton(
+                    icon: const Icon(Icons.close),
+                    iconSize: 20,
+                    color: cs.onSurfaceVariant,
+                    tooltip: 'Close',
+                    style: RingFocus.style(),
+                    onPressed: closeEnabled
+                        ? onClose ?? () => Navigator.of(context).pop()
+                        : null,
+                  ),
                 ),
               ),
             ],
