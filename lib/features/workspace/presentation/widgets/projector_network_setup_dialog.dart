@@ -23,6 +23,7 @@ import 'common/app_dropdown.dart';
 import 'common/dialog_parts.dart';
 import 'common/focus_ring.dart';
 import 'common/list_selection_controller.dart';
+import 'common/ring_focus.dart';
 import 'common/skeleton.dart';
 import 'dialog_title_bar.dart';
 import 'network_setup/activation_key_guard.dart';
@@ -638,15 +639,23 @@ class _ProjectorNetworkSetupDialogState
                 DialogFooter(
                   message: message,
                   actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('Close'),
+                    RingFocus(
+                      radius: RingFocus.buttonRadius,
+                      child: TextButton(
+                        style: RingFocus.style(),
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text('Close'),
+                      ),
                     ),
-                    FilledButton.icon(
-                      key: const ValueKey('network-add-selected'),
-                      onPressed: addableCount == 0 ? null : _addSelected,
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('Add selected'),
+                    RingFocus(
+                      radius: RingFocus.buttonRadius,
+                      child: FilledButton.icon(
+                        key: const ValueKey('network-add-selected'),
+                        style: RingFocus.style(),
+                        onPressed: addableCount == 0 ? null : _addSelected,
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Add selected'),
+                      ),
                     ),
                   ],
                 ),

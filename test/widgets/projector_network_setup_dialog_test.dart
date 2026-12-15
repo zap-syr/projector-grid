@@ -22,6 +22,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/projector
 import '../helpers/app_fonts.dart';
 import '../helpers/easynt_fake_device.dart';
 import '../helpers/fake_easynt_service.dart';
+import '../helpers/focus_ring_probe.dart';
 import '../helpers/test_config_dir.dart';
 
 const _ethernet = (name: 'Ethernet', address: '192.168.0.5');
@@ -1099,6 +1100,37 @@ void main() {
         isNotNull,
       );
       expect(find.text('Close'), findsWidgets);
+    });
+
+    testWidgets('Close and Add selected ring on Tab and not on a click', (
+      tester,
+    ) async {
+      await _open(tester, FakeEasyntService(devices: _units()));
+      await tester.pumpAndSettle();
+      await tester.tap(_checkbox('B8208E0000F4'));
+      await tester.pump();
+
+      final close = find.widgetWithText(TextButton, 'Close');
+      final add = _key('network-add-selected');
+      for (final button in [close, add]) {
+        for (var i = 0; i < 200 && !hasFocusInside(tester, button); i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+        }
+        expect(hasFocusInside(tester, button), isTrue);
+        expect(shownFocusRing(tester, button), isNotNull);
+      }
+
+      // A mouse press takes the ring away, and no other footer button has it.
+      final mouse = await tester.startGesture(
+        tester.getCenter(close),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      expect(shownFocusRing(tester, close), isNull);
+      expect(shownFocusRing(tester, add), isNull);
+      await mouse.cancel();
+      await tester.pump();
     });
 
     testWidgets('the pencil is named Configure', (tester) async {
