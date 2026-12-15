@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../network_setup/activation_key_guard.dart';
 import 'focus_ring.dart';
 import 'ring_focus.dart';
 
@@ -84,6 +85,8 @@ class _AppSwitchState extends State<AppSwitch> {
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
+      // A held Space or Enter toggles once per press.
+      onKeyEvent: ActivationKeyGuard.dropRepeats,
       onFocusChange: (f) => setState(() => _focused = f),
       // Passed through, so the switch gets the constraints it always had, and
       // the ring layer is positioned: it takes no part in the size.
