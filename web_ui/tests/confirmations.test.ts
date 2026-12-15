@@ -360,6 +360,21 @@ describe('the dialog', () => {
     expect(screen.getByText('10.0.0.2')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Move to home' }).className).not.toContain('danger');
   });
+
+  test('one hidden projector: the box says it is hidden and lists no address', () => {
+    render(ConfirmDialog);
+    selection.set(new Set(['1']));
+    view.search = '10.0.0.2';
+    control.request(act.shutter(true), label);
+    flushSync();
+
+    const dialog = screen.getByRole('alertdialog');
+    expect(screen.getByText('It is hidden by a search or filter.')).toBeTruthy();
+    expect(screen.getByText('PJ-1 (10.0.0.1)')).toBeTruthy();
+    expect(screen.queryByText('10.0.0.1')).toBeNull();
+    expect(dialog.querySelector('.ips')).toBeNull();
+    expect(screen.queryByText('1 of them is hidden by the filter')).toBeNull();
+  });
 });
 
 describe('the dialog is modal and keeps the screen', () => {

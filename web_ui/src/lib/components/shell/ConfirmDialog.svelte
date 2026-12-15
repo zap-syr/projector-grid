@@ -117,14 +117,20 @@
       {#if p.confirmation.hidden.length > 0}
         {@const n = p.confirmation.hidden.length}
         <div class="hidden">
-          <span>{n === 1 ? '1 of them is' : `${n} of them are`} hidden by the filter</span>
-          <div class="ipsbox">
-            <span class="ips" bind:this={ips} onscroll={measure}
-              >{p.confirmation.hidden.join(', ')}</span
-            >
-            {#if fadeTop}<span class="fade fade-top" style:right="{scrollbar}px"></span>{/if}
-            {#if fadeBottom}<span class="fade fade-bottom" style:right="{scrollbar}px"></span>{/if}
-          </div>
+          {#if p.projector}
+            <!-- The mono line above already names the one projector: its address is not repeated. -->
+            <span>It is hidden by a search or filter.</span>
+          {:else}
+            <span>{n === 1 ? '1 of them is' : `${n} of them are`} hidden by the filter</span>
+            <div class="ipsbox">
+              <span class="ips" bind:this={ips} onscroll={measure}
+                >{p.confirmation.hidden.join(', ')}</span
+              >
+              {#if fadeTop}<span class="fade fade-top" style:right="{scrollbar}px"></span>{/if}
+              {#if fadeBottom}<span class="fade fade-bottom" style:right="{scrollbar}px"
+                ></span>{/if}
+            </div>
+          {/if}
         </div>
       {/if}
       <div class="row">
