@@ -9,6 +9,7 @@ import '../../../../domain/warp_codec.dart';
 import '../../../../domain/warp_session_state.dart';
 import '../../../providers/free_grid_edit_provider.dart';
 import '../../common/dialog_parts.dart';
+import '../../common/ring_focus.dart';
 import '../../custom_tooltip.dart';
 import 'free_grid_canvas_card.dart';
 import 'free_grid_parts.dart';
@@ -350,58 +351,62 @@ class _StoreButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final text = storing ? freeGridWriteName(writeKind) : 'Store to $label';
-    return FilledButton(
-      key: const ValueKey('free-grid-store'),
-      // Nothing can be stored until something is edited. While a write runs
-      // the button stays filled, and a click on it does nothing.
-      onPressed: storing ? () {} : onPressed,
-      // The theme's size, as every dialog's filled button: a height of its
-      // own made this one lower than the rest (the theme's compact density
-      // takes 8 px off a minimum height).
-      // The widest of all the states (the icon or spinner box, the gap and
-      // the longest label of every memory and write) sets the width, so the
-      // button keeps one rect whichever memory is shown or write runs (the
-      // figures of the font are not all as wide). The real group, the icon
-      // or spinner and the label of the moment, is centred in that width. The
-      // widest is measured, not laid out as hidden texts, so a hidden label
-      // is never found as the button's own text.
-      child: Builder(
-        builder: (context) {
-          final style = DefaultTextStyle.of(context).style;
-          final scaler = MediaQuery.textScalerOf(context);
-          final direction = Directionality.of(context);
-          var widest = 0.0;
-          for (final label in _labels) {
-            final painter = TextPainter(
-              text: TextSpan(text: label, style: style),
-              textDirection: direction,
-              textScaler: scaler,
-            )..layout();
-            widest = widest > painter.width ? widest : painter.width;
-            painter.dispose();
-          }
-          return Stack(
-            alignment: Alignment.center,
-            children: [
-              SizedBox(width: _iconBox + _gap + widest),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (storing)
-                    // In the icon's box, so the label keeps its place.
-                    SizedBox.square(
-                      dimension: _iconBox,
-                      child: Center(child: _Spinner(16, color: cs.onPrimary)),
-                    )
-                  else
-                    const Icon(FreeGridIcons.store, size: _iconBox),
-                  const SizedBox(width: _gap),
-                  Text(text),
-                ],
-              ),
-            ],
-          );
-        },
+    return RingFocus(
+      radius: RingFocus.buttonRadius,
+      child: FilledButton(
+        key: const ValueKey('free-grid-store'),
+        style: RingFocus.style(),
+        // Nothing can be stored until something is edited. While a write runs
+        // the button stays filled, and a click on it does nothing.
+        onPressed: storing ? () {} : onPressed,
+        // The theme's size, as every dialog's filled button: a height of its
+        // own made this one lower than the rest (the theme's compact density
+        // takes 8 px off a minimum height).
+        // The widest of all the states (the icon or spinner box, the gap and
+        // the longest label of every memory and write) sets the width, so the
+        // button keeps one rect whichever memory is shown or write runs (the
+        // figures of the font are not all as wide). The real group, the icon
+        // or spinner and the label of the moment, is centred in that width. The
+        // widest is measured, not laid out as hidden texts, so a hidden label
+        // is never found as the button's own text.
+        child: Builder(
+          builder: (context) {
+            final style = DefaultTextStyle.of(context).style;
+            final scaler = MediaQuery.textScalerOf(context);
+            final direction = Directionality.of(context);
+            var widest = 0.0;
+            for (final label in _labels) {
+              final painter = TextPainter(
+                text: TextSpan(text: label, style: style),
+                textDirection: direction,
+                textScaler: scaler,
+              )..layout();
+              widest = widest > painter.width ? widest : painter.width;
+              painter.dispose();
+            }
+            return Stack(
+              alignment: Alignment.center,
+              children: [
+                SizedBox(width: _iconBox + _gap + widest),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (storing)
+                      // In the icon's box, so the label keeps its place.
+                      SizedBox.square(
+                        dimension: _iconBox,
+                        child: Center(child: _Spinner(16, color: cs.onPrimary)),
+                      )
+                    else
+                      const Icon(FreeGridIcons.store, size: _iconBox),
+                    const SizedBox(width: _gap),
+                    Text(text),
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

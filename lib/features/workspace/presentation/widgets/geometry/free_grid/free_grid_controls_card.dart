@@ -15,6 +15,7 @@ import '../../common/app_switch.dart';
 import '../../common/dialog_parts.dart';
 import '../../common/focus_clear_of_fade.dart';
 import '../../common/focus_ring.dart';
+import '../../common/ring_focus.dart';
 import '../../common/segmented_tabs.dart';
 import '../../common/skeleton.dart';
 import '../../custom_tooltip.dart';
@@ -513,13 +514,19 @@ class _TonalButton extends StatelessWidget {
   final VoidCallback? onPressed;
 
   @override
-  Widget build(BuildContext context) => FilledButton.tonal(
-    onPressed: onPressed,
-    style: FilledButton.styleFrom(
-      minimumSize: const Size(0, 32),
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+  Widget build(BuildContext context) => RingFocus(
+    // The theme's compact density takes 8 px off the 32: the face is 24 px.
+    radius: 12,
+    child: FilledButton.tonal(
+      onPressed: onPressed,
+      style: RingFocus.style(
+        FilledButton.styleFrom(
+          minimumSize: const Size(0, 32),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+        ),
+      ),
+      child: Text(label),
     ),
-    child: Text(label),
   );
 }
 

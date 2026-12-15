@@ -5,6 +5,7 @@ import '../../../domain/blend_edge.dart';
 import '../common/app_checkbox.dart';
 import '../common/controls_card.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 import '../common/skeleton.dart';
 import '../custom_tooltip.dart';
 import 'edge_blend_state.dart';
@@ -100,40 +101,51 @@ class EdgeBlendToggle extends StatelessWidget {
 
   static const double size = 34;
 
+  /// The corner radius of the 34 px face, also the focus ring's.
+  static const double _radius = 8;
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final warning = this.warning;
     final onChanged = this.onChanged;
-    final button = IconButton(
-      isSelected: selected,
-      icon: Icon(icon, size: 18),
-      style: ButtonStyle(
-        fixedSize: const WidgetStatePropertyAll(Size.square(size)),
-        minimumSize: const WidgetStatePropertyAll(Size.square(size)),
-        padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-        shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        ),
-        backgroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? cs.primaryContainer : null,
-        ),
-        foregroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.disabled)
-              ? cs.onSurface.withValues(alpha: 0.38)
-              : s.contains(WidgetState.selected)
-              ? cs.onPrimaryContainer
-              : cs.onSurfaceVariant,
-        ),
-        side: WidgetStateProperty.resolveWith(
-          (s) => BorderSide(
-            color: s.contains(WidgetState.selected) && onChanged != null
-                ? cs.primary
-                : cs.outlineVariant,
+    final button = RingFocus(
+      radius: _radius,
+      child: IconButton(
+        isSelected: selected,
+        icon: Icon(icon, size: 18),
+        style: RingFocus.style(
+          ButtonStyle(
+            fixedSize: const WidgetStatePropertyAll(Size.square(size)),
+            minimumSize: const WidgetStatePropertyAll(Size.square(size)),
+            padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+            shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(_radius),
+              ),
+            ),
+            backgroundColor: WidgetStateProperty.resolveWith(
+              (s) =>
+                  s.contains(WidgetState.selected) ? cs.primaryContainer : null,
+            ),
+            foregroundColor: WidgetStateProperty.resolveWith(
+              (s) => s.contains(WidgetState.disabled)
+                  ? cs.onSurface.withValues(alpha: 0.38)
+                  : s.contains(WidgetState.selected)
+                  ? cs.onPrimaryContainer
+                  : cs.onSurfaceVariant,
+            ),
+            side: WidgetStateProperty.resolveWith(
+              (s) => BorderSide(
+                color: s.contains(WidgetState.selected) && onChanged != null
+                    ? cs.primary
+                    : cs.outlineVariant,
+              ),
+            ),
           ),
         ),
+        onPressed: onChanged == null ? null : () => onChanged(!selected),
       ),
-      onPressed: onChanged == null ? null : () => onChanged(!selected),
     );
     return CustomTooltip(
       message: tooltip,
@@ -380,7 +392,14 @@ class NoReplyView extends StatelessWidget {
             const SizedBox(height: 2),
             Text(detail, textAlign: TextAlign.center, style: t.caption),
             const SizedBox(height: 10),
-            FilledButton.tonal(onPressed: onRetry, child: const Text('Retry')),
+            RingFocus(
+              radius: RingFocus.buttonRadius,
+              child: FilledButton.tonal(
+                style: RingFocus.style(),
+                onPressed: onRetry,
+                child: const Text('Retry'),
+              ),
+            ),
           ],
         ),
       ),
