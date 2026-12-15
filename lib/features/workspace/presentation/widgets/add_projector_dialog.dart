@@ -39,10 +39,15 @@ class _AddProjectorDialogState extends ConsumerState<AddProjectorDialog> {
 
   // IndexedStack puts hidden tabs under ExcludeFocus, and a field's
   // autofocus fires only on its first build: a scope per tab remembers its
-  // focused field so returning to a tab focuses it again.
+  // focused field so returning to a tab focuses it again. Tab leaves a scope
+  // at its edge for the dialog's, so the title bar's close button is on the
+  // path instead of Tab looping inside the tab.
   final _scopes = {
     for (final t in _AddTab.values)
-      t: FocusScopeNode(debugLabel: 'AddProjectors ${t.name}'),
+      t: FocusScopeNode(
+        debugLabel: 'AddProjectors ${t.name}',
+        traversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+      ),
   };
 
   // One login shared by the three tabs, so switching tabs keeps it.
@@ -71,6 +76,19 @@ class _AddProjectorDialogState extends ConsumerState<AddProjectorDialog> {
       s.dispose();
     }
     super.dispose();
+  }
+
+  // Puts focus on the tab's remembered control, else its first one by the
+  // traversal policy. Requesting the bare scope would leave focus on the
+  // scope itself once Tab has left it (no remembered child), with no ring.
+  void _focusInto(_AddTab t) {
+    if (!mounted || _tab != t) return;
+    final scope = _scopes[t]!;
+    final ctx = scope.context;
+    if (ctx == null) return;
+    final policy =
+        FocusTraversalGroup.maybeOf(ctx) ?? ReadingOrderTraversalPolicy();
+    policy.findFirstFocus(scope)?.requestFocus();
   }
 
   bool _isLastUsed() {
@@ -136,16 +154,13 @@ class _AddProjectorDialogState extends ConsumerState<AddProjectorDialog> {
               child: SegmentedTabs<_AddTab>(
                 selected: _tab,
                 onChanged: (t) {
-                  final revisit = _visited.contains(t);
                   setState(() {
                     _tab = t;
                     _visited.add(t);
                   });
-                  if (revisit) {
-                    WidgetsBinding.instance.addPostFrameCallback(
-                      (_) => _scopes[t]!.requestFocus(),
-                    );
-                  }
+                  WidgetsBinding.instance.addPostFrameCallback(
+                    (_) => _focusInto(t),
+                  );
                 },
                 tabs: const [
                   SegmentedTab(
