@@ -67,6 +67,7 @@ class AppDropdown<T> extends StatefulWidget {
 
 class _AppDropdownState<T> extends State<AppDropdown<T>> {
   final _menuController = MenuController();
+  final _text = TextEditingController();
 
   /// Only watches whether focus is somewhere inside the dropdown.
   final _focusWatch = FocusNode(
@@ -95,6 +96,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     FocusRing.unlisten(_onInputChanged);
     FocusManager.instance.removeListener(_onInputChanged);
     _focusWatch.dispose();
+    _text.dispose();
     super.dispose();
   }
 
@@ -182,11 +184,20 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
 
   /// Runs on every rebuild of the field, which includes each open and close
   /// of the list.
-  void _watchClose() {
+  /// The label of the current value, as the last build saw it.
+  String? _valueLabel;
+
+  void _watchClose(String? valueLabel) {
+    _valueLabel = valueLabel;
     final open = _menuController.isOpen;
     final closed = _wasOpen && !open;
     _wasOpen = open;
     if (!closed) return;
+    // The arrow keys write the highlighted row into the field. A list that
+    // closes without a pick (Escape, a click outside) shows the real value
+    // again in this very build: only the field's own text is touched, which
+    // is built after this, so there is no frame with the wrong text.
+    if (valueLabel != null && _text.text != valueLabel) _text.text = valueLabel;
     // A close by a key (a pick or Escape) keeps the place: the focus goes to
     // the arrow, which shows the focused border and where Tab goes on from.
     // The pick re-keys the field, so the arrow is looked up after the frame.
@@ -235,11 +246,20 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
   /// reaches the workspace's own handlers. A repeat of the Escape that closed
   /// the list does nothing.
   KeyEventResult _onEarlyKey(KeyEvent event) {
-    if (event.logicalKey != LogicalKeyboardKey.escape ||
-        _menuController.isOpen ||
-        !_focusWatch.hasFocus) {
+    if (event.logicalKey != LogicalKeyboardKey.escape) {
       return KeyEventResult.ignored;
     }
+    if (_menuController.isOpen) {
+      // This Escape closes the list without a pick: the arrow keys wrote the
+      // highlighted row into the field, so the real value goes back now, a
+      // frame before the field notices the close.
+      final label = _valueLabel;
+      if (event is KeyDownEvent && label != null && _text.text != label) {
+        _text.text = label;
+      }
+      return KeyEventResult.ignored;
+    }
+    if (!_focusWatch.hasFocus) return KeyEventResult.ignored;
     if (event is KeyRepeatEvent) return KeyEventResult.handled;
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     const intent = DismissIntent();
@@ -324,10 +344,11 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
           // on first build.
           key: ValueKey(Object.hashAll([value, ...items.map((i) => i.value)])),
           menuController: _menuController,
+          controller: _text,
           // Stands in for the default decoration (same prefix icon, and the
           // default arrow button stays because suffixIcon is left null).
           decorationBuilder: (context, controller) {
-            _watchClose();
+            _watchClose(picked?.label);
             return InputDecoration(prefixIcon: leading);
           },
           enabled: onChanged != null,
