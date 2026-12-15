@@ -233,6 +233,7 @@ class _SearchField extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(count, style: AppText.of(context).description),
+              const SizedBox(width: 4),
               // The clear button's slot is kept while empty, so the count
               // doesn't move when typing starts.
               SizedBox.square(
