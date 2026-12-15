@@ -4,6 +4,7 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/easynt_add_rules.dart';
 import '../../../domain/easynt_device.dart';
 import '../../../domain/easynt_table.dart';
+import '../common/app_scrollbar.dart';
 import '../common/dialog_parts.dart';
 import '../common/status_pill.dart';
 import '../custom_tooltip.dart';
@@ -273,7 +274,7 @@ class AddTable extends StatelessWidget {
               child: ScrollConfiguration(
                 behavior: ScrollConfiguration.of(context)
                     .copyWith(scrollbars: false),
-                child: Scrollbar(
+                child: AppScrollbar(
                   controller: scroll,
                   thumbVisibility: true,
                   child: ListView.builder(

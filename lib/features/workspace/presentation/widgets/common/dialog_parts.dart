@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../custom_tooltip.dart';
+import 'app_scrollbar.dart';
 import 'ring_focus.dart';
 import 'scroll_fade.dart';
 
@@ -618,7 +619,7 @@ class _DialogScrollBodyState extends State<DialogScrollBody> {
       onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
       child: NotificationListener<ScrollNotification>(
         onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
-        child: Scrollbar(
+        child: AppScrollbar(
           controller: _controller,
           thumbVisibility: _overflows,
           child: ScrollFade(

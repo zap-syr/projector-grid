@@ -26,6 +26,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/selecti
 import 'package:projector_grid/features/workspace/presentation/providers/web_server_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/custom_commands_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/scroll_fade.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar.dart';
@@ -617,7 +618,7 @@ void main() {
       final inDialog = find.descendant(
         of: dialog,
         matching: find.byWidgetPredicate(
-          (w) => w is Scrollbar || w is ScrollFade || w is ListView,
+          (w) => w is AppScrollbar || w is ScrollFade || w is ListView,
         ),
       );
       expect(inDialog, findsNothing);
@@ -638,8 +639,8 @@ void main() {
       final list = find.descendant(of: dialog, matching: find.byType(ListView));
       expect(list, findsOneWidget);
       expect(tester.getSize(list).height, 28 * 5.5);
-      final scrollbar = tester.widget<Scrollbar>(
-        find.descendant(of: dialog, matching: find.byType(Scrollbar)),
+      final scrollbar = tester.widget<AppScrollbar>(
+        find.descendant(of: dialog, matching: find.byType(AppScrollbar)),
       );
       expect(scrollbar.thumbVisibility, isTrue);
 

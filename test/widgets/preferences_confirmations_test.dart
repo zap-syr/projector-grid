@@ -10,6 +10,7 @@ import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/confirmation_policy.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/scroll_fade.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/dialog_title_bar.dart';
@@ -610,7 +611,7 @@ void main() {
       bottom: false,
     ));
     expect(
-      tester.widget<Scrollbar>(find.byType(Scrollbar)).thumbVisibility,
+      tester.widget<AppScrollbar>(find.byType(AppScrollbar)).thumbVisibility,
       isFalse,
     );
     expect(find.text('Target port'), findsOneWidget);
@@ -625,7 +626,7 @@ void main() {
         final page = pageOf(tester);
         final fade = tester.state<ScrollFadeState>(find.byType(ScrollFade));
         final thumb = tester
-            .widget<Scrollbar>(find.byType(Scrollbar))
+            .widget<AppScrollbar>(find.byType(AppScrollbar))
             .thumbVisibility;
         final hidden = page.maxScrollExtent - page.pixels;
         final reason = '${section.name} at $size';

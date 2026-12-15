@@ -15,6 +15,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/protoco
 import 'package:projector_grid/features/workspace/presentation/widgets/brightness/multi_brightness_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/brightness/multi_brightness_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/brightness_control_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/mode_tile.dart';
@@ -373,7 +374,7 @@ void main() {
       final render = tester.renderObject<RenderCustomPaint>(
         find
             .descendant(
-              of: find.byType(Scrollbar),
+              of: find.byType(AppScrollbar),
               matching: find.byType(CustomPaint),
             )
             .first,
@@ -409,7 +410,7 @@ void main() {
     ) async {
       await pumpBody(tester, 600);
       expect(
-        tester.widget<Scrollbar>(find.byType(Scrollbar)).thumbVisibility,
+        tester.widget<AppScrollbar>(find.byType(AppScrollbar)).thumbVisibility,
         true,
       );
       expect(thumbPainted(tester), isTrue);
@@ -418,7 +419,7 @@ void main() {
     testWidgets('content that fits: nothing is drawn', (tester) async {
       await pumpBody(tester, 100);
       expect(
-        tester.widget<Scrollbar>(find.byType(Scrollbar)).thumbVisibility,
+        tester.widget<AppScrollbar>(find.byType(AppScrollbar)).thumbVisibility,
         isNot(true),
       );
       expect(thumbPainted(tester), isFalse);

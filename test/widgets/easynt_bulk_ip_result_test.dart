@@ -16,6 +16,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/easynt_
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/easynt_bulk_result_dialog.dart';
 
@@ -1426,10 +1427,10 @@ void main() {
       final jobs = worst(12);
       await _open(tester, hearsAll(jobs), jobs, window: const Size(800, 600));
       await _finish(tester);
-      final bar = tester.widget<Scrollbar>(
+      final bar = tester.widget<AppScrollbar>(
         find.descendant(
           of: _key('bulk-result-card'),
-          matching: find.byType(Scrollbar),
+          matching: find.byType(AppScrollbar),
         ),
       );
       expect(bar.thumbVisibility, isTrue);
@@ -1460,10 +1461,10 @@ void main() {
       final jobs = worst(3);
       await _open(tester, hearsAll(jobs), jobs, window: const Size(800, 600));
       await _finish(tester);
-      final bar = tester.widget<Scrollbar>(
+      final bar = tester.widget<AppScrollbar>(
         find.descendant(
           of: _key('bulk-result-card'),
-          matching: find.byType(Scrollbar),
+          matching: find.byType(AppScrollbar),
         ),
       );
       expect(bar.thumbVisibility, isNot(isTrue));

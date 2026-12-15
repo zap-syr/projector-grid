@@ -18,6 +18,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/easynt_
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart'
     show DialogFooter;
 import 'package:projector_grid/features/workspace/presentation/widgets/dialog_title_bar.dart';
@@ -1663,7 +1664,7 @@ void main() {
     Finder thumb() => find.descendant(
       of: find.descendant(
         of: _key('add-table'),
-        matching: find.byType(Scrollbar),
+        matching: find.byType(AppScrollbar),
       ),
       matching: find.byType(CustomPaint),
     );
@@ -1671,7 +1672,7 @@ void main() {
     bool thumbPainted(WidgetTester tester) {
       final scrollbar = find.descendant(
         of: _key('add-table'),
-        matching: find.byType(Scrollbar),
+        matching: find.byType(AppScrollbar),
       );
       final render = tester.renderObject<RenderCustomPaint>(
         find
@@ -1699,10 +1700,10 @@ void main() {
           window: window,
         );
         await _openAdd(tester, [for (var i = 1; i <= 20; i++) i]);
-        final bar = tester.widget<Scrollbar>(
+        final bar = tester.widget<AppScrollbar>(
           find.descendant(
             of: _key('add-table'),
-            matching: find.byType(Scrollbar),
+            matching: find.byType(AppScrollbar),
           ),
         );
         expect(bar.thumbVisibility, isTrue);
@@ -1747,7 +1748,7 @@ void main() {
       expect(
         find.descendant(
           of: _key('add-table'),
-          matching: find.byType(Scrollbar),
+          matching: find.byType(AppScrollbar),
         ),
         findsOneWidget,
       );

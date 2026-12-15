@@ -9,6 +9,7 @@ import 'package:projector_grid/features/workspace/domain/geometry_values.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/mode_tile.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
 
@@ -199,7 +200,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('geometry-off-card')),
-          matching: find.byType(Scrollbar),
+          matching: find.byType(AppScrollbar),
         ),
         findsOneWidget,
       );

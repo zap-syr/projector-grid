@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../custom_tooltip.dart';
 import '../network_setup/press_lock.dart';
+import 'app_scrollbar.dart';
 import 'ring_focus.dart';
 import 'scroll_fade.dart';
 
@@ -411,7 +412,7 @@ class _TargetsBox extends StatelessWidget {
           else
             SizedBox(
               height: rowHeight * (ConfirmDialog.targetRowsShown + 0.5),
-              child: Scrollbar(
+              child: AppScrollbar(
                 controller: controller,
                 thumbVisibility: true,
                 child: ScrollFade(

@@ -13,6 +13,7 @@ import '../../providers/monitoring_reveal_provider.dart';
 import '../../providers/monitoring_status_provider.dart';
 import '../../providers/monitoring_view_provider.dart';
 import '../../providers/workspace_provider.dart';
+import '../common/app_scrollbar.dart';
 import 'monitoring_actions.dart';
 import 'monitoring_cells.dart';
 import 'monitoring_group_header.dart';
@@ -391,11 +392,11 @@ class _MonitoringDataTableState extends ConsumerState<MonitoringDataTable> {
             Expanded(
               child: entries.isEmpty && filtering
                   ? const MonitoringNoMatches()
-                  : Scrollbar(
+                  : AppScrollbar(
                       controller: _vertical,
                       thumbVisibility: true,
                       notificationPredicate: (n) => n.depth == 1,
-                      child: Scrollbar(
+                      child: AppScrollbar(
                         controller: _horizontal,
                         thumbVisibility: true,
                         child: SingleChildScrollView(
