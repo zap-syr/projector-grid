@@ -9,7 +9,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/lens_commands.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/active_alerts_request_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/custom_commands_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/event_log_request_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
@@ -308,6 +310,62 @@ void main() {
           expect(walk.cuts, isEmpty);
         }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
       }
+    }
+
+    // The bar adds no traversal group of its own: Tab keeps the reading order
+    // of the screen, as before the rings. The zoom buttons come where their
+    // position puts them among the bar's stops, and not earlier: with the
+    // bar's cards as groups of their own they jumped in after the test
+    // pattern card's Show button (stop 10) when a panel shortened the layout.
+    // The number of bar stops before the first zoom button, taken from the
+    // order before this change, at 1920 x 1080 on the General tab.
+    for (final (panel, barStopsBeforeZoom) in const [
+      ('no panel', 37),
+      ('event log', 23),
+      ('alerts', 37),
+    ]) {
+      testWidgets(
+        'Tab order, $panel open: $barStopsBeforeZoom bar stops, then the zoom',
+        (tester) async {
+          await pumpApp(tester, fake);
+          final c = appContainer(tester);
+          c.read(workspaceProvider.notifier).setNodes([node('1')]);
+          c.read(selectionProvider.notifier).set({'1'});
+          switch (panel) {
+            case 'event log':
+              c.read(eventLogRequestProvider.notifier).show();
+            case 'alerts':
+              c.read(activeAlertsRequestProvider.notifier).open();
+          }
+          await tester.pumpAndSettle();
+          final bar = find.byType(ControlBar);
+          final zoom = find.ancestor(
+            of: find.byWidgetPredicate(
+              (w) =>
+                  w is Icon &&
+                  (w.icon == Icons.zoom_in || w.icon == Icons.zoom_out),
+            ),
+            matching: find.byType(IconButton),
+          );
+          var inBar = 0;
+          var atZoom = false;
+          for (var i = 0; i < 100 && !atZoom; i++) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+            await tester.pump();
+            if (hasFocusInside(tester, bar)) {
+              inBar++;
+            } else {
+              atZoom = [
+                for (var z = 0; z < zoom.evaluate().length; z++)
+                  hasFocusInside(tester, zoom.at(z)),
+              ].contains(true);
+            }
+          }
+          expect(atZoom, isTrue, reason: 'Tab reaches the zoom buttons');
+          expect(inBar, barStopsBeforeZoom);
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      );
     }
 
     testWidgets('a click on a control near the edge does not scroll the bar', (
