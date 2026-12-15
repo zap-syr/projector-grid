@@ -228,10 +228,14 @@ Future<void> expectRingHidesOnPress(
 }
 
 /// The first clip around [button] (a clipping `Material`, `ClipRRect`,
-/// `ClipRect` or `ClipPath`) that cuts the ring: the button's box grown by the
+/// `ClipRect` or `ClipPath`, or a scroll viewport: a `ListView`, a dialog
+/// body, which clip hard) that cuts the ring: the button's box grown by the
 /// 2 px gap and the 2 px stroke must fit inside it. Null when none does.
-String? clipCuttingRing(WidgetTester tester, Finder button) {
-  final box = tester.renderObject<RenderBox>(button);
+String? clipCuttingRing(WidgetTester tester, Finder button) =>
+    clipCuttingRingOf(tester.renderObject<RenderBox>(button));
+
+/// [clipCuttingRing] for a render box.
+String? clipCuttingRingOf(RenderBox box) {
   final ring = (box.localToGlobal(Offset.zero) & box.size).inflate(4);
   RenderObject? up = box.parent;
   while (up != null) {
@@ -241,6 +245,7 @@ String? clipCuttingRing(WidgetTester tester, Finder button) {
       RenderClipPath(:final clipBehavior) => clipBehavior != Clip.none,
       RenderPhysicalModel(:final clipBehavior) => clipBehavior != Clip.none,
       RenderPhysicalShape(:final clipBehavior) => clipBehavior != Clip.none,
+      RenderAbstractViewport() => true,
       _ => false,
     };
     if (clips && up is RenderBox) {
@@ -255,6 +260,44 @@ String? clipCuttingRing(WidgetTester tester, Finder button) {
     up = up.parent;
   }
   return null;
+}
+
+/// Presses Tab [steps] times and, at every stop whose control wears a
+/// [RingFocus] (a button), checks what Tab left on screen: the ring (4 px
+/// past the control's box) must lie inside every clip and scroll viewport
+/// around it, see [clipCuttingRing]. Returns one line per cut stop and the
+/// number of ringed stops met, so a walk that never reached a button cannot
+/// pass. Fields, switches and rows have no [RingFocus] and are not measured.
+Future<({List<String> cuts, int stops})> tabWalkCuts(
+  WidgetTester tester, {
+  int steps = 60,
+}) async {
+  final cuts = <String>[];
+  var stops = 0;
+  for (var i = 0; i < steps; i++) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.pump();
+    final focused = FocusManager.instance.primaryFocus?.context;
+    if (focused == null) continue;
+    Element? ring;
+    focused.visitAncestorElements((e) {
+      if (e.widget is RingFocus) {
+        ring = e;
+        return false;
+      }
+      return true;
+    });
+    final box = ring?.renderObject;
+    if (box is! RenderBox || !box.attached) continue;
+    stops++;
+    final cut = clipCuttingRingOf(box);
+    if (cut != null) {
+      final at = box.localToGlobal(Offset.zero) & box.size;
+      cuts.add('stop $i at $at: $cut');
+    }
+  }
+  return (cuts: cuts, stops: stops);
 }
 
 /// Every button below [within] (or on screen): the [ButtonStyleButton]s and
@@ -286,6 +329,7 @@ List<String> buttonsWithoutRing(
   for (final element in buttonsIn(within).evaluate()) {
     var ringed = false;
     var exempt = false;
+    final buttonBox = element.renderObject! as RenderBox;
     element.visitAncestorElements((a) {
       if (skipped.contains(a)) {
         exempt = true;
@@ -293,7 +337,14 @@ List<String> buttonsWithoutRing(
       }
       final w = a.widget;
       if (w is RingFocus) {
-        ringed = true;
+        // The nearest ring is this button's own only when it is as big as
+        // the button: a ring further up around something bigger is not.
+        final ringBox = a.renderObject;
+        final own =
+            ringBox is RenderBox &&
+            (ringBox.size.width - buttonBox.size.width).abs() <= 1 &&
+            (ringBox.size.height - buttonBox.size.height).abs() <= 1;
+        ringed = own;
         return false;
       }
       if (w is MenuItemButton || w is SubmenuButton || w is DropdownMenu) {
