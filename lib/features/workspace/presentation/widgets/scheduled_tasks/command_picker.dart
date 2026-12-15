@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/scheduled_commands.dart';
 import '../common/dialog_parts.dart';
+import '../common/focus_clear_of_fade.dart';
 import '../common/ring_focus.dart';
 import '../common/scroll_fade.dart';
 import 'command_field.dart';
@@ -274,20 +275,22 @@ class _CommandPickerState extends State<CommandPicker> {
         return Scrollbar(
           controller: _scroll,
           child: ScrollFade(
-            child: SingleChildScrollView(
-              controller: _scroll,
-              padding: pad,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: _category != null
-                    ? [const SizedBox(height: 8), tiles(results)]
-                    : [
-                        for (final cat in CommandCategory.values)
-                          if (results.any((c) => c.category == cat)) ...[
-                            _GroupHeader(label: cat.label),
-                            tiles(results.where((c) => c.category == cat)),
-                          ],
-                      ],
+            child: FocusClearOfFade(
+              child: SingleChildScrollView(
+                controller: _scroll,
+                padding: pad,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: _category != null
+                      ? [const SizedBox(height: 8), tiles(results)]
+                      : [
+                          for (final cat in CommandCategory.values)
+                            if (results.any((c) => c.category == cat)) ...[
+                              _GroupHeader(label: cat.label),
+                              tiles(results.where((c) => c.category == cat)),
+                            ],
+                        ],
+                ),
               ),
             ),
           ),

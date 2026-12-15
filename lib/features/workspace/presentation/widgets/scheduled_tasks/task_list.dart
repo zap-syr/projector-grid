@@ -4,6 +4,7 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/projector_group.dart';
 import '../../../domain/schedule_status.dart';
 import '../../../domain/scheduled_task.dart';
+import '../common/focus_clear_of_fade.dart';
 import '../common/ring_focus.dart';
 import '../common/scroll_fade.dart';
 import 'task_card.dart';
@@ -45,6 +46,19 @@ class TaskList extends StatefulWidget {
 
   @override
   State<TaskList> createState() => _TaskListState();
+}
+
+/// The height of the list's top and bottom fades.
+const double _fadeExtent = 36;
+
+/// [FocusClearOfFade] for this list, whose fades are taller than the
+/// default: a focused control (Completed's Clear, a card's button) is
+/// scrolled clear of the fade and of its ring.
+class _ListFocusClear extends FocusClearOfFade {
+  const _ListFocusClear({required super.child});
+
+  @override
+  double get margin => _fadeExtent + ringOutside + 4;
 }
 
 class _TaskListState extends State<TaskList> {
@@ -141,37 +155,39 @@ class _TaskListState extends State<TaskList> {
               : Scrollbar(
                   controller: _scroll,
                   child: ScrollFade(
-                    extent: 36,
-                    child: ListView(
-                      controller: _scroll,
-                      // Room for the scrollbar, and for the selected card's
-                      // border.
-                      padding: const EdgeInsets.fromLTRB(0, 0, 12, 4),
-                      children: [
-                        if (creating != null)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: TaskCard.creating(
-                              key: const ValueKey('task-card-new'),
-                              task: creating,
-                              groups: widget.groups,
-                              now: widget.now,
+                    extent: _fadeExtent,
+                    child: _ListFocusClear(
+                      child: ListView(
+                        controller: _scroll,
+                        // Room for the scrollbar, and for the selected card's
+                        // border.
+                        padding: const EdgeInsets.fromLTRB(0, 0, 12, 4),
+                        children: [
+                          if (creating != null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: TaskCard.creating(
+                                key: const ValueKey('task-card-new'),
+                                task: creating,
+                                groups: widget.groups,
+                                now: widget.now,
+                              ),
                             ),
-                          ),
-                        for (final task in open) card(task),
-                        if (finished.isNotEmpty) ...[
-                          _CompletedHeader(
-                            count: finished.length,
-                            open: widget.completedOpen,
-                            onOpenChanged: widget.onCompletedOpenChanged,
-                            onClear: widget.onClearCompleted,
-                          ),
-                          if (widget.completedOpen) ...[
-                            const SizedBox(height: 6),
-                            for (final task in finished) card(task),
+                          for (final task in open) card(task),
+                          if (finished.isNotEmpty) ...[
+                            _CompletedHeader(
+                              count: finished.length,
+                              open: widget.completedOpen,
+                              onOpenChanged: widget.onCompletedOpenChanged,
+                              onClear: widget.onClearCompleted,
+                            ),
+                            if (widget.completedOpen) ...[
+                              const SizedBox(height: 6),
+                              for (final task in finished) card(task),
+                            ],
                           ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
