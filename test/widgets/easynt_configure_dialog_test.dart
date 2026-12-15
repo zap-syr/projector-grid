@@ -382,6 +382,12 @@ void main() {
     testWidgets(
       'the network switch wears the focus ring on Tab, none on click',
       (tester) async {
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.alwaysTraditional;
+        addTearDown(
+          () => FocusManager.instance.highlightStrategy =
+              FocusHighlightStrategy.automatic,
+        );
         await _open(tester, FakeEasyntService(), _notSetUp());
         final target = find.ancestor(
           of: _key('configure-network-switch'),

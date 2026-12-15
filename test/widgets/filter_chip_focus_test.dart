@@ -59,6 +59,16 @@ ProjectorNode _projector(String id, PowerStatus power) => ProjectorNode(
 
 void main() {
   useTempConfigDir();
+
+  // A desktop's focus highlight: a mouse click leaves the mode on traditional
+  // there, so only the ring's own pointer rule hides it after a click.
+  setUp(() {
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTraditional;
+  });
+  tearDown(() {
+    FocusManager.instance.highlightStrategy = FocusHighlightStrategy.automatic;
+  });
   setUpAll(loadAppFonts);
 
   group('Monitoring quick filters', () {

@@ -68,6 +68,16 @@ Finder _appSwitch(Key key) =>
 void main() {
   useTempConfigDir();
 
+  // A desktop's focus highlight: a mouse click leaves the mode on traditional
+  // there, so only the ring's own pointer rule hides it after a click.
+  setUp(() {
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTraditional;
+  });
+  tearDown(() {
+    FocusManager.instance.highlightStrategy = FocusHighlightStrategy.automatic;
+  });
+
   group('keyboard focus ring', () {
     testWidgets('Tab shows one ring, on the focused switch', (tester) async {
       await tester.pumpWidget(_app(const _Pair()));
@@ -219,6 +229,20 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pump();
       expect(tester.widget<Switch>(find.byKey(_first)).value, isFalse);
+    });
+
+    testWidgets('a held Space toggles once, not with every repeat', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_app(const _Pair()));
+      await _tab(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
+      for (var i = 0; i < 5; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.space);
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(tester.widget<Switch>(find.byKey(_first)).value, isTrue);
     });
 
     testWidgets('a disabled switch takes no focus and shows no ring', (

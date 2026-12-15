@@ -100,6 +100,16 @@ Future<List<(LevelSlot, bool)>> _pumpControls(WidgetTester tester) async {
 void main() {
   useTempConfigDir();
 
+  // A desktop's focus highlight: a mouse click leaves the mode on traditional
+  // there, so only the ring's own pointer rule hides it after a click.
+  setUp(() {
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTraditional;
+  });
+  tearDown(() {
+    FocusManager.instance.highlightStrategy = FocusHighlightStrategy.automatic;
+  });
+
   group('Interlocked', () {
     testWidgets('one Tab stop: before, the check, after', (tester) async {
       await _pumpInterlocked(tester);
@@ -185,6 +195,52 @@ void main() {
         overlay.resolve({WidgetState.focused, WidgetState.hovered}),
         isNull,
       );
+    });
+  });
+
+  group('keys', () {
+    bool on(WidgetTester tester) =>
+        tester.widget<Checkbox>(find.byType(Checkbox)).value!;
+
+    Future<void> focusBox(WidgetTester tester) async {
+      await _pumpInterlocked(tester);
+      await _tab(tester);
+      await _tab(tester);
+      expect(hasFocusInside(tester, find.byType(AppCheckbox)), isTrue);
+    }
+
+    testWidgets('Enter toggles it, as a plain checkbox does', (tester) async {
+      await focusBox(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(on(tester), isTrue);
+    });
+
+    testWidgets('a held Space toggles once, not with every repeat', (
+      tester,
+    ) async {
+      await focusBox(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
+      for (var i = 0; i < 5; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.space);
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(on(tester), isTrue);
+    });
+
+    testWidgets('a disabled checkbox takes no focus', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const Scaffold(
+            body: Center(child: AppCheckbox(value: false, onChanged: null)),
+          ),
+        ),
+      );
+      await _tab(tester);
+      expect(hasFocusInside(tester, find.byType(AppCheckbox)), isFalse);
+      expect(shownFocusRing(tester, _ring(find.byType(AppCheckbox))), isNull);
     });
   });
 

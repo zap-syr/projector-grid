@@ -465,6 +465,12 @@ void main() {
   testWidgets('the card switch wears the focus ring on Tab, none on click', (
     tester,
   ) async {
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTraditional;
+    addTearDown(
+      () => FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.automatic,
+    );
     _useWindow(tester, const Size(1280, 900));
     await _pump(tester, tasks: [_daily('a')]);
     final target = find.descendant(
