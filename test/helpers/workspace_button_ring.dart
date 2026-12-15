@@ -187,6 +187,10 @@ String? clipCuttingRingOf(RenderBox box, double reach) {
       RenderClipPath(:final clipBehavior) => clipBehavior != Clip.none,
       RenderPhysicalModel(:final clipBehavior) => clipBehavior != Clip.none,
       RenderPhysicalShape(:final clipBehavior) => clipBehavior != Clip.none,
+      // A viewport that does not clip (a list that leaves its ring room to a
+      // mask around it) is not a cut; the mask is, at its own bounds.
+      RenderViewport(:final clipBehavior) => clipBehavior != Clip.none,
+      RenderShaderMask() => true,
       RenderAbstractViewport() => true,
       _ => false,
     };

@@ -86,6 +86,10 @@ class _AlertScrollAreaState extends State<AlertScrollArea> {
   static const double _fadeTop = 28;
   static const double _fadeBottom = 36;
 
+  /// What a focused row keeps free from the list's edges: the bottom fade,
+  /// the ring and 4 px of air.
+  static const double _focusMargin = _fadeBottom + _ringRoom + 4;
+
   Widget _build(
     BuildContext context,
     double content,
@@ -97,10 +101,13 @@ class _AlertScrollAreaState extends State<AlertScrollArea> {
     final fadeBottom = offset + viewport < content - 2;
     final below = fadeBottom ? _hiddenBelow(viewport) : 0;
 
-    // The scroll view is [_ringRoom] bigger on every side than the list and
-    // its rows are padded by the same, so the rows keep their place while a
-    // focused row's ring is not cut by the viewport. The extra room is paint
-    // only: the list's own size, and what a pointer reaches, are unchanged.
+    // The painted area is [_ringRoom] bigger on every side than the list, so
+    // a focused row's ring is not cut by the viewport. The scroll view keeps
+    // the list's own box (its scroll extents and scrollbar are the list's) and
+    // does not clip; the mask around it is the bigger box and clips, and it is
+    // fully transparent in the extra room on a side that fades. The extra room
+    // is paint only: the list's own size, and what a pointer reaches, are
+    // unchanged.
     final list = SizedBox(
       height: viewport,
       child: OverflowBox(
@@ -110,34 +117,24 @@ class _AlertScrollAreaState extends State<AlertScrollArea> {
         maxHeight: viewport + 2 * _ringRoom,
         child: ShaderMask(
           blendMode: BlendMode.dstIn,
-          shaderCallback: (rect) {
-            final h = rect.height;
-            return LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                fadeTop ? Colors.transparent : Colors.black,
-                Colors.black,
-                Colors.black,
-                fadeBottom ? Colors.transparent : Colors.black,
-              ],
-              stops: [
-                0,
-                ((_ringRoom + _fadeTop) / h).clamp(0, 0.5),
-                1 - ((_ringRoom + _fadeBottom) / h).clamp(0, 0.5),
-                1,
-              ],
-            ).createShader(rect);
-          },
-          child: _AlertFocusClear(
-            child: ListView.separated(
-              controller: _controller,
-              padding: const EdgeInsets.all(_ringRoom),
-              itemCount: widget.entries.length,
-              separatorBuilder: (_, _) => SizedBox(height: widget.gap),
-              itemBuilder: (_, i) => SizedBox(
-                height: widget.entries[i].height,
-                child: widget.entries[i].child,
+          shaderCallback: (rect) => alertListFade(
+            height: rect.height,
+            fadeTop: fadeTop,
+            fadeBottom: fadeBottom,
+          ).createShader(rect),
+          child: Padding(
+            padding: const EdgeInsets.all(_ringRoom),
+            child: _AlertFocusClear(
+              child: ListView.separated(
+                controller: _controller,
+                clipBehavior: Clip.none,
+                padding: EdgeInsets.zero,
+                itemCount: widget.entries.length,
+                separatorBuilder: (_, _) => SizedBox(height: widget.gap),
+                itemBuilder: (_, i) => SizedBox(
+                  height: widget.entries[i].height,
+                  child: widget.entries[i].child,
+                ),
               ),
             ),
           ),
@@ -167,12 +164,41 @@ class _AlertScrollAreaState extends State<AlertScrollArea> {
   }
 }
 
+/// The mask over the list and the room a focused row's ring needs around it,
+/// [height] tall (the list's own height plus the room twice): fully opaque
+/// inside, fading to nothing at the list's own top edge ([fadeTop]) and bottom
+/// edge ([fadeBottom]), and fully transparent in the room past an edge that
+/// fades. A side that does not fade stays opaque to the end of the room, so a
+/// ring at the list's first or last row shows whole.
+LinearGradient alertListFade({
+  required double height,
+  required bool fadeTop,
+  required bool fadeBottom,
+}) {
+  const room = _AlertScrollAreaState._ringRoom;
+  double at(double from) => (from / height).clamp(0, 0.5);
+  final top = fadeTop ? Colors.transparent : Colors.black;
+  final bottom = fadeBottom ? Colors.transparent : Colors.black;
+  return LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [top, top, Colors.black, Colors.black, bottom, bottom],
+    stops: [
+      0,
+      at(room),
+      at(room + _AlertScrollAreaState._fadeTop),
+      1 - at(room + _AlertScrollAreaState._fadeBottom),
+      1 - at(room),
+      1,
+    ],
+  );
+}
+
 /// [FocusClearOfFade] for the list: a focused row is scrolled clear of the
 /// bottom fade and of its ring.
 class _AlertFocusClear extends FocusClearOfFade {
   const _AlertFocusClear({required super.child});
 
   @override
-  double get margin =>
-      _AlertScrollAreaState._fadeBottom + _AlertScrollAreaState._ringRoom + 4;
+  double get margin => _AlertScrollAreaState._focusMargin;
 }
