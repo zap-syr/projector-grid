@@ -1,7 +1,9 @@
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import 'common/focus_clear_of_fade.dart';
+import 'common/focus_ring.dart';
 
 /// A panel row of known height, so the area can tell how many are hidden.
 typedef AlertScrollEntry = ({Widget child, double height, bool counts});
@@ -42,12 +44,38 @@ class _AlertScrollAreaState extends State<AlertScrollArea> {
     super.dispose();
   }
 
-  double get _contentHeight {
-    final n = widget.entries.length;
-    if (n == 0) return 0;
-    return widget.entries.fold<double>(0, (sum, e) => sum + e.height) +
-        widget.gap * (n - 1);
+  @override
+  void didUpdateWidget(AlertScrollArea old) {
+    super.didUpdateWidget(old);
+    if (_heightOf(old.entries, old.gap) != _contentHeight) _keepFocusClear();
   }
+
+  /// The list grew or shrank under a focused row (a fold opened or closed):
+  /// scroll it clear of the fades again, once, after the new layout. A focus
+  /// change alone triggers that scroll, so a row that keeps focus through the
+  /// change would otherwise stay where the fade is. Nothing moves when it is
+  /// already clear, and only keyboard focus scrolls.
+  void _keepFocusClear() {
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_controller.hasClients || !FocusRing.keyboardDriven) {
+        return;
+      }
+      final focused = FocusManager.instance.primaryFocus?.context;
+      if (focused == null ||
+          Scrollable.maybeOf(focused)?.position != _controller.position) {
+        return;
+      }
+      scrollClearOfFade(focused, margin: _focusMargin);
+    });
+  }
+
+  static double _heightOf(List<AlertScrollEntry> entries, double gap) {
+    if (entries.isEmpty) return 0;
+    return entries.fold<double>(0, (sum, e) => sum + e.height) +
+        gap * (entries.length - 1);
+  }
+
+  double get _contentHeight => _heightOf(widget.entries, widget.gap);
 
   /// Rows whose top is below the visible bottom edge.
   int _hiddenBelow(double viewport) {
