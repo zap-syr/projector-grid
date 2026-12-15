@@ -97,10 +97,11 @@ void main() {
       expect(ring.top - fieldRect.top, greaterThanOrEqualTo(2));
       expect(fieldRect.bottom - ring.bottom, greaterThanOrEqualTo(2));
       expect(fieldRect.right - ring.right, greaterThanOrEqualTo(2));
+      // 4 px of air between the count text and the ring.
       expect(
-        ring.left,
-        greaterThanOrEqualTo(countRect.right - 0.01),
-        reason: 'the ring does not run over the count',
+        ring.left - countRect.right,
+        greaterThanOrEqualTo(4 - 0.01),
+        reason: 'the ring keeps clear of the count',
       );
       expect(ring.overlaps(countRect), isFalse);
       // The ring moves nothing: the count and the field stay put.
