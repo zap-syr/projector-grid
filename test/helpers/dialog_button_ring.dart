@@ -227,6 +227,18 @@ Future<void> expectRingHidesOnPress(
   expect(shownRingCount(tester), 1);
 }
 
+/// [button]'s ring (its box grown by the 2 px gap and the 2 px stroke) lies
+/// inside [container]'s rect on every side.
+void expectRingInside(WidgetTester tester, Finder button, Finder container) {
+  final ring = tester.getRect(button).inflate(4);
+  final box = tester.getRect(container.first);
+  expect(
+    box.contains(ring.topLeft) && box.contains(ring.bottomRight),
+    isTrue,
+    reason: 'ring $ring inside $box',
+  );
+}
+
 /// The first clip around [button] (a clipping `Material`, `ClipRRect`,
 /// `ClipRect` or `ClipPath`, or a scroll viewport: a `ListView`, a dialog
 /// body, which clip hard) that cuts the ring: the button's box grown by the

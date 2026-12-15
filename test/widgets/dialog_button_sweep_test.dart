@@ -6,7 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/services/warp_backup_store.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
+import 'package:projector_grid/core/services/easynt_service.dart';
+import 'package:projector_grid/features/workspace/domain/easynt_bulk_rules.dart';
 import 'package:projector_grid/features/workspace/domain/easynt_device.dart';
+import 'package:projector_grid/features/workspace/domain/easynt_packets.dart';
 import 'package:projector_grid/features/workspace/domain/projector_group.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/domain/scheduled_task.dart';
@@ -36,6 +39,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/geometry_
 import 'package:projector_grid/features/workspace/presentation/widgets/keyboard_shortcuts_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/manage_groups_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/easynt_bulk_configure_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/easynt_bulk_result_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/easynt_configure_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/preferences_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/projector_network_setup_dialog.dart';
@@ -538,6 +542,59 @@ void main() {
         expectAllRinged(tester, 'Configure projector, $status, network');
         await tester.pumpWidget(const SizedBox());
       }
+    }, variant: windows);
+
+    testWidgets('the bulk result, running and finished with a failure', (
+      tester,
+    ) async {
+      final units = [
+        unit(1, EasyntAccountStatus.notSetUp),
+        unit(2, EasyntAccountStatus.notSetUp),
+      ];
+      const account = EasyntAccount(id: 'zq7login', password: 'zq7secret');
+      final fake = FakeEasyntService()
+        ..devicesForCall = ((_) => [
+          for (final u in units)
+            easyntFakeDevice(
+              mac: u.mac,
+              name: u.name,
+              serial: u.serial,
+              ip: u.ipAddress,
+              status: EasyntAccountStatus.setUp,
+            ),
+        ])
+        ..setDelay = const Duration(seconds: 2);
+      fake.setResultsByMac[units[1].mac] = const EasyntSetAttempt(
+        status: EasyntSetStatus.notFound,
+      );
+      useWindow(tester, const Size(1600, 1000));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [easyntServiceProvider.overrideWithValue(fake)],
+          child: openerWith(
+            (context) => EasyntBulkResultDialog.show(
+              context,
+              jobs: [
+                for (final u in units)
+                  EasyntBulkJob(device: u, newAccount: account),
+              ],
+              interfaceAddress: '192.168.0.5',
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      // A running dialog never settles (spinners).
+      await tester.pump();
+      await tester.pump();
+      expect(_key('bulk-stop'), findsOneWidget);
+      expectAllRinged(tester, 'Bulk result, running');
+      for (var i = 0; i < 200 && _key('bulk-stop').evaluate().isNotEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pump();
+      expect(_key('bulk-retry'), findsOneWidget);
+      expectAllRinged(tester, 'Bulk result, a failure to retry');
     }, variant: windows);
 
     testWidgets('Configure several projectors, both steps', (tester) async {
