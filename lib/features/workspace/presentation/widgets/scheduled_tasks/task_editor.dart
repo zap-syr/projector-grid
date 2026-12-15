@@ -8,6 +8,7 @@ import '../../../domain/scheduled_commands.dart';
 import '../../../domain/scheduled_task.dart';
 import '../../../domain/task_draft.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 import '../common/status_pill.dart';
 import 'command_section.dart';
 import 'target_section.dart';
@@ -206,15 +207,23 @@ class TaskEditor extends StatelessWidget {
     return _EditorFooter(
       error: error?.message,
       onDelete: onDelete,
-      secondary: TextButton(
-        key: const ValueKey('editor-secondary'),
-        onPressed: secondaryEnabled ? onSecondary : null,
-        child: _WidestLabel(secondary, widest: _widestSecondary),
+      secondary: RingFocus(
+        radius: RingFocus.buttonRadius,
+        child: TextButton(
+          key: const ValueKey('editor-secondary'),
+          style: RingFocus.style(),
+          onPressed: secondaryEnabled ? onSecondary : null,
+          child: _WidestLabel(secondary, widest: _widestSecondary),
+        ),
       ),
-      primary: FilledButton(
-        key: const ValueKey('editor-primary'),
-        onPressed: primaryEnabled ? onPrimary : null,
-        child: _WidestLabel(primary, widest: _widestPrimary),
+      primary: RingFocus(
+        radius: RingFocus.buttonRadius,
+        child: FilledButton(
+          key: const ValueKey('editor-primary'),
+          style: RingFocus.style(),
+          onPressed: primaryEnabled ? onPrimary : null,
+          child: _WidestLabel(primary, widest: _widestPrimary),
+        ),
       ),
     );
   }
@@ -286,24 +295,33 @@ class _EditorFooter extends StatelessWidget {
           final Widget? delete = onDelete == null
               ? null
               : roomy
-              ? TextButton.icon(
-                  key: const ValueKey('editor-delete'),
-                  style: TextButton.styleFrom(foregroundColor: cs.error),
-                  onPressed: onDelete,
-                  icon: const Icon(Icons.delete_outline, size: 18),
-                  label: const Text('Delete'),
-                )
-              : IconButton(
-                  key: const ValueKey('editor-delete'),
-                  tooltip: 'Delete',
-                  color: cs.error,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(
-                    width: _iconDelete,
-                    height: _iconDelete,
+              ? RingFocus(
+                  radius: RingFocus.buttonRadius,
+                  child: TextButton.icon(
+                    key: const ValueKey('editor-delete'),
+                    style: RingFocus.style(
+                      TextButton.styleFrom(foregroundColor: cs.error),
+                    ),
+                    onPressed: onDelete,
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    label: const Text('Delete'),
                   ),
-                  onPressed: onDelete,
-                  icon: const Icon(Icons.delete_outline, size: 18),
+                )
+              : RingFocus(
+                  radius: _iconDelete / 2,
+                  child: IconButton(
+                    key: const ValueKey('editor-delete'),
+                    tooltip: 'Delete',
+                    color: cs.error,
+                    padding: EdgeInsets.zero,
+                    style: RingFocus.style(),
+                    constraints: const BoxConstraints.tightFor(
+                      width: _iconDelete,
+                      height: _iconDelete,
+                    ),
+                    onPressed: onDelete,
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                  ),
                 );
           return Row(
             children: [

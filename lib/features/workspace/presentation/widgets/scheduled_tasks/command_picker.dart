@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/scheduled_commands.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 import '../common/scroll_fade.dart';
 import 'command_field.dart';
 
@@ -202,13 +203,17 @@ class _CommandPickerState extends State<CommandPicker> {
             child: Row(
               children: [
                 Flexible(
-                  child: TextButton.icon(
-                    onPressed: widget.onCommandString,
-                    icon: const Icon(Icons.code, size: 18),
-                    label: const Text(
-                      'Enter a command string',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                  child: RingFocus(
+                    radius: RingFocus.buttonRadius,
+                    child: TextButton.icon(
+                      style: RingFocus.style(),
+                      onPressed: widget.onCommandString,
+                      icon: const Icon(Icons.code, size: 18),
+                      label: const Text(
+                        'Enter a command string',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 ),

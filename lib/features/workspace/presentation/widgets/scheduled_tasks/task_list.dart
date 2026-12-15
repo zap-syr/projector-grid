@@ -4,6 +4,7 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/projector_group.dart';
 import '../../../domain/schedule_status.dart';
 import '../../../domain/scheduled_task.dart';
+import '../common/ring_focus.dart';
 import '../common/scroll_fade.dart';
 import 'task_card.dart';
 
@@ -113,11 +114,15 @@ class _TaskListState extends State<TaskList> {
               const SizedBox(width: 8),
               // Filled, as Manage Groups' New group; the dialog disables it
               // while the editor's own filled button can be pressed.
-              FilledButton.icon(
-                key: const ValueKey('new-task'),
-                onPressed: widget.onNewTask,
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('New task'),
+              RingFocus(
+                radius: RingFocus.buttonRadius,
+                child: FilledButton.icon(
+                  key: const ValueKey('new-task'),
+                  style: RingFocus.style(),
+                  onPressed: widget.onNewTask,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('New task'),
+                ),
               ),
             ],
           ),
@@ -243,7 +248,14 @@ class _CompletedHeader extends StatelessWidget {
             maintainSize: true,
             maintainAnimation: true,
             maintainState: true,
-            child: TextButton(onPressed: onClear, child: const Text('Clear')),
+            child: RingFocus(
+              radius: RingFocus.buttonRadius,
+              child: TextButton(
+                style: RingFocus.style(),
+                onPressed: onClear,
+                child: const Text('Clear'),
+              ),
+            ),
           ),
         ],
       ),
