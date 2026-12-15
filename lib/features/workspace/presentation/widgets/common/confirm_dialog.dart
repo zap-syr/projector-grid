@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../custom_tooltip.dart';
 import '../network_setup/press_lock.dart';
+import 'ring_focus.dart';
 import 'scroll_fade.dart';
 
 /// One consequence in a [ConfirmDialog]'s "What changes" box: [lead] in
@@ -332,26 +333,35 @@ class _ConfirmDialogState<T> extends State<ConfirmDialog<T>> {
   Widget _button(BuildContext context, ConfirmAction<T> a) {
     void pop() => _pop(a.value);
     final cs = Theme.of(context).colorScheme;
-    return switch (a.kind) {
-      ConfirmActionKind.text => TextButton(
-        onPressed: pop,
-        child: Text(a.label),
-      ),
-      ConfirmActionKind.filled => FilledButton(
-        autofocus: true,
-        onPressed: pop,
-        child: Text(a.label),
-      ),
-      ConfirmActionKind.destructive => FilledButton(
-        autofocus: true,
-        style: FilledButton.styleFrom(
-          backgroundColor: cs.error,
-          foregroundColor: cs.onError,
+    // The ring is the focus look of all three kinds, the red one too. The
+    // autofocused primary shows it only when the keyboard opened the dialog.
+    return RingFocus(
+      radius: RingFocus.buttonRadius,
+      child: switch (a.kind) {
+        ConfirmActionKind.text => TextButton(
+          style: RingFocus.style(),
+          onPressed: pop,
+          child: Text(a.label),
         ),
-        onPressed: pop,
-        child: Text(a.label),
-      ),
-    };
+        ConfirmActionKind.filled => FilledButton(
+          autofocus: true,
+          style: RingFocus.style(),
+          onPressed: pop,
+          child: Text(a.label),
+        ),
+        ConfirmActionKind.destructive => FilledButton(
+          autofocus: true,
+          style: RingFocus.style(
+            FilledButton.styleFrom(
+              backgroundColor: cs.error,
+              foregroundColor: cs.onError,
+            ),
+          ),
+          onPressed: pop,
+          child: Text(a.label),
+        ),
+      },
+    );
   }
 }
 

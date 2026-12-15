@@ -1,0 +1,75 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'focus_ring.dart';
+
+/// The shared keyboard focus look of a button: the [FocusRing] around the
+/// button's face, outside it with a 2 px gap, and no Material focus tint.
+///
+/// Wraps one focusable control. It lays out nothing of its own and takes no
+/// focus (its `Focus` only listens), so the control keeps its size, position,
+/// Tab order and key handling. [radius] is the control's face radius (half
+/// its height for a pill). The ring is painted past the control's box, so a
+/// clip of the control's own must not sit between the two, and a clip further
+/// out leaves `distance + 2` px of room.
+///
+/// Pair it with [style] on the button, so the ring is the one focus look.
+class RingFocus extends StatefulWidget {
+  const RingFocus({
+    super.key,
+    required this.radius,
+    required this.child,
+    this.distance = 2,
+  });
+
+  /// The corner radius of a standard dialog button: half its 32 px face on
+  /// the desktop targets (compact density, shrink-wrapped tap target). A
+  /// larger radius is clamped to a stadium anyway.
+  static const double buttonRadius = 16;
+
+  /// The gap between the control's edge and the ring's inner edge.
+  final double distance;
+  final double radius;
+  final Widget child;
+
+  /// [style] with the focused overlay transparent: the ring is the focus look.
+  /// A focused button that is also hovered or pressed keeps its hover and
+  /// press look. Every other state keeps what [style] says, and falls
+  /// through to the theme's own hover and pressed overlays where it says
+  /// nothing, so a caller's own style (the destructive colours) is kept.
+  static ButtonStyle style([ButtonStyle? style]) {
+    final inner = style?.overlayColor;
+    return (style ?? const ButtonStyle()).copyWith(
+      overlayColor: WidgetStateProperty.resolveWith(
+        (states) =>
+            states.contains(WidgetState.focused) &&
+                !states.contains(WidgetState.hovered) &&
+                !states.contains(WidgetState.pressed)
+            ? Colors.transparent
+            : inner?.resolve(states),
+      ),
+    );
+  }
+
+  @override
+  State<RingFocus> createState() => _RingFocusState();
+}
+
+class _RingFocusState extends State<RingFocus> {
+  var _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return FocusRing(
+      focused: _focused,
+      outside: true,
+      distance: widget.distance,
+      radius: widget.radius,
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: (f) => setState(() => _focused = f),
+        child: widget.child,
+      ),
+    );
+  }
+}

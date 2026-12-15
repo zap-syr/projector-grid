@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'ring_focus.dart';
+
 /// The outlined, rounded chip of the mockups' bars: the Monitoring quick
 /// filters and Group by, the event log's filters. Selected, it fills with
 /// the primary container.
@@ -37,21 +39,27 @@ class BarChip extends StatelessWidget {
     );
     return Opacity(
       opacity: onPressed == null && !selected ? 0.45 : 1,
-      child: Material(
-        color: selected ? cs.primaryContainer : Colors.transparent,
-        shape: shape,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: selected ? null : onPressed,
-          customBorder: shape,
-          child: SizedBox(
-            height: height,
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: padding),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: gap,
-                children: children,
+      // Outside the Material: its own clip would cut a ring drawn on it.
+      child: RingFocus(
+        radius: height / 2,
+        child: Material(
+          color: selected ? cs.primaryContainer : Colors.transparent,
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: selected ? null : onPressed,
+            customBorder: shape,
+            // The ring is the focus look; hover and press stay.
+            focusColor: Colors.transparent,
+            child: SizedBox(
+              height: height,
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: padding),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: gap,
+                  children: children,
+                ),
               ),
             ),
           ),
