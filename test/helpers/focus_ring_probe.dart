@@ -2,6 +2,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
 
+/// True when the primary focus sits on [target] or somewhere inside it.
+bool hasFocusInside(WidgetTester tester, Finder target) {
+  final focused = FocusManager.instance.primaryFocus?.context;
+  if (focused == null) return false;
+  final root = tester.element(target);
+  var inside = false;
+  focused.visitAncestorElements((e) {
+    inside = e == root;
+    return !inside;
+  });
+  return inside;
+}
+
 /// The [FocusRing] at [target] (or the nearest one around it, else the first
 /// one inside it) when it paints a ring right now; null while it paints
 /// nothing.
