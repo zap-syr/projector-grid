@@ -462,7 +462,7 @@ class _EventLogPanelState extends ConsumerState<EventLogPanel> {
                                     // A row action reached by Tab ends clear of
                                     // the list's top and bottom edge, its ring
                                     // unclipped.
-                                    child: FocusClearOfFade(
+                                    child: _ListFocusClear(
                                       child: ListView.builder(
                                         key: const ValueKey('event-log-list'),
                                         controller: _scroll,
@@ -502,6 +502,17 @@ class _EventLogPanelState extends ConsumerState<EventLogPanel> {
       ),
     );
   }
+}
+
+/// [FocusClearOfFade] for the log's list, which has no fades: it scrolls only
+/// as far as a row action's ring needs, and not at all while the ring is
+/// already inside the list. A bigger scroll would move the row from under the
+/// pointer, which unmounts the hover actions and takes the focus with them.
+class _ListFocusClear extends FocusClearOfFade {
+  const _ListFocusClear({required super.child});
+
+  @override
+  double get margin => EventLogRowActions.ringDistance + 2;
 }
 
 /// One line of the list: a row, or a projector line of an open row.

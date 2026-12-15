@@ -12,6 +12,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/event_log
 import 'package:projector_grid/features/workspace/presentation/widgets/event_log_panel.dart';
 
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/focus_ring_probe.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 import '../helpers/workspace_button_ring.dart';
@@ -287,6 +288,12 @@ void main() {
                 rows.at(i),
           ];
           final row = last ? whole.last : whole.first;
+          final position = tester
+              .state<ScrollableState>(
+                find.descendant(of: list, matching: find.byType(Scrollable)),
+              )
+              .position;
+          final offsetBefore = position.pixels;
           await hover(tester, row);
           final copy = find.byKey(const ValueKey('event-log-copy-row'));
           expect(copy, findsOneWidget);
@@ -301,6 +308,14 @@ void main() {
           final ring = tester.getRect(copy).inflate(3);
           expect(ring.top, greaterThanOrEqualTo(listRect.top));
           expect(ring.bottom, lessThanOrEqualTo(listRect.bottom));
+          // It already fit: Tab scrolled nothing, so the row stayed under the
+          // pointer and the focus stayed on the action.
+          expect(position.pixels, offsetBefore);
+          expect(hasFocusInside(tester, copy), isTrue);
+          if (!last) {
+            // 3 px from the list's top: room for the whole ring, no more.
+            expect(tester.getRect(copy).top - listRect.top, 3);
+          }
         },
         variant: TargetPlatformVariant.only(TargetPlatform.windows),
       );
