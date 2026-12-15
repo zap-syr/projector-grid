@@ -15,6 +15,7 @@ import '../../providers/monitoring_reveal_provider.dart';
 import '../../providers/monitoring_status_provider.dart';
 import '../../providers/monitoring_view_provider.dart';
 import '../../providers/workspace_provider.dart';
+import '../common/app_scrollbar.dart';
 import '../common/dashed_border.dart';
 import '../common/dialog_parts.dart';
 import '../common/status_pill.dart';
@@ -183,7 +184,7 @@ class _MonitoringCardsState extends ConsumerState<MonitoringCards> {
                 ]),
               );
 
-        return Scrollbar(
+        return AppScrollbar(
           controller: _scroll,
           thumbVisibility: true,
           child: CustomScrollView(

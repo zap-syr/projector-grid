@@ -16,6 +16,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/easynt_
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/easynt_bulk_result_dialog.dart';
 
@@ -24,6 +25,7 @@ import '../helpers/easynt_fake_device.dart';
 import '../helpers/fake_easynt_service.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/provider_harness.dart' show node;
+import '../helpers/scrollbar_probe.dart';
 import '../helpers/test_config_dir.dart';
 
 const _iface = '192.168.0.50';
@@ -1419,6 +1421,24 @@ void main() {
       await _end(tester);
     });
 
+    testWidgets('the thumb is at full opacity on the first frames after the '
+        'dialog opens', (tester) async {
+      final jobs = worst(12);
+      await _open(tester, hearsAll(jobs), jobs, window: const Size(800, 600));
+      await tester.pump(const Duration(milliseconds: 144));
+      final bar = find.descendant(
+        of: _key('bulk-result-card'),
+        matching: find.byType(AppScrollbar),
+      );
+      final thumb = paintedThumb(tester, bar);
+      expect(thumb, isNotNull);
+      expect(
+        argbOf(thumb!.color),
+        argbOf(AppScrollbar.thumbColors(AppTheme.darkTheme.colorScheme).idle),
+      );
+      await _end(tester);
+    });
+
     testWidgets('UI-R-114 twelve rows at 800 x 600: the list has its own '
         'scrollbar with the thumb visible, clear of the last column', (
       tester,
@@ -1426,10 +1446,10 @@ void main() {
       final jobs = worst(12);
       await _open(tester, hearsAll(jobs), jobs, window: const Size(800, 600));
       await _finish(tester);
-      final bar = tester.widget<Scrollbar>(
+      final bar = tester.widget<AppScrollbar>(
         find.descendant(
           of: _key('bulk-result-card'),
-          matching: find.byType(Scrollbar),
+          matching: find.byType(AppScrollbar),
         ),
       );
       expect(bar.thumbVisibility, isTrue);
@@ -1460,10 +1480,10 @@ void main() {
       final jobs = worst(3);
       await _open(tester, hearsAll(jobs), jobs, window: const Size(800, 600));
       await _finish(tester);
-      final bar = tester.widget<Scrollbar>(
+      final bar = tester.widget<AppScrollbar>(
         find.descendant(
           of: _key('bulk-result-card'),
-          matching: find.byType(Scrollbar),
+          matching: find.byType(AppScrollbar),
         ),
       );
       expect(bar.thumbVisibility, isNot(isTrue));

@@ -20,6 +20,7 @@ import '../../domain/edge_blend_pair.dart';
 import '../../domain/multi_brightness.dart' show brightnessTargets;
 import '../../domain/projector_node.dart';
 import '../../domain/projector_group.dart';
+import 'common/app_scrollbar.dart';
 import 'projector_card.dart';
 import 'edit_projector_dialog.dart';
 import 'color_correction_dialog.dart';
@@ -1070,10 +1071,10 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                             }
                           }
                         },
-                        child: Scrollbar(
+                        child: AppScrollbar(
                           controller: _verticalController,
                           thumbVisibility: true,
-                          child: Scrollbar(
+                          child: AppScrollbar(
                             controller: _horizontalController,
                             thumbVisibility: true,
                             notificationPredicate: (notif) => notif.depth == 1,

@@ -18,6 +18,7 @@ import '../../../domain/log_event.dart';
 import '../../providers/easynt_service_provider.dart';
 import '../../providers/event_log_provider.dart';
 import '../../providers/workspace_provider.dart';
+import '../common/app_scrollbar.dart';
 import '../common/dialog_parts.dart';
 import '../common/status_pill.dart';
 import '../custom_tooltip.dart';
@@ -886,7 +887,7 @@ class _EasyntBulkResultDialogState
                   // on hover or scroll only.
                   behavior: ScrollConfiguration.of(context)
                       .copyWith(scrollbars: false),
-                  child: Scrollbar(
+                  child: AppScrollbar(
                     controller: _scroll,
                     thumbVisibility: overflow,
                     child: ListView.builder(

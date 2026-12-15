@@ -9,6 +9,7 @@ import '../../../domain/easynt_device.dart';
 import '../../../domain/easynt_table.dart';
 import '../../../domain/list_selection.dart';
 import '../../../domain/network_setup_selection.dart';
+import '../common/app_scrollbar.dart';
 import '../common/scroll_fade.dart';
 import '../common/selection_header_control.dart';
 import '../common/selection_list_scope.dart';
@@ -323,7 +324,7 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
                         key: const ValueKey('network-setup-scrollbar-vertical'),
                         controller: _vertical,
                         notificationPredicate: (n) => n.depth == 1,
-                        child: Scrollbar(
+                        child: AppScrollbar(
                           key: const ValueKey(
                             'network-setup-scrollbar-horizontal',
                           ),

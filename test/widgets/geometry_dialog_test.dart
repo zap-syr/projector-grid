@@ -9,6 +9,7 @@ import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/geometry_values.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/mode_tile.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
@@ -497,7 +498,7 @@ void main() {
       expect(tester.takeException(), isNull);
       final card = key('geometry-controls-card');
       expect(
-        find.descendant(of: card, matching: find.byType(Scrollbar)),
+        find.descendant(of: card, matching: find.byType(AppScrollbar)),
         findsOneWidget,
       );
       final scrollable = tester.state<ScrollableState>(

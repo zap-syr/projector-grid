@@ -13,6 +13,7 @@ import '../../domain/projector_node.dart';
 import '../providers/pre_show_provider.dart';
 import '../providers/remote_preview_provider.dart';
 import '../providers/workspace_provider.dart';
+import 'common/app_scrollbar.dart';
 import 'common/dialog_parts.dart';
 import 'common/status_pill.dart';
 import 'dialog_title_bar.dart';
@@ -233,7 +234,7 @@ class _RemotePreviewDialogState extends ConsumerState<RemotePreviewDialog> {
       // below; harmless when nothing overflows (no thumb to show).
       child: ScrollConfiguration(
         behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-        child: Scrollbar(
+        child: AppScrollbar(
           controller: _gridScrollController,
           thumbVisibility: true,
           thickness: 8,

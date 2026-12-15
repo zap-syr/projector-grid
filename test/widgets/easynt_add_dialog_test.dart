@@ -18,6 +18,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/easynt_
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart'
     show DialogFooter;
 import 'package:projector_grid/features/workspace/presentation/widgets/dialog_title_bar.dart';
@@ -28,6 +29,7 @@ import '../helpers/app_fonts.dart';
 import '../helpers/easynt_fake_device.dart';
 import '../helpers/fake_easynt_service.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/scrollbar_probe.dart';
 import '../helpers/test_config_dir.dart';
 
 const _ethernet = (name: 'Ethernet', address: '192.168.0.5');
@@ -1663,7 +1665,7 @@ void main() {
     Finder thumb() => find.descendant(
       of: find.descendant(
         of: _key('add-table'),
-        matching: find.byType(Scrollbar),
+        matching: find.byType(AppScrollbar),
       ),
       matching: find.byType(CustomPaint),
     );
@@ -1671,7 +1673,7 @@ void main() {
     bool thumbPainted(WidgetTester tester) {
       final scrollbar = find.descendant(
         of: _key('add-table'),
-        matching: find.byType(Scrollbar),
+        matching: find.byType(AppScrollbar),
       );
       final render = tester.renderObject<RenderCustomPaint>(
         find
@@ -1699,10 +1701,10 @@ void main() {
           window: window,
         );
         await _openAdd(tester, [for (var i = 1; i <= 20; i++) i]);
-        final bar = tester.widget<Scrollbar>(
+        final bar = tester.widget<AppScrollbar>(
           find.descendant(
             of: _key('add-table'),
-            matching: find.byType(Scrollbar),
+            matching: find.byType(AppScrollbar),
           ),
         );
         expect(bar.thumbVisibility, isTrue);
@@ -1712,6 +1714,32 @@ void main() {
         expect(thumb(), findsWidgets);
       });
     }
+
+    testWidgets('the thumb is at full opacity on the first frames after the '
+        'dialog opens', (tester) async {
+      await _openNetwork(
+        tester,
+        devices: [for (var i = 1; i <= 20; i++) _unit(i)],
+        window: const Size(1600, 1000),
+      );
+      await tester.tap(_key('network-select-all'));
+      await tester.pump();
+      await tester.tap(_key('network-add-selected'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 144));
+      final bar = find.descendant(
+        of: _key('add-table'),
+        matching: find.byType(AppScrollbar),
+      );
+      final thumb = paintedThumb(tester, bar);
+      expect(thumb, isNotNull);
+      expect(
+        argbOf(thumb!.color),
+        argbOf(AppScrollbar.thumbColors(AppTheme.darkTheme.colorScheme).idle),
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(_lockOut);
+    });
 
     testWidgets('UI-R-92 the thumb shows at 800 x 600 for the rows below the '
         'fold of the board', (tester) async {
@@ -1744,13 +1772,14 @@ void main() {
         devices: [for (var i = 1; i <= 20; i++) _unit(i)],
       );
       await _openAdd(tester, [for (var i = 1; i <= 20; i++) i]);
-      expect(
-        find.descendant(
-          of: _key('add-table'),
-          matching: find.byType(Scrollbar),
-        ),
-        findsOneWidget,
+      // Any scrollbar, Material or the app's: there is exactly one, and it is
+      // the app's.
+      final anyBar = find.descendant(
+        of: _key('add-table'),
+        matching: find.byWidgetPredicate((w) => w is RawScrollbar),
       );
+      expect(anyBar, findsOneWidget);
+      expect(tester.widget(anyBar), isA<AppScrollbar>());
     });
   });
 
