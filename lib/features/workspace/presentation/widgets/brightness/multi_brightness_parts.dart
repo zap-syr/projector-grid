@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/multi_brightness.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 import '../common/skeleton.dart';
 import '../custom_tooltip.dart';
 import '../network_setup/activation_key_guard.dart';
@@ -113,16 +114,21 @@ class _ChevronState extends State<_Chevron> {
   Widget build(BuildContext context) => SizedBox(
     width: 32,
     height: 32,
-    child: IconButton(
-      focusNode: _focus,
-      padding: EdgeInsets.zero,
-      iconSize: 20,
-      color: Theme.of(context).colorScheme.onSurfaceVariant,
-      tooltip: widget.open
-          ? 'Hide the projector list'
-          : 'Show the projector list',
-      onPressed: widget.onToggle,
-      icon: Icon(widget.open ? Icons.expand_less : Icons.expand_more),
+    // The 32 px face is a circle.
+    child: RingFocus(
+      radius: RingFocus.buttonRadius,
+      child: IconButton(
+        focusNode: _focus,
+        padding: EdgeInsets.zero,
+        iconSize: 20,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+        style: RingFocus.style(),
+        tooltip: widget.open
+            ? 'Hide the projector list'
+            : 'Show the projector list',
+        onPressed: widget.onToggle,
+        icon: Icon(widget.open ? Icons.expand_less : Icons.expand_more),
+      ),
     ),
   );
 }

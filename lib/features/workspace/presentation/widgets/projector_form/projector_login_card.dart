@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 
 const _loginHint = 'Sent only if the projector is in protected mode';
 
@@ -520,15 +521,21 @@ class _SmallIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      tooltip: tooltip,
-      iconSize: 16,
-      color: color,
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-      style: const ButtonStyle(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-      icon: Icon(icon),
-      onPressed: onPressed,
+    return RingFocus(
+      // The 28 px face is a circle.
+      radius: 14,
+      child: IconButton(
+        tooltip: tooltip,
+        iconSize: 16,
+        color: color,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+        style: RingFocus.style(
+          const ButtonStyle(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+        ),
+        icon: Icon(icon),
+        onPressed: onPressed,
+      ),
     );
   }
 }

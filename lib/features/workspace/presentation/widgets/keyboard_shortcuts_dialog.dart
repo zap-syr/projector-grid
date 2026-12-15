@@ -9,6 +9,7 @@ import '../../domain/keyboard_shortcuts.dart';
 import 'common/dashed_border.dart';
 import 'common/dialog_parts.dart';
 import 'common/key_caps.dart';
+import 'common/ring_focus.dart';
 import 'common/scroll_fade.dart';
 import 'dialog_title_bar.dart';
 
@@ -239,15 +240,20 @@ class _SearchField extends StatelessWidget {
                 dimension: 32,
                 child: controller.text.isEmpty
                     ? null
-                    : IconButton(
-                        tooltip: 'Clear search',
-                        iconSize: 16,
-                        padding: EdgeInsets.zero,
-                        icon: const Icon(Icons.close),
-                        onPressed: () {
-                          controller.clear();
-                          onChanged();
-                        },
+                    : RingFocus(
+                        // The 32 px face is a circle.
+                        radius: RingFocus.buttonRadius,
+                        child: IconButton(
+                          tooltip: 'Clear search',
+                          iconSize: 16,
+                          padding: EdgeInsets.zero,
+                          style: RingFocus.style(),
+                          icon: const Icon(Icons.close),
+                          onPressed: () {
+                            controller.clear();
+                            onChanged();
+                          },
+                        ),
                       ),
               ),
             ],
