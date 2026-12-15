@@ -8,6 +8,7 @@ import '../../providers/custom_commands_provider.dart';
 import '../common/confirm_dialog.dart';
 import '../common/dashed_border.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 import '../custom_command_dialog.dart';
 import 'confirm_send.dart';
 import 'control_bar_parts.dart';
@@ -245,13 +246,18 @@ class _MoreMenu extends StatelessWidget {
           child: Text('Delete', style: TextStyle(color: cs.error)),
         ),
       ],
-      builder: (context, controller, _) => IconButton(
-        iconSize: 18,
-        visualDensity: VisualDensity.compact,
-        color: t.secondary,
-        icon: const Icon(Icons.more_vert),
-        onPressed: () =>
-            controller.isOpen ? controller.close() : controller.open(),
+      builder: (context, controller, _) => RingFocus(
+        // A compact icon button is a pill 32 px high.
+        radius: RingFocus.buttonRadius,
+        child: IconButton(
+          iconSize: 18,
+          visualDensity: VisualDensity.compact,
+          color: t.secondary,
+          style: RingFocus.style(),
+          icon: const Icon(Icons.more_vert),
+          onPressed: () =>
+              controller.isOpen ? controller.close() : controller.open(),
+        ),
       ),
     );
   }

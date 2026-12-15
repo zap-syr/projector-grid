@@ -11,6 +11,7 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/command_source.dart';
 import '../../../domain/test_patterns.dart';
 import '../common/dashed_border.dart';
+import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
 import 'confirm_send.dart';
 import 'control_bar_parts.dart';
@@ -208,20 +209,25 @@ class _FavoriteSlot extends StatelessWidget {
     return CustomTooltip(
       message: kTestPatternLabels[code] ?? code,
       detail: 'Ctrl click to remove',
-      child: OutlinedButton(
-        style: commandButtonStyle(
-          context,
-          height: TestPatternCard.rowHeight,
-          padding: EdgeInsets.zero,
+      child: RingFocus(
+        radius: commandButtonRadius,
+        child: OutlinedButton(
+          style: RingFocus.style(
+            commandButtonStyle(
+              context,
+              height: TestPatternCard.rowHeight,
+              padding: EdgeInsets.zero,
+            ),
+          ),
+          onPressed: () {
+            if (HardwareKeyboard.instance.isControlPressed) {
+              onClear();
+            } else {
+              onShow();
+            }
+          },
+          child: testPatternThumbnail(code, size: 20),
         ),
-        onPressed: () {
-          if (HardwareKeyboard.instance.isControlPressed) {
-            onClear();
-          } else {
-            onShow();
-          }
-        },
-        child: testPatternThumbnail(code, size: 20),
       ),
     );
   }
