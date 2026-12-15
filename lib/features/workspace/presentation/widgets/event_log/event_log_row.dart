@@ -136,6 +136,8 @@ class _EventLogRowFrameState extends State<EventLogRowFrame> {
         ),
       ),
       child: Stack(
+        // The hover actions' focus ring reaches 1 px past the 34 px row.
+        clipBehavior: Clip.none,
         children: [
           if (edge != null)
             Positioned(

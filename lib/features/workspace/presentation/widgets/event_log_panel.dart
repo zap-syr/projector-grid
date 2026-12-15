@@ -14,6 +14,7 @@ import '../providers/event_log_request_provider.dart';
 import '../providers/workspace_provider.dart';
 import 'common/confirm_dialog.dart';
 import 'common/dialog_parts.dart';
+import 'common/ring_focus.dart';
 import 'event_log/event_log_batch_row.dart';
 import 'event_log/event_log_header.dart';
 import 'event_log/event_log_row.dart';
@@ -695,7 +696,14 @@ class _NoMatchState extends StatelessWidget {
         const SizedBox(height: 4),
         Text(description, style: t.description, textAlign: TextAlign.center),
         const SizedBox(height: 4),
-        TextButton(onPressed: onShowAll, child: const Text('Show all')),
+        RingFocus(
+          radius: RingFocus.buttonRadius,
+          child: TextButton(
+            onPressed: onShowAll,
+            style: RingFocus.style(),
+            child: const Text('Show all'),
+          ),
+        ),
       ],
     );
   }

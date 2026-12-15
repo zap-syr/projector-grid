@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../providers/active_alerts_request_provider.dart';
 import '../../providers/workspace_provider.dart';
+import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
 import '../monitoring/monitoring_actions.dart';
 
@@ -43,6 +44,9 @@ class EventLogTextAction extends StatelessWidget {
     this.icon,
   });
 
+  /// The corner radius of the 28 px face, also the focus ring's.
+  static const double _radius = 8;
+
   final String label;
   final IconData? icon;
   final VoidCallback onPressed;
@@ -50,23 +54,29 @@ class EventLogTextAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
-    final style = TextButton.styleFrom(
-      minimumSize: const Size(0, 28),
-      fixedSize: const Size.fromHeight(28),
-      padding: const EdgeInsets.symmetric(horizontal: 9),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      textStyle: t.description.copyWith(fontWeight: FontWeight.w500),
+    final style = RingFocus.style(
+      TextButton.styleFrom(
+        minimumSize: const Size(0, 28),
+        fixedSize: const Size.fromHeight(28),
+        padding: const EdgeInsets.symmetric(horizontal: 9),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(_radius),
+        ),
+        textStyle: t.description.copyWith(fontWeight: FontWeight.w500),
+      ),
     );
     final icon = this.icon;
-    if (icon == null) {
-      return TextButton(onPressed: onPressed, style: style, child: Text(label));
-    }
-    return TextButton.icon(
-      onPressed: onPressed,
-      style: style,
-      icon: Icon(icon, size: 16),
-      label: Text(label),
+    return RingFocus(
+      radius: _radius,
+      child: icon == null
+          ? TextButton(onPressed: onPressed, style: style, child: Text(label))
+          : TextButton.icon(
+              onPressed: onPressed,
+              style: style,
+              icon: Icon(icon, size: 16),
+              label: Text(label),
+            ),
     );
   }
 }
@@ -147,16 +157,20 @@ class _EventLogCopyRowButtonState extends State<EventLogCopyRowButton> {
   Widget build(BuildContext context) {
     return CustomTooltip(
       message: _copied ? 'Copied' : 'Copy row',
-      child: IconButton(
-        key: const ValueKey('event-log-copy-row'),
-        icon: Icon(_copied ? Icons.check : Icons.copy_outlined, size: 16),
-        color: AppText.of(context).secondary,
-        onPressed: _copy,
-        padding: EdgeInsets.zero,
-        style: const ButtonStyle(
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      child: RingFocus(
+        // The 28 px face is a circle.
+        radius: 14,
+        child: IconButton(
+          key: const ValueKey('event-log-copy-row'),
+          icon: Icon(_copied ? Icons.check : Icons.copy_outlined, size: 16),
+          color: AppText.of(context).secondary,
+          onPressed: _copy,
+          padding: EdgeInsets.zero,
+          style: RingFocus.style(
+            const ButtonStyle(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+          ),
+          constraints: const BoxConstraints.tightFor(width: 28, height: 28),
         ),
-        constraints: const BoxConstraints.tightFor(width: 28, height: 28),
       ),
     );
   }
