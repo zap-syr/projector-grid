@@ -86,7 +86,6 @@ class _GroupInlineEditorState extends ConsumerState<GroupInlineEditor> {
           GroupColorPalette(
             selected: _color,
             usedColors: used,
-            background: background,
             onSelected: (c) => setState(() => _color = c),
           ),
           const SizedBox(height: 16),

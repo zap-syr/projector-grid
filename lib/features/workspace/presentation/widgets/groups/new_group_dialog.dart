@@ -63,7 +63,6 @@ class _NewGroupDialogState extends ConsumerState<NewGroupDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final background = DialogSurfaces.of(context).body;
     final used = {
       for (final g in ref.watch(workspaceProvider.notifier).groups) g.color,
     };
@@ -102,7 +101,6 @@ class _NewGroupDialogState extends ConsumerState<NewGroupDialog> {
                     GroupColorPalette(
                       selected: _color,
                       usedColors: used,
-                      background: background,
                       onSelected: (c) => setState(() => _color = c),
                     ),
                     const SizedBox(height: 16),

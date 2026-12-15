@@ -28,7 +28,8 @@ import 'package:projector_grid/features/workspace/presentation/widgets/anchored_
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/custom_command_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/event_log_panel.dart';
-import 'package:projector_grid/features/workspace/presentation/widgets/groups/group_color_palette.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/groups/group_color_palette.dart'
+    show GroupColorPalette, contrastOn;
 import 'package:projector_grid/features/workspace/presentation/widgets/manage_groups_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/monitoring/monitoring_group_header.dart';
 
@@ -36,7 +37,6 @@ import '../helpers/app_fonts.dart';
 import '../helpers/app_harness.dart';
 import '../helpers/fake_easynt_service.dart';
 import '../helpers/fake_protocol_service.dart';
-import '../helpers/focus_ring_probe.dart';
 import '../helpers/ink_ring.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
@@ -561,7 +561,11 @@ void main() {
       oscAddress: '/group/left-wall',
     );
 
-    Future<void> openEditor(WidgetTester tester) async {
+    Future<void> openEditor(
+      WidgetTester tester, {
+      ThemeData? theme,
+      int color = 0xFFF97316,
+    }) async {
       tester.view.physicalSize = const Size(1280, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -569,7 +573,7 @@ void main() {
         ProviderScope(
           overrides: [protocolServiceProvider.overrideWithValue(fake)],
           child: MaterialApp(
-            theme: AppTheme.darkTheme,
+            theme: theme ?? AppTheme.darkTheme,
             home: Scaffold(
               body: Builder(
                 builder: (context) => TextButton(
@@ -589,7 +593,14 @@ void main() {
       );
       container.listen(workspaceProvider, (_, _) {});
       container.read(workspaceProvider.notifier)
-        ..setGroups(const [left])
+        ..setGroups([
+          ProjectorGroup(
+            id: left.id,
+            name: left.name,
+            color: color,
+            oscAddress: left.oscAddress,
+          ),
+        ])
         ..setNodes([node('1', groupId: 'g1')]);
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
@@ -610,41 +621,115 @@ void main() {
       );
     }, variant: windows);
 
-    testWidgets(
-      'the selected swatch keeps its halo and the ring is outside it',
-      (tester) async {
-        await openEditor(tester);
-        final selected = swatch(left.color);
-        expect(selected, findsOneWidget);
-        // The ring starts where the 4 px halo ends.
-        await expectRingedInk(
-          tester,
-          selected,
-          radius: GroupColorPalette.swatchRadius,
-          distance: 4,
-          reach: 6,
-        );
-        final face = tester.widget<AnimatedContainer>(
+    AnimatedContainer faceOf(WidgetTester tester, Finder swatch) =>
+        tester.widget<AnimatedContainer>(
           find
-              .ancestor(of: selected, matching: find.byType(AnimatedContainer))
+              .ancestor(of: swatch, matching: find.byType(AnimatedContainer))
               .first,
         );
-        final shadows = (face.decoration! as BoxDecoration).boxShadow!;
-        expect(
-          shadows.first.spreadRadius,
-          4,
-          reason: 'the halo is still there',
+
+    testWidgets('the selected swatch wears the same ring and keeps its border '
+        'inside the face', (tester) async {
+      await openEditor(tester);
+      final selected = swatch(left.color);
+      expect(selected, findsOneWidget);
+      // One ring, 2 px out like every other swatch.
+      await expectRingedInk(
+        tester,
+        selected,
+        radius: GroupColorPalette.swatchRadius,
+        reach: 4,
+      );
+      // The selection is a border drawn inside the face: no halo outside it.
+      final face = faceOf(tester, selected);
+      expect((face.decoration! as BoxDecoration).boxShadow, isNull);
+      final border = face.foregroundDecoration! as BoxDecoration;
+      expect(border.border!.top.width, GroupColorPalette.selectedBorderWidth);
+      expect(
+        border.border!.top.color,
+        Theme.of(tester.element(selected)).colorScheme.onSurface,
+      );
+      expect(border.borderRadius, BorderRadius.circular(7));
+      // The check mark stays.
+      expect(
+        find.descendant(of: selected, matching: find.byIcon(Icons.check)),
+        findsOneWidget,
+      );
+      // The ring is the only thing outside the face: the face is the swatch.
+      expect(tester.getSize(find.byWidget(face)), tester.getSize(selected));
+    }, variant: windows);
+
+    testWidgets('a focused neighbour of the selected swatch has a whole ring', (
+      tester,
+    ) async {
+      await openEditor(tester);
+      final index = groupPalette.indexOf(left.color);
+      for (final other in [
+        groupPalette[index - 1],
+        groupPalette[index + 1],
+        groupPalette[index - 16],
+        groupPalette[index + 16],
+      ]) {
+        await expectRingedInk(
+          tester,
+          swatch(other),
+          radius: GroupColorPalette.swatchRadius,
+          reach: 4,
         );
-        final ring = shownFocusRing(tester, selected)!;
-        expect(ring.distance, greaterThanOrEqualTo(shadows.first.spreadRadius));
+        // The ring reaches 4 px out and the swatches are 5 px apart: it
+        // paints over no swatch, the selected one included.
+        final ring = tester.getRect(swatch(other)).inflate(4);
+        for (final c in groupPalette) {
+          if (c == other) continue;
+          expect(
+            ring.overlaps(tester.getRect(swatch(c))),
+            isFalse,
+            reason: 'ring of $other over $c',
+          );
+        }
+      }
+    }, variant: windows);
+
+    for (final theme in [AppTheme.darkTheme, AppTheme.lightTheme]) {
+      testWidgets(
+        'the selection shows without focus, ${theme.brightness.name}: '
+        'a border inside the face and the check mark',
+        (tester) async {
+          // The lightest and darkest swatches of the palette, and one between.
+          for (final color in [0xFFA3E635, 0xFFF97316, 0xFF4338CA]) {
+            await tester.pumpWidget(const SizedBox());
+            await openEditor(tester, theme: theme, color: color);
+            final selected = swatch(color);
+            expect(shownFocusRingOrNull(tester, selected), isNull);
+            final border =
+                faceOf(tester, selected).foregroundDecoration! as BoxDecoration;
+            expect(border.border!.top.color, theme.colorScheme.onSurface);
+            expect(border.border!.top.width, 2);
+            final check = tester.widget<Icon>(
+              find.descendant(of: selected, matching: find.byIcon(Icons.check)),
+            );
+            expect(check.color, contrastOn(Color(color)));
+          }
+        },
+        variant: windows,
+      );
+    }
+
+    test('the check mark tells from every swatch colour', () {
+      double contrast(Color a, Color b) {
+        final l1 = a.computeLuminance() + 0.05;
+        final l2 = b.computeLuminance() + 0.05;
+        return l1 > l2 ? l1 / l2 : l2 / l1;
+      }
+
+      for (final c in groupPalette) {
         expect(
-          Theme.of(tester.element(selected)).colorScheme.primary,
-          isNot(shadows.first.color),
-          reason: 'the ring colour differs from the halo colour',
+          contrast(contrastOn(Color(c)), Color(c)),
+          greaterThan(2.5),
+          reason: c.toRadixString(16),
         );
-      },
-      variant: windows,
-    );
+      }
+    });
 
     testWidgets('a swatch shows no ring after a click', (tester) async {
       await openEditor(tester);

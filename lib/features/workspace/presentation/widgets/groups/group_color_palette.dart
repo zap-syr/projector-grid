@@ -20,16 +20,11 @@ class GroupColorPalette extends StatelessWidget {
     super.key,
     required this.selected,
     required this.onSelected,
-    required this.background,
     this.usedColors = const {},
   });
 
   final int selected;
   final ValueChanged<int> onSelected;
-
-  /// The surface behind the palette: the gap between a selected tile and
-  /// its ring is painted in it.
-  final Color background;
   final Set<int> usedColors;
 
   static const double _gap = 5;
@@ -38,8 +33,8 @@ class GroupColorPalette extends StatelessWidget {
   /// The corner radius of a swatch, also its focus ring's.
   static const double swatchRadius = 7;
 
-  /// How far the selected swatch's halo reaches past it.
-  static const double _haloWidth = 4;
+  /// The selected swatch's border, drawn inside its face.
+  static const double selectedBorderWidth = 2;
 
   @override
   Widget build(BuildContext context) {
@@ -111,23 +106,25 @@ class GroupColorPalette extends StatelessWidget {
       selected: isSelected,
       button: true,
       inMutuallyExclusiveGroup: true,
-      // The ring goes outside the selected swatch's own halo, so a selected
-      // swatch that has focus shows both.
+      // The selection is a border inside the face and the focus a ring
+      // outside it, the same on every swatch: the two never share a shape.
       child: RingFocus(
         radius: swatchRadius,
-        distance: isSelected ? _haloWidth : 2,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           decoration: BoxDecoration(
             color: color,
             borderRadius: BorderRadius.circular(swatchRadius),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(color: cs.onSurface, spreadRadius: _haloWidth),
-                    BoxShadow(color: background, spreadRadius: 2),
-                  ]
-                : null,
           ),
+          foregroundDecoration: isSelected
+              ? BoxDecoration(
+                  borderRadius: BorderRadius.circular(swatchRadius),
+                  border: Border.all(
+                    color: cs.onSurface,
+                    width: selectedBorderWidth,
+                  ),
+                )
+              : null,
           child: Material(
             type: MaterialType.transparency,
             child: InkWell(
