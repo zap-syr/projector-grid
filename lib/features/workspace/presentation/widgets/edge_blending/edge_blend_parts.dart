@@ -5,7 +5,6 @@ import '../../../domain/blend_edge.dart';
 import '../common/app_checkbox.dart';
 import '../common/controls_card.dart';
 import '../common/dialog_parts.dart';
-import '../common/focus_clear_of_fade.dart';
 import '../common/ring_focus.dart';
 import '../common/skeleton.dart';
 import '../custom_tooltip.dart';
@@ -373,9 +372,15 @@ class NoReplyView extends StatelessWidget {
   final String detail;
   final VoidCallback onRetry;
 
-  /// The scroll body's padding: 4 px more at the bottom than the others, so
-  /// Retry scrolled to the end shows its whole focus ring.
-  static const _padding = EdgeInsets.fromLTRB(12, 12, 12, 16);
+  static const _sidePadding = 12.0;
+
+  /// The room the button's whole focus ring needs on each side: the ring's
+  /// 4 px outside the face and 2 px of air.
+  static const _ringRoom = 6.0;
+
+  /// The face heights of the two forms (the labelled pill, the 40 px circle).
+  static const _labelledHeight = 32.0;
+  static const _iconHeight = 40.0;
 
   /// The width the labelled button needs: the label and the button's 24 px of
   /// padding each side.
@@ -395,71 +400,104 @@ class NoReplyView extends StatelessWidget {
     return width;
   }
 
+  /// The height [text] takes in [width], on the ambient font.
+  static double _textHeight(
+    BuildContext context,
+    String text,
+    TextStyle style,
+    double width,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: DefaultTextStyle.of(context).style.merge(style),
+      ),
+      textAlign: TextAlign.center,
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: width);
+    final height = painter.height.ceilToDouble();
+    painter.dispose();
+    return height;
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
+    final titleStyle = t.body.copyWith(
+      fontWeight: FontWeight.w600,
+      color: Theme.of(context).colorScheme.error,
+    );
     return LayoutBuilder(
       builder: (context, box) {
+        final textWidth = box.maxWidth - 2 * _sidePadding;
         // A box too narrow for the label on one line gets the icon alone,
         // never a wrapped `Retr` / `y`.
-        final labelled =
-            box.maxWidth - _padding.horizontal >= _labelledWidth(context);
+        final labelled = textWidth >= _labelledWidth(context);
+        final buttonHeight = labelled ? _labelledHeight : _iconHeight;
+        // Retry always sits whole in the box, ring included. The text takes
+        // what is left: title and detail, the title alone (a half-cut detail
+        // line is never shown), or no text when even the title does not fit.
+        final titleHeight = _textHeight(context, title, titleStyle, textWidth);
+        final detailHeight = _textHeight(context, detail, t.caption, textWidth);
+        final withTitle = titleHeight + 10 + buttonHeight;
+        final withDetail = titleHeight + 2 + detailHeight + 10 + buttonHeight;
+        final room = box.maxHeight - 2 * _ringRoom;
+        final showTitle = withTitle <= room;
+        final showDetail = withDetail <= room;
+        final content = showDetail
+            ? withDetail
+            : showTitle
+            ? withTitle
+            : buttonHeight;
+        // Rest of the room becomes padding, at most the usual 12 px.
+        final vertical = box.maxHeight.isFinite
+            ? ((box.maxHeight - content) / 2).clamp(_ringRoom, 12.0)
+            : 12.0;
         return Center(
-          child: _RetryFocusClear(
-            child: SingleChildScrollView(
-              padding: _padding,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    style: t.body.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.error,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: _sidePadding,
+              vertical: vertical,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (showTitle) ...[
+                  Text(title, textAlign: TextAlign.center, style: titleStyle),
+                  if (showDetail) ...[
+                    const SizedBox(height: 2),
+                    Text(detail, textAlign: TextAlign.center, style: t.caption),
+                  ],
+                  const SizedBox(height: 10),
+                ],
+                if (labelled)
+                  RingFocus(
+                    radius: RingFocus.buttonRadius,
+                    child: FilledButton.tonal(
+                      style: RingFocus.style(),
+                      onPressed: onRetry,
+                      child: const Text('Retry', softWrap: false),
+                    ),
+                  )
+                else
+                  RingFocus(
+                    // The 40 px face is a circle.
+                    radius: 20,
+                    child: IconButton.filledTonal(
+                      tooltip: 'Retry',
+                      style: RingFocus.style(),
+                      onPressed: onRetry,
+                      icon: const Icon(Icons.refresh, size: 18),
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(detail, textAlign: TextAlign.center, style: t.caption),
-                  const SizedBox(height: 10),
-                  if (labelled)
-                    RingFocus(
-                      radius: RingFocus.buttonRadius,
-                      child: FilledButton.tonal(
-                        style: RingFocus.style(),
-                        onPressed: onRetry,
-                        child: const Text('Retry', softWrap: false),
-                      ),
-                    )
-                  else
-                    RingFocus(
-                      // The 40 px face is a circle.
-                      radius: 20,
-                      child: IconButton.filledTonal(
-                        tooltip: 'Retry',
-                        style: RingFocus.style(),
-                        onPressed: onRetry,
-                        icon: const Icon(Icons.refresh, size: 18),
-                      ),
-                    ),
-                ],
-              ),
+              ],
             ),
           ),
         );
       },
     );
   }
-}
-
-/// [FocusClearOfFade] for the box's scroll body, which has no fades: Retry is
-/// scrolled only as far as its ring needs (the ring's 4 px and 2 of air), and
-/// not at all while the ring is inside.
-class _RetryFocusClear extends FocusClearOfFade {
-  const _RetryFocusClear({required super.child});
-
-  @override
-  double get margin => 6;
 }
 
 /// The controls card before the active projector's values are in: a
