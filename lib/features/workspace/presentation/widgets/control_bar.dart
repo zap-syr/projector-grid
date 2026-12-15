@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'common/dialog_parts.dart';
 import 'common/segmented_tabs.dart';
+import 'control_bar/answer_guard.dart' show dropHeldAnswerKeyRepeats;
 import 'control_bar/control_bar_parts.dart';
 import 'control_bar/custom_tab.dart';
 import 'control_bar/general_tab.dart';
@@ -24,6 +25,17 @@ class _ControlBarState extends State<ControlBar> {
 
   @override
   Widget build(BuildContext context) {
+    // The focus goes back to a button here once its question is answered; a
+    // held Enter or Space that answered it must not press the button again.
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: dropHeldAnswerKeyRepeats,
+      child: _bar(context),
+    );
+  }
+
+  Widget _bar(BuildContext context) {
     return Container(
       width: ControlBarMetrics.width,
       decoration: BoxDecoration(

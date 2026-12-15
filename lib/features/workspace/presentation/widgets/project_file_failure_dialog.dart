@@ -87,14 +87,16 @@ class _ProjectFileFailureDialogState extends State<_ProjectFileFailureDialog> {
         title: saving ? 'Project not saved' : 'Project not opened',
         subtitle: pathBreakingAtSeparators(failure.path),
         monoSubtitle: true,
-        detail: switch (failure.kind) {
-          ProjectFileFailureKind.save =>
-            'The file could not be written. Choose another folder or name.',
-          ProjectFileFailureKind.openMissing =>
-            'The file no longer exists. It was removed from Recent.',
-          ProjectFileFailureKind.openUnreadable =>
-            'The file could not be read.',
-        },
+        details: [
+          switch (failure.kind) {
+            ProjectFileFailureKind.save =>
+              'The file could not be written. Choose another folder or name.',
+            ProjectFileFailureKind.openMissing =>
+              'The file no longer exists. It was removed from Recent.',
+            ProjectFileFailureKind.openUnreadable =>
+              'The file could not be read.',
+          },
+        ],
         actions: [
           if (saving) ...[
             const ConfirmAction(label: 'Cancel', value: null),

@@ -8,9 +8,11 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../../../../../core/services/app_config_dir.dart';
 import '../../../../../core/services/atomic_file.dart';
 import '../../../../../core/theme/app_theme.dart';
+import '../../../domain/command_source.dart';
 import '../../../domain/test_patterns.dart';
 import '../common/dashed_border.dart';
 import '../custom_tooltip.dart';
+import 'confirm_send.dart';
 import 'control_bar_parts.dart';
 
 /// A test pattern's thumbnail (the existing pattern icons).
@@ -91,6 +93,9 @@ class _TestPatternCardState extends ConsumerState<TestPatternCard> {
     _saveFavorites();
   }
 
+  void _send(String cmd) =>
+      sendWithConfirmation(context, ref, cmd, source: CommandSource.controlBar);
+
   @override
   Widget build(BuildContext context) {
     final canAddSelected = !_favorites.contains(_selected);
@@ -112,7 +117,7 @@ class _TestPatternCardState extends ConsumerState<TestPatternCard> {
                     icon: Icons.grid_off,
                     iconColor: Theme.of(context).colorScheme.error,
                     height: TestPatternCard.rowHeight,
-                    onPressed: () => sendToSelected(ref, kTestPatternOff),
+                    onPressed: () => _send(kTestPatternOff),
                   ),
                 ),
                 for (int i = 0; i < _favorites.length; i++) ...[
@@ -123,7 +128,7 @@ class _TestPatternCardState extends ConsumerState<TestPatternCard> {
                     child: _FavoriteSlot(
                       code: _favorites[i],
                       selectedLabel: kTestPatternLabels[_selected],
-                      onShow: () => sendToSelected(ref, _favorites[i]!),
+                      onShow: () => _send(_favorites[i]!),
                       onAdd: _favorites[i] == null && canAddSelected
                           ? () => _addFavorite(i)
                           : null,
@@ -141,7 +146,7 @@ class _TestPatternCardState extends ConsumerState<TestPatternCard> {
             sendLabel: 'Show',
             menuHeight: 300,
             onChanged: (v) => setState(() => _selected = v),
-            onSend: () => sendToSelected(ref, _selected),
+            onSend: () => _send(_selected),
           ),
         ],
       ),

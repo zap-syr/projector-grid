@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../../core/theme/app_theme.dart';
+import '../../../domain/command_source.dart';
+import 'confirm_send.dart';
 import 'control_bar_parts.dart';
 
 /// Power, Shutter and OSD: one row each, two command buttons per row. The
@@ -20,7 +22,13 @@ class PowerCard extends ConsumerWidget {
           icon: icon,
           iconColor: color,
           alignStart: true,
-          onPressed: () => sendToSelected(ref, cmd),
+          // OSD is in no confirmation group and goes out at once.
+          onPressed: () => sendWithConfirmation(
+            context,
+            ref,
+            cmd,
+            source: CommandSource.controlBar,
+          ),
         );
     return ControlBarCard(
       padding: const EdgeInsets.symmetric(

@@ -58,6 +58,9 @@ class CustomTooltip extends StatefulWidget {
   /// while it is held).
   final bool hideOnPress;
 
+  /// True sets [message] in Plex Mono: it is a projector's model and address.
+  final bool monoMessage;
+
   const CustomTooltip({
     super.key,
     required this.message,
@@ -72,6 +75,7 @@ class CustomTooltip extends StatefulWidget {
     this.pinned = false,
     this.insideDialog = false,
     this.hideOnPress = false,
+    this.monoMessage = false,
   });
 
   @override
@@ -116,6 +120,7 @@ class _CustomTooltipState extends State<CustomTooltip> {
                 warning: widget.warning,
                 body: widget.body,
                 maxWidth: widget.maxWidth,
+                monoMessage: widget.monoMessage,
               ),
             ),
           ),
@@ -254,6 +259,7 @@ class TooltipBubble extends StatelessWidget {
     this.warning = false,
     this.body,
     this.maxWidth = _maxBubbleWidth,
+    this.monoMessage = false,
   });
 
   final String message;
@@ -262,6 +268,7 @@ class TooltipBubble extends StatelessWidget {
   final bool warning;
   final WidgetBuilder? body;
   final double maxWidth;
+  final bool monoMessage;
 
   @override
   Widget build(BuildContext context) {
@@ -269,9 +276,13 @@ class TooltipBubble extends StatelessWidget {
     final cs = theme.colorScheme;
     final sc = AppStatusColors.of(context);
     final titleColor = warning ? sc.warning : cs.onSurface;
+    final text = AppText.of(context);
     final title = Text(
       message,
-      style: AppText.of(context).label.copyWith(color: titleColor, height: 1.3),
+      style: (monoMessage ? text.mono : text.label).copyWith(
+        color: titleColor,
+        height: 1.3,
+      ),
     );
     final shortcut = this.shortcut;
     return Material(

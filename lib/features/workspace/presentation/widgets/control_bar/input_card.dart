@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../domain/command_source.dart';
 import '../../../domain/control_options.dart';
+import 'confirm_send.dart';
 import 'control_bar_parts.dart';
 
 class InputCard extends ConsumerStatefulWidget {
@@ -24,7 +26,12 @@ class _InputCardState extends ConsumerState<InputCard> {
         items: _items,
         value: _input,
         onChanged: (v) => setState(() => _input = v),
-        onSend: () => sendToSelected(ref, _input),
+        onSend: () => sendWithConfirmation(
+          context,
+          ref,
+          _input,
+          source: CommandSource.controlBar,
+        ),
       ),
     );
   }
