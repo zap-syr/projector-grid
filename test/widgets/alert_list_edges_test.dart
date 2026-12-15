@@ -1,11 +1,16 @@
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/alert_panel_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/alert_scroll_area.dart';
 
 import '../helpers/alert_panel_harness.dart';
 import '../helpers/app_fonts.dart';
+import '../helpers/focus_ring_probe.dart';
 import '../helpers/scrollbar_probe.dart';
 import '../helpers/test_config_dir.dart';
+import '../helpers/workspace_button_ring.dart';
 
 /// The opacity [gradient] gives at [t] (0 to 1) along its length.
 double _alphaAt(LinearGradient gradient, double t) {
@@ -32,6 +37,7 @@ const _thumbEnd = Rect.fromLTRB(689, 479.5, 697, 692);
 
 void main() {
   useTempConfigDir();
+  pinTraditionalHighlight();
   setUpAll(loadAppFonts);
   final windows = TargetPlatformVariant.only(TargetPlatform.windows);
 
@@ -74,6 +80,95 @@ void main() {
         expect(thumb.top, closeTo(want.top, 0.05), reason: name);
         expect(thumb.bottom, closeTo(want.bottom, 0.05), reason: name);
         expect(tester.getRect(listOf()), _listBox, reason: name);
+      }
+    }, variant: windows);
+  });
+
+  group('what the list paints', () {
+    for (final size in [const Size(1280, 800), const Size(800, 600)]) {
+      testWidgets(
+        'nothing outside its box plus the 4 px ring room, at $size, at rest, '
+        'in the middle and at the end',
+        (tester) async {
+          await pumpManyAlerts(tester, size: size);
+          await tester.tap(find.byIcon(Icons.unfold_more));
+          await tester.pumpAndSettle();
+          final list = find.descendant(
+            of: find.byType(AlertScrollArea),
+            matching: find.byType(ListView),
+          );
+          final box = tester.getRect(list);
+          final position = tester
+              .state<ScrollableState>(
+                find.descendant(of: list, matching: find.byType(Scrollable)),
+              )
+              .position;
+          expect(position.maxScrollExtent, greaterThan(0));
+          for (final at in [
+            0.0,
+            position.maxScrollExtent / 2,
+            position.maxScrollExtent,
+          ]) {
+            position.jumpTo(at);
+            await tester.pumpAndSettle();
+            // The nearest clip above the rows is the box plus the ring room,
+            // and it really clips: the viewport keeps rows built past the
+            // list's edges and the mask alone does not cut them.
+            RenderClipRect? clip;
+            for (
+              RenderObject? up = tester.renderObject(list).parent;
+              up != null;
+              up = up.parent
+            ) {
+              if (up is RenderClipRect && up.clipBehavior != Clip.none) {
+                clip = up;
+                break;
+              }
+            }
+            expect(clip, isNotNull, reason: 'offset $at: nothing clips');
+            final rect = clip!.localToGlobal(Offset.zero) & clip.size;
+            expect(rect, box.inflate(4), reason: 'offset $at');
+          }
+        },
+        variant: windows,
+      );
+    }
+
+    testWidgets('the first and last rows\' focus rings stay whole', (
+      tester,
+    ) async {
+      await pumpManyAlerts(tester);
+      await tester.tap(find.byIcon(Icons.unfold_more));
+      await tester.pumpAndSettle();
+      final list = find.descendant(
+        of: find.byType(AlertScrollArea),
+        matching: find.byType(ListView),
+      );
+      final position = tester
+          .state<ScrollableState>(
+            find.descendant(of: list, matching: find.byType(Scrollable)),
+          )
+          .position;
+      Finder inkOf(Finder row) =>
+          find.descendant(of: row, matching: find.byType(InkWell)).first;
+      final first = inkOf(
+        find.byWidgetPredicate(
+          (w) => w.runtimeType.toString() == '_GroupHeader',
+        ),
+      );
+      final last = inkOf(find.byType(AcknowledgedHeader));
+      for (final (ink, at) in [
+        (first, 0.0),
+        (last, position.maxScrollExtent),
+      ]) {
+        position.jumpTo(at);
+        await tester.pumpAndSettle();
+        // Focus handed over, so no Tab scrolls the list on from `at`.
+        expect(focusInside(tester, ink), isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pumpAndSettle();
+        expect(shownFocusRing(tester, ink), isNotNull);
+        expect(clipCuttingRing(tester, ink), isNull, reason: 'ring is cut');
       }
     }, variant: windows);
   });

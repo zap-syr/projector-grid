@@ -132,10 +132,11 @@ class _AlertScrollAreaState extends State<AlertScrollArea> {
     // The painted area is [_ringRoom] bigger on every side than the list, so
     // a focused row's ring is not cut by the viewport. The scroll view keeps
     // the list's own box (its scroll extents and scrollbar are the list's) and
-    // does not clip; the mask around it is the bigger box and clips, and it is
-    // fully transparent in the extra room on a side that fades. The extra room
-    // is paint only: the list's own size, and what a pointer reaches, are
-    // unchanged.
+    // does not clip; a clip around the mask cuts the paint at the bigger box
+    // (a mask alone does not clip what lies outside it, the rows the viewport
+    // keeps built past its edges), and the mask is fully transparent in the
+    // extra room on a side that fades. The extra room is paint only: the
+    // list's own size, and what a pointer reaches, are unchanged.
     final list = SizedBox(
       height: viewport,
       child: OverflowBox(
@@ -143,25 +144,27 @@ class _AlertScrollAreaState extends State<AlertScrollArea> {
         maxWidth: width + 2 * _ringRoom,
         minHeight: viewport + 2 * _ringRoom,
         maxHeight: viewport + 2 * _ringRoom,
-        child: ShaderMask(
-          blendMode: BlendMode.dstIn,
-          shaderCallback: (rect) => alertListFade(
-            height: rect.height,
-            fadeTop: fadeTop,
-            fadeBottom: fadeBottom,
-          ).createShader(rect),
-          child: Padding(
-            padding: const EdgeInsets.all(_ringRoom),
-            child: _AlertFocusClear(
-              child: ListView.separated(
-                controller: _controller,
-                clipBehavior: Clip.none,
-                padding: EdgeInsets.zero,
-                itemCount: widget.entries.length,
-                separatorBuilder: (_, _) => SizedBox(height: widget.gap),
-                itemBuilder: (_, i) => SizedBox(
-                  height: widget.entries[i].height,
-                  child: widget.entries[i].child,
+        child: ClipRect(
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (rect) => alertListFade(
+              height: rect.height,
+              fadeTop: fadeTop,
+              fadeBottom: fadeBottom,
+            ).createShader(rect),
+            child: Padding(
+              padding: const EdgeInsets.all(_ringRoom),
+              child: _AlertFocusClear(
+                child: ListView.separated(
+                  controller: _controller,
+                  clipBehavior: Clip.none,
+                  padding: EdgeInsets.zero,
+                  itemCount: widget.entries.length,
+                  separatorBuilder: (_, _) => SizedBox(height: widget.gap),
+                  itemBuilder: (_, i) => SizedBox(
+                    height: widget.entries[i].height,
+                    child: widget.entries[i].child,
+                  ),
                 ),
               ),
             ),
