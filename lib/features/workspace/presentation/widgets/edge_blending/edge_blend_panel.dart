@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/blend_edge.dart';
 import '../../../domain/edge_blend_limits.dart';
+import '../common/app_switch.dart';
 import '../common/canvas_card.dart';
 import '../common/controls_card.dart';
 import '../common/dialog_parts.dart';
@@ -162,7 +163,7 @@ class EdgeCard extends StatelessWidget {
                           ),
                   ),
                 ),
-                Switch(
+                AppSwitch(
                   value: enabled,
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   onChanged: onEnabledChanged,

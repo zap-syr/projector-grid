@@ -7,6 +7,7 @@ import '../../../domain/schedule_next_run.dart';
 import '../../../domain/schedule_status.dart';
 import '../../../domain/scheduled_commands.dart';
 import '../../../domain/scheduled_task.dart';
+import '../common/app_switch.dart';
 import '../common/dashed_border.dart';
 import '../common/dialog_parts.dart';
 import 'target_chip.dart';
@@ -262,15 +263,11 @@ class _SmallSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 24,
-      child: FittedBox(
-        child: Switch(
-          value: value,
-          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          onChanged: onChanged,
-        ),
-      ),
+    return AppSwitch(
+      fitHeight: 24,
+      value: value,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      onChanged: onChanged,
     );
   }
 }

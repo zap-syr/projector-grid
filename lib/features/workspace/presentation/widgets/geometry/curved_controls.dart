@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../common/app_switch.dart';
 import '../common/controls_card.dart';
 import '../common/projector_settings_client.dart';
 import 'geometry_parts.dart';
@@ -118,7 +119,7 @@ class CurvedControls extends StatelessWidget {
             SettingRow(
               title: 'Maintain aspect ratio',
               description: 'Keep the image proportions while it bends',
-              control: Switch(
+              control: AppSwitch(
                 value: c.keepAspect,
                 onChanged: (v) {
                   c.keepAspect = v;

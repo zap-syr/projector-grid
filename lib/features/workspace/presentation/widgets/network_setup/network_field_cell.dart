@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
+import '../common/app_switch.dart';
 import '../common/dialog_parts.dart';
 import 'activation_key_guard.dart';
 import 'configure_text_field.dart';
@@ -91,8 +92,8 @@ class _NetworkSwitchHeaderState extends State<NetworkSwitchHeader> {
               onPointerUp: (_) {
                 if (widget.onChanged != null) _focus.requestFocus();
               },
-              child: Switch(
-                key: widget.switchKey,
+              child: AppSwitch(
+                switchKey: widget.switchKey,
                 focusNode: _focus,
                 value: widget.value,
                 onChanged: widget.onChanged,

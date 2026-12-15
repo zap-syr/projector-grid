@@ -14,6 +14,7 @@ import '../providers/pre_show_provider.dart';
 import '../providers/remote_preview_provider.dart';
 import '../providers/workspace_provider.dart';
 import 'common/app_scrollbar.dart';
+import 'common/app_switch.dart';
 import 'common/dialog_parts.dart';
 import 'common/status_pill.dart';
 import 'dialog_title_bar.dart';
@@ -398,7 +399,7 @@ class _PreShowCard extends StatelessWidget {
                     ? const CircularProgressIndicator(strokeWidth: 2)
                     : null,
               ),
-              Switch(value: value, onChanged: onChanged),
+              AppSwitch(value: value, onChanged: onChanged),
             ],
           ),
         ],

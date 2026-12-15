@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/easynt_network_rules.dart';
 import '../../../domain/easynt_network_summary.dart';
+import '../common/app_switch.dart';
 import '../common/dialog_parts.dart';
 import 'field_message_popover.dart';
 import 'field_message_summary.dart';
@@ -153,8 +154,8 @@ class EasyntNetworkSection extends StatelessWidget {
                 child: Row(
                   children: [
                     Expanded(child: Text('Use DHCP', style: t.label)),
-                    Switch(
-                      key: const ValueKey('configure-dhcp-switch'),
+                    AppSwitch(
+                      switchKey: const ValueKey('configure-dhcp-switch'),
                       value: dhcp,
                       onChanged: enabled ? onDhcp : null,
                     ),

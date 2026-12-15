@@ -17,6 +17,7 @@ import '../providers/osc_provider.dart';
 import '../providers/web_clients_provider.dart';
 import '../providers/web_server_provider.dart';
 import '../providers/workspace_provider.dart';
+import 'common/app_switch.dart';
 import 'common/dialog_parts.dart';
 import 'common/focus_clear_of_fade.dart';
 import 'common/segmented_tabs.dart';
@@ -427,7 +428,7 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
         children: [
           if (fields.isNotEmpty)
             Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: fields),
-          Switch(value: on, onChanged: (v) => _setRule(rule, v)),
+          AppSwitch(value: on, onChanged: (v) => _setRule(rule, v)),
         ],
       ),
     );
@@ -527,7 +528,7 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
         children: [
           SettingsRow(
             label: 'Desktop notification',
-            control: Switch(
+            control: AppSwitch(
               value: _alerts.desktopNotification,
               onChanged: (v) => setState(
                 () => _alerts = _alerts.copyWith(desktopNotification: v),
@@ -559,7 +560,7 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
                   onPressed: () =>
                       ref.read(alertSoundServiceProvider).play(critical: true),
                 ),
-                Switch(
+                AppSwitch(
                   value: _alerts.sound,
                   onChanged: (v) =>
                       setState(() => _alerts = _alerts.copyWith(sound: v)),
@@ -580,7 +581,7 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
           SettingsRow(
             label: 'OSC message',
             hint: '/pgrid/alert/<rule> to the OSC target',
-            control: Switch(
+            control: AppSwitch(
               value: _alerts.osc,
               onChanged: (v) =>
                   setState(() => _alerts = _alerts.copyWith(osc: v)),
@@ -725,7 +726,7 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
             SettingsRow(
               label: 'Allow control',
               controlWidth: 132,
-              control: Switch(
+              control: AppSwitch(
                 value: _webAllowControl,
                 onChanged: (value) => setState(() {
                   _webAllowControl = value;
@@ -1202,7 +1203,7 @@ class _ServiceCard extends StatelessWidget {
           ],
         ),
       ),
-      Switch(value: value, onChanged: onChanged),
+      AppSwitch(value: value, onChanged: onChanged),
     ],
   );
 }
