@@ -21,8 +21,10 @@ class RingFocus extends StatefulWidget {
     this.distance = 2,
   });
 
-  /// The corner radius of a standard dialog button: half its 40 px face.
-  static const double buttonRadius = 20;
+  /// The corner radius of a standard dialog button: half its 32 px face on
+  /// the desktop targets (compact density, shrink-wrapped tap target). A
+  /// larger radius is clamped to a stadium anyway.
+  static const double buttonRadius = 16;
 
   /// The gap between the control's edge and the ring's inner edge.
   final double distance;
@@ -30,14 +32,18 @@ class RingFocus extends StatefulWidget {
   final Widget child;
 
   /// [style] with the focused overlay transparent: the ring is the focus look.
-  /// Every other state keeps what [style] says, and falls through to the
-  /// theme's own hover and pressed overlays where it says nothing, so a
-  /// caller's own style (the destructive colours) is kept.
+  /// A focused button that is also hovered or pressed keeps its hover and
+  /// press look. Every other state keeps what [style] says, and falls
+  /// through to the theme's own hover and pressed overlays where it says
+  /// nothing, so a caller's own style (the destructive colours) is kept.
   static ButtonStyle style([ButtonStyle? style]) {
     final inner = style?.overlayColor;
     return (style ?? const ButtonStyle()).copyWith(
       overlayColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.focused)
+        (states) =>
+            states.contains(WidgetState.focused) &&
+                !states.contains(WidgetState.hovered) &&
+                !states.contains(WidgetState.pressed)
             ? Colors.transparent
             : inner?.resolve(states),
       ),

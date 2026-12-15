@@ -107,6 +107,28 @@ Future<void> _key(WidgetTester tester, LogicalKeyboardKey key) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _layoutCheck(WidgetTester tester) async {
+  await tester.pumpWidget(_app(const _Host()));
+  await _openByMouse(tester);
+  final cancel = tester.getRect(_cancelButton());
+  final primary = tester.getRect(_primaryButton());
+  expect(cancel.height, 32);
+  expect(primary.height, 32);
+  // The 8 px gap between buttons and the dialog's own padding.
+  expect(primary.left - cancel.right, 8);
+  final card = tester.getRect(
+    find
+        .descendant(of: find.byType(Dialog), matching: find.byType(Material))
+        .first,
+  );
+  expect(card.right - primary.right, 24);
+  expect(card.bottom - primary.bottom, 20);
+  // Showing the ring moves nothing.
+  await _key(tester, LogicalKeyboardKey.tab);
+  expect(tester.getRect(_cancelButton()), cancel);
+  expect(tester.getRect(_primaryButton()), primary);
+}
+
 void main() {
   useTempConfigDir();
 
@@ -225,28 +247,51 @@ void main() {
     },
   );
 
+  // The face is 32 px on the desktop targets (compact density, shrink-wrapped
+  // tap target); 40 px only exists on the default test platform.
   testWidgets('text, filled and red buttons are laid out as before the ring', (
     tester,
   ) async {
-    await tester.pumpWidget(_app(const _Host()));
+    await _layoutCheck(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('the autofocused primary still shows hover on its face', (
+    tester,
+  ) async {
+    final boundary = GlobalKey();
+    await tester.pumpWidget(_app(const _Host(), boundary: boundary));
     await _openByMouse(tester);
-    final cancel = tester.getRect(_cancelButton());
-    final primary = tester.getRect(_primaryButton());
-    expect(cancel.height, 40);
-    expect(primary.height, 40);
-    // The 8 px gap between buttons and the dialog's own padding.
-    expect(primary.left - cancel.right, 8);
-    final card = tester.getRect(
-      find
-          .descendant(of: find.byType(Dialog), matching: find.byType(Material))
-          .first,
-    );
-    expect(card.right - primary.right, 24);
-    expect(card.bottom - primary.bottom, 20);
-    // Showing the ring moves nothing.
-    await _key(tester, LogicalKeyboardKey.tab);
-    expect(tester.getRect(_cancelButton()), cancel);
-    expect(tester.getRect(_primaryButton()), primary);
+    expect(hasFocusInside(tester, _primaryButton()), isTrue);
+
+    Future<Color> faceColor() async {
+      late Color color;
+      await tester.runAsync(() async {
+        final render =
+            boundary.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final image = await render.toImage();
+        final bytes = (await image.toByteData())!;
+        final r = tester.getRect(_primaryButton());
+        // Left of the label, inside the face.
+        final o =
+            (r.center.dy.floor() * image.width + (r.left + 6).floor()) * 4;
+        color = Color.fromARGB(
+          bytes.getUint8(o + 3),
+          bytes.getUint8(o),
+          bytes.getUint8(o + 1),
+          bytes.getUint8(o + 2),
+        );
+      });
+      return color;
+    }
+
+    final rest = await faceColor();
+    // The click that opened the question left the mouse pointer added.
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.moveTo(tester.getCenter(_primaryButton()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(await faceColor(), isNot(rest));
   });
 
   for (final theme in [AppTheme.darkTheme, AppTheme.lightTheme]) {

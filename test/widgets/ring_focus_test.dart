@@ -63,18 +63,29 @@ void main() {
         expect(shownFocusRing(tester, find.byKey(_second)), isNotNull);
       });
 
+      // The desktop targets set the 32 px face the radius is made for. The
+      // theme is read inside the test: it takes the target platform of the
+      // moment it is built.
       testWidgets('the ring is outside, 2 px away, around the face', (
         tester,
       ) async {
-        await tester.pumpWidget(_app(_buttons(), theme: theme));
+        await tester.pumpWidget(
+          _app(
+            _buttons(),
+            theme: theme.brightness == Brightness.dark
+                ? AppTheme.darkTheme
+                : AppTheme.lightTheme,
+          ),
+        );
         await _tab(tester);
         final ring = shownFocusRing(tester, find.byKey(_first))!;
         expect(ring.outside, isTrue);
         expect(ring.distance, 2);
         expect(ring.radius, RingFocus.buttonRadius);
         // The face is the radius twice, so the radius is half of it.
+        expect(tester.getSize(find.byKey(_first)).height, 32);
         expect(tester.getSize(find.byKey(_first)).height, 2 * ring.radius);
-      });
+      }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
       testWidgets('a mouse click shows no ring; the next key brings it back', (
         tester,
@@ -131,6 +142,24 @@ void main() {
           plain.overlayColor!.resolve({state}),
           reason: state.name,
         );
+      }
+    });
+
+    testWidgets('a focused button keeps its hover and press look', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_app(_buttons(ringed: false)));
+      final plain = ink(tester);
+      await tester.pumpWidget(_app(_buttons()));
+      final ringed = ink(tester);
+      for (final state in [WidgetState.hovered, WidgetState.pressed]) {
+        final states = {WidgetState.focused, state};
+        expect(
+          ringed.overlayColor!.resolve(states),
+          plain.overlayColor!.resolve(states),
+          reason: 'focused + ${state.name}',
+        );
+        expect(ringed.overlayColor!.resolve(states)!.a, greaterThan(0));
       }
     });
 
