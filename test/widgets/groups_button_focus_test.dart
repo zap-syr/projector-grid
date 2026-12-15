@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,9 +37,13 @@ void main() {
   pinTraditionalHighlight();
   setUpAll(loadAppFonts);
 
-  /// Manage Groups open in a 1280 x 800 window.
-  Future<void> openDialog(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1280, 800);
+  /// Manage Groups open in a 1280 x 800 window, or in [size], with [groups].
+  Future<void> openDialog(
+    WidgetTester tester, {
+    Size size = const Size(1280, 800),
+    List<ProjectorGroup> groups = const [_left, _right],
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -67,7 +72,7 @@ void main() {
     );
     container.listen(workspaceProvider, (_, _) {});
     final ws = container.read(workspaceProvider.notifier);
-    ws.setGroups(const [_left, _right]);
+    ws.setGroups(groups);
     ws.setNodes([
       for (var i = 1; i <= 4; i++)
         node(
@@ -136,6 +141,44 @@ void main() {
       );
     }
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  // The body scrolls at 800 x 600: Tab to the editor's buttons (and back)
+  // leaves their rings clear of the body's edge and the dialog's shape.
+  for (final reverse in [false, true]) {
+    testWidgets(
+      'at 800 x 600 the editor of the last group keeps its rings in view, '
+      '${reverse ? 'Shift+Tab' : 'Tab'}',
+      (tester) async {
+        await openDialog(
+          tester,
+          size: const Size(800, 600),
+          groups: [
+            for (var i = 1; i <= 8; i++)
+              ProjectorGroup(
+                id: 'g$i',
+                name: 'Group $i',
+                color: 0xFF3B82F6 + i,
+                oscAddress: '/group/g$i',
+              ),
+          ],
+        );
+        final edit = find.byTooltip('Edit Group 8');
+        await tester.ensureVisible(edit);
+        await tester.pumpAndSettle();
+        await tester.tap(edit);
+        await tester.pumpAndSettle();
+        final walk = await tabWalkCuts(
+          tester,
+          find.byType(GroupInlineEditor),
+          steps: 60,
+          reverse: reverse,
+        );
+        expect(walk.stopsInside, greaterThan(1));
+        expect(walk.cuts, isEmpty);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+  }
 
   testWidgets('Enter on Cancel collapses the editor once', (tester) async {
     await openDialog(tester);
@@ -206,4 +249,67 @@ void main() {
       expect(tester.getRect(create), createRect);
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
   });
+
+  // Behaviour the ring wrappers must not touch.
+  group('Enter in a name field', () {
+    testWidgets('creates the group from the new group card', (tester) async {
+      await openDialog(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ManageGroupsDialog)),
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'New group'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(NewGroupCard),
+          matching: find.byType(TextField),
+        ),
+        'Back wall',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(
+        container.read(workspaceProvider.notifier).groups.map((g) => g.name),
+        contains('Back wall'),
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+    testWidgets('saves the editor and collapses it', (tester) async {
+      await openDialog(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ManageGroupsDialog)),
+      );
+      await tester.tap(find.byTooltip('Edit Left wall'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(GroupInlineEditor),
+          matching: find.byType(TextField),
+        ),
+        'Left side',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(
+        container.read(workspaceProvider.notifier).groups.map((g) => g.name),
+        contains('Left side'),
+      );
+      expect(find.byType(GroupInlineEditor), findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+  });
+
+  testWidgets('an icon button keeps its tooltip with the ring around it', (
+    tester,
+  ) async {
+    await openDialog(tester);
+    final edit = find.descendant(
+      of: find.byType(GroupRow).first,
+      matching: find.byType(IconButton),
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: tester.getCenter(edit.first));
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Edit Left wall'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }
