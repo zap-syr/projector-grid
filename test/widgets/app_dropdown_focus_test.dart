@@ -258,7 +258,9 @@ void _tests() {
                 const SingleActivator(LogicalKeyboardKey.escape): () =>
                     escapes++,
               },
-              child: Focus(
+              // A view scope, as the workspace has: the focus leaves the
+              // dropdown for it, and the shortcut sits above it.
+              child: FocusScope(
                 autofocus: true,
                 child: Align(
                   alignment: Alignment.topLeft,
