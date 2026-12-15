@@ -214,6 +214,21 @@ void main() {
     }, variant: windows);
   });
 
+  testWidgets('a header keeps focus and its ring through Enter and Space', (
+    tester,
+  ) async {
+    final c = await showMonitoring(tester);
+    final ink = headerInk('Main stage');
+    expect(await tabOnto(tester, ink), isTrue);
+    for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+      expect(hasFocusInside(tester, ink), isTrue, reason: 'after $key');
+      expect(shownFocusRing(tester, ink), isNotNull);
+    }
+    expect(c.read(monitoringViewProvider).collapsed, isEmpty);
+  }, variant: windows);
+
   group('the cards view', () {
     testWidgets('a header takes the whole band and rings', (tester) async {
       await showMonitoring(tester, mode: MonitoringViewMode.cards);

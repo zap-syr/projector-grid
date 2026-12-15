@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +38,7 @@ import '../helpers/app_fonts.dart';
 import '../helpers/app_harness.dart';
 import '../helpers/fake_easynt_service.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/focus_ring_probe.dart';
 import '../helpers/ink_ring.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
@@ -734,6 +736,85 @@ void main() {
     testWidgets('a swatch shows no ring after a click', (tester) async {
       await openEditor(tester);
       await expectNoRingAfterClick(tester, swatch(left.color));
+    }, variant: windows);
+
+    /// Focus sits on [swatch] and exactly one ring shows, on it.
+    void expectFocusAndOneRingOn(WidgetTester tester, Finder swatch) {
+      expect(hasFocusInside(tester, swatch), isTrue, reason: 'focus stays');
+      expect(shownFocusRingOrNull(tester, swatch), isNotNull);
+      expect(shownRingCount(tester), 1, reason: 'one ring on screen');
+    }
+
+    for (final (name, key) in [
+      ('Enter', LogicalKeyboardKey.enter),
+      ('Space', LogicalKeyboardKey.space),
+    ]) {
+      testWidgets('$name on a focused swatch selects it and keeps focus on it '
+          'with one ring', (tester) async {
+        await openEditor(tester);
+        final target = swatch(groupPalette[5]);
+        expect(await tabOnto(tester, target), isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        // Selected now: the check mark shows.
+        expect(
+          find.descendant(of: target, matching: find.byIcon(Icons.check)),
+          findsOneWidget,
+        );
+        expectFocusAndOneRingOn(tester, target);
+        // A second press acts on the same swatch, not a neighbour.
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expectFocusAndOneRingOn(tester, target);
+      }, variant: windows);
+    }
+
+    testWidgets('two swatches selected by key in a row keep focus on the '
+        'last, with one ring', (tester) async {
+      await openEditor(tester);
+      for (final color in [groupPalette[5], groupPalette[6]]) {
+        final target = swatch(color);
+        expect(await tabOnto(tester, target), isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expectFocusAndOneRingOn(tester, target);
+      }
+      expect(
+        find.descendant(
+          of: swatch(groupPalette[6]),
+          matching: find.byIcon(Icons.check),
+        ),
+        findsOneWidget,
+      );
+    }, variant: windows);
+
+    testWidgets('selecting a swatch by mouse leaves keyboard focus and its '
+        'ring alone', (tester) async {
+      await openEditor(tester);
+      final focused = swatch(groupPalette[5]);
+      expect(await tabOnto(tester, focused), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expectFocusAndOneRingOn(tester, focused);
+      // The click hides every ring; the selection change must not move the
+      // focus.
+      final clicked = swatch(groupPalette[8]);
+      await tester.tap(clicked, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(shownRingCount(tester), 0, reason: 'no ring after a click');
+      expect(
+        find.descendant(of: clicked, matching: find.byIcon(Icons.check)),
+        findsOneWidget,
+        reason: 'the click selected it',
+      );
+      // The focus is where it was, not moved on by the rebuild; the next key
+      // shows the one ring on it.
+      expect(hasFocusInside(tester, focused), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expectFocusAndOneRingOn(tester, focused);
     }, variant: windows);
   });
 

@@ -116,15 +116,16 @@ class GroupColorPalette extends StatelessWidget {
             color: color,
             borderRadius: BorderRadius.circular(swatchRadius),
           ),
-          foregroundDecoration: isSelected
-              ? BoxDecoration(
-                  borderRadius: BorderRadius.circular(swatchRadius),
-                  border: Border.all(
-                    color: cs.onSurface,
-                    width: selectedBorderWidth,
-                  ),
-                )
-              : null,
+          // On every swatch, clear when unselected: a decoration that comes
+          // and goes would put a widget above the InkWell, rebuild it and drop
+          // the focus it holds.
+          foregroundDecoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(swatchRadius),
+            border: Border.all(
+              color: isSelected ? cs.onSurface : Colors.transparent,
+              width: selectedBorderWidth,
+            ),
+          ),
           child: Material(
             type: MaterialType.transparency,
             child: InkWell(
