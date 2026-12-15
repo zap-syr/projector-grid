@@ -14,6 +14,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/app_set
 import 'package:projector_grid/features/workspace/presentation/providers/device_setup_account_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/easynt_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/add_projector/discover_tab.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/skeleton.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/network_setup_columns.dart';
@@ -23,6 +24,7 @@ import '../helpers/app_fonts.dart';
 import '../helpers/easynt_fake_device.dart';
 import '../helpers/fake_easynt_service.dart';
 import '../helpers/focus_ring_probe.dart';
+import '../helpers/scrollbar_probe.dart';
 import '../helpers/test_config_dir.dart';
 
 const _ethernet = (name: 'Ethernet', address: '192.168.0.5');
@@ -1505,7 +1507,7 @@ void main() {
       var vertical = tester.widget<Scrollbar>(
         _key('network-setup-scrollbar-vertical'),
       );
-      var horizontal = tester.widget<Scrollbar>(
+      var horizontal = tester.widget<AppScrollbar>(
         _key('network-setup-scrollbar-horizontal'),
       );
       expect(horizontal.thumbVisibility, isFalse);
@@ -1530,7 +1532,7 @@ void main() {
 
       await pumpAt(const Size(800, 600));
       await tester.pumpAndSettle();
-      horizontal = tester.widget<Scrollbar>(
+      horizontal = tester.widget<AppScrollbar>(
         _key('network-setup-scrollbar-horizontal'),
       );
       expect(horizontal.thumbVisibility, isTrue);
@@ -1733,6 +1735,34 @@ void main() {
       expect(
         tester.getRect(_row('B8208E000013')).bottom,
         bar.bottom - kNetworkScrollbarTrack,
+      );
+    });
+
+    testWidgets('the sideways thumb sits in the strip, at full opacity', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        FakeEasyntService(devices: many()),
+        window: const Size(800, 600),
+        theme: windowsTheme(Brightness.dark),
+      );
+      final barKey = _key('network-setup-scrollbar-horizontal');
+      final bar = tester.getRect(barKey);
+      final thumb = paintedThumbRect(tester, barKey)!;
+      // The 8 px thumb with its 2 px margin fills the strip's bottom.
+      expect(thumb.height, 8);
+      expect(thumb.bottom, bar.bottom - 2);
+      expect(
+        thumb.top,
+        greaterThanOrEqualTo(bar.bottom - kNetworkScrollbarTrack),
+      );
+      expect(
+        argbOf(paintedThumb(tester, barKey)!.color),
+        argbOf(
+          AppScrollbar.thumbColors(windowsTheme(Brightness.dark).colorScheme)
+              .idle,
+        ),
       );
     });
 

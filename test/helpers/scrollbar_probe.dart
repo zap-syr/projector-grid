@@ -31,6 +31,21 @@ PaintedThumb? paintedThumb(WidgetTester tester, Finder bar) {
   return found;
 }
 
+/// The thumb of [bar] in global coordinates, or null when none is painted.
+Rect? paintedThumbRect(WidgetTester tester, Finder bar) {
+  final thumb = paintedThumb(tester, bar);
+  if (thumb == null) return null;
+  final paint = find
+      .descendant(
+        of: bar,
+        matching: find.byWidgetPredicate(
+          (w) => w is CustomPaint && w.foregroundPainter is ScrollbarPainter,
+        ),
+      )
+      .first;
+  return thumb.rrect.outerRect.shift(tester.getTopLeft(paint));
+}
+
 /// The colour as it is painted: a whole 8-bit channel each.
 int argbOf(Color c) => c.toARGB32();
 
