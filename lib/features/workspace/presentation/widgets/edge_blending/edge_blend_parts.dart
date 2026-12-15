@@ -380,6 +380,12 @@ class NoReplyView extends StatelessWidget {
 
   /// The face heights of the two forms (the labelled pill, the 40 px circle).
   static const _labelledHeight = 32.0;
+
+  /// The button's layout box is its face on every platform (no 48 px tap
+  /// target around it), so the heights above are what the layout reserves.
+  static const _shrinkWrap = ButtonStyle(
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  );
   static const _iconHeight = 40.0;
 
   /// The width the labelled button needs: the label and the button's 24 px of
@@ -475,7 +481,7 @@ class NoReplyView extends StatelessWidget {
                   RingFocus(
                     radius: RingFocus.buttonRadius,
                     child: FilledButton.tonal(
-                      style: RingFocus.style(),
+                      style: RingFocus.style(_shrinkWrap),
                       onPressed: onRetry,
                       child: const Text('Retry', softWrap: false),
                     ),
@@ -486,7 +492,7 @@ class NoReplyView extends StatelessWidget {
                     radius: 20,
                     child: IconButton.filledTonal(
                       tooltip: 'Retry',
-                      style: RingFocus.style(),
+                      style: RingFocus.style(_shrinkWrap),
                       onPressed: onRetry,
                       icon: const Icon(Icons.refresh, size: 18),
                     ),
