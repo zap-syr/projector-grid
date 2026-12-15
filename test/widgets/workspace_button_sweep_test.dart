@@ -1,8 +1,10 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/services/remote_preview_service.dart';
+import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/alert_rule.dart';
 import 'package:projector_grid/features/workspace/domain/alerts.dart';
 import 'package:projector_grid/features/workspace/domain/log_event.dart';
@@ -15,12 +17,15 @@ import 'package:projector_grid/features/workspace/presentation/providers/event_l
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_request_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/monitoring_filter_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/monitoring_panel_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/remote_preview_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/active_alerts_panel.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/alignment_banner.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/canvas_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/event_log/event_log_row_actions.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/event_log_panel.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/groups/group_inline_editor.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/groups/group_row.dart';
@@ -29,6 +34,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/manage_gr
 import 'package:projector_grid/features/workspace/presentation/widgets/monitoring/monitoring_bar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/monitoring/monitoring_no_matches.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/monitoring/projector_panel.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/preview_viewport.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/projector_workspace.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/toolbar.dart';
 
@@ -43,6 +49,11 @@ import '../helpers/workspace_button_ring.dart';
 class _IdlePreview extends RemotePreview {
   @override
   RemotePreviewState build(String host) => const RemotePreviewConnecting();
+}
+
+class _UnavailablePreview extends RemotePreview {
+  @override
+  RemotePreviewState build(String host) => const RemotePreviewUnavailable();
 }
 
 class _FakeAlerts extends AlertsNotifier {
@@ -192,6 +203,106 @@ void main() {
       c.read(eventLogRequestProvider.notifier).show();
       await tester.pumpAndSettle();
       expectAllRinged(tester, 'Event log', find.byType(EventLogPanel));
+      // The row's actions exist only while the pointer is over the row.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(
+        location: tester.getCenter(find.text('Error F305')),
+      );
+      await tester.pumpAndSettle();
+      expectAllRinged(
+        tester,
+        'Event log, row actions',
+        find.byType(EventLogRowActions),
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+    testWidgets('the quick status popover', (tester) async {
+      final fake = FakeProtocolService();
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [protocolServiceProvider.overrideWithValue(fake)],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const Scaffold(body: ProjectorWorkspace()),
+          ),
+        ),
+      );
+      final c = ProviderScope.containerOf(
+        tester.element(find.byType(ProjectorWorkspace)),
+      );
+      c.read(workspaceProvider.notifier).setNodes([node('1', x: 40, y: 40)]);
+      c.read(selectionProvider.notifier).set({'1'});
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expectAllRinged(
+        tester,
+        'Quick status popover',
+        find.byKey(const ValueKey('quick-status')),
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+    testWidgets('the preview viewport\'s Retry, single and in a grid', (
+      tester,
+    ) async {
+      for (final inGrid in [false, true]) {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              protocolServiceProvider.overrideWithValue(FakeProtocolService()),
+              remotePreviewProvider.overrideWith2((_) => _UnavailablePreview()),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.darkTheme,
+              home: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: inGrid ? 240 : 640,
+                    child: PreviewViewport(
+                      node: node('1'),
+                      showCaption: inGrid,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expectAllRinged(
+          tester,
+          'Preview viewport, ${inGrid ? 'grid' : 'single'}',
+          find.byType(PreviewViewport),
+        );
+      }
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+    testWidgets('the canvas card\'s Reset', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 600,
+                height: 400,
+                child: CanvasCard(
+                  title: 'Canvas',
+                  resetLabel: 'Reset',
+                  onReset: () {},
+                  body: const SizedBox.expand(),
+                  legend: const SizedBox(height: 16),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expectAllRinged(tester, 'Canvas card', find.byType(CanvasCard));
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
     testWidgets('the Active alerts panel', (tester) async {

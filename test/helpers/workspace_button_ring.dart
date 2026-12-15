@@ -88,6 +88,7 @@ Future<void> expectRingedButton(
   required double radius,
   Size? face,
   bool viaTab = true,
+  double distance = 2,
 }) async {
   expect(button, findsOneWidget);
   if (!hasFocusInside(tester, button)) {
@@ -110,7 +111,7 @@ Future<void> expectRingedButton(
   expect(ring, isNotNull, reason: 'the focused button wears the ring');
   expect(shownRingCount(tester), 1, reason: 'one ring on screen');
   expect(ring!.outside, isTrue);
-  expect(ring.distance, 2);
+  expect(ring.distance, distance);
   expect(ring.radius, radius);
   final box = tester.getSize(button);
   expect(
@@ -119,7 +120,11 @@ Future<void> expectRingedButton(
     reason: 'the ring is around the button, nothing between',
   );
   if (face != null) expect(box, face);
-  expect(clipCuttingRing(tester, button), isNull, reason: 'no clip cuts it');
+  expect(
+    clipCuttingRing(tester, button, reach: distance + 2),
+    isNull,
+    reason: 'no clip or viewport cuts it',
+  );
   // A ring that is not a stadium or a circle must not exceed half the face.
   expect(radius, lessThanOrEqualTo(box.shortestSide / 2));
 
@@ -159,11 +164,21 @@ Future<void> expectRingedButton(
 }
 
 /// The first clip around [button] (a clipping `Material`, `ClipRRect`,
-/// `ClipRect` or `ClipPath`) that cuts the ring: the button's box grown by the
-/// 2 px gap and the 2 px stroke must fit inside it. Null when none does.
-String? clipCuttingRing(WidgetTester tester, Finder button) {
-  final box = tester.renderObject<RenderBox>(button);
-  final ring = (box.localToGlobal(Offset.zero) & box.size).inflate(4);
+/// `ClipRect` or `ClipPath`, or a scroll viewport: a `ListView`, a
+/// `SingleChildScrollView`, which clip hard) that cuts the ring: the button's
+/// box grown by [reach] (the gap and the 2 px stroke, 4 px by default) must
+/// fit inside it. Null when none does.
+String? clipCuttingRing(
+  WidgetTester tester,
+  Finder button, {
+  double reach = 4,
+}) {
+  return clipCuttingRingOf(tester.renderObject<RenderBox>(button), reach);
+}
+
+/// [clipCuttingRing] for a render box.
+String? clipCuttingRingOf(RenderBox box, double reach) {
+  final ring = (box.localToGlobal(Offset.zero) & box.size).inflate(reach);
   RenderObject? up = box.parent;
   while (up != null) {
     final clips = switch (up) {
@@ -172,6 +187,7 @@ String? clipCuttingRing(WidgetTester tester, Finder button) {
       RenderClipPath(:final clipBehavior) => clipBehavior != Clip.none,
       RenderPhysicalModel(:final clipBehavior) => clipBehavior != Clip.none,
       RenderPhysicalShape(:final clipBehavior) => clipBehavior != Clip.none,
+      RenderAbstractViewport() => true,
       _ => false,
     };
     if (clips && up is RenderBox) {
@@ -186,6 +202,42 @@ String? clipCuttingRing(WidgetTester tester, Finder button) {
     up = up.parent;
   }
   return null;
+}
+
+/// Presses Tab (Shift+Tab with [reverse]) [steps] times and, at every stop
+/// inside [within], measures what Tab left on screen: the focused control's
+/// ring must not be cut by a clip or scroll viewport (see [clipCuttingRing]).
+/// Returns one line per cut stop, and the number of stops inside [within] in
+/// [stopsInside], so a walk that never entered it cannot pass.
+Future<({List<String> cuts, int stopsInside})> tabWalkCuts(
+  WidgetTester tester,
+  Finder within, {
+  int steps = 80,
+  bool reverse = false,
+}) async {
+  final cuts = <String>[];
+  var inside = 0;
+  for (var i = 0; i < steps; i++) {
+    if (reverse) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    if (reverse) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    final node = FocusManager.instance.primaryFocus;
+    final context = node?.context;
+    if (context == null || !hasFocusInside(tester, within)) continue;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) continue;
+    // Only a control that wears the ring: the InkWell controls (a colour
+    // swatch) have no ring to cut.
+    final ring = context.findAncestorWidgetOfExactType<FocusRing>();
+    if (ring == null) continue;
+    inside++;
+    final cut = clipCuttingRingOf(box, ring.distance + 2);
+    if (cut != null) {
+      cuts.add('stop $i ${box.localToGlobal(Offset.zero) & box.size}: $cut');
+    }
+  }
+  return (cuts: cuts, stopsInside: inside);
 }
 
 /// Every button below [within] (or on screen): the [ButtonStyleButton]s and
