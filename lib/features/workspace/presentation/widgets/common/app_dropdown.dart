@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
@@ -84,11 +85,13 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     // A pick re-keys the inner DropdownMenu and disposes the focused arrow
     // with it, which never notifies _focusWatch: the manager does.
     FocusManager.instance.addListener(_onInputChanged);
+    FocusManager.instance.addEarlyKeyEventHandler(_onEarlyKey);
     FocusRing.listen(_onInputChanged);
   }
 
   @override
   void dispose() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_onEarlyKey);
     FocusRing.unlisten(_onInputChanged);
     FocusManager.instance.removeListener(_onInputChanged);
     _focusWatch.dispose();
@@ -184,15 +187,24 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     final closed = _wasOpen && !open;
     _wasOpen = open;
     if (!closed) return;
+    // A close by a key (a pick or Escape) keeps the place: the focus goes to
+    // the arrow, which shows the focused border and where Tab goes on from.
+    // The pick re-keys the field, so the arrow is looked up after the frame.
+    final byKeyboard = FocusRing.keyboardDriven;
     // Why: DropdownMenu focuses a hidden node when it opens, and that node
-    // (like the arrow button) sits under a Shortcuts/Actions pair that eats
-    // Escape even while the list is closed, so a dialog or the workspace
-    // would never see it. So focus goes back to what had it before the list
-    // opened (the workspace's shortcut focus), which a plain unfocus would
-    // drop in favour of the bare scope. After the frame: focus can't change
+    // sits under a Shortcuts/Actions pair that eats Escape even while the
+    // list is closed, so a dialog or the workspace would never see it. After
+    // a mouse close focus goes back to what had it before the list opened
+    // (the workspace's shortcut focus), which a plain unfocus would drop in
+    // favour of the bare scope. After the frame: focus can't change
     // mid-build.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_focusWatch.hasFocus) return;
+      if (!mounted) return;
+      if (byKeyboard) {
+        _focusArrow();
+        return;
+      }
+      if (!_focusWatch.hasFocus) return;
       FocusManager.instance.primaryFocus?.unfocus(
         disposition: UnfocusDisposition.previouslyFocusedChild,
       );
@@ -204,6 +216,52 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
         }
       });
     });
+  }
+
+  void _focusArrow() {
+    for (final node in _focusWatch.traversalDescendants) {
+      if (node.canRequestFocus) {
+        node.requestFocus();
+        return;
+      }
+    }
+  }
+
+  /// Escape on the closed field goes on to the dialog or the workspace. The
+  /// field's menu anchor has its own Dismiss shortcut and action, always on,
+  /// which would swallow it before any handler above the field, so this runs
+  /// ahead of the focus tree: the dismiss is looked up above the field and run
+  /// from here. With none to run, focus leaves the field first, so the key
+  /// reaches the workspace's own handlers. A repeat of the Escape that closed
+  /// the list does nothing.
+  KeyEventResult _onEarlyKey(KeyEvent event) {
+    if (event.logicalKey != LogicalKeyboardKey.escape ||
+        _menuController.isOpen ||
+        !_focusWatch.hasFocus) {
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyRepeatEvent) return KeyEventResult.handled;
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    const intent = DismissIntent();
+    final action = Actions.maybeFind<DismissIntent>(context, intent: intent);
+    if (action != null && action.isEnabled(intent)) {
+      Actions.invoke(context, intent);
+      return KeyEventResult.handled;
+    }
+    final manager = FocusManager.instance;
+    // Back through what had the focus before (the field's hidden node and the
+    // arrow come first), to the workspace's own focus.
+    for (var i = 0; i < 3 && _focusWatch.hasFocus; i++) {
+      manager.primaryFocus?.unfocus(
+        disposition: UnfocusDisposition.previouslyFocusedChild,
+      );
+      manager.applyFocusChangesIfNeeded();
+    }
+    if (_focusWatch.hasFocus) {
+      manager.primaryFocus?.unfocus();
+      manager.applyFocusChangesIfNeeded();
+    }
+    return KeyEventResult.ignored;
   }
 
   @override
