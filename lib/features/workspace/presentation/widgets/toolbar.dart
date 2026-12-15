@@ -10,6 +10,7 @@ import '../providers/workspace_provider.dart';
 import 'add_projector_dialog.dart';
 import 'alignment_banner.dart';
 import 'common/dialog_parts.dart';
+import 'common/ring_focus.dart';
 import 'common/segmented_tabs.dart';
 import 'custom_tooltip.dart';
 import 'manage_groups_dialog.dart';
@@ -213,19 +214,25 @@ class _AddProjectorsButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
-    return FilledButton.icon(
-      key: const ValueKey('toolbar-add'),
-      onPressed: onPressed,
-      style: FilledButton.styleFrom(
-        minimumSize: const Size(0, 36),
-        fixedSize: const Size.fromHeight(36),
-        padding: const EdgeInsets.fromLTRB(12, 0, 16, 0),
-        shape: const StadiumBorder(),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        textStyle: t.body.copyWith(fontWeight: FontWeight.w600),
+    return RingFocus(
+      // A stadium 36 px high.
+      radius: 18,
+      child: FilledButton.icon(
+        key: const ValueKey('toolbar-add'),
+        onPressed: onPressed,
+        style: RingFocus.style(
+          FilledButton.styleFrom(
+            minimumSize: const Size(0, 36),
+            fixedSize: const Size.fromHeight(36),
+            padding: const EdgeInsets.fromLTRB(12, 0, 16, 0),
+            shape: const StadiumBorder(),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            textStyle: t.body.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ),
+        icon: const Icon(Icons.add, size: 18),
+        label: const Text('Add projectors'),
       ),
-      icon: const Icon(Icons.add, size: 18),
-      label: const Text('Add projectors'),
     );
   }
 }

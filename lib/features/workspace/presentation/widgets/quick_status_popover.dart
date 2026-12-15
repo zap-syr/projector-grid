@@ -10,6 +10,7 @@ import '../../domain/alerts.dart';
 import '../../domain/projector_node.dart';
 import '../providers/alerts_provider.dart';
 import '../providers/workspace_provider.dart';
+import 'common/ring_focus.dart';
 import 'common/status_pill.dart';
 import 'custom_tooltip.dart';
 import 'projector_status_style.dart';
@@ -442,18 +443,25 @@ class _Action extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final button = FilledButton.tonalIcon(
-      style: const ButtonStyle(
-        visualDensity: VisualDensity.compact,
-        padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
-      ),
-      onPressed: onPressed,
-      icon: Icon(icon, size: 18),
-      label: Text(
-        label,
-        maxLines: 1,
-        softWrap: false,
-        overflow: TextOverflow.ellipsis,
+    final button = RingFocus(
+      radius: RingFocus.buttonRadius,
+      child: FilledButton.tonalIcon(
+        style: RingFocus.style(
+          const ButtonStyle(
+            visualDensity: VisualDensity.compact,
+            padding: WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 10),
+            ),
+          ),
+        ),
+        onPressed: onPressed,
+        icon: Icon(icon, size: 18),
+        label: Text(
+          label,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
     );
     // Equal halves of the footer, as in the mockup.

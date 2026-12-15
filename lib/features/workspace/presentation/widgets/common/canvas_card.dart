@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import 'dialog_parts.dart';
+import 'ring_focus.dart';
 
 /// The left-hand card of the canvas dialogs (Geometry Correction, Edge
 /// Blending): a header (title, pill, optional help icon, a Reset text
@@ -93,10 +94,14 @@ class CanvasCard extends StatelessWidget {
                   ?help,
                   ...?actions,
                   if (actions == null && resetLabel != null)
-                    TextButton.icon(
-                      onPressed: onReset,
-                      icon: const Icon(Icons.restart_alt, size: 18),
-                      label: Text(resetLabel!),
+                    RingFocus(
+                      radius: RingFocus.buttonRadius,
+                      child: TextButton.icon(
+                        onPressed: onReset,
+                        style: RingFocus.style(),
+                        icon: const Icon(Icons.restart_alt, size: 18),
+                        label: Text(resetLabel!),
+                      ),
                     ),
                 ],
               ),

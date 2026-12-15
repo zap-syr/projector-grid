@@ -10,6 +10,7 @@ import '../../domain/preview_signal_tag.dart';
 import '../providers/preview_signal_status_provider.dart';
 import '../providers/remote_preview_provider.dart';
 import '../providers/workspace_provider.dart';
+import 'common/ring_focus.dart';
 
 /// One 16:9 preview surface: black plane, a 2 px frame coloured by the
 /// projector's shutter, and the live JPEG or a status line. Used on its own in
@@ -262,18 +263,23 @@ class _PreviewViewportState extends ConsumerState<PreviewViewport> {
 
   Widget _unavailable() {
     final t = AppText.of(context);
-    final retry = OutlinedButton.icon(
-      onPressed: _retry,
-      // White on the black plane, where the theme's buttons don't read.
-      style: OutlinedButton.styleFrom(
-        foregroundColor: Colors.white,
-        side: BorderSide(color: Colors.white.withValues(alpha: 0.28)),
-        shape: const StadiumBorder(),
-        visualDensity: VisualDensity.compact,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+    final retry = RingFocus(
+      radius: RingFocus.buttonRadius,
+      child: OutlinedButton.icon(
+        onPressed: _retry,
+        // White on the black plane, where the theme's buttons don't read.
+        style: RingFocus.style(
+          OutlinedButton.styleFrom(
+            foregroundColor: Colors.white,
+            side: BorderSide(color: Colors.white.withValues(alpha: 0.28)),
+            shape: const StadiumBorder(),
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+          ),
+        ),
+        icon: const Icon(Icons.refresh, size: 18),
+        label: const Text('Retry'),
       ),
-      icon: const Icon(Icons.refresh, size: 18),
-      label: const Text('Retry'),
     );
     // A grid tile has room for the title and Retry only.
     final children = _inGrid
