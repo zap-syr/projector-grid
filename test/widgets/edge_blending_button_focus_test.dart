@@ -156,21 +156,47 @@ void main() {
     }, variant: windows);
   });
 
-  testWidgets('Retry of a projector that does not reply wears the pill ring', (
-    tester,
-  ) async {
-    fake.rawResponsesByIp[_b.ipAddress] = {
-      for (final q in edgeBlendQueries()) q: null,
-    };
-    await pump(tester, pair: true);
-    final retry = find.widgetWithText(FilledButton, 'Retry');
-    expect(retry, findsOneWidget);
-    await expectRingedButton(
-      tester,
-      retry,
-      radius: RingFocus.buttonRadius,
-      height: 32,
-      stationary: false,
+  group('Retry of a projector that does not reply', () {
+    setUp(
+      () => fake.rawResponsesByIp[_b.ipAddress] = {
+        for (final q in edgeBlendQueries()) q: null,
+      },
     );
-  }, variant: windows);
+
+    testWidgets('1280 x 800: a labelled pill on one line, its ring uncut', (
+      tester,
+    ) async {
+      await pump(tester, pair: true, size: const Size(1280, 800));
+      final retry = find.widgetWithText(FilledButton, 'Retry');
+      expect(retry, findsOneWidget);
+      await expectRingedButton(
+        tester,
+        retry,
+        radius: RingFocus.buttonRadius,
+        height: 32,
+        stationary: false,
+      );
+      expect(tester.getSize(find.text('Retry')).height, lessThan(24));
+    }, variant: windows);
+
+    testWidgets('800 x 600: the box is too narrow for the label, the icon '
+        'alone stands in, its ring uncut', (tester) async {
+      await pump(tester, pair: true, size: const Size(800, 600));
+      expect(find.widgetWithText(FilledButton, 'Retry'), findsNothing);
+      expect(find.text('Retr'), findsNothing);
+      final retry = find.ancestor(
+        of: find.byIcon(Icons.refresh),
+        matching: find.byType(IconButton),
+      );
+      expect(retry, findsOneWidget);
+      expect(tester.widget<IconButton>(retry).tooltip, 'Retry');
+      await expectRingedButton(
+        tester,
+        retry,
+        radius: 20,
+        face: const Size(40, 40),
+        stationary: false,
+      );
+    }, variant: windows);
+  });
 }
