@@ -97,7 +97,26 @@ void main() {
       expect(find.text(title), findsNothing);
     });
 
-    testWidgets('focuses the new view and shortcuts work after it closes', (
+    testWidgets('Monitoring as the new view takes shortcuts after the pop', (
+      tester,
+    ) async {
+      await pumpDirty(tester);
+      await openDialog(tester);
+      await switchView(tester, true);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(inScope('workspace-monitoring'), isTrue);
+
+      // Ctrl+1 is a workspace shortcut: it only arrives if the focus is live.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(c.read(appSettingsProvider).isMonitoringView, isFalse);
+    });
+
+    testWidgets('Controls back as the new view takes Ctrl+A after the pop', (
       tester,
     ) async {
       await pumpDirty(tester);
@@ -176,9 +195,7 @@ void main() {
   });
 
   group('a dialog closed without a switch', () {
-    testWidgets('the route restores the focus, no view request fires', (
-      tester,
-    ) async {
+    testWidgets('gives the focus back to the same view', (tester) async {
       await pumpDirty(tester);
       await switchView(tester, true);
       expect(inScope('workspace-monitoring'), isTrue);
