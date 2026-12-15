@@ -4,6 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/screens/main_workspace_screen.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/preferences_dialog.dart';
 
 import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
@@ -39,14 +42,43 @@ void main() {
     return calls;
   }
 
-  Finder save() => find.widgetWithText(FilledButton, 'Save');
+  // Scoped to the Unsaved changes dialog: Preferences has buttons of its own.
+  Finder unsaved() => find.ancestor(
+    of: find.text('Unsaved changes'),
+    matching: find.byType(Dialog),
+  );
+
+  Finder save() => find.descendant(
+    of: unsaved(),
+    matching: find.widgetWithText(FilledButton, 'Save'),
+  );
+
+  Finder cancel() => find.descendant(
+    of: unsaved(),
+    matching: find.widgetWithText(TextButton, 'Cancel'),
+  );
+
+  /// How many rings paint right now, anywhere in the tree.
+  int shownRings(WidgetTester tester) {
+    var n = 0;
+    for (final e in find.byType(FocusRing).evaluate()) {
+      final paint = find
+          .descendant(
+            of: find.byWidget(e.widget),
+            matching: find.byType(CustomPaint),
+          )
+          .first;
+      if (tester.widget<CustomPaint>(paint).foregroundPainter != null) n++;
+    }
+    return n;
+  }
 
   bool saveRing(WidgetTester tester) => shownFocusRing(tester, save()) != null;
 
   // This question has no Escape answer (a modal barrier that does not
   // dismiss): Cancel is how it closes.
   Future<void> cancelClosesDialog(WidgetTester tester) async {
-    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.tap(cancel());
     await tester.pumpAndSettle();
     expect(find.text('Unsaved changes'), findsNothing);
   }
@@ -68,6 +100,75 @@ void main() {
       expect(saveRing(tester), isTrue, reason: 'a key shows the ring again');
       await cancelClosesDialog(tester);
       expect(calls, isNot(contains('destroy')));
+    });
+
+    testWidgets('Tab after the hidden close moves one ring Save to Cancel', (
+      tester,
+    ) async {
+      await pumpDirtyAfterKey(tester);
+      await sendWindowEvent(tester, 'close');
+      expect(shownRings(tester), 0);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(hasFocusInside(tester, cancel()), isTrue);
+      expect(shownFocusRing(tester, cancel()), isNotNull);
+      expect(shownRings(tester), 1);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(shownRings(tester), 1, reason: 'one ring at a time');
+    });
+
+    testWidgets('closing over Preferences hides every ring until a key', (
+      tester,
+    ) async {
+      await pumpDirtyAfterKey(tester);
+      unawaited(
+        showDialog<void>(
+          context: tester.element(find.byType(MainWorkspaceScreen)),
+          builder: (_) => const PreferencesDialog(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 40 && shownRings(tester) == 0; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(shownRings(tester), greaterThan(0), reason: 'a ring was shown');
+
+      await sendWindowEvent(tester, 'close');
+      expect(find.text('Unsaved changes'), findsOneWidget);
+      expect(shownRings(tester), 0);
+      expect(hasFocusInside(tester, save()), isTrue);
+
+      await tester.tap(cancel());
+      await tester.pumpAndSettle();
+      expect(find.text('Unsaved changes'), findsNothing);
+      expect(find.byType(PreferencesDialog), findsOneWidget);
+      expect(shownRings(tester), 0, reason: 'hidden until the next key');
+
+      for (var i = 0; i < 40 && shownRings(tester) == 0; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(shownRings(tester), greaterThan(0));
+    });
+
+    testWidgets('after Cancel one Tab shows a ring in the workspace', (
+      tester,
+    ) async {
+      await pumpDirtyAfterKey(tester);
+      await sendWindowEvent(tester, 'close');
+      await tester.tap(cancel());
+      await tester.pumpAndSettle();
+      expect(find.text('Unsaved changes'), findsNothing);
+      expect(FocusRing.keyboardDriven, isFalse);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(FocusRing.keyboardDriven, isTrue);
+      expect(shownRings(tester), greaterThan(0));
     });
 
     testWidgets('with Alt held (Alt+F4) the ring shows on Save', (
