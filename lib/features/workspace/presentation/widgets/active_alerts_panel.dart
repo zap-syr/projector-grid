@@ -16,6 +16,7 @@ import 'alert_panel_parts.dart';
 import 'alert_row.dart';
 import 'alert_scroll_area.dart';
 import 'common/bar_chip.dart';
+import 'common/ring_focus.dart';
 import 'common/segmented_tabs.dart';
 import 'common/severity_pill.dart';
 import 'custom_tooltip.dart';
@@ -271,9 +272,13 @@ class _ActiveAlertsPanelState extends ConsumerState<ActiveAlertsPanel> {
           child: AlertPanelNotice(
             title: alertFilterEmptyTitle(filter),
             text: alertsHiddenByFilter(unacked, filter),
-            action: TextButton(
-              onPressed: () => setState(() => _filter = null),
-              child: const Text('Show all'),
+            action: RingFocus(
+              radius: RingFocus.buttonRadius,
+              child: TextButton(
+                onPressed: () => setState(() => _filter = null),
+                style: RingFocus.style(),
+                child: const Text('Show all'),
+              ),
             ),
           ),
           height: AlertPanelNotice.height,

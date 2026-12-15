@@ -12,6 +12,7 @@ import '../providers/workspace_provider.dart';
 import 'brightness_control_dialog.dart';
 import 'color_correction_dialog.dart';
 import 'common/menu_check_gutter.dart';
+import 'common/ring_focus.dart';
 import 'edge_blending/edge_blending_dialog.dart';
 import 'geometry_correction_dialog.dart';
 
@@ -166,13 +167,18 @@ class _ActiveRow extends ConsumerWidget {
                 tooltip: 'Exit',
                 onPressed: notifier.exit,
               )
-            : TextButton(
-                onPressed: notifier.exit,
-                style: TextButton.styleFrom(
-                  foregroundColor: AppTheme.onAlignmentAccent,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+            : RingFocus(
+                radius: RingFocus.buttonRadius,
+                child: TextButton(
+                  onPressed: notifier.exit,
+                  style: RingFocus.style(
+                    TextButton.styleFrom(
+                      foregroundColor: AppTheme.onAlignmentAccent,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                  ),
+                  child: const Text('Exit'),
                 ),
-                child: const Text('Exit'),
               ),
       ],
     );
@@ -195,15 +201,21 @@ class _BannerIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = AppTheme.alignmentAccent(Theme.of(context).brightness);
-    return IconButton(
-      icon: Icon(icon),
-      tooltip: tooltip,
-      isSelected: selected,
-      onPressed: onPressed,
-      visualDensity: VisualDensity.compact,
-      style: IconButton.styleFrom(
-        foregroundColor: selected ? accent : AppTheme.onAlignmentAccent,
-        backgroundColor: selected ? AppTheme.onAlignmentAccent : null,
+    return RingFocus(
+      // A compact icon button is a 40 x 32 pill.
+      radius: RingFocus.buttonRadius,
+      child: IconButton(
+        icon: Icon(icon),
+        tooltip: tooltip,
+        isSelected: selected,
+        onPressed: onPressed,
+        visualDensity: VisualDensity.compact,
+        style: RingFocus.style(
+          IconButton.styleFrom(
+            foregroundColor: selected ? accent : AppTheme.onAlignmentAccent,
+            backgroundColor: selected ? AppTheme.onAlignmentAccent : null,
+          ),
+        ),
       ),
     );
   }
@@ -238,16 +250,21 @@ class _BannerToggle extends StatelessWidget {
       );
     }
     final accent = AppTheme.alignmentAccent(Theme.of(context).brightness);
-    return TextButton.icon(
-      onPressed: onPressed,
-      icon: Icon(icon),
-      label: Text(label),
-      style: TextButton.styleFrom(
-        foregroundColor: selected ? accent : AppTheme.onAlignmentAccent,
-        backgroundColor: selected ? AppTheme.onAlignmentAccent : null,
-        visualDensity: VisualDensity.compact,
-        // Same weight on and off: a bolder label would widen the button and
-        // nudge everything after it.
+    return RingFocus(
+      radius: RingFocus.buttonRadius,
+      child: TextButton.icon(
+        onPressed: onPressed,
+        icon: Icon(icon),
+        label: Text(label),
+        style: RingFocus.style(
+          TextButton.styleFrom(
+            foregroundColor: selected ? accent : AppTheme.onAlignmentAccent,
+            backgroundColor: selected ? AppTheme.onAlignmentAccent : null,
+            visualDensity: VisualDensity.compact,
+            // Same weight on and off: a bolder label would widen the button
+            // and nudge everything after it.
+          ),
+        ),
       ),
     );
   }
@@ -272,13 +289,18 @@ class _MenuButton extends StatelessWidget {
     if (compact) {
       return _BannerIcon(icon: icon, tooltip: label, onPressed: toggle);
     }
-    return TextButton.icon(
-      onPressed: toggle,
-      icon: Icon(icon),
-      label: Text('$label ▾'),
-      style: TextButton.styleFrom(
-        foregroundColor: AppTheme.onAlignmentAccent,
-        visualDensity: VisualDensity.compact,
+    return RingFocus(
+      radius: RingFocus.buttonRadius,
+      child: TextButton.icon(
+        onPressed: toggle,
+        icon: Icon(icon),
+        label: Text('$label ▾'),
+        style: RingFocus.style(
+          TextButton.styleFrom(
+            foregroundColor: AppTheme.onAlignmentAccent,
+            visualDensity: VisualDensity.compact,
+          ),
+        ),
       ),
     );
   }
