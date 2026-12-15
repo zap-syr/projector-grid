@@ -14,7 +14,7 @@ class MethodCard extends StatelessWidget {
   final ValueChanged<MatchMethod> onChanged;
 
   // Three segments wide enough for `3 colors` in the selected weight.
-  static const double _width = 256;
+  static const double _width = 268;
 
   @override
   Widget build(BuildContext context) {
