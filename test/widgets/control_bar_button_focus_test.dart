@@ -289,83 +289,151 @@ void main() {
       }
     }
 
-    for (final tab in ['General', 'System']) {
-      for (final reverse in [false, true]) {
-        testWidgets('the main window at 1920 x 1080, $tab, '
-            '${reverse ? 'Shift+Tab' : 'Tab'}: no ring cut', (tester) async {
-          await pumpApp(tester, fake);
-          final c = appContainer(tester);
-          c.read(workspaceProvider.notifier).setNodes([node('1')]);
-          c.read(selectionProvider.notifier).set({'1'});
-          await tester.pumpAndSettle();
-          await tester.tap(find.text(tab));
-          await tester.pumpAndSettle();
-          final walk = await tabWalkCuts(
-            tester,
-            find.byType(ControlBar),
-            steps: 120,
-            reverse: reverse,
-          );
-          expect(walk.stopsInside, greaterThan(10));
-          expect(walk.cuts, isEmpty);
-        }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+    for (final size in const [
+      Size(1920, 1080),
+      Size(1280, 560),
+      Size(800, 600),
+    ]) {
+      for (final tab in ['General', 'System']) {
+        for (final reverse in [false, true]) {
+          testWidgets('the main window at ${size.width.toInt()} x '
+              '${size.height.toInt()}, $tab, '
+              '${reverse ? 'Shift+Tab' : 'Tab'}: no ring cut', (tester) async {
+            await pumpApp(tester, fake);
+            tester.view.physicalSize = size;
+            final c = appContainer(tester);
+            c.read(workspaceProvider.notifier).setNodes([node('1')]);
+            c.read(selectionProvider.notifier).set({'1'});
+            await tester.pumpAndSettle();
+            await tester.tap(find.text(tab));
+            await tester.pumpAndSettle();
+            final walk = await tabWalkCuts(
+              tester,
+              find.byType(ControlBar),
+              steps: 120,
+              reverse: reverse,
+            );
+            expect(walk.stopsInside, greaterThan(10));
+            expect(walk.cuts, isEmpty);
+          }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+        }
       }
     }
 
-    // The bar adds no traversal group of its own: Tab keeps the reading order
-    // of the screen, as before the rings. The zoom buttons come where their
-    // position puts them among the bar's stops, and not earlier: with the
-    // bar's cards as groups of their own they jumped in after the test
-    // pattern card's Show button (stop 10) when a panel shortened the layout.
-    // The number of bar stops before the first zoom button, taken from the
-    // order before this change, at 1920 x 1080 on the General tab.
-    for (final (panel, barStopsBeforeZoom) in const [
-      ('no panel', 37),
-      ('event log', 23),
-      ('alerts', 37),
+    // The whole bar (tab strip and cards) is one traversal group in build
+    // order, the zoom buttons another: a full Tab cycle visits the tabs, every
+    // bar stop and the zoom buttons once each, from the top of the bar and
+    // from its bottom scroll offset, at any window size and with a panel open,
+    // and Shift+Tab visits the same stops in exact reverse.
+    for (final size in const [
+      Size(1280, 560),
+      Size(800, 600),
+      Size(1920, 1080),
     ]) {
-      testWidgets(
-        'Tab order, $panel open: $barStopsBeforeZoom bar stops, then the zoom',
-        (tester) async {
-          await pumpApp(tester, fake);
-          final c = appContainer(tester);
-          c.read(workspaceProvider.notifier).setNodes([node('1')]);
-          c.read(selectionProvider.notifier).set({'1'});
-          switch (panel) {
-            case 'event log':
-              c.read(eventLogRequestProvider.notifier).show();
-            case 'alerts':
-              c.read(activeAlertsRequestProvider.notifier).open();
-          }
-          await tester.pumpAndSettle();
-          final bar = find.byType(ControlBar);
-          final zoom = find.ancestor(
-            of: find.byWidgetPredicate(
-              (w) =>
-                  w is Icon &&
-                  (w.icon == Icons.zoom_in || w.icon == Icons.zoom_out),
-            ),
-            matching: find.byType(IconButton),
+      for (final panel in ['no panel', 'event log', 'alerts']) {
+        for (final fromBottom in [false, true]) {
+          testWidgets(
+            'Tab cycle at ${size.width.toInt()} x ${size.height.toInt()}, '
+            '$panel, ${fromBottom ? 'bar scrolled down' : 'bar at the top'}',
+            (tester) async {
+              await pumpApp(tester, fake);
+              tester.view.physicalSize = size;
+              final c = appContainer(tester);
+              c.read(workspaceProvider.notifier).setNodes([node('1')]);
+              c.read(selectionProvider.notifier).set({'1'});
+              switch (panel) {
+                case 'event log':
+                  c.read(eventLogRequestProvider.notifier).show();
+                case 'alerts':
+                  c.read(activeAlertsRequestProvider.notifier).open();
+              }
+              await tester.pumpAndSettle();
+              if (fromBottom) {
+                final scrollable = tester.state<ScrollableState>(
+                  find
+                      .descendant(
+                        of: find.byType(ControlBar),
+                        matching: find.byType(Scrollable),
+                      )
+                      .first,
+                );
+                scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
+                await tester.pumpAndSettle();
+              }
+              final bar = find.byType(ControlBar);
+              final tabs = find.byKey(const ValueKey('control-bar-tabs'));
+              final zoom = find.ancestor(
+                of: find.byWidgetPredicate(
+                  (w) =>
+                      w is Icon &&
+                      (w.icon == Icons.zoom_in || w.icon == Icons.zoom_out),
+                ),
+                matching: find.byType(IconButton),
+              );
+              String region() {
+                if (hasFocusInside(tester, tabs)) return 'tabs';
+                if (hasFocusInside(tester, bar)) return 'bar';
+                for (var z = 0; z < zoom.evaluate().length; z++) {
+                  if (hasFocusInside(tester, zoom.at(z))) return 'zoom';
+                }
+                return 'other';
+              }
+
+              // Forward until a stop comes round again: that is the cycle
+              // (a popover may hold the first stops before it).
+              final stops = <FocusNode>[];
+              final regions = <String>[];
+              var cycleStart = -1;
+              for (var i = 0; i < 200 && cycleStart < 0; i++) {
+                await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+                await tester.pump();
+                final node = FocusManager.instance.primaryFocus!;
+                final seen = stops.indexOf(node);
+                if (seen >= 0) {
+                  cycleStart = seen;
+                } else {
+                  stops.add(node);
+                  regions.add(region());
+                }
+              }
+              expect(cycleStart, greaterThanOrEqualTo(0), reason: 'a cycle');
+              final cycle = stops.sublist(cycleStart);
+              final cycleRegions = regions.sublist(cycleStart);
+              expect(cycleRegions.where((r) => r == 'tabs').length, 2);
+              expect(cycleRegions.where((r) => r == 'zoom').length, 2);
+              expect(
+                cycleRegions.where((r) => r == 'bar').length,
+                greaterThan(35),
+                reason: 'every bar stop, once',
+              );
+              // The tab strip leads straight into the first card, and the bar
+              // is one unbroken run: build order, not geometry.
+              final tabsAt = cycleRegions.indexOf('tabs');
+              final barAt = cycleRegions.indexOf('bar');
+              expect(barAt, tabsAt + 2);
+              final barRun = cycleRegions
+                  .sublist(barAt)
+                  .takeWhile((r) => r == 'bar');
+              expect(
+                barRun.length,
+                cycleRegions.where((r) => r == 'bar').length,
+              );
+              // Back from the first stop of the cycle: the same stops, last
+              // first.
+              final back = <FocusNode>[];
+              for (var i = 0; i < cycle.length - 1; i++) {
+                await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+                await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+                await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+                await tester.pump();
+                back.add(FocusManager.instance.primaryFocus!);
+              }
+              expect(back, [...cycle.reversed].take(cycle.length - 1).toList());
+            },
+            variant: TargetPlatformVariant.only(TargetPlatform.windows),
           );
-          var inBar = 0;
-          var atZoom = false;
-          for (var i = 0; i < 100 && !atZoom; i++) {
-            await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-            await tester.pump();
-            if (hasFocusInside(tester, bar)) {
-              inBar++;
-            } else {
-              atZoom = [
-                for (var z = 0; z < zoom.evaluate().length; z++)
-                  hasFocusInside(tester, zoom.at(z)),
-              ].contains(true);
-            }
-          }
-          expect(atZoom, isTrue, reason: 'Tab reaches the zoom buttons');
-          expect(inBar, barStopsBeforeZoom);
-        },
-        variant: TargetPlatformVariant.only(TargetPlatform.windows),
-      );
+        }
+      }
     }
 
     testWidgets('a click on a control near the edge does not scroll the bar', (
