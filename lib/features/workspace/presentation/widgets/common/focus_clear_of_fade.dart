@@ -1,5 +1,4 @@
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'focus_ring.dart';
@@ -138,6 +137,22 @@ class FocusClearAbove extends InheritedWidget {
       extent != oldWidget.extent;
 }
 
+/// The box [scrollClearOfFade] keeps clear for the focused [context]: the
+/// field's outer box (its border included) for a text field, whose focus
+/// sits on the editable text a few px inside it, otherwise [context]'s own.
+RenderObject? _measuredBox(BuildContext context, BuildContext? scrollContext) {
+  BuildContext? decorator;
+  context.visitAncestorElements((e) {
+    if (e == scrollContext) return false;
+    if (e.widget is InputDecorator) {
+      decorator = e;
+      return false;
+    }
+    return true;
+  });
+  return (decorator ?? context).findRenderObject();
+}
+
 /// Scrolls the vertical scroll view around [context] so the widget keeps
 /// [margin] px free at both viewport edges, [above] more px of related
 /// content at the top one and [below] at the bottom one. When that would
@@ -152,7 +167,7 @@ void scrollClearOfFade(
   double snapToTop = 0,
 }) {
   final scrollable = Scrollable.maybeOf(context);
-  final object = context.findRenderObject();
+  final object = _measuredBox(context, scrollable?.context);
   if (scrollable == null ||
       object == null ||
       scrollable.axisDirection != AxisDirection.down) {
