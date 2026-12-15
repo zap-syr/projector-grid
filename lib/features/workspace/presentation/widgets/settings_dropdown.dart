@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../core/theme/app_theme.dart';
+import 'common/app_dropdown.dart';
 import 'common/focus_ring.dart';
 
 class SettingsDropdownEntry<T> {
@@ -112,15 +114,8 @@ class _SettingsDropdownState<T> extends State<SettingsDropdown<T>> {
       onOpen: () => setState(() => _open = true),
       onClose: () => setState(() => _open = false),
       style: MenuStyle(
-        backgroundColor: WidgetStatePropertyAll(colors.surfaceContainer),
-        padding: const WidgetStatePropertyAll(EdgeInsets.all(4)),
+        // Fill, inset and shape come from the theme's menu style.
         minimumSize: WidgetStatePropertyAll(Size(widget.width, 0)),
-        shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: colors.outlineVariant),
-          ),
-        ),
       ),
       menuChildren: [
         for (final e in widget.entries) ...[
@@ -253,7 +248,13 @@ class _SettingsDropdownState<T> extends State<SettingsDropdown<T>> {
         _buttonFocus.requestFocus();
       },
       style: MenuItemButton.styleFrom(
-        minimumSize: Size(widget.width - 8, 36),
+        minimumSize: Size(
+          widget.width - 2 * AppTheme.menuInset,
+          dropdownItemHeight,
+        ),
+        // Compact density and the padded tap target both stretch a row to 40.
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         padding: const EdgeInsets.only(left: 8, right: 10),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),

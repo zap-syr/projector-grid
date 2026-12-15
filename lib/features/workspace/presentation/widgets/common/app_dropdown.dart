@@ -5,6 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 
 import 'dialog_parts.dart';
+import 'focus_ring.dart';
+
+/// The height of a row in the app's dropdown lists.
+const double dropdownItemHeight = 36;
 
 class AppDropdownItem<T> {
   const AppDropdownItem({
@@ -72,10 +76,71 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
   bool _wasOpen = false;
 
   @override
+  void initState() {
+    super.initState();
+    // The focused border follows the keyboard: a key press after a click, or
+    // a pointer press, flips it without anything else rebuilding.
+    _focusWatch.addListener(_onInputChanged);
+    FocusRing.listen(_onInputChanged);
+  }
+
+  @override
   void dispose() {
+    FocusRing.unlisten(_onInputChanged);
     _focusWatch.dispose();
     super.dispose();
   }
+
+  void _onInputChanged() {
+    if (mounted) setState(() {});
+  }
+
+  List<DropdownMenuEntry<T>>? _entries;
+  List<AppDropdownItem<T>>? _entriesItems;
+  ThemeData? _entriesTheme;
+
+  /// The same list object while [items] and the theme are unchanged: a new
+  /// list makes the open DropdownMenu forget its highlighted row, and the
+  /// field rebuilds whenever the focus border flips (a key press while the
+  /// list is open).
+  List<DropdownMenuEntry<T>> _entriesFor(
+    BuildContext context,
+    List<AppDropdownItem<T>> items,
+  ) {
+    final theme = Theme.of(context);
+    final cached = _entries;
+    if (cached != null &&
+        identical(_entriesItems, items) &&
+        _entriesTheme == theme) {
+      return cached;
+    }
+    _entriesItems = items;
+    _entriesTheme = theme;
+    return _entries = [
+      for (final item in items)
+        DropdownMenuEntry<T>(
+          value: item.value,
+          label: item.label,
+          style: _entryStyle,
+          leadingIcon: item.leading,
+          labelWidget: Text(
+            item.menuTitle ?? item.label,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailingIcon: item.detail == null
+              ? null
+              : Text(item.detail!, style: AppText.of(context).monoSmall),
+        ),
+    ];
+  }
+
+  /// Rows are [dropdownItemHeight] high: compact density and the padded tap
+  /// target would stretch them to 40.
+  static final _entryStyle = ButtonStyle(
+    visualDensity: VisualDensity.standard,
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    minimumSize: const WidgetStatePropertyAll(Size(0, dropdownItemHeight)),
+  );
 
   /// Runs on every rebuild of the field, which includes each open and close
   /// of the list.
@@ -121,6 +186,8 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
           borderSide: BorderSide(color: color, width: width),
         );
     final idle = cs.outline.withValues(alpha: 0.6);
+    final focusedByKeyboard =
+        _focusWatch.hasFocus && FocusRing.keyboardDriven && onChanged != null;
     // Only a list that has pictures gets the leading slot, so every other
     // dropdown keeps its exact layout.
     final hasLeading = items.any((i) => i.leading != null);
@@ -144,11 +211,19 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
         data: Theme.of(context).copyWith(
           materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           iconButtonTheme: IconButtonThemeData(
-            style: IconButton.styleFrom(
-              minimumSize: Size.zero,
-              padding: EdgeInsets.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
+            style:
+                IconButton.styleFrom(
+                  minimumSize: Size.zero,
+                  padding: EdgeInsets.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ).copyWith(
+                  // The field's border is the focus look, not Material's disc.
+                  overlayColor: WidgetStateProperty.resolveWith(
+                    (states) => states.contains(WidgetState.focused)
+                        ? Colors.transparent
+                        : null,
+                  ),
+                ),
           ),
         ),
         child: DropdownMenu<T>(
@@ -193,37 +268,16 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
               minHeight: height,
               minWidth: 36,
             ),
+            // The field itself never takes focus (the arrow button does), so
+            // the focused look is drawn as the resting border.
             border: border(idle),
-            enabledBorder: border(idle),
+            enabledBorder: focusedByKeyboard
+                ? border(cs.primary, 2)
+                : border(idle),
             disabledBorder: border(idle.withValues(alpha: 0.3)),
             focusedBorder: border(cs.primary, 2),
           ),
-          menuStyle: MenuStyle(
-            padding: const WidgetStatePropertyAll(
-              EdgeInsets.symmetric(vertical: 4),
-            ),
-            shape: WidgetStatePropertyAll(
-              RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(radius),
-                side: BorderSide(color: cs.outlineVariant),
-              ),
-            ),
-          ),
-          dropdownMenuEntries: [
-            for (final item in items)
-              DropdownMenuEntry<T>(
-                value: item.value,
-                label: item.label,
-                leadingIcon: item.leading,
-                labelWidget: Text(
-                  item.menuTitle ?? item.label,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailingIcon: item.detail == null
-                    ? null
-                    : Text(item.detail!, style: AppText.of(context).monoSmall),
-              ),
-          ],
+          dropdownMenuEntries: _entriesFor(context, items),
           onSelected: (v) {
             if (v != null) onChanged?.call(v);
           },
