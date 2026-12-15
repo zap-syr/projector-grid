@@ -281,4 +281,106 @@ void main() {
       expect(controller.offset, greaterThan(0));
     });
   });
+
+  group('behaviour matches the Material bar', () {
+    for (final material in [true, false]) {
+      final name = material ? 'Material' : 'App';
+      Finder bar() => find.byType(material ? Scrollbar : AppScrollbar);
+      final scheme = windowsTheme(Brightness.dark).colorScheme;
+      int idle() => argbOf(AppScrollbar.thumbColors(scheme).idle);
+      int hover() => argbOf(AppScrollbar.thumbColors(scheme).hover);
+
+      Future<ScrollController> pump(WidgetTester tester) async {
+        final c = ScrollController();
+        addTearDown(c.dispose);
+        await tester.pumpWidget(_list(material: material, controller: c));
+        await tester.pumpAndSettle();
+        return c;
+      }
+
+      testWidgets('$name: a click on the track below the thumb pages', (
+        tester,
+      ) async {
+        final c = await pump(tester);
+        final mouse = await tester.startGesture(
+          const Offset(294, 190),
+          kind: PointerDeviceKind.mouse,
+        );
+        await mouse.up();
+        await tester.pumpAndSettle();
+        expect(c.offset, greaterThan(0));
+      });
+
+      testWidgets('$name: the wheel scrolls and the thumb follows', (
+        tester,
+      ) async {
+        final c = await pump(tester);
+        final before = paintedThumb(tester, bar())!.rrect.top;
+        final pointer = TestPointer(1, PointerDeviceKind.mouse);
+        await tester.sendEventToBinding(pointer.hover(const Offset(100, 100)));
+        await tester.sendEventToBinding(pointer.scroll(const Offset(0, 120)));
+        await tester.pumpAndSettle();
+        expect(c.offset, 120);
+        expect(paintedThumb(tester, bar())!.rrect.top, greaterThan(before));
+      });
+
+      testWidgets('$name: hover in, out, and the pointer leaving the window', (
+        tester,
+      ) async {
+        await pump(tester);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: const Offset(100, 100));
+        await tester.pump();
+        final center = paintedThumb(tester, bar())!.rrect.center;
+        await mouse.moveTo(center);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(argbOf(paintedThumb(tester, bar())!.color), hover());
+
+        // Half way back: neither colour.
+        await mouse.moveTo(const Offset(100, 100));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        final mid = argbOf(paintedThumb(tester, bar())!.color);
+        expect(mid, isNot(idle()));
+        expect(mid, isNot(hover()));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(argbOf(paintedThumb(tester, bar())!.color), idle());
+
+        // On the thumb again, then the pointer leaves the window.
+        await mouse.moveTo(center);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(argbOf(paintedThumb(tester, bar())!.color), hover());
+        await mouse.removePointer();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(argbOf(paintedThumb(tester, bar())!.color), idle());
+      });
+
+      testWidgets('$name: a drag released far outside ends the drag state', (
+        tester,
+      ) async {
+        final c = await pump(tester);
+        final mouse = await tester.startGesture(
+          paintedThumb(tester, bar())!.rrect.center,
+          kind: PointerDeviceKind.mouse,
+        );
+        await mouse.moveBy(const Offset(0, 30));
+        await mouse.moveTo(const Offset(2000, 900));
+        await tester.pump();
+        final during = argbOf(paintedThumb(tester, bar())!.color);
+        await mouse.up();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(c.offset, greaterThan(0));
+        expect(
+          during,
+          argbOf(AppScrollbar.thumbColors(scheme).drag),
+          reason: 'dragged while the pointer was outside',
+        );
+        expect(argbOf(paintedThumb(tester, bar())!.color), isNot(during));
+      });
+    }
+  });
 }

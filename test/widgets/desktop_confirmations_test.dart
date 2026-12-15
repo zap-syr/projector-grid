@@ -618,7 +618,11 @@ void main() {
       final inDialog = find.descendant(
         of: dialog,
         matching: find.byWidgetPredicate(
-          (w) => w is AppScrollbar || w is ScrollFade || w is ListView,
+          (w) =>
+              w is RawScrollbar ||
+              w is Scrollbar ||
+              w is ScrollFade ||
+              w is ListView,
         ),
       );
       expect(inDialog, findsNothing);

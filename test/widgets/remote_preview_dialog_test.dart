@@ -12,11 +12,13 @@ import 'package:projector_grid/features/workspace/presentation/providers/preview
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/remote_preview_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/preview_viewport.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/remote_preview_dialog.dart';
 
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/scrollbar_probe.dart';
 import '../helpers/test_config_dir.dart';
 
 /// A 1×1 PNG: a frame the plane can decode.
@@ -84,6 +86,7 @@ void main() {
     List<ProjectorNode> nodes, {
     Size size = const Size(1600, 1000),
     Map<String, ProjectorGroup> groups = const {},
+    Duration settle = const Duration(milliseconds: 300),
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -117,7 +120,7 @@ void main() {
     await tester.tap(find.text('open'));
     // The connecting spinner never settles, so no pumpAndSettle.
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(settle);
   }
 
   Future<void> emit(
@@ -308,6 +311,28 @@ void main() {
               : ConnectionStatus.connected,
         ),
     ];
+
+    testWidgets('a grid that overflows has its thumb at full opacity once the '
+        'dialog is open', (tester) async {
+      await pumpDialog(
+        tester,
+        [for (var i = 1; i <= 40; i++) _node(i)],
+        size: const Size(1000, 700),
+        settle: const Duration(milliseconds: 144),
+      );
+      final bar = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(AppScrollbar),
+      );
+      expect(bar, findsOneWidget);
+      final thumb = paintedThumb(tester, bar);
+      expect(thumb, isNotNull);
+      expect(thumb!.rrect.width, 8);
+      expect(
+        argbOf(thumb.color),
+        argbOf(AppScrollbar.thumbColors(AppTheme.darkTheme.colorScheme).idle),
+      );
+    });
 
     testWidgets('title bar: count, IP range and online badge', (tester) async {
       await pumpDialog(tester, eight(), groups: groups);

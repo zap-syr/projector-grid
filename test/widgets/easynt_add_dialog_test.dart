@@ -29,6 +29,7 @@ import '../helpers/app_fonts.dart';
 import '../helpers/easynt_fake_device.dart';
 import '../helpers/fake_easynt_service.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/scrollbar_probe.dart';
 import '../helpers/test_config_dir.dart';
 
 const _ethernet = (name: 'Ethernet', address: '192.168.0.5');
@@ -1714,6 +1715,32 @@ void main() {
       });
     }
 
+    testWidgets('the thumb is at full opacity on the first frames after the '
+        'dialog opens', (tester) async {
+      await _openNetwork(
+        tester,
+        devices: [for (var i = 1; i <= 20; i++) _unit(i)],
+        window: const Size(1600, 1000),
+      );
+      await tester.tap(_key('network-select-all'));
+      await tester.pump();
+      await tester.tap(_key('network-add-selected'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 144));
+      final bar = find.descendant(
+        of: _key('add-table'),
+        matching: find.byType(AppScrollbar),
+      );
+      final thumb = paintedThumb(tester, bar);
+      expect(thumb, isNotNull);
+      expect(
+        argbOf(thumb!.color),
+        argbOf(AppScrollbar.thumbColors(AppTheme.darkTheme.colorScheme).idle),
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(_lockOut);
+    });
+
     testWidgets('UI-R-92 the thumb shows at 800 x 600 for the rows below the '
         'fold of the board', (tester) async {
       await _openNetwork(
@@ -1745,13 +1772,14 @@ void main() {
         devices: [for (var i = 1; i <= 20; i++) _unit(i)],
       );
       await _openAdd(tester, [for (var i = 1; i <= 20; i++) i]);
-      expect(
-        find.descendant(
-          of: _key('add-table'),
-          matching: find.byType(AppScrollbar),
-        ),
-        findsOneWidget,
+      // Any scrollbar, Material or the app's: there is exactly one, and it is
+      // the app's.
+      final anyBar = find.descendant(
+        of: _key('add-table'),
+        matching: find.byWidgetPredicate((w) => w is RawScrollbar),
       );
+      expect(anyBar, findsOneWidget);
+      expect(tester.widget(anyBar), isA<AppScrollbar>());
     });
   });
 
