@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -56,6 +57,10 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
     onHeartbeat: (token) => _auth.touch(token) != null,
   );
 
+  /// The pages' event stream, for tests to listen to.
+  @visibleForTesting
+  WebEventHub get hub => _hub;
+
   /// What the connected pages were last sent, to push only the changes.
   List<Json> _sentProjectors = const [];
   List<Json> _sentGroups = const [];
@@ -87,6 +92,24 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
       alignmentProvider,
       (_, _) => _hub.broadcast((name: WebEvents.alignment, data: alignment())),
     );
+    // Only what the page reads: a change to the desktop column or any other
+    // setting sends nothing.
+    ref.listen(appSettingsProvider.select((s) => s.confirmations), (
+      prev,
+      next,
+    ) {
+      if (prev != null &&
+          sameConfirmationsJson(
+            confirmationsJson(prev),
+            confirmationsJson(next),
+          )) {
+        return;
+      }
+      _hub.broadcast((
+        name: WebEvents.confirmations,
+        data: confirmationsJson(next),
+      ));
+    });
     ref.listen(
       projectStateProvider.select((s) => s.currentFilePath),
       (_, path) => _hub.broadcast((
@@ -267,6 +290,7 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
       ),
       intakeThreshold: s.alerts.intake,
       exhaustThreshold: s.alerts.exhaust,
+      confirmations: s.confirmations,
     );
   }
 
@@ -295,6 +319,12 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
       ),
       (name: WebEvents.alignment, data: alignment()),
       (name: WebEvents.alerts, data: alerts()),
+      // A page that was away while the policy changed is current again as
+      // soon as it reconnects.
+      (
+        name: WebEvents.confirmations,
+        data: confirmationsJson(ref.read(appSettingsProvider).confirmations),
+      ),
     ];
   }
 

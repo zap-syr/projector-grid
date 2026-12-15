@@ -2,6 +2,7 @@ import type {
   Access,
   Alerts,
   Alignment,
+  Confirmations,
   Group,
   PreviewFrame,
   PreviewStatus,
@@ -19,6 +20,7 @@ export interface EventHandlers {
   project(data: ProjectEvent): void;
   alignment(data: Alignment): void;
   alerts(data: Alerts): void;
+  confirmations(data: Confirmations): void;
   access(data: Access): void;
   signedOut(): void;
   /** The browser is retrying on its own (network blip, app restarting). */
@@ -40,6 +42,7 @@ export function connectEvents(h: EventHandlers): () => void {
   on<ProjectEvent>('project', h.project);
   on<Alignment>('alignment', h.alignment);
   on<Alerts>('alerts', h.alerts);
+  on<Confirmations>('confirmations', h.confirmations);
   on<Access>('access', h.access);
   source.addEventListener('signedOut', () => {
     source.close();

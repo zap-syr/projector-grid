@@ -10,6 +10,7 @@ import 'package:projector_grid/core/theme/status_thresholds.dart';
 import 'package:projector_grid/features/workspace/domain/alert_rule.dart';
 import 'package:projector_grid/features/workspace/domain/alerts.dart';
 import 'package:projector_grid/features/workspace/domain/alignment.dart';
+import 'package:projector_grid/features/workspace/domain/confirmation_policy.dart';
 import 'package:projector_grid/features/workspace/domain/dispatch_result.dart';
 import 'package:projector_grid/features/workspace/domain/monitoring_status.dart';
 import 'package:projector_grid/features/workspace/domain/projector_group.dart';
@@ -188,7 +189,61 @@ void main() {
           ),
           intakeThreshold: kDefaultIntakeTempThreshold,
           exhaustThreshold: kDefaultExhaustTempThreshold,
+          confirmations: const ConfirmationPolicy(),
         ),
+      );
+    });
+
+    test('the config carries every web group and the switch', () {
+      final json = confirmationsJson(const ConfirmationPolicy());
+      expect(json, {
+        'power': 'always',
+        'shutter': 'twoOrMore',
+        'lensHome': 'always',
+        'lensSteps': 'never',
+        'testPattern': 'twoOrMore',
+        'input': 'twoOrMore',
+        'askWhenHidden': true,
+      });
+      expect(
+        json.keys,
+        containsAll([for (final g in ConfirmGroup.webGroups) g.name]),
+      );
+    });
+
+    test('a changed choice and the switch reach the web policy', () {
+      final policy = const ConfirmationPolicy()
+          .withWeb(ConfirmGroup.power, ConfirmWhen.never)
+          .withWeb(ConfirmGroup.lensSteps, ConfirmWhen.always)
+          .copyWith(askWhenHidden: false);
+      final json = confirmationsJson(policy);
+      expect(json['power'], 'never');
+      expect(json['lensSteps'], 'always');
+      expect(json['askWhenHidden'], isFalse);
+    });
+
+    test('custom commands are not in the web policy', () {
+      final json = confirmationsJson(
+        const ConfirmationPolicy().withDesktop(
+          ConfirmGroup.customCommands,
+          ConfirmWhen.always,
+        ),
+      );
+      expect(json, isNot(contains(ConfirmGroup.customCommands.name)));
+      expect(json.length, ConfirmGroup.webGroups.length + 1);
+    });
+
+    test('the desktop column is not in the web policy', () {
+      final desktopOnly = const ConfirmationPolicy().withDesktop(
+        ConfirmGroup.power,
+        ConfirmWhen.always,
+      );
+      expect(
+        sameConfirmationsJson(
+          confirmationsJson(const ConfirmationPolicy()),
+          confirmationsJson(desktopOnly),
+        ),
+        isTrue,
       );
     });
 
@@ -233,6 +288,16 @@ void main() {
         ),
       );
       expectFixture('event-project', {'name': 'Main Hall'});
+      expectFixture(
+        'event-confirmations',
+        confirmationsJson(
+          const ConfirmationPolicy()
+              .withWeb(ConfirmGroup.power, ConfirmWhen.twoOrMore)
+              .withWeb(ConfirmGroup.shutter, ConfirmWhen.never)
+              .withWeb(ConfirmGroup.lensSteps, ConfirmWhen.always)
+              .copyWith(askWhenHidden: false),
+        ),
+      );
     });
 
     test('alignment', () {

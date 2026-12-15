@@ -16,6 +16,7 @@ import 'alert_rule.dart';
 import 'alerts.dart';
 import 'alignment.dart';
 import 'card_layout.dart';
+import 'confirmation_policy.dart';
 import 'control_options.dart';
 import 'dispatch_result.dart';
 import 'log_event.dart';
@@ -36,6 +37,7 @@ abstract final class WebEvents {
   static const project = 'project';
   static const alignment = 'alignment';
   static const alerts = 'alerts';
+  static const confirmations = 'confirmations';
   static const signedOut = 'signedOut';
 }
 
@@ -188,12 +190,23 @@ Json groupJson(ProjectorGroup g) => {
 List<Json> groupsJson(Iterable<ProjectorGroup> groups) =>
     groups.map(groupJson).toList();
 
+/// When the page asks before it sends, per command group, and the switch for
+/// projectors a search or filter hides. The web column of the app's policy
+/// only: custom commands exist in the app alone, and the desktop column is
+/// none of the page's business. Names are the enum names, which the page
+/// reads as they are.
+Json confirmationsJson(ConfirmationPolicy policy) => {
+  for (final g in ConfirmGroup.webGroups) g.name: policy.webFor(g).name,
+  'askWhenHidden': policy.askWhenHidden,
+};
+
 Json configJson({
   required String projectName,
   required WebRole role,
   required WebTableLayout layout,
   required TempThreshold intakeThreshold,
   required TempThreshold exhaustThreshold,
+  required ConfirmationPolicy confirmations,
 }) => {
   'projectName': projectName,
   'role': role.name,
@@ -233,6 +246,7 @@ Json configJson({
     for (final p in AlignmentPreset.values)
       {'id': p.name, 'label': p.label, 'patterns': p.patterns},
   ],
+  'confirmations': confirmationsJson(confirmations),
 };
 
 /// Alignment mode as the banner sees it. `roles` covers the mode's scope,
@@ -371,3 +385,5 @@ bool _sameValue(Object? a, Object? b) => switch ((a, b)) {
 bool sameGroupsJson(List<Json> a, List<Json> b) =>
     a.length == b.length &&
     Iterable.generate(a.length).every((i) => _sameJson(a[i], b[i]));
+
+bool sameConfirmationsJson(Json a, Json b) => _sameJson(a, b);

@@ -1,4 +1,4 @@
-import type { Action, DispatchResult, LensAxis } from '../api/types';
+import type { Action, ConfirmWhen, Confirmations, DispatchResult, LensAxis } from '../api/types';
 
 export type LensSpeed = 'slow' | 'normal' | 'fast';
 
@@ -24,14 +24,57 @@ export const act = {
 export const isLensStep = (a: Action): boolean => 'dir' in a;
 
 export interface Confirmation {
-  title: string;
-  /** What the dialog asks, e.g. "Close the shutter on 5 projectors?". */
+  /** What the dialog asks, and the only thing it says about the action: "Close the shutter on 5 projectors?". */
   question: string;
   confirmLabel: string;
-  /** Red confirm button: power off, shutter close. */
+  /** Red confirm button: standby, shutter close. */
   danger: boolean;
+  /** A short line under the question, for the lens moves. */
+  warning: string | null;
   /** IPs of the selected projectors the search or a filter hides; they get it too. */
   hidden: readonly string[];
+}
+
+/** The groups of commands the app lets the operator choose for; see `Confirmations`. */
+export type ConfirmGroup = Exclude<keyof Confirmations, 'askWhenHidden'>;
+
+/** Until the app has said what to ask: every group asks, so nothing goes out unconfirmed. */
+export const ASK_EVERYTHING: Confirmations = {
+  power: 'always',
+  shutter: 'always',
+  lensHome: 'always',
+  lensSteps: 'always',
+  testPattern: 'always',
+  input: 'always',
+  askWhenHidden: true,
+};
+
+/**
+ * Whether a command to [count] projectors, [hidden] of them out of sight
+ * (a search or filter), asks first. The same rule as the app's: nothing to
+ * send never asks, hidden targets ask while [askWhenHidden] is on even for
+ * `never`, otherwise `twoOrMore` asks for more than one projector.
+ */
+export function shouldConfirm(
+  when: ConfirmWhen,
+  count: number,
+  hidden: number,
+  askWhenHidden: boolean,
+): boolean {
+  if (count === 0) return false;
+  if (hidden > 0 && askWhenHidden) return true;
+  return when === 'always' || (when === 'twoOrMore' && count > 1);
+}
+
+/** The group [a] belongs to, or null for what no group covers (lens type, OSD, Lens lock). */
+export function confirmGroupOf(a: Action): ConfirmGroup | null {
+  if ('power' in a) return 'power';
+  if ('shutter' in a) return 'shutter';
+  if ('testPattern' in a) return 'testPattern';
+  if ('input' in a) return 'input';
+  if ('lensCalibration' in a) return 'lensHome';
+  if ('lens' in a) return isLensStep(a) ? 'lensSteps' : 'lensHome';
+  return null;
 }
 
 /** "1 projector" / "5 projectors". */
@@ -67,132 +110,84 @@ export function dispatchToast(
 }
 
 /**
- * Whether [a] needs a confirm dialog for [count] targets (ROADMAP §5):
- * power, lens home, lens calibration and lens type always; shutter, test
- * pattern and input only for more than one projector; OSD and lens steps
- * never (a dialog per nudge would make the lens unusable). While some of the
- * selection is [hidden] by the search or a filter, every one but the lens
- * steps asks first and names them (owner, 2026-10-21). [codeLabel] names a
- * pattern / input / lens code from the config lists.
+ * The dialog for [a] sent to [count] projectors, or null when the app's
+ * policy says to send without asking. A command in a group asks by that
+ * group's choice; lens type, OSD and Lens lock belong to none, so they ask
+ * only for [hidden] targets, while the policy's switch is on. [codeLabel]
+ * names a pattern / input / lens code from the config lists.
+ *
+ * A lens step asks here every time the rule says so; asking only once per
+ * set of targets is the caller's business (`ControlState`).
  */
 export function confirmationFor(
   a: Action,
   count: number,
   codeLabel: (code: string) => string,
-  hidden: readonly string[] = [],
+  hidden: readonly string[],
+  policy: Confirmations,
 ): Confirmation | null {
-  const c = ask(a, count, codeLabel, hidden.length > 0);
-  return c && { ...c, hidden };
+  const group = confirmGroupOf(a);
+  const when = group === null ? 'never' : policy[group];
+  if (!shouldConfirm(when, count, hidden.length, policy.askWhenHidden)) return null;
+  return { ...describe(a, count, codeLabel), hidden };
 }
 
-function ask(
+function describe(
   a: Action,
   count: number,
   codeLabel: (code: string) => string,
-  always: boolean,
-): Omit<Confirmation, 'hidden'> | null {
-  const on = projectorCount(count);
-  // Moves nothing and is undone with one click: asks only for hidden targets.
-  if ('lensLock' in a) {
-    if (!always) return null;
-    return a.lensLock
-      ? {
-          title: 'Lock lens',
-          question: `Lock the lens on ${on}?`,
-          confirmLabel: 'Lock',
-          danger: false,
-        }
-      : {
-          title: 'Unlock lens',
-          question: `Unlock the lens on ${on}?`,
-          confirmLabel: 'Unlock',
-          danger: false,
-        };
-  }
-  if ('osd' in a) {
-    if (!always) return null;
-    return {
-      title: a.osd === 'on' ? 'OSD on' : 'OSD off',
-      question: `Turn the OSD ${a.osd} on ${on}?`,
-      confirmLabel: a.osd === 'on' ? 'Turn on' : 'Turn off',
-      danger: false,
-    };
-  }
-  if ('input' in a) {
-    if (count <= 1 && !always) return null;
-    const input = codeLabel(a.input);
-    return {
-      title: 'Switch input',
-      question: `Switch ${on} to ${input}?`,
-      confirmLabel: 'Switch',
-      danger: false,
-    };
-  }
-  if ('lensCalibration' in a) {
-    return {
-      title: 'Lens calibration',
-      question: `Run lens calibration (${codeLabel(a.lensCalibration)}) on ${on}? The lenses will move.`,
-      confirmLabel: 'Calibrate',
-      danger: false,
-    };
-  }
-  if ('lensType' in a) {
-    return {
-      title: 'Lens type',
-      question: `Set the lens type to ${codeLabel(a.lensType)} on ${on}?`,
-      confirmLabel: 'Set',
-      danger: false,
-    };
-  }
+): Omit<Confirmation, 'hidden'> {
+  const many = count > 1;
+  const on = many ? ` on ${count} projectors` : '';
+  const ask = (question: string, confirmLabel: string, extra?: Partial<Confirmation>) => ({
+    question,
+    confirmLabel,
+    danger: false,
+    warning: null,
+    ...extra,
+  });
+
   if ('power' in a) {
     return a.power === 'on'
-      ? { title: 'Power on', question: `Power on ${on}?`, confirmLabel: 'Power on', danger: false }
-      : {
-          title: 'Standby',
-          question: `Put ${on} in standby?`,
-          confirmLabel: 'Standby',
-          danger: true,
-        };
+      ? ask(many ? `Power on ${count} projectors?` : 'Power on the projector?', 'Power on')
+      : ask(
+          many ? `Put ${count} projectors in standby?` : 'Put the projector in standby?',
+          'Standby',
+          { danger: true },
+        );
   }
   if ('shutter' in a) {
-    if (count <= 1 && !always) return null;
     return a.shutter === 'open'
-      ? {
-          title: 'Open shutter',
-          question: `Open the shutter on ${on}?`,
-          confirmLabel: 'Open',
-          danger: false,
-        }
-      : {
-          title: 'Close shutter',
-          question: `Close the shutter on ${on}?`,
-          confirmLabel: 'Close',
-          danger: true,
-        };
+      ? ask(`Open the shutter${on}?`, 'Open shutter')
+      : ask(`Close the shutter${on}?`, 'Close shutter', { danger: true });
+  }
+  if ('lensCalibration' in a) {
+    return ask(`Run lens calibration (${codeLabel(a.lensCalibration)})${on}?`, 'Calibrate', {
+      warning: 'The lens runs through its whole range.',
+    });
   }
   if ('testPattern' in a) {
-    if (count <= 1 && !always) return null;
     return a.testPattern === 'OTS:00'
-      ? {
-          title: 'Test pattern off',
-          question: `Turn the test pattern off on ${on}?`,
-          confirmLabel: 'Turn off',
-          danger: false,
-        }
-      : {
-          title: 'Test pattern',
-          question: `Show ${codeLabel(a.testPattern)} on ${on}?`,
-          confirmLabel: 'Show',
-          danger: false,
-        };
+      ? ask(`Turn the test pattern off${on}?`, 'Turn off')
+      : ask(`Show ${codeLabel(a.testPattern)}${on}?`, 'Show');
   }
-  if (!isLensStep(a)) {
-    return {
-      title: 'Lens home',
-      question: `Move the lens to its home position on ${on}?`,
-      confirmLabel: 'Move lenses',
-      danger: false,
-    };
+  if ('input' in a) {
+    const input = codeLabel(a.input);
+    return ask(
+      many ? `Switch ${count} projectors to ${input}?` : `Switch the input to ${input}?`,
+      'Switch',
+    );
   }
-  return null;
+  if ('lensType' in a) {
+    return ask(`Set the lens type to ${codeLabel(a.lensType)}${on}?`, 'Set');
+  }
+  if ('osd' in a) {
+    return ask(`Turn the OSD ${a.osd}${on}?`, a.osd === 'on' ? 'Turn on' : 'Turn off');
+  }
+  if ('lensLock' in a) {
+    return a.lensLock ? ask(`Lock the lens${on}?`, 'Lock') : ask(`Unlock the lens${on}?`, 'Unlock');
+  }
+  return isLensStep(a)
+    ? ask(`Move the lens${on}?`, 'Move lens')
+    : ask(`Move the lens to home${on}?`, 'Move to home', { warning: 'The lens will move.' });
 }

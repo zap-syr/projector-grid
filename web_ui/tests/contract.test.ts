@@ -29,6 +29,7 @@ const schemaFor: Record<string, string> = {
   'error-locked-out': 'Error',
   'event-snapshot': 'SnapshotEvent',
   'event-project': 'ProjectEvent',
+  'event-confirmations': 'Confirmations',
   alignment: 'Alignment',
   'alignment-off': 'Alignment',
   'preview-status': 'PreviewStatus',

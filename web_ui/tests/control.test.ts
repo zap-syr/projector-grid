@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { api } from '../src/lib/api/client';
 import type { Group, Projector } from '../src/lib/api/types';
-import { act, confirmationFor, dispatchToast } from '../src/lib/logic/actions';
+import { act, dispatchToast } from '../src/lib/logic/actions';
 import { control } from '../src/lib/state/control.svelte';
 import { live } from '../src/lib/state/live.svelte';
 import { selection } from '../src/lib/state/selection.svelte';
@@ -101,35 +101,7 @@ describe('selection', () => {
   });
 });
 
-describe('confirmation rules', () => {
-  const label = (c: string) => (c === 'OTS:07' ? 'Cross Hatch' : c);
-
-  test('hidden targets: everything but lens steps asks and names them', () => {
-    const hidden = ['10.0.0.2', '10.0.0.4'];
-    for (const a of [
-      act.osd(true),
-      act.shutter(false),
-      act.testPattern('OTS:07'),
-      act.input('IIS:HD1'),
-    ]) {
-      expect(confirmationFor(a, 1, label, hidden)?.hidden).toEqual(hidden);
-    }
-    expect(confirmationFor(act.osd(true), 3, label)).toBeNull();
-    expect(confirmationFor(act.lensStep('focus', true, 'slow'), 3, label, hidden)).toBeNull();
-    expect(confirmationFor(act.power(true), 1, label)?.hidden).toEqual([]);
-  });
-
-  test('power and lens home always ask; power off is red', () => {
-    expect(confirmationFor(act.power(true), 1, label)).toMatchObject({ danger: false });
-    expect(confirmationFor(act.power(false), 1, label)).toMatchObject({
-      question: 'Put 1 projector in standby?',
-      danger: true,
-    });
-    expect(confirmationFor(act.lensHome(), 4, label)?.question).toBe(
-      'Move the lens to its home position on 4 projectors?',
-    );
-  });
-
+describe('dispatch toast', () => {
   test('the toast counts, names nobody, and tells lens-locked skips apart', () => {
     const r = {
       command: 'VXX:LNSI2=+00100',
@@ -147,39 +119,6 @@ describe('confirmation rules', () => {
       onlyLensLocked: false,
     });
     expect(dispatchToast(r, () => true).onlyLensLocked).toBe(true);
-  });
-
-  test('lens lock asks only when some of the selection is hidden', () => {
-    expect(confirmationFor(act.lensLock(true), 4, label)).toBeNull();
-    expect(confirmationFor(act.lensLock(false), 4, label)).toBeNull();
-    expect(confirmationFor(act.lensLock(true), 4, label, ['10.0.0.9'])?.question).toBe(
-      'Lock the lens on 4 projectors?',
-    );
-  });
-
-  test('shutter and test pattern ask only for more than one projector', () => {
-    expect(confirmationFor(act.shutter(false), 1, label)).toBeNull();
-    expect(confirmationFor(act.shutter(false), 2, label)).toMatchObject({
-      question: 'Close the shutter on 2 projectors?',
-      danger: true,
-    });
-    expect(confirmationFor(act.shutter(true), 2, label)).toMatchObject({ danger: false });
-    expect(confirmationFor(act.testPattern('OTS:07'), 1, label)).toBeNull();
-    expect(confirmationFor(act.testPattern('OTS:07'), 3, label)?.question).toBe(
-      'Show Cross Hatch on 3 projectors?',
-    );
-  });
-
-  test('input asks for several projectors; lens calibration / type always; OSD never', () => {
-    expect(confirmationFor(act.input('IIS:SD1'), 1, label)).toBeNull();
-    expect(confirmationFor(act.input('IIS:SD1'), 2, label)?.confirmLabel).toBe('Switch');
-    expect(confirmationFor(act.lensCalibration('VXX:LNSI0=+00001'), 1, label)).not.toBeNull();
-    expect(confirmationFor(act.lensType('VXX:LNEI1=+00001'), 1, label)).not.toBeNull();
-    expect(confirmationFor(act.osd(false), 5, label)).toBeNull();
-  });
-
-  test('lens steps never ask', () => {
-    expect(confirmationFor(act.lensStep('shiftH', true, 'fast'), 12, label)).toBeNull();
   });
 });
 

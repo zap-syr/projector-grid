@@ -424,5 +424,14 @@
         "OTS:87"
       ]
     }
-  ]
+  ],
+  "confirmations": {
+    "power": "always",
+    "shutter": "twoOrMore",
+    "lensHome": "always",
+    "lensSteps": "never",
+    "testPattern": "twoOrMore",
+    "input": "twoOrMore",
+    "askWhenHidden": true
+  }
 }
