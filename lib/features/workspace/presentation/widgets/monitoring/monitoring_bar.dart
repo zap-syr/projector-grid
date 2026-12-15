@@ -14,6 +14,7 @@ import '../../providers/workspace_provider.dart';
 import '../common/bar_chip.dart';
 import '../common/dialog_parts.dart';
 import '../common/menu_check_gutter.dart';
+import '../common/ring_focus.dart';
 import '../common/segmented_tabs.dart';
 import '../custom_tooltip.dart';
 import 'monitoring_layout_watch.dart';
@@ -505,12 +506,17 @@ class _SearchField extends StatelessWidget {
                 dimension: 32,
                 child: controller.text.isEmpty
                     ? null
-                    : IconButton(
-                        tooltip: 'Clear search',
-                        iconSize: 16,
-                        padding: EdgeInsets.zero,
-                        icon: const Icon(Icons.close),
-                        onPressed: () => onChanged(''),
+                    : RingFocus(
+                        // The 32 px face is a circle.
+                        radius: RingFocus.buttonRadius,
+                        child: IconButton(
+                          tooltip: 'Clear search',
+                          iconSize: 16,
+                          padding: EdgeInsets.zero,
+                          style: RingFocus.style(),
+                          icon: const Icon(Icons.close),
+                          onPressed: () => onChanged(''),
+                        ),
                       ),
               ),
             ],
@@ -623,10 +629,15 @@ class _ColumnsButton extends ConsumerWidget {
       ],
       builder: (context, controller, _) => CustomTooltip(
         message: 'Columns',
-        child: IconButton(
-          icon: const Icon(Icons.view_column_outlined, size: 20),
-          onPressed: () =>
-              controller.isOpen ? controller.close() : controller.open(),
+        child: RingFocus(
+          // The 40 px face is a circle.
+          radius: 20,
+          child: IconButton(
+            style: RingFocus.style(),
+            icon: const Icon(Icons.view_column_outlined, size: 20),
+            onPressed: () =>
+                controller.isOpen ? controller.close() : controller.open(),
+          ),
         ),
       ),
     );

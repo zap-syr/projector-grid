@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../../providers/monitoring_filter_provider.dart';
+import '../common/ring_focus.dart';
 
 /// In place of the table's rows or the cards when the search and the quick
 /// filter leave nothing, including a filter whose last projector just left
@@ -24,9 +25,13 @@ class MonitoringNoMatches extends ConsumerWidget {
             'No projectors match',
             style: t.body.copyWith(color: t.secondary),
           ),
-          OutlinedButton(
-            onPressed: ref.read(monitoringFilterProvider.notifier).clear,
-            child: const Text('Show all'),
+          RingFocus(
+            radius: RingFocus.buttonRadius,
+            child: OutlinedButton(
+              onPressed: ref.read(monitoringFilterProvider.notifier).clear,
+              style: RingFocus.style(),
+              child: const Text('Show all'),
+            ),
           ),
         ],
       ),

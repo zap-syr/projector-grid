@@ -14,6 +14,7 @@ import '../../providers/monitoring_view_provider.dart';
 import '../../providers/selection_provider.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/menu_check_gutter.dart';
+import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
 import '../remote_preview_dialog.dart';
 
@@ -126,6 +127,9 @@ class MonitoringRowActions extends ConsumerWidget {
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
   );
 
+  /// Half the 32 px face (a circle), also the focus ring's.
+  static const double _radius = 16;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
@@ -140,13 +144,16 @@ class MonitoringRowActions extends ConsumerWidget {
       children: [
         CustomTooltip(
           message: 'Remote Preview',
-          child: IconButton(
-            icon: const Icon(Icons.monitor_outlined, size: 18),
-            color: cs.onSurfaceVariant,
-            padding: EdgeInsets.zero,
-            constraints: constraints,
-            style: _compact,
-            onPressed: () => openMonitoringPreview(context, ref, node),
+          child: RingFocus(
+            radius: _radius,
+            child: IconButton(
+              icon: const Icon(Icons.monitor_outlined, size: 18),
+              color: cs.onSurfaceVariant,
+              padding: EdgeInsets.zero,
+              constraints: constraints,
+              style: RingFocus.style(_compact),
+              onPressed: () => openMonitoringPreview(context, ref, node),
+            ),
           ),
         ),
         MenuAnchor(
@@ -172,14 +179,17 @@ class MonitoringRowActions extends ConsumerWidget {
               child: const Text('Find on canvas'),
             ),
           ],
-          builder: (context, controller, _) => IconButton(
-            icon: const Icon(Icons.more_vert, size: 18),
-            color: cs.onSurfaceVariant,
-            padding: EdgeInsets.zero,
-            constraints: constraints,
-            style: _compact,
-            onPressed: () =>
-                controller.isOpen ? controller.close() : controller.open(),
+          builder: (context, controller, _) => RingFocus(
+            radius: _radius,
+            child: IconButton(
+              icon: const Icon(Icons.more_vert, size: 18),
+              color: cs.onSurfaceVariant,
+              padding: EdgeInsets.zero,
+              constraints: constraints,
+              style: RingFocus.style(_compact),
+              onPressed: () =>
+                  controller.isOpen ? controller.close() : controller.open(),
+            ),
           ),
         ),
       ],
