@@ -167,8 +167,7 @@ class _ActiveRow extends ConsumerWidget {
                 tooltip: 'Exit',
                 onPressed: notifier.exit,
               )
-            : RingFocus(
-                radius: RingFocus.buttonRadius,
+            : _BannerRing(
                 child: TextButton(
                   onPressed: notifier.exit,
                   style: RingFocus.style(
@@ -181,6 +180,37 @@ class _ActiveRow extends ConsumerWidget {
                 ),
               ),
       ],
+    );
+  }
+}
+
+/// The shared focus ring of a banner button, in the banner's own foreground
+/// colour: the theme's `primary` blue is lost on the orange accent (1.2 to 1
+/// contrast in the dark theme). The button itself keeps the real theme.
+class _BannerRing extends StatelessWidget {
+  const _BannerRing({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // A `Theme` also resets the ambient icon theme to the theme's own, which
+    // would drop the banner's 18 px icons: it is put back around the button.
+    final icons = IconTheme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        colorScheme: theme.colorScheme.copyWith(
+          primary: AppTheme.onAlignmentAccent,
+        ),
+      ),
+      child: RingFocus(
+        radius: RingFocus.buttonRadius,
+        child: Theme(
+          data: theme,
+          child: IconTheme(data: icons, child: child),
+        ),
+      ),
     );
   }
 }
@@ -201,9 +231,8 @@ class _BannerIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = AppTheme.alignmentAccent(Theme.of(context).brightness);
-    return RingFocus(
-      // A compact icon button is a 40 x 32 pill.
-      radius: RingFocus.buttonRadius,
+    // A compact icon button is a 34 x 32 pill.
+    return _BannerRing(
       child: IconButton(
         icon: Icon(icon),
         tooltip: tooltip,
@@ -250,8 +279,7 @@ class _BannerToggle extends StatelessWidget {
       );
     }
     final accent = AppTheme.alignmentAccent(Theme.of(context).brightness);
-    return RingFocus(
-      radius: RingFocus.buttonRadius,
+    return _BannerRing(
       child: TextButton.icon(
         onPressed: onPressed,
         icon: Icon(icon),
@@ -289,12 +317,20 @@ class _MenuButton extends StatelessWidget {
     if (compact) {
       return _BannerIcon(icon: icon, tooltip: label, onPressed: toggle);
     }
-    return RingFocus(
-      radius: RingFocus.buttonRadius,
+    return _BannerRing(
       child: TextButton.icon(
         onPressed: toggle,
         icon: Icon(icon),
-        label: Text('$label ▾'),
+        // The menu marker is the chevron icon the app's other menu triggers
+        // use, in the label's colour.
+        label: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label),
+            const SizedBox(width: 2),
+            const Icon(Icons.expand_more, size: 16),
+          ],
+        ),
         style: RingFocus.style(
           TextButton.styleFrom(
             foregroundColor: AppTheme.onAlignmentAccent,
