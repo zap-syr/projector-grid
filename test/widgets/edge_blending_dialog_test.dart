@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -385,6 +386,43 @@ void main() {
         silenceB();
         await pump(tester, pair: true, size: _small, brightness: brightness);
         expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
+  group('Black Level that cannot be read', () {
+    for (final size in [_small, const Size(1280, 800)]) {
+      testWidgets('no reply view in the controls card keeps title, detail and '
+          'labelled retry at ${size.width.toInt()} x ${size.height.toInt()}', (
+        tester,
+      ) async {
+        // The blend values are read, the Black Level ones get no reply.
+        fake.rawResponses.addAll({
+          for (final q in blackLevelQueries()) q: null,
+        });
+        await pump(tester, size: size);
+        int reads() => fake.sentRaw.length;
+        final loaded = reads();
+        await tapTab(tester, 'Black Level');
+
+        final card = tester.getRect(find.byKey(edgeBlendControlsCardKey));
+        expect(find.text('No reply'), findsOneWidget);
+        expect(
+          find.text('The Black Level values could not be read'),
+          findsOneWidget,
+        );
+        final retry = find.widgetWithText(FilledButton, 'Retry');
+        expect(retry, findsOneWidget);
+        expect(find.byIcon(Icons.refresh), findsNothing);
+        final button = tester.getRect(retry);
+        expect(card.contains(button.center), isTrue);
+
+        // The tab's first read is one round; a click adds exactly one more.
+        final round = reads() - loaded;
+        expect(round, greaterThan(0));
+        await tester.tap(retry, kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+        expect(reads() - loaded, 2 * round);
       });
     }
   });
