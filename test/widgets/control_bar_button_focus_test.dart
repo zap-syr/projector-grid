@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,7 +18,9 @@ import 'package:projector_grid/features/workspace/presentation/widgets/control_b
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/lens_card.dart';
 
+import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/focus_ring_probe.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 import '../helpers/workspace_button_ring.dart';
@@ -54,8 +57,9 @@ void main() {
     Set<String> selected = const {'1'},
     Set<String> lockedIds = const {},
     List<(String, String)> commands = const [],
+    Size size = const Size(1280, 1600),
   }) async {
-    tester.view.physicalSize = const Size(1280, 1600);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -168,7 +172,33 @@ void main() {
           button,
           radius: size / 2,
           face: Size.square(size),
+          distance: 1,
         );
+      }
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+    testWidgets('a step ring stops at its neighbours\' outlines', (
+      tester,
+    ) async {
+      await pumpBar(tester);
+      // The cross's row, left to right, and the Focus row: every pair is 3 px
+      // apart, and a ring (3 px out) reaches the neighbour's edge, no further.
+      for (final prefix in ['lens', 'focus', 'zoom']) {
+        final row = [
+          for (final speed in LensSpeed.values)
+            for (final dir in [LensDirection.left, LensDirection.right])
+              find.byKey(lensButtonKey(prefix, dir, speed)),
+        ];
+        final rects = [
+          for (final f in row)
+            if (f.evaluate().isNotEmpty) tester.getRect(f),
+        ];
+        for (final a in rects) {
+          for (final b in rects) {
+            if (identical(a, b) || a == b) continue;
+            expect(a.inflate(3).overlaps(b), isFalse, reason: '$prefix $a $b');
+          }
+        }
       }
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
@@ -228,6 +258,117 @@ void main() {
       radius: commandButtonRadius,
       face: Size(tester.getSize(slot).width, 36),
     );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  // A bar that scrolls: every stop Tab (and Shift+Tab) makes inside it ends
+  // with its whole ring in view, not under the viewport's edge.
+  group('Tab through a scrolling bar', () {
+    for (final size in const [Size(1280, 560), Size(1920, 1080)]) {
+      for (final tab in ['General', 'System', 'Custom']) {
+        for (final reverse in [false, true]) {
+          testWidgets('$tab at ${size.width.toInt()} x ${size.height.toInt()}, '
+              '${reverse ? 'Shift+Tab' : 'Tab'}: no ring cut', (tester) async {
+            await pumpBar(
+              tester,
+              size: size,
+              commands: [('Dynamic', 'OSH:1'), ('Second', 'OSH:0')],
+            );
+            await tester.tap(find.text(tab));
+            await tester.pumpAndSettle();
+            final walk = await tabWalkCuts(
+              tester,
+              find.byType(ControlBar),
+              reverse: reverse,
+            );
+            expect(walk.stopsInside, greaterThan(3));
+            expect(walk.cuts, isEmpty);
+          }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+        }
+      }
+    }
+
+    for (final tab in ['General', 'System']) {
+      for (final reverse in [false, true]) {
+        testWidgets('the main window at 1920 x 1080, $tab, '
+            '${reverse ? 'Shift+Tab' : 'Tab'}: no ring cut', (tester) async {
+          await pumpApp(tester, fake);
+          final c = appContainer(tester);
+          c.read(workspaceProvider.notifier).setNodes([node('1')]);
+          c.read(selectionProvider.notifier).set({'1'});
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(tab));
+          await tester.pumpAndSettle();
+          final walk = await tabWalkCuts(
+            tester,
+            find.byType(ControlBar),
+            steps: 120,
+            reverse: reverse,
+          );
+          expect(walk.stopsInside, greaterThan(10));
+          expect(walk.cuts, isEmpty);
+        }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+      }
+    }
+
+    testWidgets('a click on a control near the edge does not scroll the bar', (
+      tester,
+    ) async {
+      await pumpBar(tester, size: const Size(1280, 560));
+      final up = find.byKey(
+        lensButtonKey('lens', LensDirection.up, LensSpeed.normal),
+      );
+      await tester.ensureVisible(up);
+      await tester.pumpAndSettle();
+      final position = Scrollable.of(tester.element(up)).position;
+      final before = position.pixels;
+      await tester.tap(up, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(position.pixels, before);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+  });
+
+  testWidgets('Run and more are 6 px apart, more has 4 px to the list edge', (
+    tester,
+  ) async {
+    await pumpBar(tester, commands: [('Dynamic', 'OSH:1')]);
+    await tester.tap(find.text('Custom'));
+    await tester.pumpAndSettle();
+    final run = tester.getRect(find.byType(CommandButton).first);
+    final more = tester.getRect(
+      find
+          .ancestor(
+            of: find.byIcon(Icons.more_vert),
+            matching: find.byType(IconButton),
+          )
+          .first,
+    );
+    final list = tester.getRect(find.byType(ReorderableListView));
+    expect(more.left - run.right, 6);
+    // The ring reaches 4 px: 2 px of air before Run, and room to the list.
+    expect(more.inflate(6).overlaps(run), isFalse);
+    expect(list.right - more.right, greaterThanOrEqualTo(4));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('a ringed button in a menu anchor opens the menu; Escape gives '
+      'the focus and the ring back', (tester) async {
+    await pumpBar(tester, commands: [('Dynamic', 'OSH:1')]);
+    await tester.tap(find.text('Custom'));
+    await tester.pumpAndSettle();
+    final more = find
+        .ancestor(
+          of: find.byIcon(Icons.more_vert),
+          matching: find.byType(IconButton),
+        )
+        .first;
+    await tabOnto(tester, more);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Delete'), findsOneWidget, reason: 'the menu is open');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Delete'), findsNothing);
+    expect(hasFocusInside(tester, more), isTrue);
+    expect(shownFocusRing(tester, more), isNotNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('the more button of a custom command wears the pill ring', (

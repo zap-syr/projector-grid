@@ -168,7 +168,9 @@ class _CommandRow extends StatelessWidget {
               )
             : null,
       ),
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      // 4 px on the right: the list is a clipping viewport, and the more
+      // button's focus ring reaches 4 px past its face.
+      padding: const EdgeInsets.fromLTRB(0, 10, 4, 10),
       child: Row(
         children: [
           ReorderableDragStartListener(
@@ -210,7 +212,9 @@ class _CommandRow extends StatelessWidget {
             tonal: true,
             onPressed: onRun,
           ),
-          const SizedBox(width: 2),
+          // 6 px: the more button's ring reaches 4 px, which leaves 2 px of
+          // air before Run's filled face.
+          const SizedBox(width: 6),
           _MoreMenu(
             key: ValueKey('more-${command.id}'),
             onEdit: onEdit,

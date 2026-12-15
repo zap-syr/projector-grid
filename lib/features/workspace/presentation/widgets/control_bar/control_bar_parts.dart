@@ -400,8 +400,11 @@ class LensStepButton extends StatelessWidget {
     final t = AppText.of(context);
     return SizedBox.square(
       dimension: size,
+      // Distance 1: the steps sit 3 px apart, so a ring (3 px out) stops at
+      // the neighbour's edge instead of running into its outline.
       child: RingFocus(
         radius: size / 2,
+        distance: 1,
         child: OutlinedButton(
           style: RingFocus.style(
             commandButtonStyle(
