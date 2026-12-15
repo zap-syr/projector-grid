@@ -53,6 +53,16 @@ class FocusRing extends StatefulWidget {
   static void unlisten(VoidCallback listener) =>
       _FocusRingSignal.detach(listener);
 
+  /// Hides every ring until the next key press, as a pointer press does, for
+  /// a mouse action Flutter never sees (the native title bar's close button,
+  /// the macOS menu). Does nothing while a key is held: Alt+F4, Cmd+Q and
+  /// Ctrl+Q reach the same paths from the keyboard. Also works while no ring
+  /// is mounted, so rings that mount right after start hidden.
+  static void hideUntilNextKey() {
+    if (HardwareKeyboard.instance.logicalKeysPressed.isNotEmpty) return;
+    _FocusRingSignal.hide();
+  }
+
   final bool focused;
   final double radius;
   final bool outside;
@@ -136,6 +146,8 @@ class _FocusRingSignal {
       l();
     }
   }
+
+  static void hide() => _set(true);
 
   static void _onPointer(PointerEvent event) {
     if (event is PointerDownEvent) _set(true);

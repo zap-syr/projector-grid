@@ -19,6 +19,7 @@ import '../providers/web_server_provider.dart';
 import '../providers/project_provider.dart';
 import '../providers/workspace_provider.dart';
 import '../widgets/alignment_banner.dart';
+import '../widgets/common/focus_ring.dart';
 import '../widgets/control_bar.dart';
 import '../widgets/event_log_panel.dart';
 import '../widgets/mac_menu_bar.dart';
@@ -220,6 +221,7 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
   Future<bool> _handleQuitChannelCall(MethodCall call) async {
     if (call.method != 'confirmQuit') return true;
     if (!mounted) return true;
+    FocusRing.hideUntilNextKey();
     final canQuit = await TopMenuBar.confirmUnsavedChanges(context, ref);
     if (canQuit) {
       await _releaseProjectors();
@@ -294,6 +296,8 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
       windowManager.destroy();
       return;
     }
+    // The native close button is no Flutter pointer press.
+    FocusRing.hideUntilNextKey();
     final canProceed = await TopMenuBar.confirmUnsavedChanges(context, ref);
     if (canProceed) {
       await _releaseProjectors();
