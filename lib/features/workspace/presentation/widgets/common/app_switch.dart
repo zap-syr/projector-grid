@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'focus_ring.dart';
+import 'ring_focus.dart';
 
 /// The app's switch: Material's [Switch] with the shared keyboard focus look.
 ///
@@ -54,19 +55,6 @@ class AppSwitch extends StatefulWidget {
   /// track.
   final double? fitHeight;
 
-  /// The focused overlay transparent: the ring is the focus look.
-  /// A focused switch that is also hovered or pressed keeps its hover and
-  /// press look; every other state falls through to the theme's own overlay.
-  static final WidgetStateProperty<Color?> overlayColor =
-      WidgetStateProperty.resolveWith(
-        (states) =>
-            states.contains(WidgetState.focused) &&
-                !states.contains(WidgetState.hovered) &&
-                !states.contains(WidgetState.pressed)
-            ? Colors.transparent
-            : null,
-      );
-
   @override
   State<AppSwitch> createState() => _AppSwitchState();
 }
@@ -84,7 +72,7 @@ class _AppSwitchState extends State<AppSwitch> {
       onChanged: widget.onChanged,
       focusNode: widget.focusNode,
       materialTapTargetSize: widget.materialTapTargetSize,
-      overlayColor: AppSwitch.overlayColor,
+      overlayColor: RingFocus.focusOverlayOff(),
     );
     if (fit != null) {
       body = SizedBox(

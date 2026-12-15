@@ -36,19 +36,25 @@ class RingFocus extends StatefulWidget {
   /// press look. Every other state keeps what [style] says, and falls
   /// through to the theme's own hover and pressed overlays where it says
   /// nothing, so a caller's own style (the destructive colours) is kept.
-  static ButtonStyle style([ButtonStyle? style]) {
-    final inner = style?.overlayColor;
-    return (style ?? const ButtonStyle()).copyWith(
-      overlayColor: WidgetStateProperty.resolveWith(
-        (states) =>
-            states.contains(WidgetState.focused) &&
-                !states.contains(WidgetState.hovered) &&
-                !states.contains(WidgetState.pressed)
-            ? Colors.transparent
-            : inner?.resolve(states),
-      ),
-    );
-  }
+  static ButtonStyle style([ButtonStyle? style]) =>
+      (style ?? const ButtonStyle()).copyWith(
+        overlayColor: focusOverlayOff(style?.overlayColor),
+      );
+
+  /// An overlay colour that is transparent while the control is focused and
+  /// neither hovered nor pressed, so the ring is the focus look; every other
+  /// state is [inner]'s, and null (the theme's own) without one. For a
+  /// control that takes an `overlayColor` itself (a switch, a checkbox).
+  static WidgetStateProperty<Color?> focusOverlayOff([
+    WidgetStateProperty<Color?>? inner,
+  ]) => WidgetStateProperty.resolveWith(
+    (states) =>
+        states.contains(WidgetState.focused) &&
+            !states.contains(WidgetState.hovered) &&
+            !states.contains(WidgetState.pressed)
+        ? Colors.transparent
+        : inner?.resolve(states),
+  );
 
   @override
   State<RingFocus> createState() => _RingFocusState();

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'focus_ring.dart';
+import 'ring_focus.dart';
 
 /// A plain checkbox with the shared keyboard focus look: the [FocusRing]
 /// (2 px `primary`, radius 8) just inside its 24 px box, only while the
@@ -15,18 +16,6 @@ class AppCheckbox extends StatefulWidget {
 
   final bool value;
   final ValueChanged<bool>? onChanged;
-
-  /// The focused overlay transparent; hovered and pressed fall through to the
-  /// theme's own halos.
-  static final WidgetStateProperty<Color?> overlayColor =
-      WidgetStateProperty.resolveWith(
-        (states) =>
-            states.contains(WidgetState.focused) &&
-                !states.contains(WidgetState.hovered) &&
-                !states.contains(WidgetState.pressed)
-            ? Colors.transparent
-            : null,
-      );
 
   @override
   State<AppCheckbox> createState() => _AppCheckboxState();
@@ -53,7 +42,7 @@ class _AppCheckboxState extends State<AppCheckbox> {
             horizontal: VisualDensity.minimumDensity,
             vertical: VisualDensity.minimumDensity,
           ),
-          overlayColor: AppCheckbox.overlayColor,
+          overlayColor: RingFocus.focusOverlayOff(),
         ),
       ),
     );
