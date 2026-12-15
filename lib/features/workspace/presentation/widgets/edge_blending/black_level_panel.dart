@@ -7,6 +7,7 @@ import '../../../domain/blend_edge.dart';
 import '../../../domain/edge_blend_limits.dart';
 import '../color_correction/channel_tile.dart';
 import '../color_correction/color_swatches.dart';
+import '../common/app_checkbox.dart';
 import '../common/controls_card.dart';
 import '../common/labeled_slider_row.dart';
 import '../common/segmented_tabs.dart';
@@ -350,14 +351,14 @@ class EdgeLevelTable extends StatelessWidget {
     );
     final check = SizedBox(
       width: _check,
-      child: Checkbox(
-        value: level.interlocked,
-        visualDensity: const VisualDensity(
-          horizontal: VisualDensity.minimumDensity,
-          vertical: VisualDensity.minimumDensity,
+      // The 24 px box centred in its column, so the ring is a square.
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: AppCheckbox(
+          value: level.interlocked,
+          onChanged: (v) => onInterlockedChanged(slot, v),
         ),
-        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        onChanged: (v) => onInterlockedChanged(slot, v!),
       ),
     );
     final limit = blend.maxFor(edge, EdgePart.border, raster);

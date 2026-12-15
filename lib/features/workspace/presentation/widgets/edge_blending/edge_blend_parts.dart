@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/blend_edge.dart';
+import '../common/app_checkbox.dart';
 import '../common/controls_card.dart';
 import '../common/dialog_parts.dart';
 import '../common/skeleton.dart';
@@ -303,21 +304,15 @@ class InterlockedCheck extends StatelessWidget {
       message: 'R, G and B move together',
       child: InkWell(
         borderRadius: BorderRadius.circular(6),
+        // The checkbox is the one Tab stop; the label only clicks.
+        canRequestFocus: false,
         onTap: () => onChanged(!value),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             SizedBox.square(
               dimension: 24,
-              child: Checkbox(
-                value: value,
-                visualDensity: const VisualDensity(
-                  horizontal: VisualDensity.minimumDensity,
-                  vertical: VisualDensity.minimumDensity,
-                ),
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                onChanged: (v) => onChanged(v!),
-              ),
+              child: AppCheckbox(value: value, onChanged: onChanged),
             ),
             const SizedBox(width: 4),
             Text(
