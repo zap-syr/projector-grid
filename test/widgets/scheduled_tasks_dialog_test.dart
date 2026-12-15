@@ -490,6 +490,27 @@ void main() {
     expect(shownFocusRing(tester, target), isNull);
   });
 
+  testWidgets('a paused card dims its text, not its switch', (tester) async {
+    _useWindow(tester, const Size(1280, 900));
+    await _pump(tester, tasks: [_daily('a', enabled: false)]);
+    final card = _card('a');
+    final sw = find.descendant(of: card, matching: find.byType(AppSwitch));
+    expect(sw, findsOneWidget);
+    final dimmedAbove = find.ancestor(
+      of: sw,
+      matching: find.byWidgetPredicate((w) => w is Opacity && w.opacity < 1),
+    );
+    expect(dimmedAbove, findsNothing);
+    // The rest of the card is still dimmed.
+    expect(
+      find.descendant(
+        of: card,
+        matching: find.byWidgetPredicate((w) => w is Opacity && w.opacity < 1),
+      ),
+      findsWidgets,
+    );
+  });
+
   group('completed and not run', () {
     final ranAt = today.subtract(const Duration(days: 2, hours: -18));
     final missedAt = today.subtract(const Duration(days: 1, hours: -9));

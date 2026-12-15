@@ -281,8 +281,12 @@ void main() {
         ),
       );
       expect(track.center, tester.getCenter(find.byType(AppSwitch)));
-      expect(track.height, closeTo(32 * 24 / 40, 0.001));
-      expect(ring.radius, closeTo(track.height / 2, 0.001));
+      // The scaled track is 31.2 x 19.2; the ring is laid on whole pixels.
+      expect(track.size, const Size(32, 20));
+      expect(ring.radius, 10);
+      for (final edge in [track.left, track.top, track.right, track.bottom]) {
+        expect(edge, edge.roundToDouble(), reason: 'a whole-pixel edge');
+      }
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
   });
 }

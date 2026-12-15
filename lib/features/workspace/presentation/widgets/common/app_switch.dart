@@ -81,7 +81,10 @@ class _AppSwitchState extends State<AppSwitch> {
         child: FittedBox(child: body),
       );
     }
-    final trackHeight = AppSwitch.trackHeight * scale;
+    // Rounded up to whole pixels when scaled, so no side of the ring falls
+    // on half a pixel and blurs (31.2 x 19.2 becomes 32 x 20, centred).
+    final trackHeight = (AppSwitch.trackHeight * scale).ceilToDouble();
+    final trackWidth = (AppSwitch.trackWidth * scale).ceilToDouble();
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
@@ -103,10 +106,7 @@ class _AppSwitchState extends State<AppSwitch> {
                   outside: true,
                   distance: AppSwitch.ringGap,
                   radius: trackHeight / 2,
-                  child: SizedBox(
-                    width: AppSwitch.trackWidth * scale,
-                    height: trackHeight,
-                  ),
+                  child: SizedBox(width: trackWidth, height: trackHeight),
                 ),
               ),
             ),
