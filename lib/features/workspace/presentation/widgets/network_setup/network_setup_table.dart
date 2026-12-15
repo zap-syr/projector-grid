@@ -10,6 +10,7 @@ import '../../../domain/easynt_table.dart';
 import '../../../domain/list_selection.dart';
 import '../../../domain/network_setup_selection.dart';
 import '../common/app_scrollbar.dart';
+import '../common/focus_clear_of_fade.dart';
 import '../common/scroll_fade.dart';
 import '../common/selection_header_control.dart';
 import '../common/selection_list_scope.dart';
@@ -346,44 +347,46 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
                                     child: devices.isEmpty
                                         ? const _SkeletonRows()
                                         : ScrollFade(
-                                            child: ListView.builder(
-                                              controller: _vertical,
-                                              itemExtent: kNetworkRowHeight,
-                                              itemCount: devices.length,
-                                              itemBuilder: (context, i) {
-                                                final d = devices[i];
-                                                return NetworkSetupRow(
-                                                  key: ValueKey(
-                                                    'network-row-${d.mac}',
-                                                  ),
-                                                  device: d,
-                                                  interfaceAddress:
-                                                      widget.interfaceAddress,
-                                                  shared:
-                                                      d.ipAddress != null &&
-                                                      shared.contains(
-                                                        d.ipAddress,
-                                                      ),
-                                                  selected: widget.selected
-                                                      .contains(d.mac),
-                                                  setupAvailable:
-                                                      widget.setupAvailable,
-                                                  order:
-                                                      kSelectionRowOrderStart +
-                                                      2 * i,
-                                                  onTap:
-                                                      (
-                                                        range, {
-                                                        byKey = false,
-                                                      }) => widget.onTap(
-                                                        d.mac,
-                                                        range,
-                                                        byKey: byKey,
-                                                      ),
-                                                  onConfigure: () =>
-                                                      widget.onConfigure(d),
-                                                );
-                                              },
+                                            child: FocusClearOfFade(
+                                              child: ListView.builder(
+                                                controller: _vertical,
+                                                itemExtent: kNetworkRowHeight,
+                                                itemCount: devices.length,
+                                                itemBuilder: (context, i) {
+                                                  final d = devices[i];
+                                                  return NetworkSetupRow(
+                                                    key: ValueKey(
+                                                      'network-row-${d.mac}',
+                                                    ),
+                                                    device: d,
+                                                    interfaceAddress:
+                                                        widget.interfaceAddress,
+                                                    shared:
+                                                        d.ipAddress != null &&
+                                                        shared.contains(
+                                                          d.ipAddress,
+                                                        ),
+                                                    selected: widget.selected
+                                                        .contains(d.mac),
+                                                    setupAvailable:
+                                                        widget.setupAvailable,
+                                                    order:
+                                                        kSelectionRowOrderStart +
+                                                        2 * i,
+                                                    onTap:
+                                                        (
+                                                          range, {
+                                                          byKey = false,
+                                                        }) => widget.onTap(
+                                                          d.mac,
+                                                          range,
+                                                          byKey: byKey,
+                                                        ),
+                                                    onConfigure: () =>
+                                                        widget.onConfigure(d),
+                                                  );
+                                                },
+                                              ),
                                             ),
                                           ),
                                   ),

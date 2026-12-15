@@ -6,6 +6,7 @@ import '../../../domain/easynt_device.dart';
 import '../../../domain/easynt_table.dart';
 import '../common/app_scrollbar.dart';
 import '../common/dialog_parts.dart';
+import '../common/focus_clear_of_fade.dart';
 import '../common/ring_focus.dart';
 import '../common/status_pill.dart';
 import '../custom_tooltip.dart';
@@ -23,6 +24,16 @@ const double kAddCardHeight = 72;
 const double kAddRowHeight = 44;
 const double _rowHeight = kAddRowHeight;
 const double _headerHeight = 32;
+
+/// [FocusClearOfFade] for the rows, which have no fades: a control that takes
+/// keyboard focus is scrolled only as far as its ring needs (the 4 px of the
+/// ring and 2 of air), and not at all while the ring is inside the list.
+class _ListFocusClear extends FocusClearOfFade {
+  const _ListFocusClear({required super.child});
+
+  @override
+  double get margin => 6;
+}
 
 /// The widths the board gives the columns at the full window and at 800 x 600
 /// (the dialog is then 720 wide).
@@ -278,11 +289,13 @@ class AddTable extends StatelessWidget {
                 child: AppScrollbar(
                   controller: scroll,
                   thumbVisibility: true,
-                  child: ListView.builder(
-                    controller: scroll,
-                    itemExtent: _rowHeight,
-                    itemCount: rows.length,
-                    itemBuilder: (context, i) => _row(context, rows[i], cols),
+                  child: _ListFocusClear(
+                    child: ListView.builder(
+                      controller: scroll,
+                      itemExtent: _rowHeight,
+                      itemCount: rows.length,
+                      itemBuilder: (context, i) => _row(context, rows[i], cols),
+                    ),
                   ),
                 ),
               ),
