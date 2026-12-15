@@ -199,6 +199,9 @@ class AppText {
 
   static TextStyle _role(double size, FontWeight weight, Color color) =>
       TextStyle(
+        // Named here because a button that sets its own textStyle replaces the
+        // theme's labelLarge, the only place the UI font would reach it.
+        fontFamily: AppTheme.fontFamily,
         fontSize: size,
         fontWeight: weight,
         color: color,
