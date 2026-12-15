@@ -421,6 +421,10 @@ class _MonitoringDataTableState extends ConsumerState<MonitoringDataTable> {
                                     key: ValueKey('group-${section.key}'),
                                     section: section,
                                     collapsed: collapsed,
+                                    view: (
+                                      width: viewport,
+                                      scroll: _horizontal,
+                                    ),
                                   ),
                                 _NodeEntry(:final nodeId) => _TableRow(
                                   key: ValueKey(nodeId),
