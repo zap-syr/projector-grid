@@ -86,12 +86,23 @@ void main() {
       final count = find.byKey(const ValueKey('monitoring-shown-count'));
       final countRect = tester.getRect(count);
       final fieldRect = tester.getRect(field);
+      // A 24 px circle, as the event log's: its ring is 32 px, in the field.
       await expectRingedButton(
         tester,
         clear,
-        radius: RingFocus.buttonRadius,
-        face: tester.getSize(clear),
+        radius: 12,
+        face: const Size(24, 24),
       );
+      final ring = tester.getRect(clear).inflate(4);
+      expect(ring.top - fieldRect.top, greaterThanOrEqualTo(2));
+      expect(fieldRect.bottom - ring.bottom, greaterThanOrEqualTo(2));
+      expect(fieldRect.right - ring.right, greaterThanOrEqualTo(2));
+      expect(
+        ring.left,
+        greaterThanOrEqualTo(countRect.right - 0.01),
+        reason: 'the ring does not run over the count',
+      );
+      expect(ring.overlaps(countRect), isFalse);
       // The ring moves nothing: the count and the field stay put.
       expect(tester.getRect(count), countRect);
       expect(tester.getRect(field), fieldRect);
