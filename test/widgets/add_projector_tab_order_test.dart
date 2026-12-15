@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/add_projector/discover_tab.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/add_projector_dialog.dart';
 
 import '../helpers/dialog_button_ring.dart';
@@ -226,5 +227,91 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AddProjectorDialog), findsNothing);
     expect(pops.pops, 1);
+  });
+
+  group('switching tabs puts focus inside the new tab', () {
+    Finder switcherTab(String label) => find
+        .ancestor(of: find.text(label), matching: find.byType(InkWell))
+        .first;
+
+    bool onField() {
+      final ctx = FocusManager.instance.primaryFocus?.context;
+      if (ctx == null) return false;
+      return ctx.widget is EditableText ||
+          ctx.findAncestorWidgetOfExactType<EditableText>() != null;
+    }
+
+    void expectInsideATab(String reason) {
+      final node = FocusManager.instance.primaryFocus;
+      expect(node, isNotNull, reason: reason);
+      expect(node, isNot(isA<FocusScopeNode>()), reason: reason);
+    }
+
+    Future<void> tabToSwitcher(WidgetTester tester, String label) async {
+      expect(await _tabTo(tester, switcherTab(label)), isTrue, reason: label);
+    }
+
+    for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
+      testWidgets("switching tabs by keyboard focuses the new tab's first "
+          'field (${key.keyLabel.trim().isEmpty ? 'Space' : key.keyLabel})', (
+        tester,
+      ) async {
+        await _open(tester);
+        await _focusPassword(tester);
+        await tabToSwitcher(tester, 'IP range');
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('range-from')), findsOneWidget);
+        expect(
+          hasFocusInside(
+            tester,
+            find.byKey(const ValueKey('range-from')).hitTestable(),
+          ),
+          isTrue,
+        );
+      });
+    }
+
+    testWidgets('revisiting a tab by keyboard after tabbing out focuses its '
+        'remembered field', (tester) async {
+      await _open(tester);
+      await _focusPassword(tester);
+      await tabToSwitcher(tester, 'IP range');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tabToSwitcher(tester, 'Address');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expectInsideATab('revisit by keyboard');
+      expect(onField(), isTrue);
+    });
+
+    testWidgets('revisiting a tab by mouse after tabbing out focuses its '
+        'remembered field', (tester) async {
+      await _open(tester);
+      await _focusPassword(tester);
+      await tabToSwitcher(tester, 'IP range');
+      await tester.tap(find.text('IP range'));
+      await tester.pumpAndSettle();
+      await tabToSwitcher(tester, 'Address');
+      await tester.tap(find.text('Address'));
+      await tester.pumpAndSettle();
+      expectInsideATab('revisit by mouse');
+      expect(onField(), isTrue);
+    });
+
+    testWidgets('first visit of discover focuses its first control', (
+      tester,
+    ) async {
+      await _open(tester);
+      await tester.tap(find.text('Discover'));
+      await tester.pumpAndSettle();
+      expectInsideATab('first visit of Discover');
+      expect(
+        hasFocusInside(tester, find.byType(DiscoverTab)),
+        isTrue,
+        reason: 'the focus is inside the Discover tab',
+      );
+    });
   });
 }
