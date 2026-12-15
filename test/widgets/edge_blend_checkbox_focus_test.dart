@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
-import 'package:projector_grid/features/workspace/domain/blend_edge.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_checkbox.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/edge_blending/black_level_panel.dart';
