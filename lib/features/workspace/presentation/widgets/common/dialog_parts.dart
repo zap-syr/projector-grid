@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../custom_tooltip.dart';
+import 'ring_focus.dart';
 import 'scroll_fade.dart';
 
 /// Surfaces of the redesigned dialogs: the body sits below its cards, so a
@@ -427,23 +428,31 @@ class DialogFooter extends StatelessWidget {
         actions ??
         [
           if (label != null) ...[
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
-            ),
-            if (actionIcon != null)
-              FilledButton.icon(
-                key: const ValueKey('dialog-footer-action'),
-                onPressed: onAction,
-                icon: Icon(actionIcon, size: 18),
-                label: labelText,
-              )
-            else
-              FilledButton(
-                key: const ValueKey('dialog-footer-action'),
-                onPressed: onAction,
-                child: labelText,
+            RingFocus(
+              radius: RingFocus.buttonRadius,
+              child: TextButton(
+                style: RingFocus.style(),
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Cancel'),
               ),
+            ),
+            RingFocus(
+              radius: RingFocus.buttonRadius,
+              child: actionIcon != null
+                  ? FilledButton.icon(
+                      key: const ValueKey('dialog-footer-action'),
+                      style: RingFocus.style(),
+                      onPressed: onAction,
+                      icon: Icon(actionIcon, size: 18),
+                      label: labelText,
+                    )
+                  : FilledButton(
+                      key: const ValueKey('dialog-footer-action'),
+                      style: RingFocus.style(),
+                      onPressed: onAction,
+                      child: labelText,
+                    ),
+            ),
           ],
         ];
     return Container(
