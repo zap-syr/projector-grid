@@ -87,12 +87,16 @@ re-run `build_runner` first.
 - On the dev laptop `flutter_tester.exe` can crash with the same Dart VM profiler AV as the
   debug app (see below) — a batch of "did not complete" tests with no error. Rerun, or use
   `flutter test --concurrency=1`.
-- CI (`.github/workflows/ci.yml`) runs codegen, `dart format --set-exit-if-changed lib test`,
-  `dart analyze --fatal-infos .` and `flutter test` on Windows and macOS, and a `web` job that
-  checks `types.gen.ts` matches `openapi.yaml`, then `check`, `lint`, `test` and `build`
-  in `web_ui/`. The release workflow builds `web_ui/` before the Flutter build.
-- CI and release pin Flutter 3.50.3 (`flutter-version`, three steps in the two workflows);
-  move all three together. macOS release builds are Apple Silicon only
+- CI (`.github/workflows/ci.yml`) runs codegen, `dart format --set-exit-if-changed lib test`
+  and `dart analyze --fatal-infos .` once on Linux (`Format and analyze`), and `flutter test`
+  in 2 shards (`--total-shards`) on each of Windows and macOS with `--concurrency` set to the
+  core count (by default it is half the cores, one on the 3-core macOS runner). The jobs
+  `Test (windows-latest)` and `Test (macos-latest)` only gather those results: they are the
+  names branch protection requires, so keep them when changing the jobs. A `web` job checks
+  `types.gen.ts` matches `openapi.yaml`, then `check`, `lint`, `test` and `build` in
+  `web_ui/`. The release workflow builds `web_ui/` before the Flutter build.
+- CI and release pin Flutter 3.50.3 (`flutter-version`, four steps in the two workflows);
+  move all four together. macOS release builds are Apple Silicon only
   (`flutter config --enable-macos-arm64-only` in `release.yml`).
 
 ### Standalone protocol scripts (`tool/`)

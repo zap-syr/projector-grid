@@ -8,27 +8,27 @@ on:
   # release.yml runs this first and builds only if it passes.
   workflow_call:
 
+# A new push to a pull request cancels the run still going for the older
+# commit. Pushes to main and the release's call use the unique run id, so they
+# are never cancelled and never share a group with another run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  test:
-    name: Test (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  # Formatting and static analysis do not depend on the operating system (same
+  # sources, same pubspec.lock), so they run once, on the cheapest runner.
+  analyze:
+    name: Format and analyze
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      # flutter-action extracts the SDK with unzip, which newer Windows
-      # runner images no longer put on PATH.
-      - name: Install unzip
-        if: runner.os == 'Windows'
-        run: if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) { choco install unzip --yes --no-progress }
 
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: 3.50.3
+          cache: true
 
       - name: Install dependencies
         run: flutter pub get
@@ -44,14 +44,54 @@ jobs:
       - name: Analyze
         run: dart analyze --fatal-infos .
 
+  # The test suite split in shards per operating system. Each shard is a
+  # separate runner, so it generates the code itself: sharing the generated
+  # files through an artifact would make every shard wait for one more job.
+  shard:
+    name: Shard (${{ matrix.os }}, ${{ matrix.shard }}/${{ matrix.total }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        shard: [1, 2]
+        total: [2]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # flutter-action extracts the SDK with unzip, which newer Windows
+      # runner images no longer put on PATH.
+      - name: Install unzip
+        if: runner.os == 'Windows'
+        run: if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) { choco install unzip --yes --no-progress }
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.3
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate code
+        run: dart run build_runner build --delete-conflicting-outputs
+
       # The device setup values come from repository secrets of the same
       # names. Absent (a fork's pull request), the tests that need them skip
       # and nothing is passed, so an empty define never reaches the build.
+      #
+      # By default flutter test runs as many test files at once as half the
+      # cores, which is one on a 3-core macOS runner. The runner does nothing
+      # else, so use every core. Sharding splits the tests of each file by
+      # count, so every shard still loads every file.
       - name: Test
         shell: bash
         env:
           PG_DEVICE_SETUP_ID: ${{ secrets.PG_DEVICE_SETUP_ID }}
           PG_DEVICE_SETUP_KEY: ${{ secrets.PG_DEVICE_SETUP_KEY }}
+          SHARD: ${{ matrix.shard }}
+          TOTAL_SHARDS: ${{ matrix.total }}
         run: |
           defines=()
           if [ -n "$PG_DEVICE_SETUP_ID" ]; then
@@ -65,7 +105,33 @@ jobs:
           else
             echo "Device setup values absent: the captured-vector tests are skipped."
           fi
-          flutter test --coverage ${defines[@]+"${defines[@]}"}
+          cores=$(nproc 2>/dev/null || sysctl -n hw.logicalcpu)
+          echo "Shard $SHARD of $TOTAL_SHARDS on $cores cores."
+          flutter test --concurrency "$cores" --total-shards "$TOTAL_SHARDS" --shard-index "$((SHARD - 1))" ${defines[@]+"${defines[@]}"}
+
+  # The names branch protection requires: one per operating system, passing
+  # only when the format and analyze job and every test shard passed. A skipped
+  # or cancelled dependency fails it as well.
+  test:
+    name: Test (${{ matrix.os }})
+    needs: [analyze, shard]
+    if: ${{ always() }}
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job this one waits for
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              echo "::error::Format and analyze or a test shard did not succeed."
+              exit 1
+            fi
+          done
 
   # The Web UI (web_ui/): its own toolchain, so its own job. The contract test
   # reads the golden fixtures the Flutter tests write, from test/fixtures/api/.
