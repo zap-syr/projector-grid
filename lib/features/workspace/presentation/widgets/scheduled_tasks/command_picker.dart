@@ -309,6 +309,9 @@ class _RailItem extends StatelessWidget {
     required this.onTap,
   });
 
+  /// The corner radius of the item, also its focus ring's.
+  static const double radius = 8;
+
   final String label;
   final IconData icon;
   final int count;
@@ -323,33 +326,38 @@ class _RailItem extends StatelessWidget {
     return Semantics(
       selected: selected,
       button: true,
-      child: Material(
-        color: selected ? cs.primaryContainer : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
-          child: SizedBox(
-            height: 34,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Row(
-                children: [
-                  Icon(icon, size: 16, color: fg ?? t.secondary),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.body.copyWith(
-                        fontWeight: FontWeight.w500,
-                        color: fg,
+      child: RingFocus(
+        radius: radius,
+        child: Material(
+          color: selected ? cs.primaryContainer : Colors.transparent,
+          borderRadius: BorderRadius.circular(radius),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(radius),
+            onTap: onTap,
+            // The ring is the focus look.
+            focusColor: Colors.transparent,
+            child: SizedBox(
+              height: 34,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  children: [
+                    Icon(icon, size: 16, color: fg ?? t.secondary),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.body.copyWith(
+                          fontWeight: FontWeight.w500,
+                          color: fg,
+                        ),
                       ),
                     ),
-                  ),
-                  Text('$count', style: t.caption.copyWith(color: fg)),
-                ],
+                    Text('$count', style: t.caption.copyWith(color: fg)),
+                  ],
+                ),
               ),
             ),
           ),

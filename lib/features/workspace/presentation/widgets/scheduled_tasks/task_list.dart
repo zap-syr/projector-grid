@@ -51,6 +51,10 @@ class TaskList extends StatefulWidget {
 /// The height of the list's top and bottom fades.
 const double _fadeExtent = 36;
 
+/// What a focused control's ring paints past its box: the 2 px gap and the
+/// 2 px stroke.
+const double _ringRoom = 4;
+
 /// [FocusClearOfFade] for this list, whose fades are taller than the
 /// default: a focused control (Completed's Clear, a card's button) is
 /// scrolled clear of the fade and of its ring.
@@ -156,9 +160,12 @@ class _TaskListState extends State<TaskList> {
                   controller: _scroll,
                   child: ScrollFade(
                     extent: _fadeExtent,
+                    // A focused card's ring is painted past the list's box.
+                    room: _ringRoom,
                     child: _ListFocusClear(
                       child: ListView(
                         controller: _scroll,
+                        clipBehavior: Clip.none,
                         // Room for the scrollbar, and for the selected card's
                         // border.
                         padding: const EdgeInsets.fromLTRB(0, 0, 12, 4),
@@ -221,6 +228,9 @@ class _CompletedHeader extends StatelessWidget {
     required this.onClear,
   });
 
+  /// The corner radius of the header, also its focus ring's.
+  static const double radius = 8;
+
   final int count;
   final bool open;
   final ValueChanged<bool> onOpenChanged;
@@ -234,25 +244,30 @@ class _CompletedHeader extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: () => onOpenChanged(!open),
-              child: Semantics(
-                expanded: open,
-                button: true,
-                child: Row(
-                  children: [
-                    const SizedBox(width: 2),
-                    Icon(
-                      open ? Icons.expand_more : Icons.chevron_right,
-                      size: 16,
-                      color: t.secondary,
-                    ),
-                    const SizedBox(width: 8),
-                    Text('Completed', style: t.label),
-                    const SizedBox(width: 8),
-                    Text('$count', style: t.caption),
-                  ],
+            child: RingFocus(
+              radius: radius,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(radius),
+                onTap: () => onOpenChanged(!open),
+                // The ring is the focus look.
+                focusColor: Colors.transparent,
+                child: Semantics(
+                  expanded: open,
+                  button: true,
+                  child: Row(
+                    children: [
+                      const SizedBox(width: 2),
+                      Icon(
+                        open ? Icons.expand_more : Icons.chevron_right,
+                        size: 16,
+                        color: t.secondary,
+                      ),
+                      const SizedBox(width: 8),
+                      Text('Completed', style: t.label),
+                      const SizedBox(width: 8),
+                      Text('$count', style: t.caption),
+                    ],
+                  ),
                 ),
               ),
             ),

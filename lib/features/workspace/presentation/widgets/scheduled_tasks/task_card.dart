@@ -10,6 +10,7 @@ import '../../../domain/scheduled_task.dart';
 import '../common/app_switch.dart';
 import '../common/dashed_border.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 import 'target_chip.dart';
 
 const _cardPadding = EdgeInsets.fromLTRB(14, 10, 10, 10);
@@ -158,14 +159,24 @@ class TaskCard extends StatelessWidget {
     return Semantics(
       selected: selected,
       button: true,
-      child: DialogCard(
-        highlighted: selected,
-        muted: finished,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(padding: _cardPadding, child: content),
+      // The ring is around the card, not around the InkWell inside its 1 px
+      // border.
+      child: RingFocus(
+        radius: DialogCard.radius,
+        child: DialogCard(
+          highlighted: selected,
+          muted: finished,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(
+                DialogCard.radius - DialogCard.borderInset,
+              ),
+              onTap: onTap,
+              // The ring is the focus look.
+              focusColor: Colors.transparent,
+              child: Padding(padding: _cardPadding, child: content),
+            ),
           ),
         ),
       ),

@@ -4,18 +4,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
+import 'package:projector_grid/features/workspace/domain/projector_group.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
+import 'package:projector_grid/features/workspace/domain/scheduled_task.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/scheduled_tasks_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/color_correction/color_tile.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/color_correction/kelvin_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/color_correction_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/corner_row.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/command_field.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/command_picker.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/scheduled_tasks_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/task_parts.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/focus_ring_probe.dart';
 import '../helpers/ink_ring.dart';
+import '../helpers/provider_harness.dart' show node;
 import '../helpers/test_config_dir.dart';
 import '../helpers/workspace_button_ring.dart';
 
@@ -58,6 +69,7 @@ double _airToContent(WidgetTester tester, Finder control) {
     ...find.descendant(of: control, matching: find.byType(Icon)).evaluate(),
   };
   var least = double.infinity;
+  var near = '';
   for (final finder in [find.byType(Text), find.byType(Icon)]) {
     for (final element in finder.evaluate()) {
       if (own.contains(element)) continue;
@@ -75,10 +87,13 @@ double _airToContent(WidgetTester tester, Finder control) {
           ? ring.top - rect.bottom
           : 0.0;
       final air = dx > dy ? dx : dy;
-      if (air < least) least = air;
+      if (air < least) {
+        least = air;
+        near = '${element.widget.runtimeType} $rect';
+      }
     }
   }
-  debugPrint('AIR ${tester.getRect(inkOf(control))} $least');
+  debugPrint('AIR ${tester.getRect(inkOf(control))} $least $near');
   return least;
 }
 
@@ -366,6 +381,382 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(shownRingCount(tester), 0);
+    }, variant: windows);
+  });
+
+  group('Scheduled tasks', () {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final ranAt = today.subtract(const Duration(days: 2, hours: -18));
+
+    /// The dialog with a daily task `a`, a one-time group task `o`, a weekly
+    /// task `w` and a finished one `ran`, on [size].
+    Future<void> openTasks(
+      WidgetTester tester, {
+      Size size = const Size(1280, 900),
+    }) async {
+      _useWindow(tester, size);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            protocolServiceProvider.overrideWithValue(FakeProtocolService()),
+          ],
+          child: _opener((_) => const ScheduledTasksDialog()),
+        ),
+      );
+      final c = ProviderScope.containerOf(tester.element(find.text('open')));
+      c.listen(workspaceProvider, (_, _) {});
+      c.read(workspaceProvider.notifier)
+        ..setGroups(const [
+          ProjectorGroup(id: 'g1', name: 'Main stage', color: 0xFF3B82F6),
+          ProjectorGroup(id: 'g2', name: 'Back wall', color: 0xFFF97316),
+        ])
+        ..setNodes([for (var i = 1; i <= 3; i++) node('$i')]);
+      c.read(scheduledTasksProvider.notifier).loadTasks([
+        const ScheduledTask(
+          id: 'a',
+          name: 'Power on, 08:00',
+          command: 'PON',
+          commandLabel: 'Power on',
+          target: ScheduleTarget.all,
+          scheduleType: ScheduleType.daily,
+          timeOfDay: '08:00',
+        ),
+        ScheduledTask(
+          id: 'o',
+          name: 'HDMI 1',
+          command: 'IIS:HD1',
+          commandLabel: 'HDMI 1',
+          target: ScheduleTarget.group,
+          targetGroupIds: const ['g1'],
+          scheduleType: ScheduleType.once,
+          oneTimeAt: today.add(const Duration(days: 3, hours: 9)),
+        ),
+        const ScheduledTask(
+          id: 'w',
+          name: 'Shutter close, 22:00',
+          command: 'OSH:1',
+          commandLabel: 'Shutter close',
+          target: ScheduleTarget.all,
+          scheduleType: ScheduleType.weekly,
+          timeOfDay: '22:00',
+          weekdays: [1, 2, 3, 4, 5],
+        ),
+        ScheduledTask(
+          id: 'ran',
+          name: 'HDMI 1',
+          command: 'IIS:HD1',
+          commandLabel: 'HDMI 1',
+          target: ScheduleTarget.all,
+          scheduleType: ScheduleType.once,
+          oneTimeAt: ranAt,
+          lastRunAt: ranAt,
+          enabled: false,
+        ),
+      ]);
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+    }
+
+    /// Opens task [id] in the editor with a mouse click on its card.
+    Future<void> editTask(WidgetTester tester, String id) async {
+      await tester.tap(_key('task-card-$id'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+    }
+
+    Finder card(String id) => _key('task-card-$id');
+    Finder completed() => find.widgetWithText(InkWell, 'Completed');
+    Finder day(String label) =>
+        find.byWidgetPredicate((w) => w is DayToggle && w.label == label);
+    Finder preset(String label) =>
+        find.byWidgetPredicate((w) => w is TaskToggleChip && w.label == label);
+
+    testWidgets('a task card wears a 14 px ring around its whole face', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      // The first card sits at the list's top and left edges: its ring is
+      // not cut there.
+      for (final id in ['a', 'o', 'w']) {
+        await expectRingedInk(
+          tester,
+          card(id),
+          radius: DialogCard.radius,
+          faceInset: DialogCard.borderInset,
+          reach: _ringReach,
+        );
+      }
+      expect(
+        _airToContent(tester, card('o')),
+        greaterThanOrEqualTo(_wantedAir),
+      );
+    }, variant: windows);
+
+    testWidgets('the first card of the list keeps its whole ring', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      final first = ['a', 'o', 'w']
+          .map(card)
+          .reduce(
+            (p, c) =>
+                tester.getTopLeft(p).dy <= tester.getTopLeft(c).dy ? p : c,
+          );
+      expect(await tabOnto(tester, inkOf(first)), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      final list = tester.getRect(
+        find.ancestor(of: first, matching: find.byType(ListView)).first,
+      );
+      final face = tester.getRect(first);
+      // The ring is 4 px out; the list's own box starts at the card's left
+      // and top, so only the painted room above and left of it holds the ring.
+      expect(face.left, list.left);
+      expect(face.top, list.top);
+      final cut = clipCuttingRing(
+        tester,
+        find.ancestor(of: inkOf(first), matching: find.byType(FocusRing)),
+      );
+      expect(cut, isNull);
+    }, variant: windows);
+
+    testWidgets('a task card opens its task on Enter', (tester) async {
+      await openTasks(tester);
+      expect(_key('command-field'), findsNothing);
+      await expectActivatedByKeys(
+        tester,
+        card('o'),
+        state: () => _key('command-field').evaluate().length,
+        spaceToo: false,
+      );
+    }, variant: windows);
+
+    testWidgets('a task card keeps the focus and one ring on keys', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await _expectKeepsFocusOnKeys(tester, card('o'));
+    }, variant: windows);
+
+    testWidgets('a task card shows no ring after a mouse click', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await expectNoRingAfterClick(tester, card('w'));
+    }, variant: windows);
+
+    testWidgets('the Completed header wears an 8 px ring and toggles', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await expectRingedInk(tester, completed(), reach: _ringReach);
+      expect(
+        _airToContent(tester, completed()),
+        greaterThanOrEqualTo(_wantedAir),
+      );
+      await _expectKeepsFocusOnKeys(tester, completed());
+    }, variant: windows);
+
+    testWidgets('the Completed header opens and closes on Enter and Space', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      expect(card('ran'), findsNothing);
+      await expectActivatedByKeys(
+        tester,
+        completed(),
+        state: () => card('ran').evaluate().isNotEmpty,
+      );
+    }, variant: windows);
+
+    testWidgets('the Completed header shows no ring after a click', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await expectNoRingAfterClick(tester, completed());
+    }, variant: windows);
+
+    testWidgets('the command field wears a 10 px ring and opens the picker', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await editTask(tester, 'o');
+      await expectRingedInk(
+        tester,
+        _key('command-field'),
+        radius: CommandField.radius,
+        reach: _ringReach,
+      );
+      expect(
+        _airToContent(tester, _key('command-field')),
+        greaterThanOrEqualTo(_wantedAir),
+      );
+      // The picker takes the focus for its search field, so only the first
+      // key acts on the field.
+      await expectActivatedByKeys(
+        tester,
+        _key('command-field'),
+        state: () => _key('command-search').evaluate().length,
+        spaceToo: false,
+      );
+    }, variant: windows);
+
+    testWidgets('the command field shows no ring after a click', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await editTask(tester, 'o');
+      await expectNoRingAfterClick(tester, _key('command-field'));
+    }, variant: windows);
+
+    testWidgets('the target tiles wear a 12 px ring and select on keys', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await editTask(tester, 'a');
+      for (final k in ['target-all', 'target-groups']) {
+        await expectRingedInk(
+          tester,
+          _key(k),
+          radius: TaskOptionTile.radius,
+          reach: _ringReach,
+        );
+        expect(
+          _airToContent(tester, _key(k)),
+          greaterThanOrEqualTo(_wantedAir),
+        );
+      }
+      await _expectKeepsFocusOnKeys(tester, _key('target-groups'));
+      await expectNoRingAfterClick(tester, _key('target-all'));
+    }, variant: windows);
+
+    testWidgets('the target tile selects on Enter', (tester) async {
+      await openTasks(tester);
+      await editTask(tester, 'a');
+      bool groups() =>
+          tester.widget<TaskOptionTile>(_key('target-groups')).selected;
+      await expectActivatedByKeys(
+        tester,
+        _key('target-groups'),
+        state: groups,
+        spaceToo: false,
+      );
+    }, variant: windows);
+
+    testWidgets('a group chip wears a stadium ring and toggles on keys', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await editTask(tester, 'o');
+      for (final id in ['g1', 'g2']) {
+        final chip = _key('target-group-$id');
+        await expectRingedInk(tester, chip, reach: _ringReach);
+        expect(_airToContent(tester, chip), greaterThanOrEqualTo(_wantedAir));
+      }
+      bool on() =>
+          tester.widget<TaskToggleChip>(_key('target-group-g2')).selected;
+      await expectActivatedByKeys(tester, _key('target-group-g2'), state: on);
+      await _expectKeepsFocusOnKeys(tester, _key('target-group-g2'));
+      await expectNoRingAfterClick(tester, _key('target-group-g1'));
+    }, variant: windows);
+
+    testWidgets('a weekday toggle wears a round ring and toggles on keys', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await editTask(tester, 'w');
+      for (final d in ['Mo', 'Sa']) {
+        await expectRingedInk(
+          tester,
+          day(d),
+          radius: DayToggle.size / 2,
+          reach: _ringReach,
+        );
+        expect(tester.getSize(day(d)), const Size.square(DayToggle.size));
+        // The Days label sits 6 px over the toggles (its line box, the glyphs
+        // are further off): the ring is 2 px from it, and the toggles' place
+        // is not moved for that.
+        expect(_airToContent(tester, day(d)), greaterThanOrEqualTo(2));
+      }
+      bool on() => tester.widget<DayToggle>(day('Sa')).selected;
+      await expectActivatedByKeys(tester, day('Sa'), state: on);
+      await _expectKeepsFocusOnKeys(tester, day('Sa'));
+      await expectNoRingAfterClick(tester, day('Tu'));
+    }, variant: windows);
+
+    testWidgets('a day preset chip wears a stadium ring and acts on keys', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await editTask(tester, 'w');
+      for (final label in ['Weekdays', 'Weekend', 'Every day']) {
+        // Below the fold of the editor: focus scrolls it clear of the fade.
+        await expectRingedInk(
+          tester,
+          preset(label),
+          reach: _ringReach,
+          scrollsOnFocus: true,
+        );
+        expect(tester.getSize(preset(label)).height, 28);
+        expect(
+          _airToContent(tester, preset(label)),
+          greaterThanOrEqualTo(_wantedAir),
+        );
+      }
+      bool every() =>
+          tester.widget<TaskToggleChip>(preset('Every day')).selected;
+      await expectActivatedByKeys(
+        tester,
+        preset('Every day'),
+        state: every,
+        spaceToo: false,
+      );
+      await _expectKeepsFocusOnKeys(tester, preset('Every day'));
+      await expectNoRingAfterClick(tester, preset('Weekend'));
+    }, variant: windows);
+
+    /// A command category in the open picker's rail, found by its label.
+    Finder rail(String label) => find.descendant(
+      of: find.byType(CommandPicker),
+      matching: find.widgetWithText(InkWell, label),
+    );
+
+    testWidgets('a rail item wears an 8 px ring and picks its category', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await editTask(tester, 'o');
+      await tester.tap(_key('command-field'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      for (final label in ['Shutter', 'Input']) {
+        await expectRingedInk(tester, rail(label), reach: _ringReach);
+        expect(tester.getSize(rail(label)).height, 34);
+        expect(
+          _airToContent(tester, rail(label)),
+          greaterThanOrEqualTo(_wantedAir),
+        );
+      }
+      await _expectKeepsFocusOnKeys(tester, rail('Shutter'));
+      await expectNoRingAfterClick(tester, rail('Input'));
+    }, variant: windows);
+
+    testWidgets('a rail item switches the category on Enter', (tester) async {
+      await openTasks(tester);
+      await editTask(tester, 'o');
+      await tester.tap(_key('command-field'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      await expectActivatedByKeys(
+        tester,
+        rail('Power'),
+        state: () => tester
+            .widget<Material>(
+              find
+                  .ancestor(of: rail('Power'), matching: find.byType(Material))
+                  .first,
+            )
+            .color!,
+        spaceToo: false,
+      );
     }, variant: windows);
   });
 }
