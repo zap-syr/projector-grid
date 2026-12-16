@@ -299,8 +299,9 @@ class AcknowledgeButton extends StatefulWidget {
 
   static const double size = 30;
 
-  /// The face's corner radius, also its focus ring's.
-  static const double radius = 9;
+  /// The face's corner radius, also its focus ring's: half of [size], so the
+  /// icon-only button is a circle in every state.
+  static const double radius = size / 2;
 
   final VoidCallback onPressed;
   final IconData icon;
