@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' hide testWidgets;
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/alert_rule.dart';
 import 'package:projector_grid/features/workspace/domain/alerts.dart';
@@ -17,6 +17,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/common/se
 
 import '../helpers/app_fonts.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/fixed_clock.dart';
 import '../helpers/test_config_dir.dart';
 
 class _FakeAlerts extends AlertsNotifier {
@@ -28,7 +29,7 @@ class _FakeAlerts extends AlertsNotifier {
   Map<AlertKey, ActiveAlert> build() => {for (final a in initial) a.key: a};
 }
 
-final _since = DateTime.now().subtract(const Duration(minutes: 5));
+final _since = minutesBeforeNoon(5);
 
 ActiveAlert _alert(
   String node,
@@ -454,6 +455,43 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('over at: shows the time just after midnight', (tester) async {
+    await pump(tester, [
+      _alert(
+        '1',
+        AlertRule.exhaustTemp,
+        AlertSeverity.warning,
+        '52 °C',
+        restoredAt: DateTime(2026, 12, 16, 0, 3),
+      ),
+    ]);
+    expect(
+      find.text('Exhaust temperature 52 °C, over at 00:03', findRichText: true),
+      findsOneWidget,
+    );
+  }, now: DateTime(2026, 12, 16, 0, 5));
+
+  testWidgets('over at: shows the date of an end on an earlier day', (
+    tester,
+  ) async {
+    await pump(tester, [
+      _alert(
+        '1',
+        AlertRule.exhaustTemp,
+        AlertSeverity.warning,
+        '52 °C',
+        restoredAt: DateTime(2026, 12, 15, 23, 58),
+      ),
+    ]);
+    expect(
+      find.text(
+        'Exhaust temperature 52 °C, over at Dec 15 23:58',
+        findRichText: true,
+      ),
+      findsOneWidget,
+    );
+  }, now: DateTime(2026, 12, 16, 0, 5));
 
   testWidgets('fits an 800×600 window: footer shown, only the list scrolls', (
     tester,
