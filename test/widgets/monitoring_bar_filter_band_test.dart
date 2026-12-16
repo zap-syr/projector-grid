@@ -102,16 +102,21 @@ void main() {
                 w.data == monitoringSearchHintShort),
       ),
     );
+    final room = tester
+        .getSize(
+          find.descendant(of: search, matching: find.byType(EditableText)),
+        )
+        .width;
+    // No hint at all is never cut.
+    if (hints.evaluate().isEmpty) {
+      return (hint: '', cut: false, room: room, need: 0);
+    }
     expect(hints, findsOneWidget);
     final paragraph = tester.renderObject<RenderParagraph>(hints);
     return (
       hint: tester.widget<Text>(hints).data!,
       cut: paragraph.didExceedMaxLines,
-      room: tester
-          .getSize(
-            find.descendant(of: search, matching: find.byType(EditableText)),
-          )
-          .width,
+      room: room,
       need: paragraph.getMaxIntrinsicWidth(double.infinity),
     );
   }
@@ -128,7 +133,7 @@ void main() {
         await pumpBar(tester, total: total, online: online, quick: true);
         // The compact bar is the last step: with 3-digit counts it leaves
         // the search at 800 px less than `Search` and `12 of 120` need, and
-        // no step can give more.
+        // no step can give more; the hint is left out there (see below).
         for (final w in [
           if (total == 4) 800.0,
           for (var w = 1036.0; w <= 1060; w += 1) w,
@@ -171,11 +176,82 @@ void main() {
       for (var w = 800.0; w <= 1920; w += 1) {
         await resizeTo(tester, w);
         final h = hintNow(tester);
-        if (stepNow() != _Step.compact) {
-          expect(h.cut, isFalse, reason: '"${h.hint}" is cut at $w');
+        expect(h.cut, isFalse, reason: '"${h.hint}" is cut at $w');
+        // The hint is only left out where the compact bar has no room for it.
+        if (h.hint.isEmpty) {
+          expect(stepNow(), _Step.compact, reason: 'at $w');
         }
       }
     });
+
+    for (final (total, online, countText) in [
+      (120, 12, '12 of 120'),
+      (120, 120, '120 of 120'),
+    ]) {
+      testWidgets('"$countText" at 800: no hint, and nothing moves for it', (
+        tester,
+      ) async {
+        // The reference: the same field with its hint (4 projectors).
+        Future<
+          ({
+            Rect field,
+            double iconLeft,
+            double textLeft,
+            double countRight,
+            double height,
+          })
+        >
+        measure(int total, int online, bool quick) async {
+          await pumpBar(tester, total: total, online: online, quick: quick);
+          final field = tester.getRect(search);
+          return (
+            field: field,
+            iconLeft:
+                tester
+                    .getCenter(
+                      find.descendant(
+                        of: search,
+                        matching: find.byIcon(Icons.search),
+                      ),
+                    )
+                    .dx -
+                field.left,
+            textLeft:
+                tester
+                    .getTopLeft(
+                      find.descendant(
+                        of: search,
+                        matching: find.byType(EditableText),
+                      ),
+                    )
+                    .dx -
+                field.left,
+            countRight: quick
+                ? field.right - tester.getRect(count).right
+                : double.nan,
+            height: field.height,
+          );
+        }
+
+        final withHint = await measure(4, 4, true);
+        expect(hintNow(tester).hint, monitoringSearchHintShort);
+        final noCount = await measure(total, online, false);
+        final bare = await measure(total, online, true);
+        expect(tester.widget<Text>(count).data, countText);
+        final h = hintNow(tester);
+        expect(h.hint, isEmpty, reason: 'no hint where `Search` would be cut');
+        expect(h.cut, isFalse);
+        // The field is where it is without the filter (the hint changes
+        // nothing about it), and its parts sit as they do with the hint.
+        expect(bare.field, noCount.field);
+        expect(bare.iconLeft, withHint.iconLeft);
+        expect(bare.textLeft, withHint.textLeft);
+        expect(bare.countRight, withHint.countRight);
+        expect(bare.height, withHint.height);
+        // And it is the room that is missing: the short hint is 47.3 px.
+        expect(h.room, lessThan(47.3));
+      });
+    }
 
     testWidgets('the icon filters step waits for the search\'s room', (
       tester,

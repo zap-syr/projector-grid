@@ -286,20 +286,21 @@ void main() {
     }
   });
 
-  test('the long hint is chosen only when it fits', () {
-    expect(
-      monitoringSearchHint(textRoom: 158.3, longWidth: 158.2),
-      monitoringSearchHintLong,
-    );
-    expect(
-      monitoringSearchHint(textRoom: 158.2, longWidth: 158.2),
-      monitoringSearchHintLong,
-    );
-    expect(
-      monitoringSearchHint(textRoom: 158.1, longWidth: 158.2),
-      monitoringSearchHintShort,
-    );
-  });
+  test(
+    'the long hint is chosen only when it fits, then the short, then none',
+    () {
+      String hint(double room) => monitoringSearchHint(
+        textRoom: room,
+        longWidth: 158.2,
+        shortWidth: 47.3,
+      );
+      expect(hint(158.3), monitoringSearchHintLong);
+      expect(hint(158.2), monitoringSearchHintLong);
+      expect(hint(158.1), monitoringSearchHintShort);
+      expect(hint(47.3), monitoringSearchHintShort);
+      expect(hint(47.2), isEmpty);
+    },
+  );
 
   group('Event log search', () {
     // The rects below are the base's, measured with the app fonts.

@@ -480,8 +480,9 @@ class _SearchField extends ConsumerWidget {
     final countStyle = AppText.of(context).description;
     return LayoutBuilder(
       builder: (context, c) {
-        // The longer hint only when it fits the text room, so it is never
-        // cut; the count at the end takes room from it.
+        // The longer hint only when it fits the text room, the short one if
+        // that fits, else none, so it is never cut; the count at the end
+        // takes room from it.
         final room =
             c.maxWidth -
             pillPrefixSlot -
@@ -495,6 +496,11 @@ class _SearchField extends ConsumerWidget {
             monitoringSearchHintLong,
             plainFieldStyle,
           ),
+          shortWidth: ambientTextWidth(
+            context,
+            monitoringSearchHintShort,
+            plainFieldStyle,
+          ),
         );
         return TextField(
           key: const ValueKey('monitoring-search'),
@@ -504,7 +510,7 @@ class _SearchField extends ConsumerWidget {
           style: plainFieldStyle,
           decoration: dialogFieldDecoration(
             context,
-            hintText: hint,
+            hintText: hint.isEmpty ? null : hint,
             prefixIcon: Icons.search,
             pill: true,
             suffixIcon: Padding(
