@@ -27,6 +27,9 @@ ValueKey<String> lensButtonKey(
 /// ring's.
 const double _roundButtonRadius = 15;
 
+/// The corner radius of the Lens setup row, also its focus ring's.
+const double setupToggleRadius = 8;
+
 String _asset(LensDirection direction, LensSpeed speed) =>
     'assets/icons/lens_shift/${direction.name}_${speed.name}.svg';
 
@@ -322,28 +325,33 @@ class _LensCardState extends ConsumerState<LensCard> {
     return Semantics(
       button: true,
       expanded: _setupOpen,
-      child: InkWell(
-        key: const ValueKey('lens-setup-toggle'),
-        borderRadius: BorderRadius.circular(8),
-        onTap: () => setState(() => _setupOpen = !_setupOpen),
-        child: SizedBox(
-          height: 44,
-          child: Row(
-            children: [
-              Icon(Icons.tune, size: 16, color: t.secondary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Lens setup',
-                  style: t.body.copyWith(fontWeight: FontWeight.w500),
+      child: RingFocus(
+        radius: setupToggleRadius,
+        child: InkWell(
+          key: const ValueKey('lens-setup-toggle'),
+          borderRadius: BorderRadius.circular(setupToggleRadius),
+          onTap: () => setState(() => _setupOpen = !_setupOpen),
+          // The ring is the focus look.
+          focusColor: Colors.transparent,
+          child: SizedBox(
+            height: 44,
+            child: Row(
+              children: [
+                Icon(Icons.tune, size: 16, color: t.secondary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Lens setup',
+                    style: t.body.copyWith(fontWeight: FontWeight.w500),
+                  ),
                 ),
-              ),
-              AnimatedRotation(
-                turns: _setupOpen ? 0.5 : 0,
-                duration: const Duration(milliseconds: 150),
-                child: Icon(Icons.expand_more, size: 20, color: t.secondary),
-              ),
-            ],
+                AnimatedRotation(
+                  turns: _setupOpen ? 0.5 : 0,
+                  duration: const Duration(milliseconds: 150),
+                  child: Icon(Icons.expand_more, size: 20, color: t.secondary),
+                ),
+              ],
+            ),
           ),
         ),
       ),

@@ -19,6 +19,7 @@ class RingFocus extends StatefulWidget {
     required this.radius,
     required this.child,
     this.distance = 2,
+    this.outside = true,
   });
 
   /// The corner radius of a standard dialog button: half its 32 px face on
@@ -28,6 +29,11 @@ class RingFocus extends StatefulWidget {
 
   /// The gap between the control's edge and the ring's inner edge.
   final double distance;
+
+  /// False draws the ring inside the control, [distance] in from its edge:
+  /// for a band that fills the whole width of a scroll view, where a ring
+  /// outside would be cut.
+  final bool outside;
   final double radius;
   final Widget child;
 
@@ -67,7 +73,7 @@ class _RingFocusState extends State<RingFocus> {
   Widget build(BuildContext context) {
     return FocusRing(
       focused: _focused,
-      outside: true,
+      outside: widget.outside,
       distance: widget.distance,
       radius: widget.radius,
       child: Focus(

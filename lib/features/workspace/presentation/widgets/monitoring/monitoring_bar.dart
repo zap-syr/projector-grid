@@ -17,7 +17,6 @@ import '../common/menu_check_gutter.dart';
 import '../common/ring_focus.dart';
 import '../common/segmented_tabs.dart';
 import '../custom_tooltip.dart';
-import 'monitoring_actions.dart' show SearchClearButton;
 import 'monitoring_layout_watch.dart';
 
 /// How much the bar spells out; each step is tried in turn until the
@@ -507,8 +506,8 @@ class _SearchField extends StatelessWidget {
               // The clear button's slot is kept while empty, so the count
               // doesn't move when typing starts.
               controller.text.isEmpty
-                  ? const SizedBox.square(dimension: SearchClearButton.slot)
-                  : SearchClearButton(onPressed: () => onChanged('')),
+                  ? const SizedBox.square(dimension: FieldSlotButton.slot)
+                  : FieldSlotButton.clearSearch(onPressed: () => onChanged('')),
             ],
           ),
         ),

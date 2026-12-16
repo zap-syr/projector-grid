@@ -61,6 +61,10 @@ const double dialogFieldHeight = 40;
 /// oval or a circle as high as the field, and its focus ring (4 px out) would
 /// cross the field's border and the text beside it. At 24 px the ring is
 /// 32 px, 4 px inside the 40 px field.
+///
+/// [slotHeight] fixes the slot's height too (a [slot] px square) for a field
+/// whose suffix is laid out by the caller rather than by the field, and the
+/// slot is kept while the button is not shown.
 class FieldSlotButton extends StatelessWidget {
   const FieldSlotButton({
     super.key,
@@ -68,12 +72,26 @@ class FieldSlotButton extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     this.color,
-    this.slotWidth = 32,
+    this.slotWidth = slot,
+    this.slotHeight,
     this.iconSize = 16,
   });
 
+  /// The clear button at the end of a search field (Monitoring's, the event
+  /// log's): a [slot] px square slot.
+  const FieldSlotButton.clearSearch({super.key, required this.onPressed})
+    : tooltip = 'Clear search',
+      icon = Icons.close,
+      color = null,
+      slotWidth = slot,
+      slotHeight = slot,
+      iconSize = 16;
+
   /// The face's diameter.
   static const double face = 24;
+
+  /// The default slot width, and the side of a square slot.
+  static const double slot = 32;
 
   final String tooltip;
   final IconData icon;
@@ -84,10 +102,14 @@ class FieldSlotButton extends StatelessWidget {
   final Color? color;
   final double slotWidth;
 
+  /// Null leaves the height to the field.
+  final double? slotHeight;
+
   @override
   Widget build(BuildContext context) {
     return SizedBox(
       width: slotWidth,
+      height: slotHeight,
       child: Center(
         child: SizedBox.square(
           dimension: face,

@@ -7,7 +7,6 @@ import '../common/bar_chip.dart';
 import '../common/dialog_parts.dart';
 import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
-import '../monitoring/monitoring_actions.dart' show SearchClearButton;
 import 'event_log_row.dart';
 
 /// The log's 56 px header: icon tile and title, the filter
@@ -277,7 +276,7 @@ class _SearchField extends StatelessWidget {
             maintainSize: true,
             maintainAnimation: true,
             maintainState: true,
-            child: SearchClearButton(
+            child: FieldSlotButton.clearSearch(
               key: const ValueKey('event-log-search-clear'),
               onPressed: () => onChanged(''),
             ),

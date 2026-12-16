@@ -567,6 +567,11 @@ class _RowsMemo {
 class _NewEventsPill extends StatelessWidget {
   const _NewEventsPill({required this.count, required this.onPressed});
 
+  static const double height = 32;
+
+  /// A stadium: half the height, also its focus ring's.
+  static const double radius = height / 2;
+
   final int count;
   final VoidCallback onPressed;
 
@@ -574,32 +579,41 @@ class _NewEventsPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = AppText.of(context);
-    return Material(
-      key: const ValueKey('event-log-new-events'),
-      color: cs.primaryContainer,
-      elevation: 6,
-      shape: StadiumBorder(
-        side: BorderSide(color: cs.primary.withValues(alpha: 0.4)),
-      ),
-      child: InkWell(
-        customBorder: const StadiumBorder(),
-        onTap: onPressed,
-        child: Container(
-          height: 32,
-          padding: const EdgeInsets.fromLTRB(10, 0, 14, 0),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 6,
-            children: [
-              Icon(Icons.arrow_upward, size: 16, color: cs.onPrimaryContainer),
-              Text(
-                '$count new ${count == 1 ? 'event' : 'events'}',
-                style: t.description.copyWith(
-                  fontWeight: FontWeight.w600,
+    return RingFocus(
+      radius: radius,
+      child: Material(
+        key: const ValueKey('event-log-new-events'),
+        color: cs.primaryContainer,
+        elevation: 6,
+        shape: StadiumBorder(
+          side: BorderSide(color: cs.primary.withValues(alpha: 0.4)),
+        ),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onPressed,
+          // The ring is the focus look.
+          focusColor: Colors.transparent,
+          child: Container(
+            height: height,
+            padding: const EdgeInsets.fromLTRB(10, 0, 14, 0),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 6,
+              children: [
+                Icon(
+                  Icons.arrow_upward,
+                  size: 16,
                   color: cs.onPrimaryContainer,
                 ),
-              ),
-            ],
+                Text(
+                  '$count new ${count == 1 ? 'event' : 'events'}',
+                  style: t.description.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: cs.onPrimaryContainer,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

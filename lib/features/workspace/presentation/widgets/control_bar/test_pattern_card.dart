@@ -179,19 +179,25 @@ class _FavoriteSlot extends StatelessWidget {
     final code = this.code;
     if (code == null) {
       final add = onAdd;
-      final slot = DashedBorder(
-        radius: 10,
-        color: add == null ? t.disabled : t.tertiary,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: add,
-            child: Center(
-              child: Icon(
-                Icons.add,
-                size: 16,
-                color: add == null ? t.disabled : t.secondary,
+      // The ring goes around the dashed outline, not inside it.
+      final slot = RingFocus(
+        radius: commandButtonRadius,
+        child: DashedBorder(
+          radius: commandButtonRadius,
+          color: add == null ? t.disabled : t.tertiary,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(commandButtonRadius),
+              onTap: add,
+              // The ring is the focus look.
+              focusColor: Colors.transparent,
+              child: Center(
+                child: Icon(
+                  Icons.add,
+                  size: 16,
+                  color: add == null ? t.disabled : t.secondary,
+                ),
               ),
             ),
           ),

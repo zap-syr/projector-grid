@@ -83,7 +83,6 @@ class _NewGroupCardState extends ConsumerState<NewGroupCard> {
             GroupColorPalette(
               selected: _color,
               usedColors: used,
-              background: background,
               onSelected: (c) => setState(() => _color = c),
             ),
             const SizedBox(height: 12),

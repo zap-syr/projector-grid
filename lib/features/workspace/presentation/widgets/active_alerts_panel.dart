@@ -312,7 +312,7 @@ class _ActiveAlertsPanelState extends ConsumerState<ActiveAlertsPanel> {
             open: ackedOpen,
             onTap: () => setState(() => _ackedOpen = !ackedOpen),
           ),
-          height: AcknowledgedHeader.height,
+          height: AcknowledgedHeader.heightOf(open: ackedOpen),
           counts: false,
         ),
       if (ackedOpen)
@@ -544,6 +544,9 @@ class _GroupHeader extends StatelessWidget {
 
   static const double height = 36;
 
+  /// The header's corner radius, also its focus ring's.
+  static const double radius = 9;
+
   final AlertGroup group;
 
   /// The group's projector when grouped by projector (null if removed).
@@ -616,30 +619,35 @@ class _GroupHeader extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: InkWell(
-            onTap: onToggle,
-            borderRadius: BorderRadius.circular(9),
-            // The header's full height, so the hover fill isn't a strip the
-            // height of the text.
-            child: Container(
-              height: height,
-              padding: const EdgeInsets.only(left: 6, right: 8),
-              child: Row(
-                spacing: 8,
-                children: [
-                  AlertChevron(open: open),
-                  Expanded(
-                    // On one baseline: the mono IP and the model sat at
-                    // different heights when each was centred.
-                    child: Row(
-                      spacing: 8,
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: title,
+          child: RingFocus(
+            radius: radius,
+            child: InkWell(
+              onTap: onToggle,
+              borderRadius: BorderRadius.circular(radius),
+              // The ring is the focus look.
+              focusColor: Colors.transparent,
+              // The header's full height, so the hover fill isn't a strip the
+              // height of the text.
+              child: Container(
+                height: height,
+                padding: const EdgeInsets.only(left: 6, right: 8),
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    AlertChevron(open: open),
+                    Expanded(
+                      // On one baseline: the mono IP and the model sat at
+                      // different heights when each was centred.
+                      child: Row(
+                        spacing: 8,
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: title,
+                      ),
                     ),
-                  ),
-                  AlertCountPills(alerts),
-                ],
+                    AlertCountPills(alerts),
+                  ],
+                ),
               ),
             ),
           ),
@@ -670,6 +678,9 @@ class _SectionHeader extends StatelessWidget {
 
   static const double height = 30;
 
+  /// The header's corner radius, also its focus ring's.
+  static const double radius = 8;
+
   /// Null for Ungrouped.
   final ProjectorGroup? group;
   final int projectors;
@@ -686,49 +697,54 @@ class _SectionHeader extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: InkWell(
-            onTap: onToggle,
-            borderRadius: BorderRadius.circular(8),
-            // The section's full height for the hover fill.
-            child: Container(
-              height: height,
-              padding: const EdgeInsets.only(left: 6, right: 8),
-              child: Row(
-                spacing: 8,
-                children: [
-                  AlertChevron(open: open),
-                  Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: group == null ? t.tertiary : Color(group!.color),
-                      borderRadius: BorderRadius.circular(3),
+          child: RingFocus(
+            radius: radius,
+            child: InkWell(
+              onTap: onToggle,
+              borderRadius: BorderRadius.circular(radius),
+              // The ring is the focus look.
+              focusColor: Colors.transparent,
+              // The section's full height for the hover fill.
+              child: Container(
+                height: height,
+                padding: const EdgeInsets.only(left: 6, right: 8),
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    AlertChevron(open: open),
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: group == null ? t.tertiary : Color(group!.color),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
                     ),
-                  ),
-                  Expanded(
-                    child: Row(
-                      spacing: 8,
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.label,
+                    Expanded(
+                      child: Row(
+                        spacing: 8,
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.label,
+                            ),
                           ),
-                        ),
-                        Text(
-                          '$projectors '
-                          '${projectors == 1 ? 'projector' : 'projectors'}',
-                          style: t.caption,
-                        ),
-                      ],
+                          Text(
+                            '$projectors '
+                            '${projectors == 1 ? 'projector' : 'projectors'}',
+                            style: t.caption,
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  AlertCountPills(alerts),
-                ],
+                    AlertCountPills(alerts),
+                  ],
+                ),
               ),
             ),
           ),

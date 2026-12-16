@@ -109,45 +109,6 @@ void showQuickFilterInMonitoring(
   container.read(appSettingsProvider.notifier).setMonitoringView(true);
 }
 
-/// The clear button at the end of a search field (Monitoring's, the event
-/// log's): a 24 px circle centred in a 32 px slot. The field makes its suffix
-/// as high as itself (40 px), so a bigger face would be an oval and its ring
-/// would cross the field's border; at 24 px the ring is 32 px, 4 px inside it.
-class SearchClearButton extends StatelessWidget {
-  const SearchClearButton({super.key, required this.onPressed});
-
-  /// The slot's width and height, kept while the button is not shown.
-  static const double slot = 32;
-
-  /// The face's diameter.
-  static const double face = 24;
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox.square(
-      dimension: slot,
-      child: Center(
-        child: SizedBox.square(
-          dimension: face,
-          child: RingFocus(
-            radius: face / 2,
-            child: IconButton(
-              tooltip: 'Clear search',
-              iconSize: 16,
-              padding: EdgeInsets.zero,
-              style: RingFocus.style(),
-              icon: const Icon(Icons.close),
-              onPressed: onPressed,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// A table row's actions, shown on hover: Remote Preview and a ⋮ menu.
 /// [onMenuOpenChanged] keeps them shown while the menu is open, after the
 /// pointer has left the row for it.
