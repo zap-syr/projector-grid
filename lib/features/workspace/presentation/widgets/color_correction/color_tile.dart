@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/color_correction.dart';
+import '../common/ring_focus.dart';
 import 'color_swatches.dart';
 
 /// One colour of Color Matching: a dot over the name (7 colors), or a dot
@@ -19,6 +20,9 @@ class ColorTile extends StatelessWidget {
   });
 
   static const double height = 58;
+
+  /// The corner radius of the tile, also its focus ring's.
+  static const double radius = 10;
 
   final MatchColor color;
   final List<int> rgb;
@@ -96,41 +100,49 @@ class ColorTile extends StatelessWidget {
       excludeSemantics: true,
       child: SizedBox(
         height: height,
-        child: Material(
-          color: selected ? cs.primaryContainer : cs.surfaceContainerHighest,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: BorderSide(
-              color: selected ? cs.primary : cs.outlineVariant,
-              width: selected ? 2 : 1,
+        // The tile is not focusable while selected, so the ring only comes
+        // on the others.
+        child: RingFocus(
+          radius: radius,
+          child: Material(
+            color: selected ? cs.primaryContainer : cs.surfaceContainerHighest,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(radius),
+              side: BorderSide(
+                color: selected ? cs.primary : cs.outlineVariant,
+                width: selected ? 2 : 1,
+              ),
             ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: selected ? null : onTap,
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: wide ? 14 : 2),
-                    child: content,
-                  ),
-                ),
-                if (changed)
-                  Positioned(
-                    top: 6,
-                    right: 6,
-                    child: Container(
-                      key: const ValueKey('color-tile-changed'),
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: cs.primary,
-                        shape: BoxShape.circle,
-                      ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(radius),
+              onTap: selected ? null : onTap,
+              // The ring is the focus look.
+              focusColor: Colors.transparent,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: wide ? 14 : 2),
+                      child: content,
                     ),
                   ),
-              ],
+                  if (changed)
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: Container(
+                        key: const ValueKey('color-tile-changed'),
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: cs.primary,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
