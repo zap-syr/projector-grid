@@ -187,12 +187,11 @@ class SegmentedTabs<T> extends StatelessWidget {
             // second shape (in dark it read brighter than the selected tab).
             focusColor: Colors.transparent,
             onFocusChange: onFocusChange,
-            // In dark the theme's hover fill is almost the selected tab's
-            // raised step; half its alpha keeps the selected tab the
-            // brightest shape. Light keeps the theme's own hover.
-            hoverColor: theme.brightness == Brightness.dark
-                ? theme.hoverColor.withValues(alpha: theme.hoverColor.a / 2)
-                : null,
+            // The theme's own hover in both themes. In dark the selected tab
+            // is marked by its primary fill and border, not by being the
+            // brightest shape, so the full hover can't be mistaken for it
+            // and is no longer lost against the track.
+            hoverColor: null,
             borderRadius: BorderRadius.circular(_tabRadius),
             onTap: isSelected || !enabled ? null : () => onChanged(t.value),
             child: AnimatedContainer(
