@@ -13,6 +13,8 @@ import 'package:projector_grid/features/workspace/presentation/providers/workspa
 import 'package:projector_grid/features/workspace/presentation/widgets/color_correction/color_tile.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/color_correction/kelvin_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/color_correction_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/edge_blending/edge_blend_parts.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/edge_blending/edge_blending_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/corner_row.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
@@ -757,6 +759,139 @@ void main() {
             .color!,
         spaceToo: false,
       );
+    }, variant: windows);
+  });
+
+  group('Edge blending pair', () {
+    const a = ProjectorNode(
+      id: 'a',
+      name: 'PRJ-01',
+      ipAddress: '10.0.0.1',
+      x: 0,
+      y: 0,
+      connectionStatus: ConnectionStatus.connected,
+    );
+    const b = ProjectorNode(
+      id: 'b',
+      name: 'PRJ-02',
+      ipAddress: '10.0.0.2',
+      x: 200,
+      y: 0,
+      connectionStatus: ConnectionStatus.connected,
+    );
+
+    Future<void> openPair(WidgetTester tester, Size size) async {
+      _useWindow(tester, size);
+      final fake = FakeProtocolService()
+        ..rawResponses.addAll({
+          'QVX:EDBI0': 'EDBI0=+00001',
+          'QID': 'PT-RQ35K',
+          'QGL': '1',
+          'QGR': '1',
+          'QVX:ELWI0': 'ELWI0=+00192',
+          'QVX:ERWI0': 'ERWI0=+00192',
+          'QJI': '000,000,000,000',
+        });
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [protocolServiceProvider.overrideWithValue(fake)],
+          child: _opener((_) => EdgeBlendingDialog(nodes: [a, b])),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+    }
+
+    /// The letter pill of side [letter] over the canvas (a private widget).
+    Finder pill(String letter) => find.descendant(
+      of: find.byWidgetPredicate(
+        (w) =>
+            w.runtimeType.toString() == '_ProjectorPill' &&
+            (w as dynamic).letter == letter,
+      ),
+      matching: find.byType(InkWell),
+    );
+
+    Finder link() => find.byType(LinkChip);
+
+    for (final (name, size) in [
+      ('wide', const Size(1920, 1080)),
+      ('narrow', const Size(800, 600)),
+    ]) {
+      testWidgets('the projector pill wears a stadium ring 2 px out, $name', (
+        tester,
+      ) async {
+        await openPair(tester, size);
+        // B is the inactive one at the start.
+        await expectRingedInk(tester, pill('B'), reach: _ringReach);
+        expect(tester.getSize(pill('B')).height, 24);
+        expect(
+          _airToContent(tester, pill('B')),
+          greaterThanOrEqualTo(_wantedAir),
+        );
+        await expectRingedInk(tester, pill('A'), reach: _ringReach);
+        expect(
+          _airToContent(tester, pill('A')),
+          greaterThanOrEqualTo(_wantedAir),
+        );
+      }, variant: windows);
+    }
+
+    testWidgets('the projector pill picks its projector on Enter', (
+      tester,
+    ) async {
+      await openPair(tester, const Size(1920, 1080));
+      // The Link chip names the partner of the active projector.
+      String label() => tester
+          .widget<Text>(
+            find.descendant(of: link(), matching: find.byType(Text)),
+          )
+          .data!;
+      expect(label(), 'Linked with B Left');
+      await expectActivatedByKeys(
+        tester,
+        pill('B'),
+        state: label,
+        spaceToo: false,
+      );
+      expect(label(), 'Linked with A Right');
+    }, variant: windows);
+
+    testWidgets('the projector pill keeps the focus and one ring on keys', (
+      tester,
+    ) async {
+      await openPair(tester, const Size(1920, 1080));
+      await _expectKeepsFocusOnKeys(tester, pill('B'));
+    }, variant: windows);
+
+    testWidgets('the projector pill shows no ring after a mouse click', (
+      tester,
+    ) async {
+      await openPair(tester, const Size(1920, 1080));
+      await expectNoRingAfterClick(tester, pill('B'));
+    }, variant: windows);
+
+    testWidgets('the Link chip wears a stadium ring and toggles on keys', (
+      tester,
+    ) async {
+      await openPair(tester, const Size(1920, 1080));
+      await expectRingedInk(tester, link(), reach: _ringReach);
+      expect(tester.getSize(inkOf(link())).height, 24);
+      expect(_airToContent(tester, link()), greaterThanOrEqualTo(_wantedAir));
+      String label() => tester
+          .widget<Text>(
+            find.descendant(of: link(), matching: find.byType(Text)),
+          )
+          .data!;
+      await expectActivatedByKeys(tester, link(), state: label);
+      await _expectKeepsFocusOnKeys(tester, link());
+    }, variant: windows);
+
+    testWidgets('the Link chip shows no ring after a mouse click', (
+      tester,
+    ) async {
+      await openPair(tester, const Size(1920, 1080));
+      await expectNoRingAfterClick(tester, link());
     }, variant: windows);
   });
 }
