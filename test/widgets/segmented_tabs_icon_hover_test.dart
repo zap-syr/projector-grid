@@ -222,13 +222,10 @@ void main() {
       return tester.widget<InkWell>(find.byType(InkWell).last);
     }
 
-    testWidgets('dark hover is half the theme hover alpha', (tester) async {
+    testWidgets('dark hover is the theme hover, unchanged', (tester) async {
       final ink = await inkOf(tester, AppTheme.darkTheme);
-      final base = AppTheme.darkTheme.hoverColor;
-      expect(base.a, greaterThan(0));
-      expect(ink.hoverColor, isNotNull);
-      expect(ink.hoverColor!.a, closeTo(base.a / 2, 0.001));
-      expect(ink.hoverColor!.withValues(alpha: 1), base.withValues(alpha: 1));
+      expect(AppTheme.darkTheme.hoverColor.a, greaterThan(0));
+      expect(ink.hoverColor, isNull);
     });
 
     testWidgets('light hover is the theme hover, unchanged', (tester) async {
@@ -237,17 +234,14 @@ void main() {
       expect(ink.hoverColor, isNull);
     });
 
-    testWidgets('a hovered dark tab paints the halved fill', (tester) async {
+    testWidgets('a hovered dark tab paints the full theme fill', (
+      tester,
+    ) async {
       await inkOf(tester, AppTheme.darkTheme);
       final tab = find.byType(InkWell).last;
       await _hover(tester, tester.getCenter(tab));
       final material = Material.of(tester.element(tab));
-      final base = AppTheme.darkTheme.hoverColor;
-      // The ink paints with an 8-bit alpha.
-      expect(
-        material,
-        paints..rrect(color: base.withAlpha((base.a * 255 / 2).round())),
-      );
+      expect(material, paints..rrect(color: AppTheme.darkTheme.hoverColor));
     });
   });
 }

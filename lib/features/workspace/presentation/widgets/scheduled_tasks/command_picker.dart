@@ -39,6 +39,7 @@ class CommandPicker extends StatefulWidget {
 
 class _CommandPickerState extends State<CommandPicker> {
   final _query = TextEditingController();
+  final _searchFocus = FocusNode();
   final _scroll = ScrollController();
   final _tileKeys = <ScheduledCommand, GlobalKey>{};
   CommandCategory? _category;
@@ -55,6 +56,7 @@ class _CommandPickerState extends State<CommandPicker> {
   @override
   void dispose() {
     _query.dispose();
+    _searchFocus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -148,6 +150,7 @@ class _CommandPickerState extends State<CommandPicker> {
               child: TextField(
                 key: const ValueKey('command-search'),
                 controller: _query,
+                focusNode: _searchFocus,
                 autofocus: true,
                 style: plainFieldStyle,
                 decoration: dialogFieldDecoration(
@@ -155,6 +158,25 @@ class _CommandPickerState extends State<CommandPicker> {
                   hintText: 'Search commands',
                   prefixIcon: Icons.search,
                   pill: true,
+                  // 4 px, so the clear button's centre is as far from the
+                  // pill's end as in the other search fields. Its slot is
+                  // kept while empty, so the field's text room doesn't change
+                  // when typing starts.
+                  suffixIcon: Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: SizedBox.square(
+                      dimension: FieldSlotButton.slot,
+                      child: _query.text.isEmpty
+                          ? null
+                          : FieldSlotButton.clearSearch(
+                              onPressed: () {
+                                _query.clear();
+                                _searchFocus.requestFocus();
+                                setState(() => _highlight = -1);
+                              },
+                            ),
+                    ),
+                  ),
                 ),
                 onChanged: (_) => setState(() => _highlight = -1),
               ),

@@ -435,7 +435,7 @@ void main() {
       );
     }, variant: windows);
 
-    testWidgets('Acknowledge wears a 9 px ring around its 30 px face', (
+    testWidgets('Acknowledge wears a round ring around its 30 px face', (
       tester,
     ) async {
       await pumpPanel(tester);
