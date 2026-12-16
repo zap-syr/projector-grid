@@ -160,20 +160,24 @@ void main() {
     expect(eventLogNarrow(mid - 1, wasNarrow: false), isFalse);
   });
 
-  test(
-    'the header is narrow when its search would get less than its width',
-    () {
-      bool narrow(double width) =>
-          eventLogHeaderNarrow(width: width, fullRest: 900, searchWidth: 204);
-      expect(narrow(1103.9), isTrue);
-      // Exactly the search's width is enough.
-      expect(narrow(1104), isFalse);
-      expect(narrow(1600), isFalse);
-      expect(narrow(800), isTrue);
-      // No memory: the same width gives the same answer.
-      expect(narrow(1104), narrow(1104));
-    },
-  );
+  test('the header mode follows the room left for its search', () {
+    EventLogHeaderMode mode(double width) => eventLogHeaderMode(
+      width: width,
+      fullRest: 900,
+      narrowRest: 600,
+      searchWidth: 204,
+      searchWidthNarrow: 160,
+    );
+    expect(mode(1103.9), EventLogHeaderMode.narrow);
+    // Exactly the search's width is enough.
+    expect(mode(1104), EventLogHeaderMode.full);
+    expect(mode(1600), EventLogHeaderMode.full);
+    expect(mode(760), EventLogHeaderMode.narrow);
+    expect(mode(759.9), EventLogHeaderMode.bare);
+    expect(mode(300), EventLogHeaderMode.bare);
+    // No memory: the same width gives the same answer.
+    expect(mode(1104), mode(1104));
+  });
 
   test('a chip reads 999+ in the narrow header from 1000 up', () {
     expect(eventLogChipCount(0, narrow: true), '0');

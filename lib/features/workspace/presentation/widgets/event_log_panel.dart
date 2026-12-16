@@ -398,6 +398,7 @@ class _EventLogPanelState extends ConsumerState<EventLogPanel> {
           final width = constraints.maxWidth;
           final narrow = _narrow = eventLogNarrow(width, wasNarrow: _narrow);
           final showSource = width >= eventLogSourceColumnBelow;
+          final headerMode = EventLogHeader.modeFor(context, width, counts);
           return ColoredBox(
             color: AppTheme.windowBackground(cs),
             child: Column(
@@ -421,7 +422,8 @@ class _EventLogPanelState extends ConsumerState<EventLogPanel> {
                 EventLogHeader(
                   // The header goes by the room left for its search; the
                   // rows keep the width rule above.
-                  narrow: EventLogHeader.narrowFor(context, width, counts),
+                  narrow: headerMode != EventLogHeaderMode.full,
+                  showCounts: headerMode != EventLogHeaderMode.bare,
                   filter: _filter,
                   counts: counts,
                   onFilter: (f) => setState(() => _filter = f),

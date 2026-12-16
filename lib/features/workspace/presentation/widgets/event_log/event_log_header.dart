@@ -13,11 +13,13 @@ import 'event_log_row.dart';
 /// The log's 56 px header: icon tile and title, the filter
 /// chips, *Search log*, then Follow, Copy, Clear and Close. [narrow] drops the
 /// title text, steps the chips down to icon and count and narrows the
-/// search; nothing is dropped.
+/// search; without [showCounts] the chips also drop their counts, which stay
+/// in their tooltips.
 class EventLogHeader extends StatelessWidget {
   const EventLogHeader({
     super.key,
     required this.narrow,
+    this.showCounts = true,
     required this.filter,
     required this.counts,
     required this.onFilter,
@@ -53,11 +55,17 @@ class EventLogHeader extends StatelessWidget {
   static const double _buttons = 4 * 48 + 3 * 6;
   static const double _chipGap = 6;
 
-  /// Whether the header at [width] is narrow: the full one only when the
-  /// search keeps its whole [searchWidth] beside what that header lays out
-  /// with the real [counts], else the narrow one, whose search is 160 px at
-  /// most and gets what is left.
-  static bool narrowFor(
+  /// The narrow header's padding and the gaps around its chips and search.
+  static const double _narrowPadding = 12 + 6;
+  static const double _narrowFiltersGap = 8;
+  static const double _narrowSearchGap = 6;
+
+  /// The header's mode at [width]: full only when the search keeps its whole
+  /// [searchWidth] beside what that header lays out with the real [counts];
+  /// else narrow when its search keeps 160 px beside the chips with their
+  /// counts; else bare, the chips without them, where the search keeps 160 px
+  /// at any count.
+  static EventLogHeaderMode modeFor(
     BuildContext context,
     double width,
     Map<EventLogFilter, int> counts,
@@ -67,7 +75,7 @@ class EventLogHeader extends StatelessWidget {
       'Event log',
       AppText.of(context).cardTitle,
     );
-    return eventLogHeaderNarrow(
+    return eventLogHeaderMode(
       width: width,
       fullRest:
           _fullPadding +
@@ -79,7 +87,16 @@ class EventLogHeader extends StatelessWidget {
           2 * _searchGap +
           _divider +
           _buttons,
+      narrowRest:
+          _narrowPadding +
+          _tile +
+          _narrowFiltersGap +
+          estimatedFiltersWidth(context, counts, narrow: true) +
+          2 * _narrowSearchGap +
+          _divider +
+          _buttons,
       searchWidth: searchWidth,
+      searchWidthNarrow: searchWidthNarrow,
     );
   }
 
@@ -90,6 +107,7 @@ class EventLogHeader extends StatelessWidget {
     BuildContext context,
     Map<EventLogFilter, int> counts, {
     required bool narrow,
+    bool showCounts = true,
   }) {
     var w = _chipGap * (EventLogFilter.values.length - 1);
     for (final f in EventLogFilter.values) {
@@ -98,12 +116,17 @@ class EventLogHeader extends StatelessWidget {
         f,
         counts[f] ?? 0,
         iconOnly: narrow,
+        showCount: showCounts,
       );
     }
     return w;
   }
 
   final bool narrow;
+
+  /// False in the bare mode: the chips drop their counts, which move to
+  /// their tooltips. Only with [narrow].
+  final bool showCounts;
   final EventLogFilter filter;
   final Map<EventLogFilter, int> counts;
   final ValueChanged<EventLogFilter> onFilter;
@@ -153,6 +176,7 @@ class EventLogHeader extends StatelessWidget {
                   count: counts[f] ?? 0,
                   selected: filter == f,
                   iconOnly: narrow,
+                  showCount: showCounts,
                   onPressed: () => onFilter(f),
                 ),
             ],
@@ -231,6 +255,7 @@ class _LogFilterChip extends StatelessWidget {
     required this.count,
     required this.selected,
     required this.iconOnly,
+    required this.showCount,
     required this.onPressed,
   });
 
@@ -238,6 +263,7 @@ class _LogFilterChip extends StatelessWidget {
   final int count;
   final bool selected;
   final bool iconOnly;
+  final bool showCount;
   final VoidCallback onPressed;
 
   static const double _mark = 14;
@@ -265,16 +291,18 @@ class _LogFilterChip extends StatelessWidget {
     EventLogFilter filter,
     int count, {
     required bool iconOnly,
+    bool showCount = true,
   }) {
     final parts = [
       if (filter != EventLogFilter.all) _mark,
       if (_showsLabel(filter, iconOnly))
         ambientTextWidth(context, filter.label, _labelStyle(context)),
-      ambientTextWidth(
-        context,
-        eventLogChipCount(count, narrow: iconOnly),
-        _countStyle(context),
-      ),
+      if (showCount)
+        ambientTextWidth(
+          context,
+          eventLogChipCount(count, narrow: iconOnly),
+          _countStyle(context),
+        ),
     ];
     return 2 * _padding(iconOnly) +
         parts.fold<double>(0, (a, b) => a + b) +
@@ -315,7 +343,8 @@ class _LogFilterChip extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final t = AppText.of(context);
     final fg = selected ? cs.onPrimaryContainer : t.secondary;
-    final label = filter.label;
+    // Without its count on the chip, the tooltip carries it, exact.
+    final label = showCount ? filter.label : '${filter.label}: $count';
     final chip = BarChip(
       key: ValueKey('event-log-filter-${filter.name}'),
       selected: selected,
@@ -326,18 +355,20 @@ class _LogFilterChip extends StatelessWidget {
       children: [
         ?_markOf(context, fg),
         if (_showLabel)
-          Text(label, style: _labelStyle(context).copyWith(color: fg)),
-        Text(
-          eventLogChipCount(count, narrow: iconOnly),
-          style: _countStyle(context)
-              .copyWith(color: selected ? cs.onPrimaryContainer : t.tertiary),
-        ),
+          Text(filter.label, style: _labelStyle(context).copyWith(color: fg)),
+        if (showCount)
+          Text(
+            eventLogChipCount(count, narrow: iconOnly),
+            style: _countStyle(context)
+                .copyWith(color: selected ? cs.onPrimaryContainer : t.tertiary),
+          ),
       ],
     );
+    final needsTooltip = !_showLabel || !showCount;
     return Semantics(
-      label: _showLabel ? null : label,
+      label: needsTooltip ? label : null,
       selected: selected,
-      child: _showLabel ? chip : CustomTooltip(message: label, child: chip),
+      child: needsTooltip ? CustomTooltip(message: label, child: chip) : chip,
     );
   }
 }

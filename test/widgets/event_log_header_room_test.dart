@@ -1,4 +1,6 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,11 +8,13 @@ import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/event_log_view.dart';
 import 'package:projector_grid/features/workspace/domain/log_event.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/event_log/event_log_header.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/event_log/event_log_row.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/event_log_panel.dart';
 
 import '../helpers/app_fonts.dart';
+import '../helpers/focus_ring_probe.dart';
 import '../helpers/test_config_dir.dart';
 
 void main() {
@@ -46,7 +50,12 @@ void main() {
             children: [
               LayoutBuilder(
                 builder: (context, c) => EventLogHeader(
-                  narrow: EventLogHeader.narrowFor(context, c.maxWidth, counts),
+                  narrow:
+                      EventLogHeader.modeFor(context, c.maxWidth, counts) !=
+                      EventLogHeaderMode.full,
+                  showCounts:
+                      EventLogHeader.modeFor(context, c.maxWidth, counts) !=
+                      EventLogHeaderMode.bare,
                   filter: EventLogFilter.all,
                   counts: counts,
                   onFilter: (_) {},
@@ -157,19 +166,32 @@ void main() {
   });
 
   group('the estimate of the chips', () {
-    for (final narrow in [false, true]) {
+    for (final (name, narrow, bare, width) in [
+      ('full', false, false, 1920.0),
+      ('narrow', true, false, 1000.0),
+      ('bare', true, true, 800.0),
+    ]) {
       for (final n in [0, 7, 42, 999, 1000, 5000]) {
-        testWidgets('${narrow ? 'narrow' : 'full'} with counts of $n', (
-          tester,
-        ) async {
-          await pumpHeader(tester, same(n), width: narrow ? 800 : 1920);
+        // At 800 px the narrow chips with 2-digit counts leave the search
+        // under 160 px, so the header goes bare from 10 up.
+        if (bare && n < 10) continue;
+        testWidgets('$name with counts of $n', (tester) async {
+          await pumpHeader(tester, same(n), width: width);
           expect(isNarrow(), narrow);
+          expect(
+            find.descendant(
+              of: find.byKey(const ValueKey('event-log-filter-alerts')),
+              matching: find.text(eventLogChipCount(n, narrow: narrow)),
+            ),
+            bare ? findsNothing : findsOneWidget,
+          );
           final context = tester.element(search);
           expect(
             EventLogHeader.estimatedFiltersWidth(
               context,
               same(n),
               narrow: narrow,
+              showCounts: !bare,
             ),
             closeTo(
               tester
@@ -194,7 +216,7 @@ void main() {
     ) async {
       final widths = <int, List<double>>{};
       for (final n in [999, 1000, 5000]) {
-        await pumpHeader(tester, same(n), width: 800);
+        await pumpHeader(tester, same(n), width: 1000);
         expect(isNarrow(), isTrue);
         for (final f in EventLogFilter.values) {
           expect(
@@ -224,15 +246,177 @@ void main() {
     });
   });
 
-  testWidgets('at 800 px the narrow search keeps 160 px and its hint', (
-    tester,
-  ) async {
-    await pumpHeader(tester, same(1), width: 800);
-    final s = searchNow(tester);
-    expect(isNarrow(), isTrue);
-    expect(s.width, 160);
-    expect(s.hint, 'Search');
-    expect(s.cut, isFalse);
+  for (final n in [1, 10, 100, 1000, 5000]) {
+    testWidgets('at 800 px with counts of $n the search keeps 160 px and '
+        'its hint', (tester) async {
+      await pumpHeader(tester, same(n), width: 800);
+      final s = searchNow(tester);
+      expect(isNarrow(), isTrue);
+      expect(s.width, 160);
+      expect(s.hint, 'Search');
+      expect(s.cut, isFalse);
+      expect(s.room, greaterThanOrEqualTo(s.need));
+    });
+  }
+
+  group('the bare header (chips without counts)', () {
+    final chipKeys = [
+      for (final f in EventLogFilter.values)
+        ValueKey('event-log-filter-${f.name}'),
+    ];
+    final buttons = [
+      for (final b in ['follow', 'copy', 'clear', 'close'])
+        find.byKey(ValueKey('event-log-$b')),
+    ];
+
+    /// Where the parts that must not move sit, and the chips' marks inside
+    /// them, at the window's width.
+    ({
+      List<Rect> buttons,
+      Rect search,
+      Rect filtersRow,
+      List<Offset> markInChip,
+      List<double> chipWidths,
+    })
+    layout(WidgetTester tester) {
+      final markOffsets = <Offset>[];
+      for (final k in chipKeys) {
+        final chip = find.byKey(k);
+        // The chip's content row starts with its mark (All: its label).
+        final content = find
+            .descendant(of: chip, matching: find.byType(Row))
+            .first;
+        markOffsets.add(tester.getTopLeft(content) - tester.getTopLeft(chip));
+      }
+      return (
+        buttons: [for (final b in buttons) tester.getRect(b)],
+        search: tester.getRect(search),
+        filtersRow: tester.getRect(
+          find.byKey(const ValueKey('event-log-filters')),
+        ),
+        markInChip: markOffsets,
+        chipWidths: [
+          for (final k in chipKeys) tester.getSize(find.byKey(k)).width,
+        ],
+      );
+    }
+
+    testWidgets('is chosen by the room, and the search keeps 160 px', (
+      tester,
+    ) async {
+      // 800 px: 1-digit counts fit with their counts, 2-digit ones do not.
+      await pumpHeader(tester, same(1), width: 800);
+      expect(find.text('1'), findsNWidgets(EventLogFilter.values.length));
+      await pumpHeader(tester, same(10), width: 800);
+      expect(find.text('10'), findsNothing);
+      expect(searchNow(tester).width, 160);
+    });
+
+    testWidgets('moves nothing but the chips and the search room', (
+      tester,
+    ) async {
+      await pumpHeader(tester, same(1), width: 800);
+      final narrow = layout(tester);
+      expect(find.text('Event log'), findsNothing);
+      await pumpHeader(tester, same(10), width: 800);
+      final bare = layout(tester);
+      expect(find.text('Event log'), findsNothing);
+      for (var i = 0; i < buttons.length; i++) {
+        expect(bare.buttons[i], narrow.buttons[i], reason: 'button $i');
+      }
+      expect(bare.search, narrow.search);
+      expect(bare.search.width, 160);
+      expect(bare.filtersRow.topLeft, narrow.filtersRow.topLeft);
+      expect(bare.filtersRow.height, narrow.filtersRow.height);
+      expect(bare.markInChip, narrow.markInChip);
+      // Only the chips' own width changed, to the mark and the padding.
+      for (var i = 0; i < chipKeys.length; i++) {
+        expect(
+          bare.chipWidths[i],
+          lessThan(narrow.chipWidths[i]),
+          reason: 'chip $i',
+        );
+      }
+      expect(bare.chipWidths.last, 9 + 14 + 9);
+    });
+
+    testWidgets('keeps the chips in the same Tab order', (tester) async {
+      Future<List<Key>> tabOrder() async {
+        final seen = <Key>[];
+        for (var i = 0; i < EventLogFilter.values.length; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          FocusManager.instance.primaryFocus?.context?.visitAncestorElements((
+            e,
+          ) {
+            if (chipKeys.contains(e.widget.key)) {
+              seen.add(e.widget.key!);
+              return false;
+            }
+            return true;
+          });
+        }
+        return seen;
+      }
+
+      await pumpHeader(tester, same(1), width: 800);
+      final withCounts = await tabOrder();
+      await pumpHeader(tester, same(10), width: 800);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      final bare = await tabOrder();
+      expect(bare, withCounts);
+      // All is selected, so it takes no focus.
+      expect(bare, chipKeys.sublist(1));
+    });
+
+    testWidgets('draws the focus ring around the narrower chip', (
+      tester,
+    ) async {
+      FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.alwaysTraditional;
+      addTearDown(
+        () => FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.automatic,
+      );
+      await pumpHeader(tester, same(10), width: 800);
+      final alerts = find.byKey(const ValueKey('event-log-filter-alerts'));
+      // All is selected and takes no focus: the first Tab is Alerts.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(shownFocusRing(tester, alerts), isNotNull);
+      final ring = find
+          .descendant(of: alerts, matching: find.byType(FocusRing))
+          .first;
+      expect(tester.getRect(ring), tester.getRect(alerts));
+      expect(tester.getSize(alerts), const Size(32, 32));
+    });
+
+    testWidgets('puts the exact count in the tooltip, All included', (
+      tester,
+    ) async {
+      final counts = {
+        EventLogFilter.all: 3000,
+        EventLogFilter.alerts: 1234,
+        EventLogFilter.commands: 1500,
+        EventLogFilter.connection: 20,
+        EventLogFilter.osc: 12,
+        EventLogFilter.web: 5,
+      };
+      await pumpHeader(tester, counts, width: 800);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      for (final f in [EventLogFilter.alerts, EventLogFilter.all]) {
+        await mouse.moveTo(
+          tester.getCenter(find.byKey(ValueKey('event-log-filter-${f.name}'))),
+        );
+        await tester.pumpAndSettle(const Duration(seconds: 1));
+        expect(find.text('${f.label}: ${counts[f]}'), findsOneWidget);
+        await mouse.moveTo(const Offset(5, 300));
+        await tester.pumpAndSettle(const Duration(seconds: 1));
+      }
+    });
   });
 
   group('in the panel', () {
@@ -289,6 +473,55 @@ void main() {
         // Coming from narrower the rows stay narrow up to 1200.
         expect(rowsNarrow(), w <= eventLogFullAbove, reason: 'rows at $w');
       }
+    });
+
+    testWidgets('goes bare at 800 px with 2-digit counts', (tester) async {
+      tester.view.physicalSize = const Size(800, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      // 12 rows of each type: every chip has 2 digits.
+      for (final type in [
+        LogEventType.alert,
+        LogEventType.command,
+        LogEventType.connectivity,
+        LogEventType.osc,
+        LogEventType.web,
+      ]) {
+        for (var i = 0; i < 12; i++) {
+          container
+              .read(eventLogProvider.notifier)
+              .log(
+                LogEvent(
+                  type: type,
+                  severity: LogSeverity.info,
+                  message: '${type.name} event $i',
+                  timestamp: DateTime.now(),
+                ),
+              );
+        }
+      }
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const Scaffold(
+              body: Column(children: [Spacer(), EventLogPanel(maxHeight: 400)]),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('event-log-filter-commands')),
+          matching: find.text('12'),
+        ),
+        findsNothing,
+      );
+      expect(searchNow(tester).width, 160);
     });
   });
 }
