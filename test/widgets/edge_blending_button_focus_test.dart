@@ -94,7 +94,7 @@ void main() {
   }
 
   group('the canvas card header', () {
-    testWidgets('the Markers and Auto test pattern toggles are 34 px squares', (
+    testWidgets('the Markers and Auto test pattern toggles are 34 px circles', (
       tester,
     ) async {
       await pump(tester);
@@ -102,7 +102,7 @@ void main() {
         await expectRingedButton(
           tester,
           _iconIn(k),
-          radius: 8,
+          radius: 17,
           face: const Size(34, 34),
         );
       }

@@ -19,10 +19,9 @@ typedef RowTapCallback = void Function(bool range, {bool byKey});
 ///
 /// No ink and no highlight of its own (the row's hover covers the row), only
 /// a keyboard focus ring: 2 px primary, radius 8, around the 24 px box and
-/// only while the keyboard is in use, the one look of the whole column. The
-/// header draws the ring itself around its own part, so it passes
-/// [focusRing] false. A click calls [onTap] with whether Shift is down, so a
-/// row can extend a range; Space and Enter do the same with `byKey`, and
+/// only while the keyboard is in use, the one look of the whole column, the
+/// list's header included. A click calls [onTap] with whether Shift is down,
+/// so a row can extend a range; Space and Enter do the same with `byKey`, and
 /// Shift+Space too, which a plain checkbox would not take as its own key. A
 /// held key acts once. A null [onTap] is a disabled box.
 class SelectionCheckbox extends StatefulWidget {
@@ -31,8 +30,6 @@ class SelectionCheckbox extends StatefulWidget {
     required this.value,
     required this.onTap,
     this.tristate = false,
-    this.focusRing = true,
-    this.onFocusChange,
     this.focusNode,
   });
 
@@ -40,13 +37,9 @@ class SelectionCheckbox extends StatefulWidget {
   final bool? value;
   final bool tristate;
   final RowTapCallback? onTap;
-  final bool focusRing;
 
   /// The owner's handle on the box's focus, to move the focus here.
   final FocusNode? focusNode;
-
-  /// The focus entered or left the box.
-  final ValueChanged<bool>? onFocusChange;
 
   @override
   State<SelectionCheckbox> createState() => _SelectionCheckboxState();
@@ -76,16 +69,13 @@ class _SelectionCheckboxState extends State<SelectionCheckbox> {
   Widget build(BuildContext context) {
     final onTap = widget.onTap;
     return FocusRing(
-      focused: widget.focusRing && _focused,
+      focused: _focused,
       radius: 8,
       child: Focus(
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: _onKey,
-        onFocusChange: (f) {
-          if (widget.focusRing) setState(() => _focused = f);
-          widget.onFocusChange?.call(f);
-        },
+        onFocusChange: (f) => setState(() => _focused = f),
         child: Checkbox(
           focusNode: widget.focusNode,
           value: widget.value,

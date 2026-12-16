@@ -193,9 +193,8 @@ class _NetworkSetupTableState extends State<NetworkSetupTable> {
     if (_isInside(ctx, _headerKey.currentContext) &&
         control is RenderBox &&
         control.attached) {
-      // The control with the cell's 4 px in front of it.
-      final c = control.localToGlobal(Offset.zero) & control.size;
-      rect = Rect.fromLTRB(c.left - 4, c.top, c.right, c.bottom);
+      // The control stands at the cell's left edge.
+      rect = control.localToGlobal(Offset.zero) & control.size;
     } else {
       rect = rect.inflate(6);
     }
@@ -455,22 +454,19 @@ class _HeaderRow extends StatelessWidget {
         border: Border(bottom: BorderSide(color: cs.outlineVariant)),
       ),
       child: NetworkSetupRowLayout(
-        check: Padding(
-          padding: const EdgeInsets.only(left: 4),
-          child: SelectionHeaderControl<NetworkSelectFilter>(
-            key: controlKey,
-            checkboxKey: const ValueKey('network-select-all'),
-            checkboxFocus: checkboxFocus,
-            level: level,
-            all: all,
-            filters: filters,
-            onToggle: onToggleAll,
-            onPick: onPickFilter,
-            onClear: onClear,
-            menuController: menuController,
-            onReveal: onReveal,
-            menuLeftLimit: menuLeftLimit,
-          ),
+        check: SelectionHeaderControl<NetworkSelectFilter>(
+          key: controlKey,
+          checkboxKey: const ValueKey('network-select-all'),
+          checkboxFocus: checkboxFocus,
+          level: level,
+          all: all,
+          filters: filters,
+          onToggle: onToggleAll,
+          onPick: onPickFilter,
+          onClear: onClear,
+          menuController: menuController,
+          onReveal: onReveal,
+          menuLeftLimit: menuLeftLimit,
         ),
         model: text('Model'),
         ip: text('IP address'),

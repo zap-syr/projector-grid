@@ -37,7 +37,8 @@ class SelectionMenuEntry<T> {
 }
 
 /// The header cell of a selectable list: the select-all checkbox and, next to
-/// it, an arrow that opens the quick-filter menu, in one 48 x 28 hover shape.
+/// it, an arrow that opens the quick-filter menu, in one 52 x 28 pill hover
+/// shape.
 ///
 /// The checkbox: nothing ticked ticks every row that can be, the dash or all
 /// clears. The arrow is its own Tab stop; Enter, Space or Down open the menu
@@ -99,10 +100,22 @@ class SelectionHeaderControl<T> extends StatefulWidget {
 }
 
 class _SelectionHeaderControlState<T> extends State<SelectionHeaderControl<T>> {
-  static const double _width = 48;
+  static const double _width = 52;
   static const double _height = 28;
+
+  /// The hover shape is a pill; the arrow's ring is half the 22 px part it
+  /// rings, so it is a round end too.
+  static const double _shapeRadius = _height / 2;
+  static const double _arrowRingRadius = 11;
+
+  /// Room before the checkbox, so its mark clears the round end and still
+  /// stands at the row checkboxes' x.
+  static const double _checkInset = 6;
   static const double _arrowWidth = 20;
   static const double _menuWidth = 240;
+
+  /// The space between the control and the menu under it.
+  static const double _menuGap = 4;
 
   final _ownMenu = MenuController();
   MenuController get _menu => widget.menuController ?? _ownMenu;
@@ -116,7 +129,6 @@ class _SelectionHeaderControlState<T> extends State<SelectionHeaderControl<T>> {
   var _hovered = false;
   var _open = false;
   var _arrowFocused = false;
-  var _checkFocused = false;
 
   /// The key that opened the menu: the focus goes to the current line then,
   /// and back to the arrow when it closes.
@@ -179,7 +191,9 @@ class _SelectionHeaderControlState<T> extends State<SelectionHeaderControl<T>> {
     if (limit != null && box is RenderBox && box.attached) {
       final dx = limit - box.localToGlobal(Offset.zero).dx;
       if (dx > 0) {
-        _menu.open(position: Offset(dx, _height));
+        // An explicit position skips the anchor's alignmentOffset: add the
+        // gap, so the menu sits at the same y scrolled or not.
+        _menu.open(position: Offset(dx, _height + _menuGap));
         return;
       }
     }
@@ -329,10 +343,6 @@ class _SelectionHeaderControlState<T> extends State<SelectionHeaderControl<T>> {
         key: widget.checkboxKey,
         focusNode: widget.checkboxFocus,
         tristate: true,
-        // The ring is the part's, drawn here: the Material disc would run
-        // over the header's top line.
-        focusRing: false,
-        onFocusChange: (f) => setState(() => _checkFocused = f),
         value: switch (level) {
           SelectionLevel.all => true,
           SelectionLevel.partial => null,
@@ -376,7 +386,7 @@ class _SelectionHeaderControlState<T> extends State<SelectionHeaderControl<T>> {
 
     return MenuAnchor(
       controller: _menu,
-      alignmentOffset: const Offset(0, 4),
+      alignmentOffset: const Offset(0, _menuGap),
       onOpen: _onOpen,
       onClose: _onClose,
       menuChildren: [
@@ -402,46 +412,41 @@ class _SelectionHeaderControlState<T> extends State<SelectionHeaderControl<T>> {
           height: _height,
           decoration: BoxDecoration(
             color: hover,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(_shapeRadius),
           ),
           child: Row(
             children: [
-              // 2 px of the shape, the 24 px checkbox: 26 in all.
-              // One focus look for both stops: a ring around that stop's own
-              // part of the shape.
-              FocusRing(
+              // 6 px in from the round end, then the 24 px checkbox, which
+              // draws its own ring like every row checkbox below it.
+              SizedBox(
                 key: const ValueKey('selection-part-check'),
-                focused: _checkFocused,
-                radius: 8,
-                child: SizedBox(
-                  width: 2 + kSelectionCheckboxSize,
-                  height: _height,
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 2),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: FocusTraversalOrder(
-                        order: const NumericFocusOrder(
-                          SelectionHeaderControl.checkboxOrder,
-                        ),
-                        child: SizedBox.square(
-                          dimension: kSelectionCheckboxSize,
-                          child: checkbox,
-                        ),
+                width: _checkInset + kSelectionCheckboxSize,
+                height: _height,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: _checkInset),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FocusTraversalOrder(
+                      order: const NumericFocusOrder(
+                        SelectionHeaderControl.checkboxOrder,
+                      ),
+                      child: SizedBox.square(
+                        dimension: kSelectionCheckboxSize,
+                        child: checkbox,
                       ),
                     ),
                   ),
                 ),
               ),
+              // The arrow's ring follows its own part, centred on the chevron.
               FocusRing(
                 key: const ValueKey('selection-part-arrow'),
                 focused: _arrowFocused,
-                radius: 8,
+                radius: _arrowRingRadius,
                 child: SizedBox(
-                  width: _width - 2 - kSelectionCheckboxSize,
+                  width: _width - _checkInset - kSelectionCheckboxSize,
                   height: _height,
                   child: Align(
-                    alignment: Alignment.centerLeft,
                     child: FocusTraversalOrder(
                       order: const NumericFocusOrder(
                         SelectionHeaderControl.arrowOrder,

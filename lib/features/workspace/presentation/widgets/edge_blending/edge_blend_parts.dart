@@ -102,7 +102,7 @@ class EdgeBlendToggle extends StatelessWidget {
   static const double size = 34;
 
   /// The corner radius of the 34 px face, also the focus ring's.
-  static const double _radius = 8;
+  static const double _radius = 17;
 
   @override
   Widget build(BuildContext context) {

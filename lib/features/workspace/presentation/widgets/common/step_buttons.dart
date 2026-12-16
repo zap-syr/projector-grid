@@ -30,7 +30,7 @@ class StepButton extends StatefulWidget {
   static const fastStride = 10;
 
   /// The corner radius of the 32 px face, also the focus ring's.
-  static const double _faceRadius = 8;
+  static const double _faceRadius = 16;
 
   final bool plus;
 

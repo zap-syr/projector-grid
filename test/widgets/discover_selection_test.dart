@@ -297,6 +297,32 @@ void main() {
     });
   });
 
+  group('the header control shape', () {
+    testWidgets('is a 52 x 28 pill from the column edge, over the row '
+        'checkboxes, and the menu opens from its left', (tester) async {
+      await _open(tester);
+      final box = tester.getRect(_checkbox(_ips[0]));
+      // The header checkbox stays over the row checkboxes.
+      expect(tester.getRect(_headerBox).left, box.left);
+      final shape = find
+          .ancestor(
+            of: find.byKey(const ValueKey('selection-part-check')),
+            matching: find.byType(Container),
+          )
+          .first;
+      // The control starts 6 px left of the checkboxes, the column's edge
+      // (it was 2 px left, 4 px in), and ends where it did.
+      final control = tester.getRect(shape);
+      expect(control.size, const Size(52, 28));
+      expect(control.left, box.left - 6);
+      expect(control.right, box.left + 46);
+      // The chevron box is 1 px further right.
+      expect(tester.getRect(_arrow).left, box.left + 25);
+      await _openMenu(tester);
+      expect(tester.getRect(_menuItem('Select all')).left, control.left + 6);
+    });
+  });
+
   group('the quick-filter menu', () {
     testWidgets('lists Select all, Online, No login, Wrong login and Clear '
         'selection with their counts', (tester) async {
@@ -655,7 +681,9 @@ void main() {
     });
 
     testWidgets('UI-R-128 the checkbox and the arrow have the same focus '
-        'look, each around its own part', (tester) async {
+        'look, each around its own part (the arrow part ends round)', (
+      tester,
+    ) async {
       await _open(tester);
       FocusRing? ring(String part) => _ring(tester, part);
 
@@ -668,7 +696,10 @@ void main() {
       final arrow = ring('selection-part-arrow');
       expect(arrow, isNotNull);
       expect(ring('selection-part-check'), isNull);
-      expect(arrow!.radius, check!.radius);
+      // The checkbox's own 24 px ring (as every row's), the arrow part's
+      // 22 x 28 ring with a round end.
+      expect(check!.radius, 8);
+      expect(arrow!.radius, 11);
       expect(arrow.outside, check.outside);
       expect(arrow.distance, check.distance);
     });

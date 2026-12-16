@@ -48,7 +48,8 @@ class AlertBadge extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 3),
             decoration: BoxDecoration(
               color: color.withValues(alpha: active ? 0.3 : 0.16),
-              borderRadius: BorderRadius.circular(6),
+              // A pill: half the 18 px height.
+              borderRadius: BorderRadius.circular(9),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,

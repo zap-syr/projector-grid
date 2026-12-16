@@ -110,9 +110,7 @@ void main() {
   }
 
   group('the active alerts panel', () {
-    testWidgets('the header icon buttons are 32 px rounded squares', (
-      tester,
-    ) async {
+    testWidgets('the header icon buttons are 32 px circles', (tester) async {
       await pumpPanel(tester);
       final buttons = find.descendant(
         of: find.byType(AlertPanelIconButton),
@@ -123,7 +121,7 @@ void main() {
         await expectRingedButton(
           tester,
           buttons.at(i),
-          radius: 9,
+          radius: 16,
           face: const Size(32, 32),
         );
       }
