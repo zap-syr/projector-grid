@@ -268,49 +268,29 @@ class _MonitoringBarState extends ConsumerState<MonitoringBar> {
     );
   }
 
-  // `SegmentedTabs` sizes itself; these mirror its metrics (12 px padding
-  // and a 1 px border per tab, a 16 px icon and a 6 px gap, the strip's
-  // inset and a 1 px border around it, [SegmentedTabs.gap] between tabs;
-  // an icon-only tab is the icon alone in [SegmentedTabs.tallIconPadding])
-  // only to pick a step.
-
-  static double _tabsWidth(
-    BuildContext context,
-    List<String> labels, {
-    required bool icons,
-    bool iconOnly = false,
-  }) {
-    final style = AppText.of(context).body
-        .copyWith(fontWeight: FontWeight.w600);
-    var w =
-        2 * (SegmentedTabs.inset + 1) + (labels.length - 1) * SegmentedTabs.gap;
-    for (final label in labels) {
-      w += iconOnly
-          ? 2 + 2 * SegmentedTabs.tallIconPadding + 16
-          : 26 + (icons ? 22 : 0) + _textWidth(context, label, style);
-    }
-    return w;
-  }
-
   static double _densityWidth(BuildContext context, bool compact) {
     final strip = compact
-        ? _tabsWidth(
+        ? SegmentedTabs.widthOf(
             context,
             const ['Compact', 'Extended'],
             icons: true,
             iconOnly: true,
           )
-        : _tabsWidth(context, const ['Compact', 'Extended'], icons: false);
+        : SegmentedTabs.widthOf(context, const [
+            'Compact',
+            'Extended',
+          ], icons: false);
     // The column chooser shares the slot; the slot is the wider of the two.
     return strip > 48 ? strip : 48;
   }
 
-  static double _viewWidth(BuildContext context, bool compact) => _tabsWidth(
-    context,
-    const ['Table', 'Cards'],
-    icons: true,
-    iconOnly: compact,
-  );
+  static double _viewWidth(BuildContext context, bool compact) =>
+      SegmentedTabs.widthOf(
+        context,
+        const ['Table', 'Cards'],
+        icons: true,
+        iconOnly: compact,
+      );
 }
 
 /// The width [text] takes in [style] as a `Text` draws it: merged into the

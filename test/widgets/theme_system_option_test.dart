@@ -250,6 +250,121 @@ void main() {
     });
   });
 
+  group('Theme strip at a large text scale', () {
+    // Windows hands the app its Text size setting (100 to 225 %) unclamped.
+    // The labelled strip is 276.6 px at 1.0 and needs the 340 px slot to
+    // about 1.5; beyond that it steps down to icons with a tooltip each.
+    const slot = 340.0;
+    for (final (scale, labelled) in const [
+      (1.0, true),
+      (1.1, true),
+      (1.25, true),
+      (1.5, true),
+      (1.75, false),
+      (2.0, false),
+      (2.25, false),
+    ]) {
+      testWidgets('scale $scale shows ${labelled ? 'labels' : 'icons'}', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pumpPreferences(tester, const Size(800, 600));
+
+        // Nothing overflows: a RenderFlex overflow is a framework error.
+        expect(tester.takeException(), isNull);
+
+        final strip = tester.getRect(themeStrip());
+        final row = tester.getRect(find.byType(SettingsRow).at(1));
+        // The strip sits at the slot's right edge, inside the slot, clear of
+        // the label.
+        expect(strip.right, closeTo(row.right - 16, 0.01));
+        expect(strip.width, lessThanOrEqualTo(slot));
+        expect(strip.height, 40);
+        expect(
+          strip.left,
+          greaterThanOrEqualTo(tester.getRect(find.text('Theme')).right),
+        );
+
+        // The step follows the measured labelled width, and says so.
+        final measured = SegmentedTabs.widthOf(
+          tester.element(themeStrip()),
+          const ['Light', 'Dark', 'System'],
+          icons: true,
+        );
+        expect(measured <= slot, labelled, reason: 'measured $measured');
+
+        final inStrip = find.descendant(
+          of: themeStrip(),
+          matching: find.byType(Text),
+        );
+        final tips = find.descendant(
+          of: themeStrip(),
+          matching: find.byType(CustomTooltip),
+        );
+        if (labelled) {
+          expect(strip.width, closeTo(measured, 0.5));
+          for (final l in const ['Light', 'Dark', 'System']) {
+            expect(
+              find.descendant(of: themeStrip(), matching: find.text(l)),
+              findsOneWidget,
+            );
+          }
+          expect(tips, findsNothing);
+        } else {
+          expect(inStrip, findsNothing);
+          expect(
+            [
+              for (final e in tips.evaluate())
+                (e.widget as CustomTooltip).message,
+            ],
+            ['Light', 'Dark', 'System'],
+          );
+          for (final i in const [
+            Icons.light_mode,
+            Icons.dark_mode,
+            Icons.monitor,
+          ]) {
+            expect(
+              find.descendant(of: themeStrip(), matching: find.byIcon(i)),
+              findsOneWidget,
+            );
+          }
+          // Each tab is its icon in the same padding as a labelled tab.
+          expect(strip.width, closeTo(140, 0.01));
+        }
+        // The label stays one line in its room (it never breaks mid-word),
+        // so the row is its 56 px, or the label's own height plus padding
+        // once the label's line is taller than the strip.
+        final label = tester.getRect(find.text('Theme'));
+        expect(
+          label.height,
+          lessThanOrEqualTo(20 * scale + 0.5),
+          reason: 'one line',
+        );
+        expect(
+          tester.getSize(find.byType(SettingsRow).at(1)).height,
+          closeTo(label.height + 16 > 56 ? label.height + 16 : 56, 0.5),
+        );
+      });
+    }
+
+    testWidgets('a tooltip tab still selects and saves System', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pumpPreferences(tester, const Size(800, 600));
+      await tester.tap(
+        find.descendant(of: themeStrip(), matching: find.byIcon(Icons.monitor)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<SegmentedTabs<ThemeMode>>(themeStrip()).selected,
+        ThemeMode.system,
+      );
+    });
+  });
+
   group('System theme is stored', () {
     testWidgets('tap System, Save: ThemeMode.system is stored and reloads', (
       tester,

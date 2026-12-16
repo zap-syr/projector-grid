@@ -64,6 +64,25 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
   late final TextEditingController _intervalController;
   late ThemeMode _selectedTheme;
 
+  /// The Theme row's control slot: the labelled strip is 276.6 px at text
+  /// scale 1.0 and sits at the slot's right edge; the extra room keeps the
+  /// labels up to about scale 1.5.
+  static const _themeSlotWidth = 340.0;
+
+  /// The icon-only strip (three 42 px tabs, gaps and inset) at any scale.
+  static const _themeIconsWidth = 140.0;
+
+  static const _themeTabs = [
+    SegmentedTab(
+      value: ThemeMode.light,
+      label: 'Light',
+      icon: Icons.light_mode,
+    ),
+    SegmentedTab(value: ThemeMode.dark, label: 'Dark', icon: Icons.dark_mode),
+    // Follows the OS light / dark setting, live.
+    SegmentedTab(value: ThemeMode.system, label: 'System', icon: Icons.monitor),
+  ];
+
   // Confirmations: a copy until Save.
   late ConfirmationPolicy _confirmations;
 
@@ -373,33 +392,30 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
       SettingsGroup(
         title: 'Appearance',
         children: [
-          SettingsRow(
-            label: 'Theme',
-            // Three tabs: the strip grows to the left inside the slot.
-            controlWidth: 280,
-            control: SegmentedTabs<ThemeMode>(
-              expand: false,
-              tabs: const [
-                SegmentedTab(
-                  value: ThemeMode.light,
-                  label: 'Light',
-                  icon: Icons.light_mode,
+          Builder(
+            builder: (context) {
+              // Steps down to icons (labels in tooltips) when the labelled
+              // strip no longer fits the slot, at a large text scale. The
+              // slot then shrinks to the icon strip, so the label keeps its
+              // room instead of breaking mid-word.
+              final iconOnly =
+                  SegmentedTabs.widthOf(context, [
+                    for (final t in _themeTabs) t.label,
+                  ], icons: true) >
+                  _themeSlotWidth;
+              return SettingsRow(
+                label: 'Theme',
+                controlWidth: iconOnly ? _themeIconsWidth : _themeSlotWidth,
+                control: SegmentedTabs<ThemeMode>(
+                  expand: false,
+                  iconOnly: iconOnly,
+                  short: false,
+                  tabs: _themeTabs,
+                  selected: _selectedTheme,
+                  onChanged: (mode) => setState(() => _selectedTheme = mode),
                 ),
-                SegmentedTab(
-                  value: ThemeMode.dark,
-                  label: 'Dark',
-                  icon: Icons.dark_mode,
-                ),
-                // Follows the OS light / dark setting, live.
-                SegmentedTab(
-                  value: ThemeMode.system,
-                  label: 'System',
-                  icon: Icons.monitor,
-                ),
-              ],
-              selected: _selectedTheme,
-              onChanged: (mode) => setState(() => _selectedTheme = mode),
-            ),
+              );
+            },
           ),
         ],
       ),

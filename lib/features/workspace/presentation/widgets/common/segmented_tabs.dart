@@ -86,6 +86,31 @@ class SegmentedTabs<T> extends StatelessWidget {
   /// a text tab's, so the tab is 16 + 2 x 12 wide plus its 1 px borders.
   static const double tallIconPadding = 12;
 
+  /// The width a 40 px strip of [labels] takes, to pick a step before
+  /// building it: each tab is its label in the bold weight (the weight the
+  /// strip reserves), an optional 16 px icon and a 6 px gap, 12 px padding and
+  /// a 1 px border each side; or with [iconOnly] the icon alone in the same
+  /// padding. Text is measured in the ambient style at the current text scale.
+  static double widthOf(
+    BuildContext context,
+    List<String> labels, {
+    required bool icons,
+    bool iconOnly = false,
+  }) {
+    final style = AppText.of(context).body
+        .copyWith(fontWeight: FontWeight.w600);
+    var w = 2 * (inset + 1) + (labels.length - 1) * gap;
+    for (final label in labels) {
+      w += 2 + 2 * tallIconPadding;
+      if (iconOnly) {
+        w += 16;
+      } else {
+        w += (icons ? 16 + 6 : 0) + _labelWidth(context, label, style);
+      }
+    }
+    return w;
+  }
+
   /// The padding of a tab's content on each side, by strip kind.
   double get _tabPadding => iconOnly
       ? (_short ? 8 : tallIconPadding)
@@ -327,4 +352,22 @@ class _RingedTabState extends State<_RingedTab> {
       child: widget.builder((f) => setState(() => _focused = f)),
     );
   }
+}
+
+/// The width [text] takes in [style] as a `Text` draws it: merged into the
+/// ambient default style, which carries the app's font family (measured
+/// without that merge it is the fallback font and comes out too narrow).
+double _labelWidth(BuildContext context, String text, TextStyle style) {
+  final p = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: DefaultTextStyle.of(context).style.merge(style),
+    ),
+    maxLines: 1,
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout();
+  final w = p.width;
+  p.dispose();
+  return w;
 }
