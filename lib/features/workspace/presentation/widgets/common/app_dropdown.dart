@@ -11,6 +11,13 @@ import 'focus_ring.dart';
 /// The height of a row in the app's dropdown lists.
 const double dropdownItemHeight = 36;
 
+/// The value's inset from the left edge of a field-shaped dropdown.
+const double fieldDropdownValueInset = 12;
+
+/// The same for a pill dropdown (the control bar's): the value keeps clear of
+/// the round end.
+const double pillDropdownValueInset = 14;
+
 class AppDropdownItem<T> {
   const AppDropdownItem({
     required this.value,
@@ -49,6 +56,7 @@ class AppDropdown<T> extends StatefulWidget {
     required this.onChanged,
     this.height = dialogFieldHeight,
     this.radius = 10,
+    this.valueInset = fieldDropdownValueInset,
     this.menuHeight = 260,
   });
 
@@ -59,6 +67,9 @@ class AppDropdown<T> extends StatefulWidget {
   final ValueChanged<T>? onChanged;
   final double height;
   final double radius;
+
+  /// Where the picked value (and a leading picture) starts, from the left edge.
+  final double valueInset;
   final double menuHeight;
 
   @override
@@ -299,6 +310,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     final onChanged = widget.onChanged;
     final height = widget.height;
     final radius = widget.radius;
+    final valueInset = widget.valueInset;
     final menuHeight = widget.menuHeight;
     final cs = Theme.of(context).colorScheme;
     OutlineInputBorder border(Color color, [double width = 1]) =>
@@ -320,7 +332,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     final Widget? leading = hasLeading
         ? UnconstrainedBox(
             child: Padding(
-              padding: const EdgeInsets.only(left: 12, right: 8),
+              padding: EdgeInsets.only(left: valueInset, right: 8),
               child: pickedLeading ?? const SizedBox.shrink(),
             ),
           )
@@ -393,7 +405,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
             fillColor: DialogSurfaces.of(context).field,
             contentPadding: hasLeading
                 ? const EdgeInsets.only(right: 12)
-                : const EdgeInsets.symmetric(horizontal: 12),
+                : EdgeInsets.symmetric(horizontal: valueInset),
             prefixIconConstraints: hasLeading
                 ? BoxConstraints(minHeight: height)
                 : null,
@@ -427,7 +439,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
         Positioned.fill(
           child: IgnorePointer(
             child: Padding(
-              padding: const EdgeInsets.only(left: 12, right: 40),
+              padding: EdgeInsets.only(left: valueInset, right: 40),
               child: Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: Row(

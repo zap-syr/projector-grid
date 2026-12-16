@@ -103,8 +103,9 @@ class ControlBarCard extends StatelessWidget {
 }
 
 /// The corner radius of the command and send buttons' faces, also their focus
-/// ring's.
-const double commandButtonRadius = 10;
+/// ring's, and of the dropdowns, favourite slots and Add command beside them:
+/// half the 36 px face, a pill.
+const double commandButtonRadius = ControlBarMetrics.commandButtonHeight / 2;
 
 /// The outlined style of the control bar's command buttons: many sit
 /// side by side, so none of them fills. Text in the primary text colour
@@ -352,6 +353,8 @@ class DropdownSendRow<T> extends StatelessWidget {
             onChanged: onChanged,
             menuHeight: menuHeight,
             height: ControlBarMetrics.commandButtonHeight,
+            radius: commandButtonRadius,
+            valueInset: pillDropdownValueInset,
           ),
         ),
         const SizedBox(width: 8),

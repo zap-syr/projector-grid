@@ -98,7 +98,7 @@ void main() {
   }
 
   group('command buttons', () {
-    testWidgets('an outlined one wears the 10 px ring around its 36 px face', (
+    testWidgets('an outlined one wears the pill ring around its 36 px face', (
       tester,
     ) async {
       await pumpBar(tester);
@@ -246,7 +246,7 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
   });
 
-  testWidgets('a filled favourite slot wears the 10 px ring', (tester) async {
+  testWidgets('a filled favourite slot wears the pill ring', (tester) async {
     File('${configDir().path}/test_pattern_favorites.json')
         .writeAsStringSync(jsonEncode(['OTS:87', null, null, null]));
     await pumpBar(tester);
