@@ -115,17 +115,16 @@ void main() {
       }
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
-    testWidgets('Follow, while on, wears a ring that follows its square', (
+    testWidgets('Follow, while on, wears a circle ring like the others', (
       tester,
     ) async {
       await pumpPanel(tester, events: events);
       final follow = _header('event-log-follow');
-      // On by default: the selected face is a rounded square, the others
-      // are circles.
+      // On by default: the selected face is a circle too.
       await expectRingedButton(
         tester,
         follow,
-        radius: 10,
+        radius: 18,
         face: const Size(36, 36),
       );
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
@@ -245,7 +244,7 @@ void main() {
         await expectRingedButton(
           tester,
           button,
-          radius: 8,
+          radius: 14,
           face: Size(tester.getSize(button).width, 28),
           distance: 1,
         );

@@ -442,6 +442,9 @@ void main() {
       expect(tester.getSize(_menuItem('Set up')).height, 36);
       expect(line.top, greaterThan(tester.getRect(_arrow).bottom));
       expect(line.left, greaterThanOrEqualTo(tester.getRect(_arrow).left - 40));
+      // The menu opens from the control, which stands at the column edge:
+      // the menu's 6 px inset from there (10 when the control was 4 px in).
+      expect(line.left - tester.getRect(_row(_n1)).left, 6);
     });
 
     testWidgets('a filter replaces the selection and the footer, Configure '
@@ -795,12 +798,12 @@ void main() {
     });
 
     testWidgets('the check column is 56 px and the header control is one '
-        '48 x 28 shape', (tester) async {
+        '52 x 28 shape', (tester) async {
       await _open(tester, window: const Size(1280, 720));
       final row = tester.getRect(_row(_n1));
       final box = tester.getRect(_checkbox(_n1));
-      // The row checkbox sits 6 px in (its mark 9 px in), the header's 4 px
-      // in plus the control's own 2 px.
+      // The row checkbox sits 6 px in (its mark 9 px in), the header's
+      // control stands at the edge with its checkbox 6 px in.
       expect(box.left - row.left, 6);
       expect(tester.getRect(_headerBox).left - row.left, 6);
       final header = find.ancestor(
@@ -810,8 +813,13 @@ void main() {
       final shape = header
           .evaluate()
           .map((e) => tester.getRect(find.byWidget(e.widget)))
-          .firstWhere((r) => r.width == 48);
+          .firstWhere((r) => r.width == 52);
       expect(shape.height, 28);
+      // The control starts at the column's left edge (4 px in before) and
+      // ends where it did (x 52); its chevron box is 1 px further right.
+      expect(shape.left - row.left, 0);
+      expect(shape.right - row.left, 52);
+      expect(tester.getRect(_arrow).left - row.left, 31);
     });
   });
 
@@ -1154,7 +1162,7 @@ void main() {
     });
 
     testWidgets('UI-R-128 the checkbox and the arrow have the same focus look, '
-        'each around its own part', (tester) async {
+        'each around its own part (the arrow part ends round)', (tester) async {
       await _open(tester);
       FocusRing? ring(String part) => _ring(tester, part);
 
@@ -1168,7 +1176,10 @@ void main() {
       final arrow = ring('selection-part-arrow');
       expect(arrow, isNotNull);
       expect(ring('selection-part-check'), isNull);
-      expect(arrow!.radius, check!.radius);
+      // The checkbox's own 24 px ring (as every row's), the arrow part's
+      // 22 x 28 ring with a round end.
+      expect(check!.radius, 8);
+      expect(arrow!.radius, 11);
       expect(arrow.outside, check.outside);
       expect(arrow.distance, check.distance);
       // The arrow's ring does not enclose the checkbox.

@@ -20,6 +20,9 @@ class EventLogRowActions extends StatelessWidget {
   /// fits the 34 px row around the 28 px buttons.
   static const double ringDistance = 1;
 
+  /// The corner radius of the backing and of the 28 px actions on it.
+  static const double _radius = 14;
+
   final List<Widget> children;
 
   @override
@@ -27,7 +30,7 @@ class EventLogRowActions extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: AppTheme.windowBackground(Theme.of(context).colorScheme),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(_radius),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -49,7 +52,7 @@ class EventLogTextAction extends StatelessWidget {
   });
 
   /// The corner radius of the 28 px face, also the focus ring's.
-  static const double _radius = 8;
+  static const double _radius = EventLogRowActions._radius;
 
   final String label;
   final IconData? icon;

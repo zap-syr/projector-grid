@@ -122,7 +122,7 @@ class AlertPanelIconButton extends StatelessWidget {
   });
 
   /// The corner radius of the 32 px face, also the focus ring's.
-  static const double _radius = 9;
+  static const double _radius = 16;
 
   final IconData icon;
   final String label;

@@ -77,7 +77,8 @@ class NetworkSetupRowLayout extends StatelessWidget {
     return Row(
       children: [
         // The cell places its own content: a row checkbox 6 px in, the
-        // header's control 4 px in, so the marks line up in one column.
+        // header's control at the edge with its checkbox 6 px in, so the
+        // marks line up in one column.
         SizedBox(
           width: _checkWidth,
           child: Align(alignment: Alignment.centerLeft, child: check),

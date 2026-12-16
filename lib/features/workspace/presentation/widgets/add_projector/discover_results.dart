@@ -335,17 +335,14 @@ class _HeaderRow extends StatelessWidget {
             width: _checkCol,
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Padding(
-                padding: const EdgeInsets.only(left: 4),
-                child: SelectionHeaderControl<DiscoverSelectFilter>(
-                  checkboxKey: const ValueKey('discover-select-all'),
-                  level: level,
-                  all: all,
-                  filters: filters,
-                  onToggle: onToggleAll,
-                  onPick: onPickFilter,
-                  onClear: onClear,
-                ),
+              child: SelectionHeaderControl<DiscoverSelectFilter>(
+                checkboxKey: const ValueKey('discover-select-all'),
+                level: level,
+                all: all,
+                filters: filters,
+                onToggle: onToggleAll,
+                onPick: onPickFilter,
+                onClear: onClear,
               ),
             ),
           ),

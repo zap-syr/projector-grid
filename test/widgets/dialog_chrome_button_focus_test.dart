@@ -319,9 +319,7 @@ void main() {
       return steps;
     }
 
-    testWidgets('both wear a 32 px rounded-square ring of radius 8', (
-      tester,
-    ) async {
+    testWidgets('both wear a 32 px circle ring of radius 16', (tester) async {
       await pumpSteps(tester);
       final buttons = find.byType(IconButton);
       expect(buttons, findsNWidgets(2));
@@ -329,7 +327,7 @@ void main() {
         await expectRingedButton(
           tester,
           buttons.at(i),
-          radius: 8,
+          radius: 16,
           face: const Size(32, 32),
         );
       }

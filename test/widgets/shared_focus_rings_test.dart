@@ -142,8 +142,10 @@ void main() {
         await tabTo(tester, focus);
         final shown = shownFocusRing(tester, ring);
         expect(shown, isNotNull);
-        // The look it had: 2 px primary inside the box, radius 8.
-        expect(shown!.radius, 8);
+        // The look it had: 2 px primary inside the box, radius 8; the
+        // header's arrow rings its 22 x 28 part with a round end, radius 11.
+        final radius = label == 'the selection header arrow' ? 11.0 : 8.0;
+        expect(shown!.radius, radius);
         expect(shown.outside, isFalse);
         expect(shown.distance, 0);
         expect(FocusRing.width, 2);
@@ -163,7 +165,7 @@ void main() {
         );
         expect(draws, hasLength(1));
         final args = draws.single.invocation.positionalArguments;
-        // Centre line of the old 2 px inside border: outer radius 8, inner 6.
+        // Centre line of the 2 px inside border: outer radius r, inner r - 2.
         // Only the Mixed slider's stands 4 px out on each side (its end dots
         // reach the track's ends, UI-R-159), never taller.
         final out = label == 'the Mixed slider' ? 4.0 : 0.0;
@@ -178,7 +180,7 @@ void main() {
               inside.right + out,
               inside.bottom,
             ),
-            const Radius.circular(7),
+            Radius.circular(radius - 1),
           ),
         );
         final p = args[1] as Paint;

@@ -309,7 +309,9 @@ class _HeaderButton extends StatelessWidget {
   final bool selected;
 
   static const double _size = 36;
-  static const double _selectedRadius = 10;
+
+  /// A circle in every state, selected included.
+  static const double _radius = _size / 2;
 
   @override
   Widget build(BuildContext context) {
@@ -317,8 +319,7 @@ class _HeaderButton extends StatelessWidget {
     return CustomTooltip(
       message: tooltip,
       child: RingFocus(
-        // The face is a circle until it is selected, then a rounded square.
-        radius: selected ? _selectedRadius : _size / 2,
+        radius: _radius,
         child: IconButton(
           icon: Icon(icon, size: 18),
           onPressed: onPressed,
@@ -329,7 +330,7 @@ class _HeaderButton extends StatelessWidget {
                     backgroundColor: cs.primaryContainer,
                     foregroundColor: cs.onPrimaryContainer,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(_selectedRadius),
+                      borderRadius: BorderRadius.circular(_radius),
                     ),
                   )
                 : null,
