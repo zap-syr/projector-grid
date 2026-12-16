@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -87,7 +88,7 @@ class _ActiveAlertsPanelState extends ConsumerState<ActiveAlertsPanel> {
     final nodes = {for (final n in ref.watch(workspaceProvider)) n.id: n};
     final projectGroups = ref.read(workspaceProvider.notifier).groups;
     final notifier = ref.read(alertsProvider.notifier);
-    final now = DateTime.now();
+    final now = clock.now();
 
     final byProjector = grouping == AlertGrouping.projector;
     // Offered in both groupings, so switching them doesn't move the header:

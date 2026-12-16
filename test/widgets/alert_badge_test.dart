@@ -1,7 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' hide testWidgets;
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/alert_rule.dart';
 import 'package:projector_grid/features/workspace/domain/alerts.dart';
@@ -14,6 +14,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/projector
 import 'package:projector_grid/features/workspace/presentation/widgets/projector_card.dart';
 
 import '../helpers/app_fonts.dart';
+import '../helpers/fixed_clock.dart';
 import '../helpers/test_config_dir.dart';
 
 /// Starts from fixed alerts instead of evaluating the workspace.
@@ -40,13 +41,14 @@ ActiveAlert _alert(
   String value, {
   String item = '',
   bool acknowledged = false,
+  DateTime? since,
 }) => ActiveAlert(
   nodeId: '1',
   rule: rule,
   item: item,
   severity: severity,
   value: value,
-  since: DateTime.now().subtract(const Duration(minutes: 12)),
+  since: since ?? minutesBeforeNoon(12),
   acknowledged: acknowledged,
 );
 
@@ -131,7 +133,7 @@ void main() {
   }
 
   testWidgets('a green check once the only open alert is over', (tester) async {
-    final since = DateTime.now().subtract(const Duration(minutes: 2));
+    final since = minutesBeforeNoon(2);
     await pump(tester, [
       ActiveAlert(
         nodeId: '1',
@@ -186,6 +188,34 @@ void main() {
     expect(find.byKey(const ValueKey('alerts-acknowledge-all')), findsNothing);
     expect(find.byKey(const ValueKey('alerts-event-log')), findsOneWidget);
   });
+
+  testWidgets('shows the start time just after midnight', (tester) async {
+    await pump(tester, [
+      _alert(
+        AlertRule.exhaustTemp,
+        AlertSeverity.warning,
+        '58 C',
+        since: DateTime(2026, 3, 10, 0, 1),
+      ),
+    ]);
+    await hoverOpen(tester);
+
+    expect(find.text('00:01'), findsOneWidget);
+  }, now: testJustAfterMidnight);
+
+  testWidgets('shows the date of a start on an earlier day', (tester) async {
+    await pump(tester, [
+      _alert(
+        AlertRule.exhaustTemp,
+        AlertSeverity.warning,
+        '58 C',
+        since: DateTime(2026, 3, 9, 23, 53),
+      ),
+    ]);
+    await hoverOpen(tester);
+
+    expect(find.text('Mar 9 23:53'), findsOneWidget);
+  }, now: testJustAfterMidnight);
 
   testWidgets('the compact panel acknowledges all from its header icon', (
     tester,

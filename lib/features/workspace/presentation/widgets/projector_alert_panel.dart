@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -68,7 +69,7 @@ class _ProjectorAlertPanelState extends ConsumerState<ProjectorAlertPanel> {
       for (final a in all)
         if (a.acknowledged) a,
     ];
-    final now = DateTime.now();
+    final now = clock.now();
     final notifier = ref.read(alertsProvider.notifier);
     final ackedOpen = _ackedOpen ?? (active.isEmpty || acked.length <= 3);
     const rowWidth = ProjectorAlertPanel.width - AlertPanelList.inset;

@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' hide testWidgets;
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/alert_rule.dart';
@@ -17,6 +17,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/common/ri
 
 import '../helpers/app_fonts.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/fixed_clock.dart';
 import '../helpers/test_config_dir.dart';
 import '../helpers/workspace_button_ring.dart';
 
@@ -29,7 +30,7 @@ class _FakeAlerts extends AlertsNotifier {
   Map<AlertKey, ActiveAlert> build() => {for (final a in initial) a.key: a};
 }
 
-final _since = DateTime.now().subtract(const Duration(minutes: 5));
+final _since = minutesBeforeNoon(5);
 
 ActiveAlert _alert(
   String node,
