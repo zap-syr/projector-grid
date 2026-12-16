@@ -30,6 +30,8 @@ import 'package:projector_grid/features/workspace/presentation/widgets/add_proje
 import 'package:projector_grid/features/workspace/presentation/widgets/add_projector_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/brightness/multi_brightness_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/brightness_control_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/color_correction/color_tile.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/color_correction/kelvin_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/color_correction_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/canvas_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/ring_focus.dart';
@@ -44,6 +46,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/network_s
 import 'package:projector_grid/features/workspace/presentation/widgets/preferences_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/projector_network_setup_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/scheduled_tasks_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/task_parts.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/dialog_button_ring.dart';
@@ -71,21 +74,6 @@ const _allowed = <String>[
   // before `RingFocus` existed; the two are tested by their own key.
   "#[<'network-clear-selection'>]",
   "#[<'network-configure'>]",
-];
-
-/// `InkWell`s that take focus and do not wear the ring yet (they still show
-/// the InkWell's own fill): a to-do list, each entry named by the widget that
-/// owns it. A new `InkWell` in a dialog fails here until it gets the ring.
-const _allowedInk = <String>[
-  'Material < _NavItem <',
-  'DialogCard < Semantics < TaskCard <',
-  'SizedBox < _CompletedHeader <',
-  '< _ProjectorPill <',
-  '< LinkChip <',
-  'Semantics < ColorTile <',
-  'Semantics < CommandField <',
-  'Semantics < TaskOptionTile <',
-  'Semantics < _RailItem <',
 ];
 
 const _ethernet = (name: 'Ethernet', address: '192.168.0.5');
@@ -121,12 +109,13 @@ void main() {
     ];
     expect(bare, isEmpty, reason: '$where: buttons without a ring');
     // An `InkWell` that takes keyboard focus is a control too: it wears the
-    // same ring, not the InkWell's own fill.
-    final bareInk = [
-      for (final line in inkWellsWithoutRing(tester, within: present))
-        if (!_allowedInk.any(line.contains)) line,
-    ];
-    expect(bareInk, isEmpty, reason: '$where: InkWells without a ring');
+    // same ring, not the InkWell's own fill. A new one in a dialog fails here
+    // until it gets the ring (or `canRequestFocus: false`).
+    expect(
+      inkWellsWithoutRing(tester, within: present),
+      isEmpty,
+      reason: '$where: InkWells without a ring',
+    );
   }
 
   void useWindow(WidgetTester tester, Size size) {
@@ -264,6 +253,26 @@ void main() {
           scheduleType: ScheduleType.once,
           oneTimeAt: today.add(const Duration(days: 3, hours: 9)),
         ),
+        const ScheduledTask(
+          id: 'w',
+          name: 'Shutter close, 22:00',
+          command: 'OSH:1',
+          commandLabel: 'Shutter close',
+          target: ScheduleTarget.all,
+          scheduleType: ScheduleType.weekly,
+          timeOfDay: '22:00',
+          weekdays: [1, 2, 3, 4, 5],
+        ),
+        const ScheduledTask(
+          id: 'g',
+          name: 'Power off, 23:00',
+          command: 'POF',
+          commandLabel: 'Power off',
+          target: ScheduleTarget.group,
+          targetGroupIds: ['g1'],
+          scheduleType: ScheduleType.daily,
+          timeOfDay: '23:00',
+        ),
         ScheduledTask(
           id: 'ran',
           name: 'HDMI 1',
@@ -285,6 +294,16 @@ void main() {
       await tester.tap(_key('task-card-o'));
       await tester.pumpAndSettle();
       expectAllRinged(tester, 'Scheduled tasks, editing a one-time task');
+      // The weekly task's day toggles and presets.
+      await tester.tap(_key('task-card-w'));
+      await tester.pumpAndSettle();
+      expectAllRinged(tester, 'Scheduled tasks, editing a weekly task');
+      expect(find.byType(DayToggle), findsNWidgets(7));
+      // The group task's chips.
+      await tester.tap(_key('task-card-g'));
+      await tester.pumpAndSettle();
+      expectAllRinged(tester, 'Scheduled tasks, editing a group task');
+      expect(_key('target-group-g1'), findsOneWidget);
       await tester.tap(_key('command-field'));
       await tester.pumpAndSettle();
       expectAllRinged(tester, 'Scheduled tasks, command picker');
@@ -391,6 +410,7 @@ void main() {
 
     for (final (name, mode, model) in [
       ('Free Grid', 3, 'PT-RQ25K'),
+      ('Corner Correction', 10, 'PT-RQ25K'),
       ('Curved Correction', 2, 'PT-RZ120'),
       ('Keystone', 1, 'PT-RZ120'),
       ('Off', 0, 'PT-RQ25K'),
@@ -401,7 +421,7 @@ void main() {
           ..rawResponses.addAll({
             'QID': model,
             'QVX:MIDS1': 'MIDS1=0028:00:26',
-            'QVX:GMMI0': 'GMMI0=+0000$mode',
+            'QVX:GMMI0': 'GMMI0=+${'$mode'.padLeft(5, '0')}',
           });
         if (name == 'Free Grid') {
           final grid = setControlPosition(
@@ -454,6 +474,10 @@ void main() {
           'Geometry, $name',
           except: find.byType(CanvasCard),
         );
+        if (name == 'Corner Correction') {
+          // The rows are InkWells with text fields in them.
+          expect(_key('corner-row-ul'), findsOneWidget);
+        }
         if (name == 'Free Grid') {
           // An edit enables Store to PC-1.
           await tester.tap(_key('free-grid-double'));
@@ -733,6 +757,39 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expectAllRinged(tester, 'Color Correction');
+      expect(find.byType(ColorTile), findsNWidgets(3));
+    }, variant: windows);
+
+    testWidgets('Color Correction, custom Kelvin with its presets', (
+      tester,
+    ) async {
+      useWindow(tester, const Size(1280, 900));
+      final fake = FakeProtocolService();
+      fake.rawResponses.addAll({'QVX:CMAI0': 'CMAI0=+00000', 'QTE': '6500'});
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [protocolServiceProvider.overrideWithValue(fake)],
+          child: opener(
+            (_) => const ColorCorrectionDialog(
+              node: ProjectorNode(
+                id: '1',
+                name: 'P',
+                ipAddress: '10.0.0.1',
+                x: 0,
+                y: 0,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Color Temperature').first);
+      await tester.pumpAndSettle();
+      expectAllRinged(tester, 'Color Correction, Kelvin');
+      expect(find.byType(KelvinCard), findsOneWidget);
     }, variant: windows);
 
     testWidgets('Brightness for one projector, with a failed send', (

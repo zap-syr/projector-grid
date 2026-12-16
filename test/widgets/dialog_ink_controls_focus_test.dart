@@ -72,7 +72,6 @@ double _airToContent(WidgetTester tester, Finder control) {
     ...find.descendant(of: control, matching: find.byType(Icon)).evaluate(),
   };
   var least = double.infinity;
-  var near = '';
   for (final finder in [find.byType(Text), find.byType(Icon)]) {
     for (final element in finder.evaluate()) {
       if (own.contains(element)) continue;
@@ -90,13 +89,9 @@ double _airToContent(WidgetTester tester, Finder control) {
           ? ring.top - rect.bottom
           : 0.0;
       final air = dx > dy ? dx : dy;
-      if (air < least) {
-        least = air;
-        near = '${element.widget.runtimeType} $rect';
-      }
+      if (air < least) least = air;
     }
   }
-  debugPrint('AIR ${tester.getRect(inkOf(control))} $least $near');
   return least;
 }
 
