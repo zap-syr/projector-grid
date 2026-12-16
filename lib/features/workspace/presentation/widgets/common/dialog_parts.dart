@@ -55,6 +55,14 @@ final plainFieldStyle = TextStyle(
 /// alike, so a row of them lines up.
 const double dialogFieldHeight = 40;
 
+/// Corner radius of a form field (a search field is a pill instead).
+const double dialogFieldRadius = 10;
+
+/// Width of the slot that holds a field's leading icon; a pill search field's
+/// is wider so the icon clears the round end.
+const double fieldPrefixSlot = 40;
+const double pillPrefixSlot = 44;
+
 /// An icon button in a text field's prefix or suffix slot (show password,
 /// clear, a calendar): a [face] px circle centred in a [slotWidth] wide slot.
 /// The field makes its slot as high as itself, so a bigger face would be an
@@ -144,12 +152,18 @@ InputDecoration dialogFieldDecoration(
 
   /// An amber outline for a value that is allowed but has a catch.
   bool warning = false,
+
+  /// A search field without a label above it: a pill instead of the form
+  /// field's rounded rectangle, with a wider icon slot so the icon and the
+  /// text stay clear of the round end.
+  bool pill = false,
 }) {
   final cs = Theme.of(context).colorScheme;
   final surfaces = DialogSurfaces.of(context);
+  final radius = pill ? dialogFieldHeight / 2 : dialogFieldRadius;
   OutlineInputBorder border(Color color, [double width = 1]) =>
       OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(radius),
         borderSide: BorderSide(color: color, width: width),
       );
   final idle = error
@@ -171,7 +185,9 @@ InputDecoration dialogFieldDecoration(
     prefixIcon: prefixIcon == null
         ? null
         : Icon(prefixIcon, size: 18, color: cs.onSurfaceVariant),
-    prefixIconConstraints: const BoxConstraints(minWidth: 40),
+    prefixIconConstraints: BoxConstraints(
+      minWidth: pill ? pillPrefixSlot : fieldPrefixSlot,
+    ),
     // The suffix slot sets the height: a dense field's border follows its
     // text (about 32 px), and `constraints` only sizes the box around it,
     // so a field would still draw shorter than the dropdowns beside it.

@@ -268,6 +268,7 @@ class _SearchField extends StatelessWidget {
         context,
         hintText: 'Search log',
         prefixIcon: Icons.search,
+        pill: true,
         suffixIcon: Padding(
           padding: const EdgeInsets.only(right: 4),
           // The clear button keeps its slot while the field is empty.

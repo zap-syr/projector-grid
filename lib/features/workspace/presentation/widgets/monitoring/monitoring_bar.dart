@@ -494,6 +494,7 @@ class _SearchField extends StatelessWidget {
         context,
         hintText: hint,
         prefixIcon: Icons.search,
+        pill: true,
         suffixIcon: Padding(
           padding: const EdgeInsets.only(left: 8, right: 4),
           child: Row(
