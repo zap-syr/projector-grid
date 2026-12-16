@@ -69,13 +69,21 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   }
 
-  Iterable<RenderParagraph> paragraphs(WidgetTester tester) =>
-      tester.renderObjectList<RenderParagraph>(
-        find.descendant(
-          of: find.byType(MethodCard),
-          matching: find.byType(RichText),
-        ),
-      );
+  // The painted paragraphs: a tab strip lays out each label a second time,
+  // unseen (zero opacity), to reserve its bold width.
+  Iterable<RenderParagraph> paragraphs(WidgetTester tester) => find
+      .descendant(of: find.byType(MethodCard), matching: find.byType(RichText))
+      .evaluate()
+      .where((e) {
+        var unseen = false;
+        e.visitAncestorElements((a) {
+          final w = a.widget;
+          unseen = w is Opacity && w.opacity == 0;
+          return !unseen;
+        });
+        return !unseen;
+      })
+      .map((e) => e.renderObject! as RenderParagraph);
 
   for (final size in const [Size(800, 600), Size(1280, 800)]) {
     testWidgets('method segments show every label uncut at '

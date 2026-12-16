@@ -16,9 +16,9 @@ class SegmentedTab<T> {
 
   final T value;
 
-  /// A small amber dot after the label for state the tab carries (unstored
-  /// edits). Null has no dot and no room for one; false keeps the room, so
-  /// the label does not move when the dot comes.
+  /// A small amber dot right of the label for state the tab carries (unstored
+  /// edits). It hangs beside the label and takes no layout width, so the
+  /// label stays centred in the tab and does not move when the dot comes.
   final bool? marker;
 
   /// Shown, or with [content] read out by a screen reader.
@@ -95,7 +95,14 @@ class SegmentedTabs<T> extends StatelessWidget {
 
   bool get _short => short ?? (iconOnly || dense);
   double get _height => _short ? 32 : 40;
-  double get _tabRadius => _short ? 8 : 9;
+
+  // Pills: half the strip's height for the track, half the tab's for a tab
+  // (height minus the inset on both sides and the track's 1 px border).
+  double get _trackRadius => _height / 2;
+  double get _tabRadius => _trackRadius - inset - 1;
+
+  /// A count pill is fully round.
+  static const double _countRadius = 999;
 
   @override
   Widget build(BuildContext context) {
@@ -105,7 +112,7 @@ class SegmentedTabs<T> extends StatelessWidget {
       padding: const EdgeInsets.all(inset),
       decoration: BoxDecoration(
         color: cs.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(_short ? 10 : 12),
+        borderRadius: BorderRadius.circular(_trackRadius),
         border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6)),
       ),
       child: Row(
@@ -127,15 +134,20 @@ class SegmentedTabs<T> extends StatelessWidget {
     final cs = theme.colorScheme;
     final text = AppText.of(context);
     final isSelected = t.value == selected;
-    final fg = isSelected ? cs.onSurface : cs.onSurfaceVariant;
-    // Raised above the track: white in light, a lighter step in dark (the
-    // lowest container is the darkest there).
-    final raised = theme.brightness == Brightness.light
-        ? cs.surfaceContainerLowest
-        : Color.alphaBlend(
-            cs.onSurface.withValues(alpha: 0.10),
-            cs.surfaceContainerHighest,
-          );
+    final dark = theme.brightness == Brightness.dark;
+    // The selected tab: white on the grey track in light; in dark the
+    // primary container with a half-strength primary border, the same
+    // selection look as the mode tiles and chips (a lighter step of the
+    // track alone left only the bold weight to mark it).
+    final selectedFg = dark ? cs.onPrimaryContainer : cs.onSurface;
+    final fg = isSelected ? selectedFg : cs.onSurfaceVariant;
+    final raised = dark ? cs.primaryContainer : cs.surfaceContainerLowest;
+    final selectedBorder = dark
+        ? cs.primary.withValues(alpha: 0.5)
+        : cs.outlineVariant;
+    final selectedPillFill = dark
+        ? cs.onPrimaryContainer.withValues(alpha: 0.16)
+        : cs.primaryContainer;
     final content = t.content;
     final tab = Semantics(
       selected: isSelected,
@@ -173,8 +185,8 @@ class SegmentedTabs<T> extends StatelessWidget {
                 borderRadius: BorderRadius.circular(_tabRadius),
                 border: Border.all(
                   color: isSelected
-                      ? cs.outlineVariant
-                      : cs.outlineVariant.withValues(alpha: 0),
+                      ? selectedBorder
+                      : selectedBorder.withValues(alpha: 0),
                 ),
               ),
               child: content != null
@@ -189,34 +201,74 @@ class SegmentedTabs<T> extends StatelessWidget {
                           const SizedBox(width: 6),
                         ],
                         Flexible(
-                          child: Text(
-                            t.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: text.body.copyWith(
-                              color: fg,
-                              fontWeight: isSelected
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                            ),
+                          child: Stack(
+                            // The marker dot hangs right of the label without
+                            // taking layout width, so the label is centred in
+                            // its tab with or without it.
+                            clipBehavior: Clip.none,
+                            children: [
+                              // Always laid out in the selected (bold) weight,
+                              // so the tab is as wide unselected as selected
+                              // and its neighbours never move on a switch.
+                              // Never painted: the real label is the Text.
+                              Opacity(
+                                opacity: 0,
+                                child: ExcludeSemantics(
+                                  child: RichText(
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textScaler: MediaQuery.textScalerOf(
+                                      context,
+                                    ),
+                                    text: TextSpan(
+                                      text: t.label,
+                                      style: DefaultTextStyle.of(context).style
+                                          .merge(
+                                            text.body.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Positioned.fill(
+                                child: Align(
+                                  child: Text(
+                                    t.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: text.body.copyWith(
+                                      color: fg,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (t.marker ?? false)
+                                Positioned(
+                                  right: -12,
+                                  top: 0,
+                                  bottom: 0,
+                                  width: 6,
+                                  child: Center(
+                                    child: SizedBox.square(
+                                      dimension: 6,
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          color: AppStatusColors.of(context)
+                                              .warning,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                        if (t.marker != null) ...[
-                          const SizedBox(width: 6),
-                          // Same size shown or not, so the label stays put.
-                          SizedBox.square(
-                            dimension: 6,
-                            child: t.marker!
-                                ? DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      color: AppStatusColors.of(context)
-                                          .warning,
-                                      shape: BoxShape.circle,
-                                    ),
-                                  )
-                                : null,
-                          ),
-                        ],
                         if (t.pill != null) ...[
                           const SizedBox(width: 6),
                           Container(
@@ -226,9 +278,9 @@ class SegmentedTabs<T> extends StatelessWidget {
                             ),
                             decoration: BoxDecoration(
                               color: isSelected
-                                  ? cs.primaryContainer
+                                  ? selectedPillFill
                                   : cs.surfaceContainerHigh,
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(_countRadius),
                             ),
                             child: Text(
                               t.pill!,

@@ -237,8 +237,12 @@ class _AddProjectorsButton extends StatelessWidget {
   }
 }
 
-/// The corner radius of the toolbar's tool buttons, also their focus ring's.
-const double toolButtonRadius = 10;
+/// The height of the toolbar's tool buttons.
+const double toolButtonHeight = 36;
+
+/// The corner radius of the toolbar's tool buttons, also their focus ring's:
+/// a pill, half the height (the compact icon-only step is a near circle).
+const double toolButtonRadius = toolButtonHeight / 2;
 
 /// A tool button without an outline: icon + label, or icon only in compact
 /// mode. [active] (Alignment on) fills it with the primary container and
@@ -329,7 +333,7 @@ class _ToolButtonState extends State<_ToolButton> {
               onHover: (h) => setState(() => _hovered = h),
               onTap: widget.onPressed,
               child: SizedBox(
-                height: 36,
+                height: toolButtonHeight,
                 width: widget.compact ? 38 : null,
                 child: widget.compact
                     ? Center(child: icon)
