@@ -85,6 +85,23 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Waits in real time (pumping frames between checks) until [done] is true,
+  /// for at most [limit]. A slow runner then takes longer instead of failing;
+  /// if it never comes, the caller's own expectation fails with its message.
+  Future<void> waitUntil(
+    WidgetTester tester,
+    bool Function() done, {
+    Duration limit = const Duration(seconds: 10),
+  }) async {
+    final end = DateTime.now().add(limit);
+    while (!done() && DateTime.now().isBefore(end)) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+  }
+
   Future<void> mouseTap(WidgetTester tester, Finder finder) async {
     await tester.tap(finder, kind: PointerDeviceKind.mouse);
     await settle(tester);
@@ -366,6 +383,10 @@ void main() {
       await sendWindowEvent(tester, 'close');
       expect(find.text('Unsaved changes'), findsOneWidget);
       await mouseTap(tester, find.text('Save'));
+      await waitUntil(
+        tester,
+        () => find.text('Project not saved').evaluate().isNotEmpty,
+      );
 
       expect(find.text('Project not saved'), findsOneWidget);
       expect(windowCalls, isNot(contains('destroy')));
@@ -386,7 +407,15 @@ void main() {
 
       await sendWindowEvent(tester, 'close');
       await mouseTap(tester, find.text('Save'));
+      await waitUntil(
+        tester,
+        () => find.text('Save As...').evaluate().isNotEmpty,
+      );
       await mouseTap(tester, find.text('Save As...'));
+      await waitUntil(
+        tester,
+        () => File(good).existsSync() && find.byType(Dialog).evaluate().isEmpty,
+      );
 
       expect(File(good).existsSync(), isTrue);
       expect(find.byType(Dialog), findsNothing);
@@ -401,6 +430,7 @@ void main() {
 
       await sendWindowEvent(tester, 'close');
       await mouseTap(tester, find.text('Save'));
+      await waitUntil(tester, () => windowCalls.contains('destroy'));
 
       expect(windowCalls, contains('destroy'));
     });
