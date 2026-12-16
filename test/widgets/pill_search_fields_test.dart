@@ -273,11 +273,10 @@ void main() {
             expect(shown, monitoringSearchHintShort, reason: 'at $w');
           }
         }
-        // With a quick filter the "n of m" count takes 35 px of the field,
-        // and between 1042 and 1052 px of window (field 170.6 to 180.6, text
-        // room 35.4 to 45.4) even the short hint (47.3 px) is cut: the icon
-        // filters step promises the search only 160 px.
-        if (!quick) expect(cut, isEmpty);
+        // With a quick filter the "n of m" count takes 35 px of the field;
+        // the icon filters step waits until the short hint (47.3 px) fits
+        // beside it, so it is never cut.
+        expect(cut, isEmpty);
         // The 260 px field never has 158 px of room beside the count.
         expect(used, {
           if (!quick) monitoringSearchHintLong,
