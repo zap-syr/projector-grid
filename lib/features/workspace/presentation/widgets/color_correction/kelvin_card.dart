@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/color_correction.dart';
+import '../common/ring_focus.dart';
 import '../common/step_buttons.dart';
 import 'card_heading.dart';
 import 'color_swatches.dart';
@@ -171,6 +172,9 @@ class _PresetChip extends StatelessWidget {
 
   static const double height = 28;
 
+  /// The chip is a stadium: half its height, also its focus ring's.
+  static const double radius = height / 2;
+
   final int kelvin;
   final bool selected;
   final VoidCallback onTap;
@@ -179,27 +183,34 @@ class _PresetChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = AppText.of(context);
+    final shape = StadiumBorder(
+      side: BorderSide(color: selected ? cs.primary : cs.outlineVariant),
+    );
     return Semantics(
       button: true,
       selected: selected,
-      child: Material(
-        color: selected ? cs.primaryContainer : cs.surfaceContainerHighest,
-        shape: StadiumBorder(
-          side: BorderSide(color: selected ? cs.primary : cs.outlineVariant),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            height: height,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Center(
-              widthFactor: 1,
-              child: Text(
-                '$kelvin K',
-                style: t.label.copyWith(
-                  color: selected ? cs.onPrimaryContainer : t.primary,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+      child: RingFocus(
+        radius: radius,
+        child: Material(
+          color: selected ? cs.primaryContainer : cs.surfaceContainerHighest,
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            customBorder: shape,
+            onTap: onTap,
+            // The ring is the focus look.
+            focusColor: Colors.transparent,
+            child: Container(
+              height: height,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Center(
+                widthFactor: 1,
+                child: Text(
+                  '$kelvin K',
+                  style: t.label.copyWith(
+                    color: selected ? cs.onPrimaryContainer : t.primary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
             ),

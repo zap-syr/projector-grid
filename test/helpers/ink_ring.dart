@@ -21,7 +21,8 @@ bool _inkTakesFocus(InkWell w) =>
 /// focus and are not in a ring of their own, as `creator chain at rect` lines.
 ///
 /// A ring is the nearest [RingFocus] or [FocusRing] above the `InkWell` that
-/// is as big as the `InkWell`: one further up around something bigger is
+/// is as big as the `InkWell` (or up to 2 px bigger, a card whose 1 px border
+/// sits around its `InkWell`): one further up around something bigger is
 /// not its own. Skipped: an `InkWell` that is part of a Material control
 /// with a look of its own (a button, a menu item, a dropdown, a switch or a
 /// checkbox), and one that is not on screen (under a `Visibility`, `Offstage`
@@ -44,8 +45,8 @@ List<String> inkWellsWithoutRing(WidgetTester tester, {Finder? within}) {
         final ringBox = a.renderObject;
         ringed =
             ringBox is RenderBox &&
-            (ringBox.size.width - box.size.width).abs() <= 1 &&
-            (ringBox.size.height - box.size.height).abs() <= 1;
+            (ringBox.size.width - box.size.width).abs() <= 2 &&
+            (ringBox.size.height - box.size.height).abs() <= 2;
         return false;
       }
       if (w is ButtonStyleButton ||
@@ -119,6 +120,13 @@ typedef ActivationState = Object Function();
 /// focus fill is off. A mouse press hides the ring and the next key brings
 /// it back; a mouse click leaves none.
 ///
+/// [faceInset] is how much smaller the `InkWell` is than the face the ring
+/// goes around, on every side: a card's 1 px border (the ring is as big as
+/// the card, its radius the `InkWell`'s plus the inset).
+///
+/// [scrollsOnFocus]: the control sits in a scroll view that scrolls it clear
+/// of the fades when focus arrives, so only its size is compared with rest.
+///
 /// The pointer press that checks the ring is cancelled, so nothing is
 /// activated by it.
 Future<void> expectRingedInk(
@@ -129,6 +137,8 @@ Future<void> expectRingedInk(
   bool outside = true,
   bool viaTab = true,
   double? reach,
+  double faceInset = 0,
+  bool scrollsOnFocus = false,
 }) async {
   expect(control, findsWidgets);
   final ink = inkOf(control);
@@ -151,14 +161,18 @@ Future<void> expectRingedInk(
   expect(ring.distance, distance);
   expect(
     ring.radius,
-    closeTo(inkFaceRadius(tester, ink), 0.01),
+    closeTo(inkFaceRadius(tester, ink) + faceInset, 0.01),
     reason: 'the ring is as round as the control own shape',
   );
   if (radius != null) expect(ring.radius, radius);
-  expect(tester.getRect(ink), rest, reason: 'the ring moves nothing');
+  if (scrollsOnFocus) {
+    expect(tester.getSize(ink), rest.size, reason: 'the ring resizes nothing');
+  } else {
+    expect(tester.getRect(ink), rest, reason: 'the ring moves nothing');
+  }
   expect(
     tester.getSize(find.byWidget(ring)),
-    tester.getSize(ink),
+    tester.getSize(ink) + Offset(2 * faceInset, 2 * faceInset),
     reason: 'the ring is around the InkWell, nothing between',
   );
   if (outside) {
@@ -236,6 +250,36 @@ Future<void> expectActivatedByKeys(
     if (last is int) expect(now, last + 1, reason: '$name acts once');
     last = now;
   }
+}
+
+/// Presses Tab [steps] times (once round the scene at most) and, after every
+/// stop, expects at most one ring on screen: a control that holds focusable
+/// parts (a card with a switch, a row with fields) must hand its ring over to
+/// them. Returns the number of stops measured.
+Future<int> expectAtMostOneRingPerStop(
+  WidgetTester tester,
+  String where, {
+  int steps = 40,
+}) async {
+  final bad = <String>[];
+  var stops = 0;
+  Object? first;
+  for (var i = 0; i < steps; i++) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    final node = FocusManager.instance.primaryFocus;
+    if (node == null) continue;
+    // Back on the first stop: the walk went round.
+    if (i > 0 && identical(node, first)) break;
+    first ??= node;
+    stops++;
+    final rings = ws.shownRingCount(tester);
+    if (rings > 1) {
+      bad.add('stop $i on ${node.context?.widget.runtimeType}: $rings rings');
+    }
+  }
+  expect(bad, isEmpty, reason: '$where: more than one ring at a stop');
+  return stops;
 }
 
 /// A mouse click on [control] leaves no ring on it, however the focus moved.

@@ -16,6 +16,7 @@ import '../../../domain/projector_node.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../common/dialog_parts.dart';
 import '../common/key_hold_repeater.dart';
+import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
 import '../dialog_title_bar.dart';
 import 'black_level_state.dart';
@@ -127,7 +128,9 @@ class _EdgeBlendCanvasState extends State<EdgeBlendCanvas> {
   // by side, to their left stacked.
   static const double _pillBandTop = 36;
   static const double _pillBandLeft = 132;
-  static const double _pillGap = 6;
+  // The ring reaches 4 px past a pill: 8 px leaves it 3 px clear of the
+  // raster's outline.
+  static const double _pillGap = 8;
 
   final _focusNode = FocusNode();
   late final _keys = KeyHoldRepeater(
@@ -745,59 +748,71 @@ class _ProjectorPill extends StatelessWidget {
   final bool compact;
   final VoidCallback onTap;
 
+  /// The pill is a stadium of this height: half of it is also its focus
+  /// ring's radius.
+  static const double height = 24;
+  static const double radius = height / 2;
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = AppText.of(context);
     final fg = active ? cs.onPrimaryContainer : t.secondary;
+    final shape = StadiumBorder(
+      side: BorderSide(color: active ? cs.primary : cs.outlineVariant),
+    );
     return CustomTooltip(
       message: projectorLabel(node.name, node.ipAddress),
       detail: silent ? 'No reply' : null,
-      child: Material(
-        color: active ? cs.primaryContainer : DialogSurfaces.of(context).soft,
-        shape: StadiumBorder(
-          side: BorderSide(color: active ? cs.primary : cs.outlineVariant),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            height: 24,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  letter,
-                  style: t.caption.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: fg,
-                    height: 1.1,
-                  ),
-                ),
-                if (!compact) ...[
-                  const SizedBox(width: 7),
-                  Flexible(
-                    child: Text(
-                      node.ipAddress,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.monoSmall.copyWith(color: fg, height: 1.1),
+      child: RingFocus(
+        radius: radius,
+        child: Material(
+          color: active ? cs.primaryContainer : DialogSurfaces.of(context).soft,
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            customBorder: shape,
+            onTap: onTap,
+            // The ring is the focus look.
+            focusColor: Colors.transparent,
+            child: Container(
+              height: height,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    letter,
+                    style: t.caption.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: fg,
+                      height: 1.1,
                     ),
                   ),
-                ],
-                if (silent) ...[
-                  const SizedBox(width: 6),
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: cs.error,
-                      shape: BoxShape.circle,
+                  if (!compact) ...[
+                    const SizedBox(width: 7),
+                    Flexible(
+                      child: Text(
+                        node.ipAddress,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.monoSmall.copyWith(color: fg, height: 1.1),
+                      ),
                     ),
-                  ),
+                  ],
+                  if (silent) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: cs.error,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),

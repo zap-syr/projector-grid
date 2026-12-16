@@ -360,6 +360,14 @@ class DialogCard extends StatelessWidget {
     this.color,
   });
 
+  /// The corner radius of the card, also its focus ring's when the card is
+  /// one control.
+  static const double radius = 14;
+
+  /// What the card's 1 px border takes off its face: a control inside it
+  /// (an `InkWell`) is this much smaller than the card on every side.
+  static const double borderInset = 1;
+
   final Widget child;
   final Color? borderColor;
 
@@ -374,7 +382,7 @@ class DialogCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final surfaces = DialogSurfaces.of(context);
-    final radius = BorderRadius.circular(14);
+    final radius = BorderRadius.circular(DialogCard.radius);
     return Container(
       // The 1 px the border used to inset the content by, kept so card
       // sizes don't change.

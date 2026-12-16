@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/scheduled_commands.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 
 IconData commandCategoryIcon(CommandCategory? category) => switch (category) {
   null => Icons.grid_view,
@@ -24,6 +25,9 @@ class CommandField extends StatelessWidget {
     required this.onTap,
   });
 
+  /// The corner radius of the field, also its focus ring's.
+  static const double radius = 10;
+
   final ScheduledCommand? command;
   final bool useCommandString;
   final bool open;
@@ -34,7 +38,7 @@ class CommandField extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = AppText.of(context);
-    final radius = BorderRadius.circular(10);
+    final shape = BorderRadius.circular(radius);
     final picked = command;
     final String label;
     final IconData icon;
@@ -53,50 +57,55 @@ class CommandField extends StatelessWidget {
       button: true,
       expanded: open,
       label: 'Command',
-      child: Material(
-        color: DialogSurfaces.of(context).field,
-        borderRadius: radius,
-        child: InkWell(
-          key: const ValueKey('command-field'),
-          borderRadius: radius,
-          onTap: onTap,
-          child: Container(
-            height: dialogFieldHeight,
-            padding: const EdgeInsets.fromLTRB(5, 0, 10, 0),
-            // Painted over the field, so the 2 px open border doesn't move
-            // the content.
-            foregroundDecoration: BoxDecoration(
-              borderRadius: radius,
-              border: Border.all(
-                color: error
-                    ? cs.error
-                    : open
-                    ? cs.primary
-                    : cs.outline.withValues(alpha: 0.6),
-                width: open || error ? 2 : 1,
+      child: RingFocus(
+        radius: radius,
+        child: Material(
+          color: DialogSurfaces.of(context).field,
+          borderRadius: shape,
+          child: InkWell(
+            key: const ValueKey('command-field'),
+            borderRadius: shape,
+            onTap: onTap,
+            // The ring is the focus look.
+            focusColor: Colors.transparent,
+            child: Container(
+              height: dialogFieldHeight,
+              padding: const EdgeInsets.fromLTRB(5, 0, 10, 0),
+              // Painted over the field, so the 2 px open border doesn't move
+              // the content.
+              foregroundDecoration: BoxDecoration(
+                borderRadius: shape,
+                border: Border.all(
+                  color: error
+                      ? cs.error
+                      : open
+                      ? cs.primary
+                      : cs.outline.withValues(alpha: 0.6),
+                  width: open || error ? 2 : 1,
+                ),
               ),
-            ),
-            child: Row(
-              children: [
-                DialogIconTile(icon, size: 30, muted: empty),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.body.copyWith(
-                      fontWeight: empty ? null : FontWeight.w500,
-                      color: empty ? t.tertiary : null,
+              child: Row(
+                children: [
+                  DialogIconTile(icon, size: 30, muted: empty),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.body.copyWith(
+                        fontWeight: empty ? null : FontWeight.w500,
+                        color: empty ? t.tertiary : null,
+                      ),
                     ),
                   ),
-                ),
-                Icon(
-                  open ? Icons.expand_less : Icons.expand_more,
-                  size: 18,
-                  color: t.secondary,
-                ),
-              ],
+                  Icon(
+                    open ? Icons.expand_less : Icons.expand_more,
+                    size: 18,
+                    color: t.secondary,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

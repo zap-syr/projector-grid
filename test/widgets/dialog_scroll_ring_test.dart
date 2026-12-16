@@ -236,9 +236,8 @@ void main() {
             .jumpTo(0);
         FocusManager.instance.primaryFocus?.unfocus();
         await tester.pumpAndSettle();
-        // Clear is the one button of the list itself; the cards' own
-        // controls have no ring of theirs.
-        await _expectUncut(tester, minStops: 1);
+        // The cards, the Completed header and Clear all wear a ring now.
+        await _expectUncut(tester, minStops: 3);
       }, variant: windows);
 
       testWidgets('the editor of a one-time task', (tester) async {

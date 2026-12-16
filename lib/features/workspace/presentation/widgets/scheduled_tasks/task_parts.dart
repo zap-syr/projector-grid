@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/task_draft.dart';
 import '../common/dialog_parts.dart';
+import '../common/ring_focus.dart';
 
 /// How the editor's sections change the draft: by a function of the
 /// current one, so two edits in one frame (a field committing on blur as
@@ -66,6 +67,9 @@ class TaskOptionTile extends StatelessWidget {
     required this.onTap,
   });
 
+  /// The corner radius of the tile, also its focus ring's.
+  static const double radius = 12;
+
   final String title;
   final String subtitle;
   final bool selected;
@@ -79,77 +83,82 @@ class TaskOptionTile extends StatelessWidget {
     final t = AppText.of(context);
     final surfaces = DialogSurfaces.of(context);
     final enabled = onTap != null;
-    final radius = BorderRadius.circular(12);
+    final shape = BorderRadius.circular(radius);
     return Semantics(
       inMutuallyExclusiveGroup: true,
       checked: selected,
       button: true,
       enabled: enabled,
-      child: Material(
-        color: selected
-            ? Color.alphaBlend(
-                cs.primary.withValues(alpha: 0.08),
-                surfaces.field,
-              )
-            : surfaces.field,
-        borderRadius: radius,
-        child: InkWell(
-          borderRadius: radius,
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            foregroundDecoration: BoxDecoration(
-              borderRadius: radius,
-              border: Border.all(
-                color: selected
-                    ? cs.primary
-                    : cs.outline.withValues(alpha: 0.6),
-                width: selected ? 2 : 1,
+      child: RingFocus(
+        radius: radius,
+        child: Material(
+          color: selected
+              ? Color.alphaBlend(
+                  cs.primary.withValues(alpha: 0.08),
+                  surfaces.field,
+                )
+              : surfaces.field,
+          borderRadius: shape,
+          child: InkWell(
+            borderRadius: shape,
+            onTap: onTap,
+            // The ring is the focus look.
+            focusColor: Colors.transparent,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              foregroundDecoration: BoxDecoration(
+                borderRadius: shape,
+                border: Border.all(
+                  color: selected
+                      ? cs.primary
+                      : cs.outline.withValues(alpha: 0.6),
+                  width: selected ? 2 : 1,
+                ),
               ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 18,
-                  height: 18,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: !enabled
-                          ? t.disabled
-                          : selected
-                          ? cs.primary
-                          : cs.outline,
-                      width: selected ? 5 : 2,
+              child: Row(
+                children: [
+                  Container(
+                    width: 18,
+                    height: 18,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: !enabled
+                            ? t.disabled
+                            : selected
+                            ? cs.primary
+                            : cs.outline,
+                        width: selected ? 5 : 2,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.body.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: enabled ? null : t.disabled,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.body.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: enabled ? null : t.disabled,
+                          ),
                         ),
-                      ),
-                      Text(
-                        subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.description.copyWith(
-                          color: enabled ? null : t.disabled,
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.description.copyWith(
+                            color: enabled ? null : t.disabled,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -190,47 +199,53 @@ class TaskToggleChip extends StatelessWidget {
     );
     return Semantics(
       toggled: selected,
-      child: Material(
-        color: selected
-            ? cs.primaryContainer
-            : DialogSurfaces.of(context).field,
-        shape: shape,
-        child: InkWell(
-          customBorder: shape,
-          onTap: onTap,
-          child: Container(
-            height: height,
-            padding: EdgeInsets.only(
-              left: dotColor == null ? 12 : 9,
-              right: 12,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (dotColor != null) ...[
-                  Container(
-                    width: 9,
-                    height: 9,
-                    decoration: BoxDecoration(
-                      color: dotColor,
-                      shape: BoxShape.circle,
+      child: RingFocus(
+        // A stadium: half its height.
+        radius: height / 2,
+        child: Material(
+          color: selected
+              ? cs.primaryContainer
+              : DialogSurfaces.of(context).field,
+          shape: shape,
+          child: InkWell(
+            customBorder: shape,
+            onTap: onTap,
+            // The ring is the focus look.
+            focusColor: Colors.transparent,
+            child: Container(
+              height: height,
+              padding: EdgeInsets.only(
+                left: dotColor == null ? 12 : 9,
+                right: 12,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (dotColor != null) ...[
+                    Container(
+                      width: 9,
+                      height: 9,
+                      decoration: BoxDecoration(
+                        color: dotColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                  ],
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 180),
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.description.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: selected ? cs.onPrimaryContainer : t.secondary,
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 7),
                 ],
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 180),
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.description.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: selected ? cs.onPrimaryContainer : t.secondary,
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -249,6 +264,10 @@ class DayToggle extends StatelessWidget {
     required this.onTap,
   });
 
+  /// The toggle is a circle of this diameter: half of it is also its focus
+  /// ring's radius.
+  static const double size = 32;
+
   final String label;
   final String tooltip;
   final bool selected;
@@ -266,22 +285,27 @@ class DayToggle extends StatelessWidget {
     return Semantics(
       label: tooltip,
       toggled: selected,
-      child: Material(
-        color: selected ? cs.primary : DialogSurfaces.of(context).field,
-        shape: shape,
-        child: InkWell(
-          customBorder: shape,
-          onTap: onTap,
-          child: SizedBox.square(
-            dimension: 32,
-            child: Center(
-              child: ExcludeSemantics(
-                child: Text(
-                  label,
-                  style: t.caption.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: selected ? cs.onPrimary : t.secondary,
-                    height: 1,
+      child: RingFocus(
+        radius: size / 2,
+        child: Material(
+          color: selected ? cs.primary : DialogSurfaces.of(context).field,
+          shape: shape,
+          child: InkWell(
+            customBorder: shape,
+            onTap: onTap,
+            // The ring is the focus look.
+            focusColor: Colors.transparent,
+            child: SizedBox.square(
+              dimension: size,
+              child: Center(
+                child: ExcludeSemantics(
+                  child: Text(
+                    label,
+                    style: t.caption.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: selected ? cs.onPrimary : t.secondary,
+                      height: 1,
+                    ),
                   ),
                 ),
               ),

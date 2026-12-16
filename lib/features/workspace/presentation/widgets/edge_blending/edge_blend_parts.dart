@@ -175,6 +175,11 @@ typedef EdgeLinkControl = ({
 class LinkChip extends StatelessWidget {
   const LinkChip({super.key, required this.link});
 
+  /// The chip is a stadium of this height: half of it is also its focus
+  /// ring's radius.
+  static const double height = 24;
+  static const double radius = height / 2;
+
   final EdgeLinkControl link;
 
   @override
@@ -184,35 +189,42 @@ class LinkChip extends StatelessWidget {
     final onChanged = link.onChanged;
     final on = link.on;
     final fg = on ? cs.onPrimaryContainer : t.secondary;
+    const shape = StadiumBorder();
     return CustomTooltip(
       message: link.tooltip,
-      child: Material(
-        color: on ? cs.primaryContainer : DialogSurfaces.of(context).soft,
-        shape: const StadiumBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onChanged == null ? null : () => onChanged(!on),
-          child: Container(
-            height: 24,
-            padding: const EdgeInsets.symmetric(horizontal: 9),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(on ? Icons.link : Icons.link_off, size: 14, color: fg),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: Text(
-                    link.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.caption.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: fg,
-                      height: 1.1,
+      child: RingFocus(
+        radius: radius,
+        child: Material(
+          color: on ? cs.primaryContainer : DialogSurfaces.of(context).soft,
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            customBorder: shape,
+            onTap: onChanged == null ? null : () => onChanged(!on),
+            // The ring is the focus look.
+            focusColor: Colors.transparent,
+            child: Container(
+              height: height,
+              padding: const EdgeInsets.symmetric(horizontal: 9),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(on ? Icons.link : Icons.link_off, size: 14, color: fg),
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: Text(
+                      link.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.caption.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: fg,
+                        height: 1.1,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

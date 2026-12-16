@@ -122,7 +122,12 @@ void main() {
 
   /// [present] is a screen part the sweep must really have found buttons in,
   /// so a screen that failed to open cannot pass for an all-ringed one.
-  void expectAllRinged(WidgetTester tester, String where, Finder present) {
+  /// Ends with a Tab walk: at most one ring on screen at every stop.
+  Future<void> expectAllRinged(
+    WidgetTester tester,
+    String where,
+    Finder present,
+  ) async {
     expect(
       buttonsIn(present),
       findsWidgets,
@@ -140,6 +145,7 @@ void main() {
         if (!allowedInk.any(line.contains)) line,
     ];
     expect(bareInk, isEmpty, reason: '$where: InkWells without a ring');
+    await expectAtMostOneRingPerStop(tester, where);
   }
 
   group('every button of a workspace screen is in a ring', () {
@@ -149,9 +155,9 @@ void main() {
       await pump(tester);
       final bar = find.byType(ControlBar);
       final toolbar = find.byType(MainToolbar);
-      expectAllRinged(tester, 'Controls, General', bar);
-      expectAllRinged(tester, 'Controls, toolbar', toolbar);
-      expectAllRinged(
+      await expectAllRinged(tester, 'Controls, General', bar);
+      await expectAllRinged(tester, 'Controls, toolbar', toolbar);
+      await expectAllRinged(
         tester,
         'Controls, canvas',
         find.byType(ProjectorWorkspace),
@@ -159,7 +165,7 @@ void main() {
       for (final tab in ['System', 'Custom', 'General']) {
         await tester.tap(find.text(tab));
         await tester.pumpAndSettle();
-        expectAllRinged(tester, 'Controls, $tab', bar);
+        await expectAllRinged(tester, 'Controls, $tab', bar);
       }
       await tester.tap(find.text('Custom'));
       await tester.pumpAndSettle();
@@ -173,7 +179,7 @@ void main() {
         '2',
       });
       await tester.pumpAndSettle();
-      expectAllRinged(tester, 'Alignment', find.byType(AlignmentBanner));
+      await expectAllRinged(tester, 'Alignment', find.byType(AlignmentBanner));
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
     testWidgets('Monitoring, its panel and an empty result', (tester) async {
@@ -182,14 +188,18 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
-      expectAllRinged(tester, 'Monitoring', find.byType(MonitoringBar));
+      await expectAllRinged(tester, 'Monitoring', find.byType(MonitoringBar));
       c.read(monitoringPanelProvider.notifier).open('1');
       await tester.pumpAndSettle();
-      expectAllRinged(tester, 'Monitoring panel', find.byType(ProjectorPanel));
+      await expectAllRinged(
+        tester,
+        'Monitoring panel',
+        find.byType(ProjectorPanel),
+      );
       c.read(monitoringPanelProvider.notifier).close();
       c.read(monitoringFilterProvider.notifier).setQuery('zzz-no-such');
       await tester.pumpAndSettle();
-      expectAllRinged(
+      await expectAllRinged(
         tester,
         'Monitoring, no match',
         find.byType(MonitoringNoMatches),
@@ -213,7 +223,7 @@ void main() {
           );
       c.read(eventLogRequestProvider.notifier).show();
       await tester.pumpAndSettle();
-      expectAllRinged(tester, 'Event log', find.byType(EventLogPanel));
+      await expectAllRinged(tester, 'Event log', find.byType(EventLogPanel));
       // The row's actions exist only while the pointer is over the row.
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       addTearDown(mouse.removePointer);
@@ -221,7 +231,7 @@ void main() {
         location: tester.getCenter(find.text('Error F305')),
       );
       await tester.pumpAndSettle();
-      expectAllRinged(
+      await expectAllRinged(
         tester,
         'Event log, row actions',
         find.byType(EventLogRowActions),
@@ -250,7 +260,7 @@ void main() {
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pumpAndSettle();
-      expectAllRinged(
+      await expectAllRinged(
         tester,
         'Quick status popover',
         find.byKey(const ValueKey('quick-status')),
@@ -284,7 +294,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expectAllRinged(
+        await expectAllRinged(
           tester,
           'Preview viewport, ${inGrid ? 'grid' : 'single'}',
           find.byType(PreviewViewport),
@@ -313,14 +323,18 @@ void main() {
           ),
         ),
       );
-      expectAllRinged(tester, 'Canvas card', find.byType(CanvasCard));
+      await expectAllRinged(tester, 'Canvas card', find.byType(CanvasCard));
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
     testWidgets('the Active alerts panel', (tester) async {
       final c = await pump(tester);
       c.read(activeAlertsRequestProvider.notifier).open();
       await tester.pumpAndSettle();
-      expectAllRinged(tester, 'Active alerts', find.byType(ActiveAlertsPanel));
+      await expectAllRinged(
+        tester,
+        'Active alerts',
+        find.byType(ActiveAlertsPanel),
+      );
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
     testWidgets('Manage Groups with the new group form and an editor', (

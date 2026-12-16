@@ -20,6 +20,7 @@ class RingFocus extends StatefulWidget {
     required this.child,
     this.distance = 2,
     this.outside = true,
+    this.ownFocusOnly = false,
   });
 
   /// The corner radius of a standard dialog button: half its 32 px face on
@@ -34,6 +35,12 @@ class RingFocus extends StatefulWidget {
   /// for a band that fills the whole width of a scroll view, where a ring
   /// outside would be cut.
   final bool outside;
+
+  /// True rings only while the control itself has the focus, not while a
+  /// field or switch inside it does: for a card or row that holds focusable
+  /// parts of its own, which then show their own ring. False (the default)
+  /// rings while anything inside has the focus.
+  final bool ownFocusOnly;
   final double radius;
   final Widget child;
 
@@ -68,6 +75,55 @@ class RingFocus extends StatefulWidget {
 
 class _RingFocusState extends State<RingFocus> {
   var _focused = false;
+  final _node = FocusNode(
+    debugLabel: 'ring focus',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.ownFocusOnly) FocusManager.instance.addListener(_onFocusMoved);
+  }
+
+  @override
+  void didUpdateWidget(RingFocus old) {
+    super.didUpdateWidget(old);
+    if (old.ownFocusOnly == widget.ownFocusOnly) return;
+    if (widget.ownFocusOnly) {
+      FocusManager.instance.addListener(_onFocusMoved);
+    } else {
+      FocusManager.instance.removeListener(_onFocusMoved);
+    }
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_onFocusMoved);
+    _node.dispose();
+    super.dispose();
+  }
+
+  /// True while the primary focus is on a node inside this ring and no other
+  /// focusable node lies between: the control's own, not a field or a switch
+  /// it holds.
+  bool get _ownFocus {
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary == null) return false;
+    for (final ancestor in primary.ancestors) {
+      if (ancestor == _node) return true;
+      if (ancestor.canRequestFocus) return false;
+    }
+    return false;
+  }
+
+  // A move of the focus from the control to something inside it changes no
+  // `hasFocus` of ours, so only the manager tells.
+  void _onFocusMoved() {
+    final own = _ownFocus;
+    if (own != _focused && mounted) setState(() => _focused = own);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -77,9 +133,10 @@ class _RingFocusState extends State<RingFocus> {
       distance: widget.distance,
       radius: widget.radius,
       child: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        onFocusChange: (f) => setState(() => _focused = f),
+        focusNode: _node,
+        onFocusChange: widget.ownFocusOnly
+            ? null
+            : (f) => setState(() => _focused = f),
         child: widget.child,
       ),
     );

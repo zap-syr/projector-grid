@@ -257,6 +257,10 @@ String? clipCuttingRingOf(RenderBox box) {
       RenderClipPath(:final clipBehavior) => clipBehavior != Clip.none,
       RenderPhysicalModel(:final clipBehavior) => clipBehavior != Clip.none,
       RenderPhysicalShape(:final clipBehavior) => clipBehavior != Clip.none,
+      // A list that leaves its ring room to a mask and a clip around it does
+      // not cut itself; the mask is the cut, at its own bounds.
+      RenderViewport(:final clipBehavior) => clipBehavior != Clip.none,
+      RenderShaderMask() => true,
       RenderAbstractViewport() => true,
       _ => false,
     };

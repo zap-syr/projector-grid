@@ -894,7 +894,7 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
                           width: 196,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
-                            vertical: 12,
+                            vertical: 14,
                           ),
                           decoration: BoxDecoration(
                             color: theme.colorScheme.surfaceContainer,
@@ -905,7 +905,7 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
                             ),
                           ),
                           child: Column(
-                            spacing: 2,
+                            spacing: _NavItem.gap,
                             children: [
                               for (final section in _Section.values)
                                 _NavItem(
@@ -1122,37 +1122,58 @@ class _NavItem extends StatelessWidget {
   final Color? dotColor;
   final VoidCallback onTap;
 
+  /// The item is a stadium of this height (its 20 px icon and 7 px above and
+  /// below): half of it is also its focus ring's radius.
+  static const double height = 34;
+  static const double radius = height / 2;
+
+  /// Between two items: the ring's 4 px and 2 px of surface, so it clears the
+  /// neighbours and the selected item's fill. The list's own padding is 2 px
+  /// more at each end than the items' shorter height needs, so every label
+  /// and icon sits where it did with 38 px items 2 px apart.
+  static const double gap = 6;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final foreground = selected
         ? theme.colorScheme.onSecondaryContainer
         : theme.colorScheme.onSurfaceVariant;
-    return Material(
-      color: selected
-          ? theme.colorScheme.secondaryContainer
-          : Colors.transparent,
-      shape: const StadiumBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          child: Row(
-            spacing: 12,
-            children: [
-              Icon(icon, size: 20, color: foreground),
-              Expanded(
-                child: Text(
-                  label,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: foreground,
-                    fontWeight: selected ? FontWeight.w600 : null,
+    const shape = StadiumBorder();
+    return RingFocus(
+      radius: radius,
+      child: Material(
+        color: selected
+            ? theme.colorScheme.secondaryContainer
+            : Colors.transparent,
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          customBorder: shape,
+          onTap: onTap,
+          // The ring is the focus look.
+          focusColor: Colors.transparent,
+          child: SizedBox(
+            height: height,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                spacing: 12,
+                children: [
+                  Icon(icon, size: 20, color: foreground),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: foreground,
+                        fontWeight: selected ? FontWeight.w600 : null,
+                      ),
+                    ),
                   ),
-                ),
+                  if (dotColor case final color?) StatusDot(color: color),
+                ],
               ),
-              if (dotColor case final color?) StatusDot(color: color),
-            ],
+            ),
           ),
         ),
       ),

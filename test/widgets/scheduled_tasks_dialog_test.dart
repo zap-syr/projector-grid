@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
@@ -483,11 +484,13 @@ void main() {
       await tester.pumpAndSettle();
     }
     expect(hasFocusInside(tester, target), isTrue);
-    expect(shownFocusRing(tester, target), isNotNull);
+    // The switch's own ring (inside it), not the card's around it.
+    final own = find.descendant(of: target, matching: find.byType(FocusRing));
+    expect(shownFocusRing(tester, own), isNotNull);
 
     await tester.tap(target, kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
-    expect(shownFocusRing(tester, target), isNull);
+    expect(shownFocusRing(tester, own), isNull);
   });
 
   testWidgets('a paused card dims its text, not its switch', (tester) async {

@@ -171,12 +171,17 @@ class _CommandPickerState extends State<CommandPicker> {
                     Container(
                       width: railWidth,
                       color: surfaces.editor,
-                      padding: const EdgeInsets.all(8),
+                      // 2 px more above: the items are 4 px shorter with 4 px
+                      // more between them, so each label and icon keeps its
+                      // place.
+                      padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
                       child: Column(
                         children: [
                           for (final c in [null, ...CommandCategory.values])
                             Padding(
-                              padding: const EdgeInsets.only(bottom: 2),
+                              padding: const EdgeInsets.only(
+                                bottom: _RailItem.gap,
+                              ),
                               child: _RailItem(
                                 label: c?.label ?? 'All',
                                 icon: commandCategoryIcon(c),
@@ -309,6 +314,14 @@ class _RailItem extends StatelessWidget {
     required this.onTap,
   });
 
+  /// The corner radius of the item, also its focus ring's.
+  static const double radius = 8;
+
+  /// The item's height, and the space under it: the ring's 4 px and 2 px of
+  /// surface, so it clears the next item and the selected one's fill.
+  static const double height = 30;
+  static const double gap = 6;
+
   final String label;
   final IconData icon;
   final int count;
@@ -323,33 +336,38 @@ class _RailItem extends StatelessWidget {
     return Semantics(
       selected: selected,
       button: true,
-      child: Material(
-        color: selected ? cs.primaryContainer : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
-          child: SizedBox(
-            height: 34,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Row(
-                children: [
-                  Icon(icon, size: 16, color: fg ?? t.secondary),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.body.copyWith(
-                        fontWeight: FontWeight.w500,
-                        color: fg,
+      child: RingFocus(
+        radius: radius,
+        child: Material(
+          color: selected ? cs.primaryContainer : Colors.transparent,
+          borderRadius: BorderRadius.circular(radius),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(radius),
+            onTap: onTap,
+            // The ring is the focus look.
+            focusColor: Colors.transparent,
+            child: SizedBox(
+              height: height,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  children: [
+                    Icon(icon, size: 16, color: fg ?? t.secondary),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.body.copyWith(
+                          fontWeight: FontWeight.w500,
+                          color: fg,
+                        ),
                       ),
                     ),
-                  ),
-                  Text('$count', style: t.caption.copyWith(color: fg)),
-                ],
+                    Text('$count', style: t.caption.copyWith(color: fg)),
+                  ],
+                ),
               ),
             ),
           ),
