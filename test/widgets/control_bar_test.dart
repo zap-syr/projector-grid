@@ -341,8 +341,10 @@ void main() {
       'commands', (tester) async {
     await pumpBar(tester);
     await openTab(tester, 'System');
-    expect(find.text('Front, desk'), findsOneWidget);
-    expect(find.text('Default logo'), findsOneWidget);
+    // A value too long for the test font's field is drawn twice: the field's
+    // own text and the ellipsis overlay.
+    expect(find.text('Front, desk'), findsWidgets);
+    expect(find.text('Default logo'), findsWidgets);
     // Fade in and fade out start at zero, which reads Off.
     expect(find.text('Off'), findsAtLeastNWidgets(2));
     final systemSet = find.descendant(

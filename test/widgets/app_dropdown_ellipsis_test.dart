@@ -1,0 +1,267 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
+import 'package:projector_grid/core/theme/app_theme.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_dropdown.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/control_bar.dart';
+
+import '../helpers/app_fonts.dart';
+import '../helpers/fake_protocol_service.dart';
+import '../helpers/provider_harness.dart';
+import '../helpers/test_config_dir.dart';
+
+const _long = 'Cross Hatch Magenta';
+
+Finder _editable(Finder dropdown) =>
+    find.descendant(of: dropdown, matching: find.byType(EditableText));
+
+/// The ellipsis overlay: a one-line [Text] that ends in an ellipsis.
+Finder _overlay(Finder dropdown) => find.descendant(
+  of: dropdown,
+  matching: find.byWidgetPredicate(
+    (w) => w is Text && w.overflow == TextOverflow.ellipsis && w.maxLines == 1,
+  ),
+);
+
+bool _exceeds(WidgetTester tester, Finder overlay) {
+  final render = tester.renderObject<RenderParagraph>(
+    find.descendant(of: overlay, matching: find.byType(RichText)).first,
+  );
+  return render.didExceedMaxLines;
+}
+
+void main() {
+  setUpAll(loadAppFonts);
+  useTempConfigDir();
+
+  late FakeProtocolService fake;
+
+  setUp(() {
+    fake = FakeProtocolService()
+      ..pollResults['10.0.0.1'] = (ProbeResult.online, telemetry());
+  });
+
+  Future<void> pumpBar(
+    WidgetTester tester, {
+    required ThemeData theme,
+    Size size = const Size(1280, 800),
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [protocolServiceProvider.overrideWithValue(fake)],
+        child: MaterialApp(
+          theme: theme,
+          home: const Scaffold(
+            body: Row(
+              children: [
+                Expanded(child: SizedBox()),
+                ControlBar(),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ControlBar)),
+    );
+    container.listen(workspaceProvider, (_, _) {});
+    container.listen(selectionProvider, (_, _) {});
+    container.read(workspaceProvider.notifier).setNodes([node('1')]);
+    container.read(selectionProvider.notifier).set({'1'});
+    await tester.pumpAndSettle();
+  }
+
+  Finder patternDropdown() => find.byType(AppDropdown<String>).last;
+
+  Future<void> pick(WidgetTester tester, Finder dropdown, String label) async {
+    await tester.ensureVisible(dropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(dropdown, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    final row = find.widgetWithText(MenuItemButton, label);
+    await tester.ensureVisible(row.last);
+    await tester.pumpAndSettle();
+    await tester.tap(row.last, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+  }
+
+  final themes = {'dark': AppTheme.darkTheme, 'light': AppTheme.lightTheme};
+  final sizes = {
+    '1280 x 800': const Size(1280, 800),
+    '800 x 600': const Size(800, 600),
+  };
+
+  for (final themeEntry in themes.entries) {
+    for (final sizeEntry in sizes.entries) {
+      testWidgets('a long test pattern name ends in an ellipsis '
+          '(${themeEntry.key}, ${sizeEntry.key})', (tester) async {
+        await pumpBar(tester, theme: themeEntry.value, size: sizeEntry.value);
+        await pick(tester, patternDropdown(), _long);
+
+        final overlay = _overlay(patternDropdown());
+        expect(overlay, findsOneWidget);
+        expect(tester.widget<Text>(overlay).data, _long);
+        expect(_exceeds(tester, overlay), isTrue);
+
+        // The overlay sits exactly where the field's text does, so nothing
+        // paints under the arrow.
+        final field = tester.getRect(_editable(patternDropdown()));
+        final text = tester.getRect(overlay);
+        expect(text.right, lessThanOrEqualTo(field.right));
+        expect(text.left, field.left);
+        final arrow = tester.getRect(find.byIcon(Icons.expand_more).last);
+        expect(text.right, lessThanOrEqualTo(arrow.left));
+
+        // The field's own text is hidden under it.
+        final style = tester
+            .widget<EditableText>(_editable(patternDropdown()))
+            .style;
+        expect(style.color, Colors.transparent);
+      });
+    }
+  }
+
+  testWidgets('values that fit keep the field text and rect', (tester) async {
+    await pumpBar(tester, theme: AppTheme.darkTheme);
+    final field = patternDropdown();
+    final inputField = find.byType(AppDropdown<String>).first;
+
+    // The value's rect from the field's own top left corner, which does not
+    // depend on how far the bar is scrolled.
+    Rect inside(Finder dropdown) {
+      final f = tester.getRect(dropdown);
+      return tester.getRect(_editable(dropdown)).shift(-f.topLeft);
+    }
+
+    // Recorded on the base (no overlay existed, the field drew the text).
+    expect(_overlay(field), findsNothing);
+    expect(_overlay(inputField), findsNothing);
+    expect(inside(field).left, 44);
+    expect(inside(field).top, 7.5);
+    expect(inside(field).height, 21);
+    expect(inside(inputField).left, 18);
+    expect(inside(inputField).top, 7.5);
+
+    await pick(tester, field, 'White');
+    await pick(tester, inputField, 'HDMI 1');
+    expect(_overlay(field), findsNothing);
+    expect(_overlay(inputField), findsNothing);
+    expect(inside(field).topLeft, const Offset(44, 7.5));
+    expect(inside(inputField).topLeft, const Offset(18, 7.5));
+    expect(tester.getSize(field), const Size(222.69878768920898, 36));
+    expect(tester.getSize(inputField), const Size(222.69878768920898, 36));
+    // The colour the overlay borrows is the one the field draws.
+    expect(
+      tester.widget<EditableText>(_editable(field)).style.color,
+      AppText.of(tester.element(field)).primary,
+    );
+  });
+
+  testWidgets('the field and the open list keep their rects', (tester) async {
+    await pumpBar(tester, theme: AppTheme.darkTheme);
+    await tester.ensureVisible(patternDropdown());
+    await tester.pumpAndSettle();
+    final fieldBefore = tester.getRect(patternDropdown());
+
+    Future<Rect> openFirstRow() async {
+      await tester.tap(patternDropdown(), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      // The list's own box: the rows inside it scroll to the picked one.
+      final row = tester.getRect(
+        find
+            .ancestor(
+              of: find.byType(MenuItemButton).first,
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.tapAt(const Offset(5, 5), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      return row;
+    }
+
+    final rowBefore = await openFirstRow();
+    await pick(tester, patternDropdown(), _long);
+    expect(tester.getRect(patternDropdown()), fieldBefore);
+    expect(await openFirstRow(), rowBefore);
+    expect(tester.getRect(patternDropdown()), fieldBefore);
+  });
+
+  testWidgets('a disabled dropdown ends a long value in an ellipsis too', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: const Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 150,
+              child: AppDropdown<String>(
+                items: [AppDropdownItem(value: 'a', label: _long)],
+                value: 'a',
+                onChanged: null,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final overlay = _overlay(find.byType(AppDropdown<String>));
+    expect(overlay, findsOneWidget);
+    expect(_exceeds(tester, overlay), isTrue);
+    expect(
+      tester.widget<Text>(overlay).style!.color,
+      AppText.of(tester.element(overlay)).disabled,
+    );
+  });
+
+  testWidgets('keyboard type-ahead still picks by the label', (tester) async {
+    String? picked;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 150,
+              child: StatefulBuilder(
+                builder: (context, setState) => AppDropdown<String>(
+                  items: const [
+                    AppDropdownItem(value: 'w', label: 'White'),
+                    AppDropdownItem(value: 'c', label: _long),
+                  ],
+                  value: picked ?? 'w',
+                  onChanged: (v) => setState(() => picked = v),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(picked, 'c');
+    expect(_overlay(find.byType(AppDropdown<String>)), findsOneWidget);
+  });
+}

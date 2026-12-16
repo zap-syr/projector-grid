@@ -103,6 +103,76 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
   );
   bool _wasOpen = false;
 
+  final _fieldKey = GlobalKey();
+
+  /// Where the field's own text sits (in this widget's coordinates) and its
+  /// style, once a frame has laid it out. Null until measured.
+  Rect? _textRect;
+  TextStyle? _textStyle;
+  TextScaler _textScaler = TextScaler.noScaling;
+  bool _measureQueued = false;
+
+  /// The closed value is the text field's own text, which clips at the arrow
+  /// instead of ending in an ellipsis. When the label does not fit its room
+  /// the field's text goes transparent and a [Text] with an ellipsis is drawn
+  /// over the same rect, so a value that fits is never touched.
+  bool _overflows = false;
+
+  void _queueMeasure() {
+    if (_measureQueued) return;
+    _measureQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measureQueued = false;
+      if (mounted) _measureText();
+    });
+  }
+
+  void _measureText() {
+    final root = context.findRenderObject();
+    if (root is! RenderBox || !root.attached) return;
+    EditableText? editable;
+    RenderBox? box;
+    void visit(Element e) {
+      if (editable != null) return;
+      if (e.widget is EditableText) {
+        editable = e.widget as EditableText;
+        final r = e.renderObject;
+        if (r is RenderBox && r.hasSize) box = r;
+        return;
+      }
+      e.visitChildren(visit);
+    }
+
+    (_fieldKey.currentContext as Element?)?.visitChildren(visit);
+    final found = editable;
+    final textBox = box;
+    if (found == null || textBox == null || !textBox.attached) return;
+    final rect =
+        textBox.localToGlobal(Offset.zero, ancestor: root) & textBox.size;
+    final scaler = found.textScaler ?? MediaQuery.textScalerOf(context);
+    final label = _valueLabel;
+    var overflows = false;
+    if (label != null) {
+      final painter = TextPainter(
+        text: TextSpan(text: label, style: found.style),
+        textDirection: found.textDirection ?? TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      overflows = painter.width > rect.width;
+      painter.dispose();
+    }
+    if (overflows == _overflows && rect == _textRect && scaler == _textScaler) {
+      return;
+    }
+    setState(() {
+      _overflows = overflows;
+      _textRect = rect;
+      _textStyle = found.style;
+      _textScaler = scaler;
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -341,7 +411,9 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     // own text goes transparent (one font per text field) and the name and
     // the detail are drawn over it in their own roles.
     final pickedDetail = picked?.detail;
+    _queueMeasure();
     final field = Focus(
+      key: _fieldKey,
       focusNode: _focusWatch,
       child: Theme(
         data: Theme.of(context).copyWith(
@@ -389,7 +461,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
           expandedInsets: EdgeInsets.zero,
           menuHeight: menuHeight,
           initialSelection: value,
-          textStyle: pickedDetail == null
+          textStyle: pickedDetail == null && !_overflows
               ? plainFieldStyle
               : plainFieldStyle.copyWith(color: Colors.transparent),
           trailingIcon: const UnconstrainedBox(
@@ -429,8 +501,36 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
         ),
       ),
     );
-    if (pickedDetail == null) return field;
     final t = AppText.of(context);
+    final textRect = _textRect;
+    final textStyle = _textStyle;
+    if (pickedDetail == null) {
+      if (!_overflows || textRect == null || textStyle == null) return field;
+      return Stack(
+        fit: StackFit.passthrough,
+        children: [
+          field,
+          Positioned.fromRect(
+            rect: textRect,
+            child: IgnorePointer(
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  picked!.label,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  textScaler: _textScaler,
+                  style: textStyle.copyWith(
+                    color: onChanged == null ? t.disabled : t.primary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     return Stack(
       fit: StackFit.passthrough,
       children: [
