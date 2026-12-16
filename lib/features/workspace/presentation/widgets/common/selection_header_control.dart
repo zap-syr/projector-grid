@@ -114,6 +114,9 @@ class _SelectionHeaderControlState<T> extends State<SelectionHeaderControl<T>> {
   static const double _arrowWidth = 20;
   static const double _menuWidth = 240;
 
+  /// The space between the control and the menu under it.
+  static const double _menuGap = 4;
+
   final _ownMenu = MenuController();
   MenuController get _menu => widget.menuController ?? _ownMenu;
   final _arrow = FocusNode(debugLabel: 'selection menu arrow');
@@ -188,7 +191,9 @@ class _SelectionHeaderControlState<T> extends State<SelectionHeaderControl<T>> {
     if (limit != null && box is RenderBox && box.attached) {
       final dx = limit - box.localToGlobal(Offset.zero).dx;
       if (dx > 0) {
-        _menu.open(position: Offset(dx, _height));
+        // An explicit position skips the anchor's alignmentOffset: add the
+        // gap, so the menu sits at the same y scrolled or not.
+        _menu.open(position: Offset(dx, _height + _menuGap));
         return;
       }
     }
@@ -381,7 +386,7 @@ class _SelectionHeaderControlState<T> extends State<SelectionHeaderControl<T>> {
 
     return MenuAnchor(
       controller: _menu,
-      alignmentOffset: const Offset(0, 4),
+      alignmentOffset: const Offset(0, _menuGap),
       onOpen: _onOpen,
       onClose: _onClose,
       menuChildren: [

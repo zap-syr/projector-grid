@@ -1240,6 +1240,23 @@ void main() {
       });
     }
 
+    // The menu opens at the same height under the control whether or not the
+    // table is scrolled sideways under it (the scrolled case is placed by an
+    // explicit position, which skips the anchor's 4 px offset).
+    for (final h in [0.0, 2.0, 4.0, 30.0]) {
+      testWidgets('the menu opens 10 px under the control (4 gap, 6 inset) '
+          'with the table scrolled by ${h.toInt()} px', (tester) async {
+        await _open(tester, window: const Size(800, 600));
+        scrollTo(tester, h);
+        await tester.pumpAndSettle();
+        final control = tester.getRect(_arrow);
+        await _openMenu(tester);
+        final line = tester.getRect(_menuItem('Select all'));
+        expect(line.top - control.bottom, 10);
+        expect(offset(tester), h);
+      });
+    }
+
     testWidgets('UI-R-129 Enter on the arrow from the far end shows the whole '
         'control', (tester) async {
       await _open(tester, window: const Size(800, 600));
