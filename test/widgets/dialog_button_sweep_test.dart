@@ -88,12 +88,13 @@ void main() {
 
   /// [present] is a screen part the sweep must really have found buttons in,
   /// so a screen that failed to open cannot pass for an all-ringed one.
-  void expectAllRinged(
+  /// Ends with a Tab walk: at most one ring on screen at every stop.
+  Future<void> expectAllRinged(
     WidgetTester tester,
     String where, {
     Finder? present,
     Finder? except,
-  }) {
+  }) async {
     expect(
       buttonsIn(present),
       findsWidgets,
@@ -116,6 +117,7 @@ void main() {
       isEmpty,
       reason: '$where: InkWells without a ring',
     );
+    await expectAtMostOneRingPerStop(tester, where);
   }
 
   void useWindow(WidgetTester tester, Size size) {
@@ -176,7 +178,7 @@ void main() {
       for (final section in ['General', 'Alerts', 'OSC', 'Web Access']) {
         await tester.tap(find.text(section).first);
         await tester.pumpAndSettle();
-        expectAllRinged(tester, 'Preferences, $section');
+        await expectAllRinged(tester, 'Preferences, $section');
       }
     }, variant: windows);
   });
@@ -194,7 +196,7 @@ void main() {
       );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      expectAllRinged(
+      await expectAllRinged(
         tester,
         'Manage Groups, title bar',
         present: find.byType(DialogTitleBar),
@@ -287,26 +289,26 @@ void main() {
       ]);
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      expectAllRinged(tester, 'Scheduled tasks, list');
+      await expectAllRinged(tester, 'Scheduled tasks, list');
       await tester.tap(find.text('Completed'));
       await tester.pumpAndSettle();
-      expectAllRinged(tester, 'Scheduled tasks, Completed open');
+      await expectAllRinged(tester, 'Scheduled tasks, Completed open');
       await tester.tap(_key('task-card-o'));
       await tester.pumpAndSettle();
-      expectAllRinged(tester, 'Scheduled tasks, editing a one-time task');
+      await expectAllRinged(tester, 'Scheduled tasks, editing a one-time task');
       // The weekly task's day toggles and presets.
       await tester.tap(_key('task-card-w'));
       await tester.pumpAndSettle();
-      expectAllRinged(tester, 'Scheduled tasks, editing a weekly task');
+      await expectAllRinged(tester, 'Scheduled tasks, editing a weekly task');
       expect(find.byType(DayToggle), findsNWidgets(7));
       // The group task's chips.
       await tester.tap(_key('task-card-g'));
       await tester.pumpAndSettle();
-      expectAllRinged(tester, 'Scheduled tasks, editing a group task');
+      await expectAllRinged(tester, 'Scheduled tasks, editing a group task');
       expect(_key('target-group-g1'), findsOneWidget);
       await tester.tap(_key('command-field'));
       await tester.pumpAndSettle();
-      expectAllRinged(tester, 'Scheduled tasks, command picker');
+      await expectAllRinged(tester, 'Scheduled tasks, command picker');
     }, variant: windows);
   });
 
@@ -352,7 +354,7 @@ void main() {
         );
         await tester.tap(find.text('open'));
         await tester.pumpAndSettle();
-        expectAllRinged(tester, 'Edge blending, $name');
+        await expectAllRinged(tester, 'Edge blending, $name');
       }, variant: windows);
     }
 
@@ -393,7 +395,7 @@ void main() {
       );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      expectAllRinged(tester, 'Edge blending, Retry');
+      await expectAllRinged(tester, 'Edge blending, Retry');
     }, variant: windows);
   });
 
@@ -469,7 +471,7 @@ void main() {
         await tester.pumpAndSettle();
         // The Reset of the shared canvas card (`CanvasCard`) is a workspace
         // file's button, swept with the workspace screens.
-        expectAllRinged(
+        await expectAllRinged(
           tester,
           'Geometry, $name',
           except: find.byType(CanvasCard),
@@ -484,7 +486,7 @@ void main() {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 300));
           await tester.pumpAndSettle();
-          expectAllRinged(tester, 'Geometry, Free Grid edited');
+          await expectAllRinged(tester, 'Geometry, Free Grid edited');
         }
         await tester.pumpWidget(const SizedBox());
         await tester.pump();
@@ -542,7 +544,7 @@ void main() {
         ),
         FakeEasyntService(devices: units),
       );
-      expectAllRinged(tester, 'Network setup, table');
+      await expectAllRinged(tester, 'Network setup, table');
       for (final i in [1, 2]) {
         await tester.tap(
           find.descendant(
@@ -552,7 +554,7 @@ void main() {
         );
         await tester.pump();
       }
-      expectAllRinged(
+      await expectAllRinged(
         tester,
         'Network setup, selection bar',
         present: _key('network-selection-bar'),
@@ -560,10 +562,10 @@ void main() {
       await tester.tap(_key('network-add-selected'));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 600));
-      expectAllRinged(tester, 'Network setup, add dialog');
+      await expectAllRinged(tester, 'Network setup, add dialog');
       await tester.tap(_key('add-edit-${units[0].mac}'));
       await tester.pumpAndSettle();
-      expectAllRinged(tester, 'Network setup, add dialog, own login');
+      await expectAllRinged(tester, 'Network setup, add dialog, own login');
     }, variant: windows);
 
     testWidgets('Configure projector, set up and not set up units', (
@@ -583,10 +585,10 @@ void main() {
           ),
           FakeEasyntService(),
         );
-        expectAllRinged(tester, 'Configure projector, $status');
+        await expectAllRinged(tester, 'Configure projector, $status');
         await tester.tap(_key('configure-network-switch'), warnIfMissed: false);
         await tester.pumpAndSettle();
-        expectAllRinged(tester, 'Configure projector, $status, network');
+        await expectAllRinged(tester, 'Configure projector, $status, network');
         await tester.pumpWidget(const SizedBox());
       }
     }, variant: windows);
@@ -635,13 +637,13 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(_key('bulk-stop'), findsOneWidget);
-      expectAllRinged(tester, 'Bulk result, running');
+      await expectAllRinged(tester, 'Bulk result, running');
       for (var i = 0; i < 200 && _key('bulk-stop').evaluate().isNotEmpty; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
       await tester.pump();
       expect(_key('bulk-retry'), findsOneWidget);
-      expectAllRinged(tester, 'Bulk result, a failure to retry');
+      await expectAllRinged(tester, 'Bulk result, a failure to retry');
     }, variant: windows);
 
     testWidgets('Configure several projectors, both steps', (tester) async {
@@ -657,13 +659,13 @@ void main() {
         ),
         FakeEasyntService(),
       );
-      expectAllRinged(tester, 'Configure several, form');
+      await expectAllRinged(tester, 'Configure several, form');
       await tester.enterText(_key('configure-login'), 'zq7login');
       await tester.enterText(_key('configure-password'), 'zq7secret');
       await tester.pump();
       await tester.tap(_key('bulk-review'));
       await tester.pumpAndSettle();
-      expectAllRinged(tester, 'Configure several, review');
+      await expectAllRinged(tester, 'Configure several, review');
     }, variant: windows);
   });
 
@@ -690,7 +692,7 @@ void main() {
     for (final tab in ['Address', 'IP range', 'Discover']) {
       await tester.tap(find.text(tab));
       await tester.pumpAndSettle();
-      expectAllRinged(tester, 'Add Projectors, $tab');
+      await expectAllRinged(tester, 'Add Projectors, $tab');
     }
   }, variant: windows);
 
@@ -706,7 +708,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'new');
       await tester.pumpAndSettle();
-      expectAllRinged(tester, 'Keyboard shortcuts');
+      await expectAllRinged(tester, 'Keyboard shortcuts');
     }, variant: windows);
 
     testWidgets('Color Correction, 3 colors with a changed colour', (
@@ -756,7 +758,7 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expectAllRinged(tester, 'Color Correction');
+      await expectAllRinged(tester, 'Color Correction');
       expect(find.byType(ColorTile), findsNWidgets(3));
     }, variant: windows);
 
@@ -788,7 +790,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Color Temperature').first);
       await tester.pumpAndSettle();
-      expectAllRinged(tester, 'Color Correction, Kelvin');
+      await expectAllRinged(tester, 'Color Correction, Kelvin');
       expect(find.byType(KelvinCard), findsOneWidget);
     }, variant: windows);
 
@@ -825,10 +827,10 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expectAllRinged(tester, 'Brightness, loaded');
+      await expectAllRinged(tester, 'Brightness, loaded');
       await tester.tap(find.byIcon(Icons.add).at(0), warnIfMissed: false);
       await tester.pump(const Duration(milliseconds: 600));
-      expectAllRinged(tester, 'Brightness, after a send');
+      await expectAllRinged(tester, 'Brightness, after a send');
     }, variant: windows);
 
     testWidgets('Brightness for several projectors, list open', (tester) async {
@@ -861,10 +863,10 @@ void main() {
       for (var t = 0; t < 600; t += 50) {
         await tester.pump(const Duration(milliseconds: 50));
       }
-      expectAllRinged(tester, 'Multi brightness');
+      await expectAllRinged(tester, 'Multi brightness');
       await tester.tap(find.byTooltip('Show the projector list'));
       await tester.pump(const Duration(milliseconds: 400));
-      expectAllRinged(tester, 'Multi brightness, list open');
+      await expectAllRinged(tester, 'Multi brightness, list open');
     }, variant: windows);
   });
 }

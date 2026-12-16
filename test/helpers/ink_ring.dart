@@ -252,6 +252,36 @@ Future<void> expectActivatedByKeys(
   }
 }
 
+/// Presses Tab [steps] times (once round the scene at most) and, after every
+/// stop, expects at most one ring on screen: a control that holds focusable
+/// parts (a card with a switch, a row with fields) must hand its ring over to
+/// them. Returns the number of stops measured.
+Future<int> expectAtMostOneRingPerStop(
+  WidgetTester tester,
+  String where, {
+  int steps = 40,
+}) async {
+  final bad = <String>[];
+  var stops = 0;
+  Object? first;
+  for (var i = 0; i < steps; i++) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    final node = FocusManager.instance.primaryFocus;
+    if (node == null) continue;
+    // Back on the first stop: the walk went round.
+    if (i > 0 && identical(node, first)) break;
+    first ??= node;
+    stops++;
+    final rings = ws.shownRingCount(tester);
+    if (rings > 1) {
+      bad.add('stop $i on ${node.context?.widget.runtimeType}: $rings rings');
+    }
+  }
+  expect(bad, isEmpty, reason: '$where: more than one ring at a stop');
+  return stops;
+}
+
 /// A mouse click on [control] leaves no ring on it, however the focus moved.
 Future<void> expectNoRingAfterClick(WidgetTester tester, Finder control) async {
   await tester.tap(control, kind: PointerDeviceKind.mouse);
