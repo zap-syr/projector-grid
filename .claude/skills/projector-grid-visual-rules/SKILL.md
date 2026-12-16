@@ -207,8 +207,26 @@ Two styles (owner, 2026-10-16), each always built from `AppSliderTrackShape`
   `surfaceContainer` or other container tones for a card.
 - Inside a card: `DialogSurfaces.editor` for an open editor, `DialogSurfaces.soft` for
   tiles and neutral pills, `DialogSurfaces.field` for fields.
-- Radii: dialog 20 (theme), card 14, field and dropdown 10, tiles 30 % of their size,
-  pills fully rounded.
+- **Three shape families** (owner, 2026-12-16):
+  - *Pill*: radius = half the height (`StadiumBorder`, or `CircleBorder` when square) for
+    every button (filled, tonal, outlined, text, icon), the control bar's buttons,
+    dropdowns and slots, chips, pills, badges, search fields, `SegmentedTabs` (track and
+    tabs), the toolbar tool buttons and small text actions. An icon-only button is a
+    circle in every state, selected included.
+  - *Field*: radius 10 at 40 px, 8 at 32 px, for text fields with a label above,
+    dropdowns inside a form, value fields next to a slider and the Preferences row
+    dropdown.
+  - *Surface*: dialog 20 (theme), card 14, menu 12, tooltip 9, menu item and list row
+    highlight 8, tiles 30 % of their size.
+- **A search field is a pill**, only a search field without a label above it.
+- **A control and its focus ring share one radius constant** (`commandButtonRadius`,
+  `_radius`, `_faceRadius`), so a shape change can never leave the ring behind. An
+  `InkWell.borderRadius` under a pill shape takes the same constant.
+- **Two controls side by side in one row take one family**: a pill dropdown beside a pill
+  send button in the control bar, a field beside a field in a form. A pill button may sit
+  next to a field (a form's *Scan again*), never a field-shaped button. One exception: a
+  selector strip may sit next to a field (Scheduled Tasks Repeat beside Time, Preferences
+  Theme under the interval field).
 - Card border `outlineVariant`; highlighted (selected or open form) 2 px `primary`;
   warning a `warning` border.
 - **Menus** (context menus, ⋮ menus, the menu bar's submenus, dropdown lists) all take
