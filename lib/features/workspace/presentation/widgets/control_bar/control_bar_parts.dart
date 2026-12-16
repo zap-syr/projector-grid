@@ -375,12 +375,14 @@ class DropdownSendRow<T> extends StatelessWidget {
 List<AppDropdownItem<String>> dropdownItems(
   Map<String, String> options, {
   Widget? Function(String value)? leading,
+  double? leadingWidth,
 }) => [
   for (final e in options.entries)
     AppDropdownItem(
       value: e.key,
       label: e.value,
       leading: leading?.call(e.key),
+      leadingWidth: leadingWidth,
     ),
 ];
 

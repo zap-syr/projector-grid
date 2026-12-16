@@ -25,6 +25,7 @@ class AppDropdownItem<T> {
     this.menuTitle,
     this.detail,
     this.leading,
+    this.leadingWidth,
   });
 
   final T value;
@@ -32,6 +33,11 @@ class AppDropdownItem<T> {
   /// A small picture before the text, in the list row and, for the picked
   /// item, in the field (a test pattern's thumbnail).
   final Widget? leading;
+
+  /// The width of [leading]. The closed field needs it to know how much room
+  /// its text has, so a value that does not fit can end in an ellipsis; with
+  /// none given such a field keeps the text field's own clipped text.
+  final double? leadingWidth;
 
   /// Shown in the field once picked, and in the list unless [menuTitle]
   /// is set.
@@ -341,7 +347,15 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     // own text goes transparent (one font per text field) and the name and
     // the detail are drawn over it in their own roles.
     final pickedDetail = picked?.detail;
-    final field = Focus(
+    final tt = Theme.of(context).textTheme;
+    final scaler = MediaQuery.textScalerOf(context);
+    // The same style the field's text gets (the input text role, then the
+    // field style), so the measure and the overlay match what it replaces.
+    final valueStyle = (tt.bodyLarge ?? const TextStyle()).merge(
+      plainFieldStyle,
+    );
+    final pickedLeadingWidth = hasLeading ? picked?.leadingWidth : null;
+    Widget buildField(bool overflows) => Focus(
       focusNode: _focusWatch,
       child: Theme(
         data: Theme.of(context).copyWith(
@@ -389,7 +403,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
           expandedInsets: EdgeInsets.zero,
           menuHeight: menuHeight,
           initialSelection: value,
-          textStyle: pickedDetail == null
+          textStyle: pickedDetail == null && !overflows
               ? plainFieldStyle
               : plainFieldStyle.copyWith(color: Colors.transparent),
           trailingIcon: const UnconstrainedBox(
@@ -429,41 +443,105 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
         ),
       ),
     );
-    if (pickedDetail == null) return field;
     final t = AppText.of(context);
-    return Stack(
-      fit: StackFit.passthrough,
-      children: [
-        field,
-        // Over the field's text, clear of its arrow; the click goes through.
-        Positioned.fill(
-          child: IgnorePointer(
-            child: Padding(
-              padding: EdgeInsets.only(left: valueInset, right: 40),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        picked!.menuTitle ?? picked.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.body.copyWith(
-                          color: onChanged == null ? t.disabled : t.primary,
-                        ),
+    final textColor = onChanged == null ? t.disabled : t.primary;
+    // The text field lays its value out between these insets: the text
+    // field's own 4 px, then the field's padding, the picture and the arrow
+    // slot. The closed value is its own text, which clips at the arrow; when
+    // the label is wider than this room, that text goes transparent and a
+    // [Text] with an ellipsis is drawn over the same room. Decided here, in
+    // build, so no frame ever shows the clipped value.
+    final leftInset =
+        _fieldTextInset +
+        (hasLeading ? valueInset + (pickedLeadingWidth ?? 0) + 8 : valueInset);
+    final rightInset = (hasLeading ? 12.0 : valueInset) + _arrowSlotWidth;
+    final label = picked?.label;
+    final measurable = !hasLeading || pickedLeadingWidth != null;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (pickedDetail != null) {
+          return Stack(
+            fit: StackFit.passthrough,
+            children: [
+              buildField(false),
+              // Over the field's text, clear of its arrow; the click goes
+              // through.
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Padding(
+                    padding: EdgeInsets.only(left: valueInset, right: 40),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              picked!.menuTitle ?? picked.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.body.copyWith(color: textColor),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(pickedDetail, style: t.monoSmall),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Text(pickedDetail, style: t.monoSmall),
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ),
-        ),
-      ],
+            ],
+          );
+        }
+        final room = constraints.maxWidth - leftInset - rightInset;
+        var overflows = false;
+        if (label != null && measurable && constraints.hasBoundedWidth) {
+          final painter = TextPainter(
+            text: TextSpan(text: label, style: valueStyle),
+            textDirection: Directionality.of(context),
+            textScaler: scaler,
+            maxLines: 1,
+          )..layout();
+          overflows = painter.width > room;
+          painter.dispose();
+        }
+        // Always a Stack, so the field keeps its state when a resize flips
+        // this on or off.
+        return Stack(
+          fit: StackFit.passthrough,
+          children: [
+            buildField(overflows),
+            if (overflows)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      left: leftInset,
+                      right: rightInset,
+                    ),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        label!,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: valueStyle.copyWith(color: textColor),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
+
+  /// The text field's own inset before its value.
+  static const _fieldTextInset = 4.0;
+
+  /// The arrow's slot at the right end ([InputDecoration.suffixIconConstraints]).
+  static const _arrowSlotWidth = 36.0;
 }
