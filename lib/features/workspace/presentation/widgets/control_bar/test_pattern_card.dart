@@ -16,8 +16,14 @@ import '../custom_tooltip.dart';
 import 'confirm_send.dart';
 import 'control_bar_parts.dart';
 
+/// The thumbnail's size in the dropdown's field and list.
+const double testPatternThumbnailSize = 18;
+
 /// A test pattern's thumbnail (the existing pattern icons).
-Widget testPatternThumbnail(String code, {double size = 18}) {
+Widget testPatternThumbnail(
+  String code, {
+  double size = testPatternThumbnailSize,
+}) {
   final path = kTestPatternIcons[code];
   if (path == null) return SizedBox.square(dimension: size);
   return ClipRRect(
@@ -46,6 +52,7 @@ class _TestPatternCardState extends ConsumerState<TestPatternCard> {
   static final _items = dropdownItems(
     kTestPatternLabels,
     leading: (code) => testPatternThumbnail(code),
+    leadingWidth: testPatternThumbnailSize,
   );
 
   String _selected = 'OTS:01';

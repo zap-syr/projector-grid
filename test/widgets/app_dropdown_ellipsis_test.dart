@@ -264,4 +264,122 @@ void main() {
     expect(picked, 'c');
     expect(_overlay(find.byType(AppDropdown<String>)), findsOneWidget);
   });
+
+  /// The overlay sits where the field's own text does: same left, same
+  /// vertical centre, and it ends no further right.
+  void expectOverlayOnFieldText(WidgetTester tester, Finder dropdown) {
+    final field = tester.getRect(_editable(dropdown));
+    final text = tester.getRect(_overlay(dropdown));
+    expect(text.left, closeTo(field.left, 0.01));
+    expect(text.right, lessThanOrEqualTo(field.right + 0.01));
+    expect(text.center.dy, closeTo(field.center.dy, 0.01));
+  }
+
+  testWidgets('the overlay rect matches the field text rect, with a picture', (
+    tester,
+  ) async {
+    await pumpBar(tester, theme: AppTheme.darkTheme);
+    await pick(tester, patternDropdown(), _long);
+    expectOverlayOnFieldText(tester, patternDropdown());
+  });
+
+  for (final width in [150.0, 222.0]) {
+    testWidgets('the overlay rect matches the field text rect, no picture, '
+        '$width px', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: width,
+                child: const AppDropdown<String>(
+                  items: [
+                    AppDropdownItem(
+                      value: 'a',
+                      label: 'A rather long value that never fits',
+                    ),
+                  ],
+                  value: 'a',
+                  onChanged: null,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expectOverlayOnFieldText(tester, find.byType(AppDropdown<String>));
+    });
+  }
+
+  testWidgets('a picked long value shows its ellipsis in the first frame', (
+    tester,
+  ) async {
+    await pumpBar(tester, theme: AppTheme.darkTheme);
+    await tester.ensureVisible(patternDropdown());
+    await tester.pumpAndSettle();
+    await tester.tap(patternDropdown(), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    final row = find.widgetWithText(MenuItemButton, _long);
+    await tester.ensureVisible(row.last);
+    await tester.pumpAndSettle();
+    await tester.tap(row.last, kind: PointerDeviceKind.mouse);
+    // One frame at a time until the dropdown is given the new value (the
+    // list's own close animation comes first): the very frame that has it
+    // already draws the ellipsis.
+    final before = tester.widget<AppDropdown<String>>(patternDropdown()).value;
+    var frames = 0;
+    while (tester.widget<AppDropdown<String>>(patternDropdown()).value ==
+            before &&
+        frames++ < 10) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(frames, lessThan(10));
+    expect(_overlay(patternDropdown()), findsOneWidget);
+    expect(
+      tester.widget<EditableText>(_editable(patternDropdown())).style.color,
+      Colors.transparent,
+    );
+  });
+
+  testWidgets('a window resize flips the ellipsis in the same frame', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: Builder(
+              builder: (context) => SizedBox(
+                width: MediaQuery.sizeOf(context).width * 0.25,
+                child: const AppDropdown<String>(
+                  items: [AppDropdownItem(value: 'a', label: _long)],
+                  value: 'a',
+                  onChanged: null,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final dropdown = find.byType(AppDropdown<String>);
+    expect(_overlay(dropdown), findsNothing);
+
+    tester.view.physicalSize = const Size(800, 600);
+    await tester.pump();
+    expect(_overlay(dropdown), findsOneWidget);
+
+    tester.view.physicalSize = const Size(1280, 800);
+    await tester.pump();
+    expect(_overlay(dropdown), findsNothing);
+  });
 }
