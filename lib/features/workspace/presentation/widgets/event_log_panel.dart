@@ -419,7 +419,9 @@ class _EventLogPanelState extends ConsumerState<EventLogPanel> {
                   },
                 ),
                 EventLogHeader(
-                  narrow: narrow,
+                  // The header goes by the room left for its search; the
+                  // rows keep the width rule above.
+                  narrow: EventLogHeader.narrowFor(context, width, counts),
                   filter: _filter,
                   counts: counts,
                   onFilter: (f) => setState(() => _filter = f),

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/event_log_view.dart';
 import '../../../domain/log_event.dart';
+import '../common/ambient_text_width.dart';
 import '../common/bar_chip.dart';
 import '../common/dialog_parts.dart';
 import '../common/ring_focus.dart';
@@ -38,6 +39,70 @@ class EventLogHeader extends StatelessWidget {
 
   static const double height = 56;
 
+  /// The widths the full header lays out around the chips and the search,
+  /// which [narrowFor] adds up: padding, the icon tile, its gap to the
+  /// title, the gap to the chips, the gaps either side of the search, the
+  /// divider with its air and the four buttons with theirs.
+  static const double _fullPadding = 16 + 10;
+  static const double _tile = 30;
+  static const double _titleGap = 10;
+  static const double _filtersGap = 16;
+  static const double _searchGap = 8;
+  static const double _divider = 1 + 2 * 2 + 2;
+  // A 36 px button takes its 48 px tap target.
+  static const double _buttons = 4 * 48 + 3 * 6;
+  static const double _chipGap = 6;
+
+  /// Whether the header at [width] is narrow: the full one only when the
+  /// search keeps its whole [searchWidth] beside what that header lays out
+  /// with the real [counts], else the narrow one, whose search is 160 px at
+  /// most and gets what is left.
+  static bool narrowFor(
+    BuildContext context,
+    double width,
+    Map<EventLogFilter, int> counts,
+  ) {
+    final title = ambientTextWidth(
+      context,
+      'Event log',
+      AppText.of(context).cardTitle,
+    );
+    return eventLogHeaderNarrow(
+      width: width,
+      fullRest:
+          _fullPadding +
+          _tile +
+          _titleGap +
+          title +
+          _filtersGap +
+          estimatedFiltersWidth(context, counts, narrow: false) +
+          2 * _searchGap +
+          _divider +
+          _buttons,
+      searchWidth: searchWidth,
+    );
+  }
+
+  /// The width the chips' row takes, for a test to compare with the
+  /// rendered one.
+  @visibleForTesting
+  static double estimatedFiltersWidth(
+    BuildContext context,
+    Map<EventLogFilter, int> counts, {
+    required bool narrow,
+  }) {
+    var w = _chipGap * (EventLogFilter.values.length - 1);
+    for (final f in EventLogFilter.values) {
+      w += _LogFilterChip.estimateWidth(
+        context,
+        f,
+        counts[f] ?? 0,
+        iconOnly: narrow,
+      );
+    }
+    return w;
+  }
+
   final bool narrow;
   final EventLogFilter filter;
   final Map<EventLogFilter, int> counts;
@@ -62,7 +127,7 @@ class EventLogHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = AppText.of(context);
-    final gap = narrow ? 6.0 : 8.0;
+    final gap = narrow ? 6.0 : _searchGap;
     return Container(
       height: height,
       padding: EdgeInsets.fromLTRB(narrow ? 12 : 16, 0, narrow ? 6 : 10, 0),
@@ -72,15 +137,15 @@ class EventLogHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const DialogIconTile(Icons.format_list_bulleted, size: 30),
+          const DialogIconTile(Icons.format_list_bulleted, size: _tile),
           if (!narrow) ...[
-            const SizedBox(width: 10),
+            const SizedBox(width: _titleGap),
             Text('Event log', style: t.cardTitle, maxLines: 1),
           ],
-          SizedBox(width: narrow ? 8 : 16),
+          SizedBox(width: narrow ? 8 : _filtersGap),
           Row(
             key: const ValueKey('event-log-filters'),
-            spacing: 6,
+            spacing: _chipGap,
             children: [
               for (final f in EventLogFilter.values)
                 _LogFilterChip(
@@ -177,8 +242,47 @@ class _LogFilterChip extends StatelessWidget {
 
   static const double _mark = 14;
 
+  static TextStyle _labelStyle(BuildContext context) =>
+      AppText.of(context).description.copyWith(fontWeight: FontWeight.w500);
+
+  static TextStyle _countStyle(BuildContext context) => AppText.of(context)
+      .caption
+      .copyWith(
+        fontWeight: FontWeight.w700,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      );
+
   /// All keeps its name even when narrow: it has no icon of its own.
-  bool get _showLabel => !iconOnly || filter == EventLogFilter.all;
+  static bool _showsLabel(EventLogFilter filter, bool iconOnly) =>
+      !iconOnly || filter == EventLogFilter.all;
+
+  bool get _showLabel => _showsLabel(filter, iconOnly);
+
+  /// The chip's width, from its parts as laid out: padding, the mark (All
+  /// has none), the label and the count, with the bar chip's gap between.
+  static double estimateWidth(
+    BuildContext context,
+    EventLogFilter filter,
+    int count, {
+    required bool iconOnly,
+  }) {
+    final parts = [
+      if (filter != EventLogFilter.all) _mark,
+      if (_showsLabel(filter, iconOnly))
+        ambientTextWidth(context, filter.label, _labelStyle(context)),
+      ambientTextWidth(
+        context,
+        eventLogChipCount(count, narrow: iconOnly),
+        _countStyle(context),
+      ),
+    ];
+    return 2 * _padding(iconOnly) +
+        parts.fold<double>(0, (a, b) => a + b) +
+        BarChip.gap * (parts.length - 1);
+  }
+
+  static double _padding(bool iconOnly) =>
+      iconOnly ? 9 : BarChip.defaultPadding;
 
   /// The chip's mark: Alerts' red dot, the type's icon, none for All.
   Widget? _markOf(BuildContext context, Color fg) {
@@ -215,27 +319,18 @@ class _LogFilterChip extends StatelessWidget {
     final chip = BarChip(
       key: ValueKey('event-log-filter-${filter.name}'),
       selected: selected,
-      padding: iconOnly ? 9 : BarChip.defaultPadding,
+      padding: _padding(iconOnly),
       // A chip with nothing behind it stays in place, dimmed; a selected
       // one that empties stays selected.
       onPressed: count == 0 ? null : onPressed,
       children: [
         ?_markOf(context, fg),
         if (_showLabel)
-          Text(
-            label,
-            style: t.description.copyWith(
-              fontWeight: FontWeight.w500,
-              color: fg,
-            ),
-          ),
+          Text(label, style: _labelStyle(context).copyWith(color: fg)),
         Text(
-          '$count',
-          style: t.caption.copyWith(
-            fontWeight: FontWeight.w700,
-            fontFeatures: const [FontFeature.tabularFigures()],
-            color: selected ? cs.onPrimaryContainer : t.tertiary,
-          ),
+          eventLogChipCount(count, narrow: iconOnly),
+          style: _countStyle(context)
+              .copyWith(color: selected ? cs.onPrimaryContainer : t.tertiary),
         ),
       ],
     );

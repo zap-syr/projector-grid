@@ -152,12 +152,36 @@ void main() {
     expect(noMatchDescription(EventLogFilter.alerts, ''), 'Alerts');
   });
 
-  test('narrow header with hysteresis', () {
+  test('narrow rows with hysteresis', () {
     expect(eventLogNarrow(800), isTrue);
     expect(eventLogNarrow(1600), isFalse);
     const mid = (eventLogNarrowBelow + eventLogFullAbove) / 2;
     expect(eventLogNarrow(mid + 1, wasNarrow: true), isTrue);
     expect(eventLogNarrow(mid - 1, wasNarrow: false), isFalse);
+  });
+
+  test(
+    'the header is narrow when its search would get less than its width',
+    () {
+      bool narrow(double width) =>
+          eventLogHeaderNarrow(width: width, fullRest: 900, searchWidth: 204);
+      expect(narrow(1103.9), isTrue);
+      // Exactly the search's width is enough.
+      expect(narrow(1104), isFalse);
+      expect(narrow(1600), isFalse);
+      expect(narrow(800), isTrue);
+      // No memory: the same width gives the same answer.
+      expect(narrow(1104), narrow(1104));
+    },
+  );
+
+  test('a chip reads 999+ in the narrow header from 1000 up', () {
+    expect(eventLogChipCount(0, narrow: true), '0');
+    expect(eventLogChipCount(999, narrow: true), '999');
+    expect(eventLogChipCount(1000, narrow: true), '999+');
+    expect(eventLogChipCount(5000, narrow: true), '999+');
+    expect(eventLogChipCount(1000, narrow: false), '1000');
+    expect(eventLogChipCount(5000, narrow: false), '5000');
   });
 
   test('panel height: the saved value within min and max', () {
