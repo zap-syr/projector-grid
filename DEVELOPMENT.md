@@ -192,7 +192,7 @@ On Windows, `flutter_tester` occasionally crashes in the Dart VM profiler, showi
 
 ### Continuous Integration
 
-`.github/workflows/ci.yml` runs on Windows and macOS for pushes and pull requests to `main`: code generation, `dart format --set-exit-if-changed lib test`, `dart analyze --fatal-infos .` and `flutter test`. A `web` job checks that `types.gen.ts` matches `openapi.yaml`, then runs `check`, `lint`, `test` and `build` in `web_ui/`.
+`.github/workflows/ci.yml` runs for pushes and pull requests to `main`: code generation, `dart format --set-exit-if-changed lib test` and `dart analyze --fatal-infos .` once on Linux, and `flutter test` on Windows and macOS, each in 2 shards. A new push to a pull request cancels the run still going for the older commit. A `web` job checks that `types.gen.ts` matches `openapi.yaml`, then runs `check`, `lint`, `test` and `build` in `web_ui/`.
 
 ### Testing Without Projectors
 
