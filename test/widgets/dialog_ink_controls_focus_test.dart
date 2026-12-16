@@ -17,6 +17,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/edge_blen
 import 'package:projector_grid/features/workspace/presentation/widgets/edge_blending/edge_blending_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/corner_row.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/preferences_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/command_field.dart';
@@ -892,6 +893,74 @@ void main() {
     ) async {
       await openPair(tester, const Size(1920, 1080));
       await expectNoRingAfterClick(tester, link());
+    }, variant: windows);
+  });
+
+  group('Preferences', () {
+    Future<void> openPrefs(WidgetTester tester, {Size? size}) async {
+      _useWindow(tester, size ?? const Size(800, 600));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            protocolServiceProvider.overrideWithValue(FakeProtocolService()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const Scaffold(body: PreferencesDialog()),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    /// The navigation item of section [label] (a private widget).
+    Finder nav(String label) => find.descendant(
+      of: find.byWidgetPredicate(
+        (w) =>
+            w.runtimeType.toString() == '_NavItem' &&
+            (w as dynamic).label == label,
+      ),
+      matching: find.byType(InkWell),
+    );
+
+    testWidgets('a section item wears a stadium ring 2 px out', (tester) async {
+      await openPrefs(tester);
+      for (final label in ['Alerts', 'General', 'Web Access']) {
+        expect(tester.getSize(nav(label)).height, 38);
+        await expectRingedInk(tester, nav(label), reach: _ringReach);
+        expect(
+          _airToContent(tester, nav(label)),
+          greaterThanOrEqualTo(_wantedAir),
+        );
+      }
+    }, variant: windows);
+
+    testWidgets('a section item opens its section on Enter', (tester) async {
+      await openPrefs(tester);
+      // The item and the page heading both say the name.
+      await expectActivatedByKeys(
+        tester,
+        nav('Alerts'),
+        state: () => find.text('Alerts').evaluate().length,
+        spaceToo: false,
+      );
+    }, variant: windows);
+
+    testWidgets('a section item keeps the focus and one ring on keys', (
+      tester,
+    ) async {
+      await openPrefs(tester);
+      await _expectKeepsFocusOnKeys(tester, nav('Alerts'));
+    }, variant: windows);
+
+    testWidgets('a section item shows no ring after a mouse click', (
+      tester,
+    ) async {
+      await openPrefs(tester);
+      await expectNoRingAfterClick(tester, nav('OSC'));
     }, variant: windows);
   });
 }

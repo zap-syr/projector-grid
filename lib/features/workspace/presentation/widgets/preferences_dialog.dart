@@ -1122,37 +1122,52 @@ class _NavItem extends StatelessWidget {
   final Color? dotColor;
   final VoidCallback onTap;
 
+  /// The item is a stadium of this height (its 20 px icon and 9 px above and
+  /// below): half of it is also its focus ring's radius.
+  static const double height = 38;
+  static const double radius = height / 2;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final foreground = selected
         ? theme.colorScheme.onSecondaryContainer
         : theme.colorScheme.onSurfaceVariant;
-    return Material(
-      color: selected
-          ? theme.colorScheme.secondaryContainer
-          : Colors.transparent,
-      shape: const StadiumBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          child: Row(
-            spacing: 12,
-            children: [
-              Icon(icon, size: 20, color: foreground),
-              Expanded(
-                child: Text(
-                  label,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: foreground,
-                    fontWeight: selected ? FontWeight.w600 : null,
+    const shape = StadiumBorder();
+    return RingFocus(
+      radius: radius,
+      child: Material(
+        color: selected
+            ? theme.colorScheme.secondaryContainer
+            : Colors.transparent,
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          customBorder: shape,
+          onTap: onTap,
+          // The ring is the focus look.
+          focusColor: Colors.transparent,
+          child: SizedBox(
+            height: height,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                spacing: 12,
+                children: [
+                  Icon(icon, size: 20, color: foreground),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: foreground,
+                        fontWeight: selected ? FontWeight.w600 : null,
+                      ),
+                    ),
                   ),
-                ),
+                  if (dotColor case final color?) StatusDot(color: color),
+                ],
               ),
-              if (dotColor case final color?) StatusDot(color: color),
-            ],
+            ),
           ),
         ),
       ),
