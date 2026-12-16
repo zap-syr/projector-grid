@@ -8,6 +8,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/web_ser
 import 'package:projector_grid/features/workspace/presentation/widgets/settings_rows.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/preferences_dialog.dart';
 
+import '../helpers/app_fonts.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -18,6 +19,9 @@ class _RunningWeb extends WebServerNotifier {
 
 void main() {
   useTempConfigDir();
+  // The three tab Theme strip only fits its slot in the app's own fonts; the
+  // test font is much wider.
+  setUpAll(loadAppFonts);
 
   // The app's minimum window size — the dialog must fit it without overflow.
   Future<void> pumpDialog(WidgetTester tester, {ThemeData? theme}) async {

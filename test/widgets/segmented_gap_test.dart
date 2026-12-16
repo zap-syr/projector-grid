@@ -10,6 +10,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/control_b
 import 'package:projector_grid/features/workspace/presentation/widgets/preferences_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/toolbar.dart';
 
+import '../helpers/app_fonts.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -221,6 +222,9 @@ void main() {
   });
 
   group('Preferences', () {
+    // The three tab Theme strip only fits its slot in the app's own fonts.
+    setUpAll(loadAppFonts);
+
     Future<void> pump(WidgetTester tester) async {
       tester.view.physicalSize = const Size(800, 600);
       tester.view.devicePixelRatio = 1;
