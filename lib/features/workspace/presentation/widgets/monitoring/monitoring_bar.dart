@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/monitoring_filter.dart';
+import '../../../domain/monitoring_search_hint.dart';
 import '../../../domain/monitoring_table_columns.dart';
 import '../../../domain/monitoring_view_settings.dart';
 import '../../providers/app_settings_provider.dart';
@@ -189,8 +190,7 @@ class _MonitoringBarState extends ConsumerState<MonitoringBar> {
                   child: _SearchField(
                     controller: _search,
                     focusNode: _searchFocus,
-                    hint: compact ? 'Search' : 'Search IP, model, serial',
-                    count: filter.active ? _ShownCount(filter: filter) : null,
+                    filter: filter,
                     onChanged: _setQuery,
                   ),
                 ),
@@ -446,72 +446,101 @@ class _FilterChip extends StatelessWidget {
   }
 }
 
-/// `8 of 20` while a search or a quick filter hides some projectors.
-class _ShownCount extends ConsumerWidget {
-  const _ShownCount({required this.filter});
-
-  final MonitoringFilter filter;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final shows = watchMonitoringFilter(ref);
-    final shown = ref.watch(
-      workspaceProvider.select((nodes) => nodes.where(shows).length),
-    );
-    final total = ref.watch(workspaceProvider.select((nodes) => nodes.length));
-    return Text(
-      '$shown of $total',
-      key: const ValueKey('monitoring-shown-count'),
-      style: AppText.of(context).description,
-    );
-  }
-}
-
-class _SearchField extends StatelessWidget {
+class _SearchField extends ConsumerWidget {
   const _SearchField({
     required this.controller,
     required this.focusNode,
-    required this.hint,
-    required this.count,
+    required this.filter,
     required this.onChanged,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
-  final String hint;
-  final Widget? count;
+  final MonitoringFilter filter;
   final ValueChanged<String> onChanged;
 
+  /// The suffix's padding, the air between the count and the clear button
+  /// and the clear button's slot.
+  static const double _suffixPadding = 8 + 4;
+  static const double _countGap = 4;
+
+  /// The field's own air between its text and the icon slot, and between the
+  /// text and the suffix (measured).
+  static const double _textAir = 4;
+
   @override
-  Widget build(BuildContext context) {
-    return TextField(
-      key: const ValueKey('monitoring-search'),
-      controller: controller,
-      focusNode: focusNode,
-      onChanged: onChanged,
-      style: plainFieldStyle,
-      decoration: dialogFieldDecoration(
-        context,
-        hintText: hint,
-        prefixIcon: Icons.search,
-        suffixIcon: Padding(
-          padding: const EdgeInsets.only(left: 8, right: 4),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ?count,
-              // Air between the count and the clear button's ring, which
-              // fills its 32 px slot.
-              if (count != null) const SizedBox(width: 4),
-              // The clear button's slot is kept while empty, so the count
-              // doesn't move when typing starts.
-              controller.text.isEmpty
-                  ? const SizedBox.square(dimension: FieldSlotButton.slot)
-                  : FieldSlotButton.clearSearch(onPressed: () => onChanged('')),
-            ],
+  Widget build(BuildContext context, WidgetRef ref) {
+    String? count;
+    if (filter.active) {
+      // `8 of 20` while a search or a quick filter hides some projectors.
+      final shows = watchMonitoringFilter(ref);
+      final shown = ref.watch(
+        workspaceProvider.select((nodes) => nodes.where(shows).length),
+      );
+      final total = ref.watch(
+        workspaceProvider.select((nodes) => nodes.length),
+      );
+      count = '$shown of $total';
+    }
+    final countStyle = AppText.of(context).description;
+    return LayoutBuilder(
+      builder: (context, c) {
+        // The longer hint only when it fits the text room, so it is never
+        // cut; the count at the end takes room from it.
+        final suffix =
+            _suffixPadding +
+            FieldSlotButton.slot +
+            (count == null
+                ? 0
+                : _textWidth(context, count, countStyle) + _countGap);
+        final room = c.maxWidth - pillPrefixSlot - _textAir - suffix - _textAir;
+        final hint = monitoringSearchHint(
+          textRoom: room,
+          longWidth: _textWidth(
+            context,
+            monitoringSearchHintLong,
+            plainFieldStyle,
           ),
-        ),
-      ),
+        );
+        return TextField(
+          key: const ValueKey('monitoring-search'),
+          controller: controller,
+          focusNode: focusNode,
+          onChanged: onChanged,
+          style: plainFieldStyle,
+          decoration: dialogFieldDecoration(
+            context,
+            hintText: hint,
+            prefixIcon: Icons.search,
+            pill: true,
+            suffixIcon: Padding(
+              padding: const EdgeInsets.only(left: 8, right: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (count != null) ...[
+                    Text(
+                      count,
+                      key: const ValueKey('monitoring-shown-count'),
+                      style: countStyle,
+                    ),
+                    // Air between the count and the clear button's ring,
+                    // which fills its 32 px slot.
+                    const SizedBox(width: _countGap),
+                  ],
+                  // The clear button's slot is kept while empty, so the
+                  // count doesn't move when typing starts.
+                  controller.text.isEmpty
+                      ? const SizedBox.square(dimension: FieldSlotButton.slot)
+                      : FieldSlotButton.clearSearch(
+                          onPressed: () => onChanged(''),
+                        ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

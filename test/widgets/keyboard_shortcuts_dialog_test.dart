@@ -101,9 +101,10 @@ void main() {
     );
     expect(slot.size, const Size(32, 32));
     expect(slot.left - count.right, 4);
-    // The slot is where it was before the gap: only the suffix's 6 px right
-    // padding separates it from the field's border.
-    expect(field.right - slot.right, 6);
+    // Only the suffix's 4 px right padding separates the slot from the
+    // field's border, which centres the clear button 20 px from the pill's
+    // end.
+    expect(field.right - slot.right, 4);
     // Typing fills the slot and moves nothing.
     await tester.enterText(find.byType(TextField), 'sel');
     await tester.pump();

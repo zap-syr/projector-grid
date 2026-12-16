@@ -88,8 +88,9 @@ handles, its slider and its legend, a data colour that sets it apart from Width
 
 - **Every text field uses `dialogFieldDecoration(context, …)`**: 40 px high, radius 10,
   filled with `DialogSurfaces.field`, label above it (`LabeledField`) and an optional
-  `FieldHelp` under it. A search field passes `prefixIcon: Icons.search`. Dropdowns use
-  `AppDropdown`, the same height.
+  `FieldHelp` under it. A search field without a label above it is a pill instead (radius
+  20, icon slot 44): it passes `prefixIcon: Icons.search` and `pill: true` (section 7).
+  Dropdowns use `AppDropdown`, the same height.
 - **One exception: the value field next to a slider** (the stepper input with ↑ ↓ that
   shows and types a slider's value: R / G / B, white balance, Geometry degrees and corner
   H / V) is **32 px** high, so a row of sliders stays compact (owner, 2026-10-16, board

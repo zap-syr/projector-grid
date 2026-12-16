@@ -154,6 +154,7 @@ class _CommandPickerState extends State<CommandPicker> {
                   context,
                   hintText: 'Search commands',
                   prefixIcon: Icons.search,
+                  pill: true,
                 ),
                 onChanged: (_) => setState(() => _highlight = -1),
               ),

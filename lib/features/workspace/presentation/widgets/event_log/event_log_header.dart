@@ -104,6 +104,8 @@ class EventLogHeader extends StatelessWidget {
                 child: _SearchField(
                   controller: search,
                   focusNode: searchFocus,
+                  // The narrow field has no room for the longer hint.
+                  hint: narrow ? 'Search' : 'Search log',
                   onChanged: onSearch,
                 ),
               ),
@@ -249,11 +251,13 @@ class _SearchField extends StatelessWidget {
   const _SearchField({
     required this.controller,
     required this.focusNode,
+    required this.hint,
     required this.onChanged,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
+  final String hint;
   final ValueChanged<String> onChanged;
 
   @override
@@ -266,8 +270,9 @@ class _SearchField extends StatelessWidget {
       style: plainFieldStyle,
       decoration: dialogFieldDecoration(
         context,
-        hintText: 'Search log',
+        hintText: hint,
         prefixIcon: Icons.search,
+        pill: true,
         suffixIcon: Padding(
           padding: const EdgeInsets.only(right: 4),
           // The clear button keeps its slot while the field is empty.
