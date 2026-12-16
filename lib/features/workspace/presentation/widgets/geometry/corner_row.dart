@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/geometry_corners.dart';
+import '../common/ring_focus.dart';
 import '../sleek_stepper_input.dart';
 
 /// One corner in the controls card: name, a dot when it is moved off 0,
@@ -38,6 +39,9 @@ class CornerRow extends StatelessWidget {
 
   /// One line fits from this card width (name, H and V fields).
   static const double oneLineWidth = 330;
+
+  /// The corner radius of the row, also its focus ring's.
+  static const double radius = 10;
 
   static IconData _icon(GeometryCorner c) => switch (c) {
     GeometryCorner.ul => Icons.north_west,
@@ -124,41 +128,47 @@ class CornerRow extends StatelessWidget {
       children: [field('H', h, hRange, onH), field('V', v, vRange, onV)],
     );
 
-    return Material(
-      key: ValueKey('corner-row-${corner.name}'),
-      color: selected ? cs.primaryContainer : cs.surfaceContainerHighest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(
-          color: selected ? cs.primary : cs.outlineVariant,
-          width: selected ? 2 : 1,
+    return RingFocus(
+      radius: radius,
+      child: Material(
+        key: ValueKey('corner-row-${corner.name}'),
+        color: selected ? cs.primaryContainer : cs.surfaceContainerHighest,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radius),
+          side: BorderSide(
+            color: selected ? cs.primary : cs.outlineVariant,
+            width: selected ? 2 : 1,
+          ),
         ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          // The 2 px selected border is drawn inside: keep the content put.
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          child: twoLines
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 4,
-                  children: [
-                    SizedBox(height: 24, child: name),
-                    fields,
-                  ],
-                )
-              : SizedBox(
-                  height: 32,
-                  child: Row(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(radius),
+          onTap: onTap,
+          // The ring is the focus look.
+          focusColor: Colors.transparent,
+          child: Padding(
+            // The 2 px selected border is drawn inside: keep the content put.
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            child: twoLines
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 4,
                     children: [
-                      Expanded(child: name),
-                      const SizedBox(width: 8),
+                      SizedBox(height: 24, child: name),
                       fields,
                     ],
+                  )
+                : SizedBox(
+                    height: 32,
+                    child: Row(
+                      children: [
+                        Expanded(child: name),
+                        const SizedBox(width: 8),
+                        fields,
+                      ],
+                    ),
                   ),
-                ),
+          ),
         ),
       ),
     );

@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,8 @@ import 'package:projector_grid/features/workspace/presentation/providers/protoco
 import 'package:projector_grid/features/workspace/presentation/widgets/color_correction/color_tile.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/color_correction/kelvin_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/color_correction_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/geometry/corner_row.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/fake_protocol_service.dart';
@@ -75,6 +78,7 @@ double _airToContent(WidgetTester tester, Finder control) {
       if (air < least) least = air;
     }
   }
+  debugPrint('AIR ${tester.getRect(inkOf(control))} $least');
   return least;
 }
 
@@ -272,6 +276,96 @@ void main() {
       expect(tester.widget<InkWell>(inkOf(selected)).onTap, isNull);
       expect(tester.widget<InkWell>(inkOf(selected)).canRequestFocus, isTrue);
       expect(await tabOnto(tester, inkOf(selected), limit: 40), isFalse);
+    }, variant: windows);
+  });
+
+  group('Geometry corner rows', () {
+    const projector = ProjectorNode(
+      id: '1',
+      name: 'P',
+      ipAddress: '10.0.0.1',
+      x: 0,
+      y: 0,
+    );
+
+    /// Corner Correction open at [size]: wide enough for one line per row,
+    /// or narrow for two.
+    Future<void> openCorner(WidgetTester tester, Size size) async {
+      _useWindow(tester, size);
+      final fake = FakeProtocolService()
+        ..rawResponses.addAll({'QVX:GMMI0': 'GMMI0=+00010', 'QID': 'PT-RQ25K'});
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [protocolServiceProvider.overrideWithValue(fake)],
+          child: _opener(
+            (_) => const GeometryCorrectionDialog(node: projector),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+    }
+
+    Finder row(String corner) => _key('corner-row-$corner');
+
+    for (final (name, size) in [
+      ('one line', const Size(1920, 1080)),
+      ('two lines', const Size(800, 600)),
+    ]) {
+      testWidgets('a corner row wears a 10 px ring 2 px out, $name', (
+        tester,
+      ) async {
+        await openCorner(tester, size);
+        for (final corner in ['ur', 'll']) {
+          await expectRingedInk(
+            tester,
+            row(corner),
+            radius: CornerRow.radius,
+            reach: _ringReach,
+          );
+          // The rows are 6 px apart: the ring reaches 4 px of that, and the
+          // neighbour's text sits well inside its own face.
+          expect(
+            _airToContent(tester, row(corner)),
+            greaterThanOrEqualTo(_wantedAir),
+          );
+        }
+      }, variant: windows);
+    }
+
+    testWidgets('a corner row selects its corner on Enter and Space', (
+      tester,
+    ) async {
+      await openCorner(tester, const Size(1920, 1080));
+      bool selected() => tester
+          .widget<CornerRow>(
+            find.ancestor(of: row('ll'), matching: find.byType(CornerRow)),
+          )
+          .selected;
+      // The key hands the focus to the canvas (the arrow keys then move the
+      // corner), as a click does, so only the first key acts on the row.
+      await expectActivatedByKeys(
+        tester,
+        row('ll'),
+        state: selected,
+        spaceToo: false,
+      );
+    }, variant: windows);
+
+    testWidgets('a corner row shows no ring after a mouse click', (
+      tester,
+    ) async {
+      await openCorner(tester, const Size(1920, 1080));
+      // At the row's left end: the name, not a field.
+      final rect = tester.getRect(row('ul'));
+      await tester.tapAt(
+        rect.centerLeft + const Offset(30, 0),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(shownRingCount(tester), 0);
     }, variant: windows);
   });
 }
