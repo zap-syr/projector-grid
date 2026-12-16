@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
+import 'package:projector_grid/features/workspace/domain/monitoring_search_hint.dart';
 import 'package:projector_grid/features/workspace/domain/scheduled_commands.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
@@ -233,6 +234,72 @@ void main() {
       expect(p.textWidth, closeTo(63.10, 0.01));
       expect(p.textWidth, greaterThanOrEqualTo(p.hintNeed));
     });
+
+    // The bar's steps promise the search only 160 px (icon filters) or 220
+    // px (names), which the long hint does not fit; the hint is chosen by
+    // the room the field has, whatever the step.
+    for (final quick in [false, true]) {
+      testWidgets('the placeholder is never cut from 800 to 1920 px wide'
+          '${quick ? ', with a quick filter on' : ''}', (tester) async {
+        await showMonitoring(tester, const Size(800, 600));
+        if (quick) {
+          await tester.tap(
+            find.byKey(const ValueKey('monitoring-filter-online')),
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pumpAndSettle();
+        }
+        final hints = find.descendant(
+          of: monitoring,
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Text &&
+                (w.data == monitoringSearchHintLong ||
+                    w.data == monitoringSearchHintShort),
+          ),
+        );
+        final used = <String>{};
+        final cut = <double>[];
+        for (var w = 800.0; w <= 1920; w += 2) {
+          tester.view.physicalSize = Size(w, 600);
+          await tester.pump();
+          expect(hints, findsOneWidget, reason: 'at $w');
+          final shown = tester.widget<Text>(hints).data!;
+          used.add(shown);
+          final paragraph = tester.renderObject<RenderParagraph>(hints);
+          if (paragraph.didExceedMaxLines) {
+            cut.add(w);
+            // The long hint is only ever chosen when it fits.
+            expect(shown, monitoringSearchHintShort, reason: 'at $w');
+          }
+        }
+        // With a quick filter the "n of m" count takes 35 px of the field,
+        // and between 1042 and 1052 px of window (field 170.6 to 180.6, text
+        // room 35.4 to 45.4) even the short hint (47.3 px) is cut: the icon
+        // filters step promises the search only 160 px.
+        if (!quick) expect(cut, isEmpty);
+        // The 260 px field never has 158 px of room beside the count.
+        expect(used, {
+          if (!quick) monitoringSearchHintLong,
+          monitoringSearchHintShort,
+        });
+      });
+    }
+  });
+
+  test('the long hint is chosen only when it fits', () {
+    expect(
+      monitoringSearchHint(textRoom: 158.3, longWidth: 158.2),
+      monitoringSearchHintLong,
+    );
+    expect(
+      monitoringSearchHint(textRoom: 158.2, longWidth: 158.2),
+      monitoringSearchHintLong,
+    );
+    expect(
+      monitoringSearchHint(textRoom: 158.1, longWidth: 158.2),
+      monitoringSearchHintShort,
+    );
   });
 
   group('Event log search', () {
@@ -248,11 +315,12 @@ void main() {
 
     testWidgets('is a pill at 800 x 600 (the narrow header)', (tester) async {
       await showEventLog(tester, const Size(800, 600));
-      _Probe(
-        tester,
-        eventLog,
-        'Search log',
-      ).expectPill(const Rect.fromLTRB(411, 373.5, 571, 413.5));
+      // The narrow header has no room for "Search log" (72.17 px needed, 72
+      // px of room with the pill), so it says "Search".
+      final p = _Probe(tester, eventLog, 'Search');
+      p.expectPill(const Rect.fromLTRB(411, 373.5, 571, 413.5));
+      expect(p.textWidth - p.hintNeed, closeTo(24.70, 0.01));
+      expect(find.text('Search log'), findsNothing);
     });
   });
 
@@ -273,6 +341,45 @@ void main() {
         shortcuts,
         'Search shortcuts',
       ).expectPill(const Rect.fromLTRB(64, 105, 736, 145));
+    });
+
+    testWidgets('the clear button is concentric with the pill end', (
+      tester,
+    ) async {
+      await showShortcuts(tester, const Size(1600, 1000));
+      final field = tester.getRect(shortcuts);
+      Rect countRect() => tester.getRect(
+        find.descendant(
+          of: shortcuts,
+          matching: find.textContaining(RegExp(r'^\d+ (shortcuts|of \d+)$')),
+        ),
+      );
+      // The count sits left of the clear button's 32 px slot and a 4 px gap.
+      expect(countRect().right, closeTo(field.right - 20 - 16 - 4, 0.01));
+      final textLeft = tester
+          .getTopLeft(
+            find.descendant(of: shortcuts, matching: find.byType(EditableText)),
+          )
+          .dx;
+      await tester.enterText(shortcuts, 'ctrl');
+      await tester.pumpAndSettle();
+      final clear = tester.getRect(find.byType(FieldSlotButton));
+      expect(field.right - clear.center.dx, closeTo(20, 0.01));
+      expect(clear.center.dy, closeTo(field.center.dy, 0.01));
+      expect(countRect().right, closeTo(field.right - 20 - 16 - 4, 0.01));
+      expect(tester.getRect(shortcuts), field, reason: 'the rect stays');
+      expect(
+        tester
+            .getTopLeft(
+              find.descendant(
+                of: shortcuts,
+                matching: find.byType(EditableText),
+              ),
+            )
+            .dx,
+        textLeft,
+        reason: 'the text starts where it did',
+      );
     });
   });
 

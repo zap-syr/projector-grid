@@ -229,7 +229,9 @@ class _SearchField extends StatelessWidget {
         prefixIcon: Icons.search,
         pill: true,
         suffixIcon: Padding(
-          padding: const EdgeInsets.only(left: 8, right: 6),
+          // 4 px, so the clear button's centre is as far from the pill's end
+          // (20 px) as in the other search fields.
+          padding: const EdgeInsets.only(left: 8, right: 4),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
