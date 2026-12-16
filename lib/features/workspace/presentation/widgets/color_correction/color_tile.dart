@@ -100,8 +100,9 @@ class ColorTile extends StatelessWidget {
       excludeSemantics: true,
       child: SizedBox(
         height: height,
-        // The tile is not focusable while selected, so the ring only comes
-        // on the others.
+        // The tile stays focusable while selected: it would otherwise drop
+        // the focus the moment a key picks it, and the ring would jump to
+        // another tile.
         child: RingFocus(
           radius: radius,
           child: Material(
@@ -116,7 +117,14 @@ class ColorTile extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               borderRadius: BorderRadius.circular(radius),
-              onTap: selected ? null : onTap,
+              // A press on the picked tile is a no-op that still has a handler,
+              // which is what keeps the tile focusable; the ink is off so it
+              // shows nothing.
+              onTap: selected ? () {} : onTap,
+              splashFactory: selected ? NoSplash.splashFactory : null,
+              overlayColor: selected
+                  ? const WidgetStatePropertyAll(Colors.transparent)
+                  : null,
               // The ring is the focus look.
               focusColor: Colors.transparent,
               child: Stack(

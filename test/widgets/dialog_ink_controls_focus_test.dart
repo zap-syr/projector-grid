@@ -231,8 +231,8 @@ void main() {
       await openColor(tester);
       bool selected() => tester.widget<ColorTile>(tile('green')).selected;
       expect(selected(), isFalse);
-      // The selected tile takes no focus, so the key that selected it is the
-      // only one that acts: Space has nothing left to press.
+      // The key that selected it is the only one that acts: Space on the
+      // selected tile does nothing.
       await expectActivatedByKeys(
         tester,
         tile('green'),
@@ -297,15 +297,14 @@ void main() {
       await expectNoRingAfterClick(tester, chip(9300));
     }, variant: windows);
 
-    testWidgets('the selected color tile takes no focus', (tester) async {
+    testWidgets('the selected color tile stays a Tab stop', (tester) async {
       await openColor(tester);
       final selected = find.byWidgetPredicate(
         (w) => w is ColorTile && w.selected,
       );
       expect(selected, findsOneWidget);
-      expect(tester.widget<InkWell>(inkOf(selected)).onTap, isNull);
-      expect(tester.widget<InkWell>(inkOf(selected)).canRequestFocus, isTrue);
-      expect(await tabOnto(tester, inkOf(selected), limit: 40), isFalse);
+      expect(tester.widget<InkWell>(inkOf(selected)).onTap, isNotNull);
+      expect(await tabOnto(tester, inkOf(selected), limit: 40), isTrue);
     }, variant: windows);
   });
 
