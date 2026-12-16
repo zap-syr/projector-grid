@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/blend_edge.dart';
+import 'package:projector_grid/features/workspace/domain/edge_blend_pair.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/edge_blending/black_level_state.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/edge_blending/edge_blend_canvas.dart';
@@ -43,6 +44,7 @@ void main() {
     required List<EdgeBlendState> initial,
     bool blackLevel = false,
     int activeSide = 0,
+    PairArrangement arrangement = PairArrangement.sideBySide,
   }) {
     events = [];
     states = [...initial];
@@ -77,6 +79,7 @@ void main() {
                       ),
                   ],
                   active: active,
+                  arrangement: arrangement,
                   blackTab: blackLevel,
                   selection: selection,
                   onActivate: (i) {
@@ -439,6 +442,49 @@ void main() {
       await tester.tap(find.text('B'));
       await tester.pump();
       expect(events, ['activate 1']);
+    });
+
+    testWidgets('the pills sit 8 px above the rasters', (tester) async {
+      await pumpPair(tester);
+      final top = tester.getTopLeft(find.byType(EdgeBlendCanvas)).dy;
+      for (final letter in ['A', 'B']) {
+        final pill = tester.getRect(
+          find.ancestor(of: find.text(letter), matching: find.byType(InkWell)),
+        );
+        // The raster's top is at 111.75 in the canvas; the focus ring
+        // reaches 4 px below the pill, which leaves it 4 px clear.
+        expect(pill.bottom - top, closeTo(111.75 - 8, 0.01));
+      }
+    });
+  });
+
+  group('pair, stacked', () {
+    testWidgets('the pills sit 8 px left of the rasters, within 116 px', (
+      tester,
+    ) async {
+      const facing = EdgeSettings(enabled: true, start: 0, width: 192);
+      await pump(
+        tester,
+        initial: [
+          _blankState().withEdge(BlendEdge.lower, facing),
+          _blankState().withEdge(BlendEdge.upper, facing),
+        ],
+        arrangement: PairArrangement.stacked,
+      );
+      final canvas = tester.getRect(find.byType(EdgeBlendCanvas));
+      final a = tester.getRect(
+        find.ancestor(of: find.text('A'), matching: find.byType(InkWell)),
+      );
+      final b = tester.getRect(
+        find.ancestor(of: find.text('B'), matching: find.byType(InkWell)),
+      );
+      // The rasters are 246.4 px wide (the 308 px of height over two 16:10
+      // rasters), centred in the 356 px right of the 132 px band: the pills
+      // end 8 px before them and are at most 132 - 2 x 8 = 116 px wide.
+      const rasterLeft = 56 + 132 + (356 - 246.4) / 2;
+      expect(a.right - canvas.left, closeTo(rasterLeft - 8, 0.05));
+      expect(b.right, a.right);
+      expect(a.width, lessThanOrEqualTo(116));
     });
   });
 }

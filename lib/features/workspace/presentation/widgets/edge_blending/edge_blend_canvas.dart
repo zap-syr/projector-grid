@@ -128,7 +128,9 @@ class _EdgeBlendCanvasState extends State<EdgeBlendCanvas> {
   // by side, to their left stacked.
   static const double _pillBandTop = 36;
   static const double _pillBandLeft = 132;
-  static const double _pillGap = 6;
+  // The ring reaches 4 px past a pill: 8 px leaves it 3 px clear of the
+  // raster's outline.
+  static const double _pillGap = 8;
 
   final _focusNode = FocusNode();
   late final _keys = KeyHoldRepeater(

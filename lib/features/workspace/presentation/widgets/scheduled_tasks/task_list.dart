@@ -166,9 +166,9 @@ class _TaskListState extends State<TaskList> {
                       child: ListView(
                         controller: _scroll,
                         clipBehavior: Clip.none,
-                        // Room for the scrollbar, and for the selected card's
-                        // border.
-                        padding: const EdgeInsets.fromLTRB(0, 0, 12, 4),
+                        // Room for the scrollbar thumb and 2 px of surface
+                        // between it and a focused card's ring.
+                        padding: const EdgeInsets.fromLTRB(0, 0, 14, 4),
                         children: [
                           if (creating != null)
                             Padding(

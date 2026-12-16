@@ -24,6 +24,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/common/fo
 import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/command_field.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/command_picker.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/scheduled_tasks_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/task_list.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/task_parts.dart';
 
 import '../helpers/app_fonts.dart';
@@ -42,6 +43,21 @@ const double _ringReach = 4;
 const double _wantedAir = 4;
 
 Finder _key(String k) => find.byKey(ValueKey(k));
+
+/// [actual] is the rect [left], [top], [right], [bottom] to a text width's
+/// rounding.
+void _expectRect(
+  Rect actual,
+  double left,
+  double top,
+  double right,
+  double bottom,
+) {
+  expect(actual.left, closeTo(left, 0.06), reason: '$actual left');
+  expect(actual.top, closeTo(top, 0.06), reason: '$actual top');
+  expect(actual.right, closeTo(right, 0.06), reason: '$actual right');
+  expect(actual.bottom, closeTo(bottom, 0.06), reason: '$actual bottom');
+}
 
 void _useWindow(WidgetTester tester, Size size) {
   tester.view.physicalSize = size;
@@ -603,6 +619,51 @@ void main() {
       expect(shownRingCount(tester), 1, reason: 'the card alone');
     }, variant: windows);
 
+    testWidgets(
+      'the cards end 14 px before the list edge, clear of the thumb',
+      (tester) async {
+        // 800 x 600: the cards scroll, and a scroll shows the thumb.
+        await openTasks(tester, size: const Size(800, 600));
+        final list = find.byType(TaskList);
+        final bar = find
+            .descendant(of: list, matching: find.byType(Scrollbar))
+            .first;
+        final view = find.descendant(of: list, matching: find.byType(ListView));
+        final listRect = tester.getRect(view);
+        final face = tester.getRect(card('a'));
+        // The cards end 14 px before the list's right edge.
+        expect(face.right, listRect.right - 14);
+        // Where the thumb is drawn: its thickness and margin from the right
+        // edge of the bar (it is only painted while it shows). Thumb 8 px and
+        // 2 px margin: it starts 10 px in, 4 px past the card, where the ring
+        // ends: clear of the ring, with no surface between.
+        final painter =
+            tester
+                    .widget<CustomPaint>(
+                      find
+                          .descendant(
+                            of: bar,
+                            matching: find.byWidgetPredicate(
+                              (w) =>
+                                  w is CustomPaint &&
+                                  w.foregroundPainter is ScrollbarPainter,
+                            ),
+                          )
+                          .first,
+                    )
+                    .foregroundPainter!
+                as ScrollbarPainter;
+        final thumbLeft =
+            tester.getRect(bar).right -
+            painter.thickness -
+            painter.crossAxisMargin -
+            painter.padding.resolve(TextDirection.ltr).right;
+        // The ring reaches 4 px past the card and does not touch the thumb.
+        expect(thumbLeft - (face.right + _ringReach), greaterThanOrEqualTo(0));
+      },
+      variant: windows,
+    );
+
     testWidgets('a task card shows no ring after a mouse click', (
       tester,
     ) async {
@@ -795,7 +856,7 @@ void main() {
       await tester.pumpAndSettle();
       for (final label in ['Shutter', 'Input']) {
         await expectRingedInk(tester, rail(label), reach: _ringReach);
-        expect(tester.getSize(rail(label)).height, 34);
+        expect(tester.getSize(rail(label)).height, 30);
         expect(
           _airToContent(tester, rail(label)),
           greaterThanOrEqualTo(_wantedAir),
@@ -803,6 +864,64 @@ void main() {
       }
       await _expectKeepsFocusOnKeys(tester, rail('Shutter'));
       await expectNoRingAfterClick(tester, rail('Input'));
+    }, variant: windows);
+
+    testWidgets('the rail items are 30 px with 6 px between, labels and icons '
+        'where they were with 34 px items 2 px apart', (tester) async {
+      await openTasks(tester);
+      await editTask(tester, 'o');
+      await tester.tap(_key('command-field'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      // The label's right edge, per item, as it was (800 x 600 picker).
+      const labels = ['All', 'Power', 'Shutter', 'Input', 'Custom'];
+      const labelRight = [662.1, 666.8, 666.8, 664.2, 666.5];
+      final items = [for (final l in labels) tester.getRect(rail(l))];
+      for (final (i, label) in labels.indexed) {
+        final item = rail(label);
+        final icon = find.descendant(of: item, matching: find.byType(Icon));
+        final texts = find.descendant(of: item, matching: find.byType(Text));
+        final top = 436.0 + 36 * i;
+        // Recorded with 34 px items 2 px apart (the 36 px pitch).
+        _expectRect(tester.getRect(icon), 560, top + 2, 576, top + 18);
+        _expectRect(
+          tester.getRect(texts.at(0)),
+          586,
+          top,
+          labelRight[i],
+          top + 20,
+        );
+        _expectRect(
+          tester.getRect(texts.at(1)),
+          labelRight[i],
+          top + 2,
+          674,
+          top + 18,
+        );
+        expect(items[i].height, 30);
+        if (i > 0) {
+          expect(items[i].top - items[i - 1].bottom, 6);
+        }
+      }
+    }, variant: windows);
+
+    testWidgets('a rail item ring clears the items around it', (tester) async {
+      await openTasks(tester);
+      await editTask(tester, 'o');
+      await tester.tap(_key('command-field'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      // Under the selected All and above the rest.
+      for (final label in ['Power', 'Shutter', 'Input']) {
+        await expectRingedInk(tester, rail(label), reach: _ringReach);
+        final ring = tester.getRect(rail(label)).inflate(_ringReach);
+        for (final other in ['All', 'Power', 'Shutter', 'Input', 'Custom']) {
+          if (other == label) continue;
+          expect(
+            ring.overlaps(tester.getRect(rail(other))),
+            isFalse,
+            reason: 'the ring of $label over the item $other',
+          );
+        }
+      }
     }, variant: windows);
 
     testWidgets('a rail item switches the category on Enter', (tester) async {
@@ -988,10 +1107,56 @@ void main() {
       matching: find.byType(InkWell),
     );
 
+    const sections = [
+      'General',
+      'Confirmations',
+      'Alerts',
+      'OSC',
+      'Web Access',
+    ];
+
+    testWidgets('the section items are 34 px with 6 px between, labels and '
+        'icons where they were with 38 px items 2 px apart', (tester) async {
+      await openPrefs(tester);
+      // The label's right edge, per item, as it was (800 x 600 window).
+      const labelRight = [215.0, 215.0, 215.0, 195.0, 195.0];
+      final items = [for (final s in sections) tester.getRect(nav(s))];
+      for (final (i, label) in sections.indexed) {
+        final item = nav(label);
+        final icon = find.descendant(of: item, matching: find.byType(Icon));
+        final text = find.descendant(of: item, matching: find.byType(Text));
+        final top = 106.0 + 40 * i;
+        // Recorded with 38 px items 2 px apart (the 40 px pitch).
+        _expectRect(tester.getRect(icon), 60, top, 80, top + 20);
+        _expectRect(tester.getRect(text), 92, top, labelRight[i], top + 20);
+        expect(items[i].height, 34);
+        if (i > 0) expect(items[i].top - items[i - 1].bottom, 6);
+      }
+    }, variant: windows);
+
+    testWidgets('a section item ring clears the items around it', (
+      tester,
+    ) async {
+      await openPrefs(tester);
+      // Under the selected General, between two others, and the last.
+      for (final label in ['Confirmations', 'OSC', 'Web Access']) {
+        await expectRingedInk(tester, nav(label), reach: _ringReach);
+        final ring = tester.getRect(nav(label)).inflate(_ringReach);
+        for (final other in sections) {
+          if (other == label) continue;
+          expect(
+            ring.overlaps(tester.getRect(nav(other))),
+            isFalse,
+            reason: 'the ring of $label over the item $other',
+          );
+        }
+      }
+    }, variant: windows);
+
     testWidgets('a section item wears a stadium ring 2 px out', (tester) async {
       await openPrefs(tester);
       for (final label in ['Alerts', 'General', 'Web Access']) {
-        expect(tester.getSize(nav(label)).height, 38);
+        expect(tester.getSize(nav(label)).height, 34);
         await expectRingedInk(tester, nav(label), reach: _ringReach);
         expect(
           _airToContent(tester, nav(label)),

@@ -171,12 +171,17 @@ class _CommandPickerState extends State<CommandPicker> {
                     Container(
                       width: railWidth,
                       color: surfaces.editor,
-                      padding: const EdgeInsets.all(8),
+                      // 2 px more above: the items are 4 px shorter with 4 px
+                      // more between them, so each label and icon keeps its
+                      // place.
+                      padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
                       child: Column(
                         children: [
                           for (final c in [null, ...CommandCategory.values])
                             Padding(
-                              padding: const EdgeInsets.only(bottom: 2),
+                              padding: const EdgeInsets.only(
+                                bottom: _RailItem.gap,
+                              ),
                               child: _RailItem(
                                 label: c?.label ?? 'All',
                                 icon: commandCategoryIcon(c),
@@ -312,6 +317,11 @@ class _RailItem extends StatelessWidget {
   /// The corner radius of the item, also its focus ring's.
   static const double radius = 8;
 
+  /// The item's height, and the space under it: the ring's 4 px and 2 px of
+  /// surface, so it clears the next item and the selected one's fill.
+  static const double height = 30;
+  static const double gap = 6;
+
   final String label;
   final IconData icon;
   final int count;
@@ -337,7 +347,7 @@ class _RailItem extends StatelessWidget {
             // The ring is the focus look.
             focusColor: Colors.transparent,
             child: SizedBox(
-              height: 34,
+              height: height,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Row(
