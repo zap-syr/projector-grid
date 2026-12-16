@@ -163,6 +163,8 @@ class TaskCard extends StatelessWidget {
       // border.
       child: RingFocus(
         radius: DialogCard.radius,
+        // The card's Active switch has a ring of its own.
+        ownFocusOnly: true,
         child: DialogCard(
           highlighted: selected,
           muted: finished,

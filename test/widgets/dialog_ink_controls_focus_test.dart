@@ -18,6 +18,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/edge_blen
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/corner_row.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/preferences_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_switch.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/command_field.dart';
@@ -367,6 +368,42 @@ void main() {
       );
     }, variant: windows);
 
+    testWidgets('a corner row gives up its ring to its H and V fields', (
+      tester,
+    ) async {
+      await openCorner(tester, const Size(1920, 1080));
+      final ink = inkOf(row('ur'));
+      final h = _key('corner-h-ur');
+      final v = _key('corner-v-ur');
+      expect(await tabOnto(tester, ink), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(shownFocusRingOrNull(tester, ink), isNotNull);
+      expect(shownRingCount(tester), 1);
+      for (final field in [h, v]) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(hasFocusInside(tester, field), isTrue);
+        expect(
+          shownFocusRingOrNull(tester, ink),
+          isNull,
+          reason: 'the row rings only while it is itself the focus',
+        );
+        expect(shownRingCount(tester), lessThanOrEqualTo(1));
+      }
+      // Back through V, H and onto the row.
+      for (var i = 0; i < 2; i++) {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+        expect(shownRingCount(tester), lessThanOrEqualTo(1));
+      }
+      expect(hasFocusInside(tester, ink), isTrue);
+      expect(shownFocusRingOrNull(tester, ink), isNotNull);
+      expect(shownRingCount(tester), 1);
+    }, variant: windows);
+
     testWidgets('a corner row shows no ring after a mouse click', (
       tester,
     ) async {
@@ -534,6 +571,36 @@ void main() {
     ) async {
       await openTasks(tester);
       await _expectKeepsFocusOnKeys(tester, card('o'));
+    }, variant: windows);
+
+    testWidgets('a task card and its Active switch never ring together', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      final ink = inkOf(card('a'));
+      final toggle = find.descendant(
+        of: card('a'),
+        matching: find.byType(AppSwitch),
+      );
+      expect(await tabOnto(tester, ink), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(shownFocusRingOrNull(tester, ink), isNotNull);
+      expect(shownRingCount(tester), 1);
+      // Tab onto the switch: its ring only, the card's is off.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(hasFocusInside(tester, toggle), isTrue);
+      expect(shownFocusRingOrNull(tester, ink), isNull);
+      expect(shownRingCount(tester), 1, reason: 'the switch alone');
+      // And back with Shift+Tab: the card's ring only.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(hasFocusInside(tester, toggle), isFalse);
+      expect(shownFocusRingOrNull(tester, ink), isNotNull);
+      expect(shownRingCount(tester), 1, reason: 'the card alone');
     }, variant: windows);
 
     testWidgets('a task card shows no ring after a mouse click', (

@@ -130,6 +130,8 @@ class CornerRow extends StatelessWidget {
 
     return RingFocus(
       radius: radius,
+      // The H and V fields inside show their own focus.
+      ownFocusOnly: true,
       child: Material(
         key: ValueKey('corner-row-${corner.name}'),
         color: selected ? cs.primaryContainer : cs.surfaceContainerHighest,
