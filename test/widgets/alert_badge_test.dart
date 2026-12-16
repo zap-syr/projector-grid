@@ -194,7 +194,7 @@ void main() {
       _alert(
         AlertRule.exhaustTemp,
         AlertSeverity.warning,
-        '58 °C',
+        '58 C',
         since: DateTime(2026, 12, 16, 0, 1),
       ),
     ]);
@@ -208,7 +208,7 @@ void main() {
       _alert(
         AlertRule.exhaustTemp,
         AlertSeverity.warning,
-        '58 °C',
+        '58 C',
         since: DateTime(2026, 12, 15, 23, 53),
       ),
     ]);

@@ -462,12 +462,12 @@ void main() {
         '1',
         AlertRule.exhaustTemp,
         AlertSeverity.warning,
-        '52 °C',
+        '52 C',
         restoredAt: DateTime(2026, 12, 16, 0, 3),
       ),
     ]);
     expect(
-      find.text('Exhaust temperature 52 °C, over at 00:03', findRichText: true),
+      find.text('Exhaust temperature 52 C, over at 00:03', findRichText: true),
       findsOneWidget,
     );
   }, now: DateTime(2026, 12, 16, 0, 5));
@@ -480,13 +480,13 @@ void main() {
         '1',
         AlertRule.exhaustTemp,
         AlertSeverity.warning,
-        '52 °C',
+        '52 C',
         restoredAt: DateTime(2026, 12, 15, 23, 58),
       ),
     ]);
     expect(
       find.text(
-        'Exhaust temperature 52 °C, over at Dec 15 23:58',
+        'Exhaust temperature 52 C, over at Dec 15 23:58',
         findRichText: true,
       ),
       findsOneWidget,
