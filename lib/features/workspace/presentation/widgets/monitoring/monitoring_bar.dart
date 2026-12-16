@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +14,7 @@ import '../../providers/monitoring_filter_provider.dart';
 import '../../providers/monitoring_status_provider.dart';
 import '../../providers/monitoring_view_provider.dart';
 import '../../providers/workspace_provider.dart';
+import '../common/ambient_text_width.dart';
 import '../common/bar_chip.dart';
 import '../common/dialog_parts.dart';
 import '../common/menu_check_gutter.dart';
@@ -122,13 +125,19 @@ class _MonitoringBarState extends ConsumerState<MonitoringBar> {
   }
 
   /// The first step that leaves the search its room, from estimates of
-  /// each block's width in the style its text is drawn with.
+  /// each block's width in the style its text is drawn with. [searchCount]
+  /// is the count the search shows at its end, which with the short hint
+  /// needs more than a step's usual room; null when it shows none.
   _BarStep _stepFor(
     BuildContext context,
     double width,
     QuickFilterCounts counts,
     bool byGroup,
+    String? searchCount,
   ) {
+    final searchMin = searchCount == null
+        ? 0.0
+        : _SearchField.minWidth(context, searchCount);
     for (final step in _BarStep.values) {
       final iconFilters = step != _BarStep.full;
       final compact = step == _BarStep.compact;
@@ -150,8 +159,8 @@ class _MonitoringBarState extends ConsumerState<MonitoringBar> {
           5 * _gap;
       final room = width - rest;
       final enough = switch (step) {
-        _BarStep.full => 220.0,
-        _BarStep.iconFilters => 160.0,
+        _BarStep.full => math.max(220.0, searchMin),
+        _BarStep.iconFilters => math.max(160.0, searchMin),
         _BarStep.compact => double.negativeInfinity,
       };
       if (room >= enough) return step;
@@ -172,7 +181,12 @@ class _MonitoringBarState extends ConsumerState<MonitoringBar> {
     final counts = ref.watch(
       monitoringStatusProvider.select((m) => quickFilterCounts(m.values)),
     );
-    final step = _stepFor(context, width, counts, byGroup);
+    // Only a quick filter reserves room for the count: with a typed search
+    // alone the hint is gone, and the steps stay as they were.
+    final searchCount = filter.quick == MonitoringQuickFilter.all
+        ? null
+        : _SearchField.countText(ref, filter);
+    final step = _stepFor(context, width, counts, byGroup, searchCount);
     final iconFilters = step != _BarStep.full;
     final compact = step == _BarStep.compact;
     final setQuick = ref.read(monitoringFilterProvider.notifier).setQuick;
@@ -293,26 +307,6 @@ class _MonitoringBarState extends ConsumerState<MonitoringBar> {
       );
 }
 
-/// The width [text] takes in [style] as a `Text` draws it: merged into the
-/// ambient default style, which carries the app's font family. Measured
-/// without that merge, the estimate is of the fallback font and comes out
-/// too narrow.
-double _textWidth(BuildContext context, String text, TextStyle style) {
-  if (text.isEmpty) return 0;
-  final p = TextPainter(
-    text: TextSpan(
-      text: text,
-      style: DefaultTextStyle.of(context).style.merge(style),
-    ),
-    maxLines: 1,
-    textDirection: TextDirection.ltr,
-    textScaler: MediaQuery.textScalerOf(context),
-  )..layout();
-  final w = p.width;
-  p.dispose();
-  return w;
-}
-
 class _FilterChip extends StatelessWidget {
   const _FilterChip({
     required this.filter,
@@ -361,8 +355,9 @@ class _FilterChip extends StatelessWidget {
   }) {
     final parts = [
       if (_hasMark(f, iconOnly)) _mark,
-      if (!iconOnly) _textWidth(context, labelOf(f), _labelStyle(context)),
-      _textWidth(context, '$count', _countStyle(context)),
+      if (!iconOnly)
+        ambientTextWidth(context, labelOf(f), _labelStyle(context)),
+      ambientTextWidth(context, '$count', _countStyle(context)),
     ];
     return 2 * BarChip.defaultPadding +
         parts.fold<double>(0, (a, b) => a + b) +
@@ -448,37 +443,62 @@ class _SearchField extends ConsumerWidget {
   /// text and the suffix (measured).
   static const double _textAir = 4;
 
+  /// `8 of 20` while a search or a quick filter hides some projectors, null
+  /// while neither is on. Watches what the count reads.
+  static String? countText(WidgetRef ref, MonitoringFilter filter) {
+    if (!filter.active) return null;
+    final shows = watchMonitoringFilter(ref);
+    final shown = ref.watch(
+      workspaceProvider.select((nodes) => nodes.where(shows).length),
+    );
+    final total = ref.watch(workspaceProvider.select((nodes) => nodes.length));
+    return '$shown of $total';
+  }
+
+  /// The suffix's width: its padding, the clear button's slot and, with a
+  /// [count], the count and its gap.
+  static double _suffixWidth(BuildContext context, String? count) =>
+      _suffixPadding +
+      FieldSlotButton.slot +
+      (count == null
+          ? 0
+          : ambientTextWidth(context, count, AppText.of(context).description) +
+                _countGap);
+
+  /// The width of the narrowest field that shows the short hint whole beside
+  /// [count], which the bar's steps leave the search.
+  static double minWidth(BuildContext context, String? count) =>
+      pillPrefixSlot +
+      _textAir +
+      ambientTextWidth(context, monitoringSearchHintShort, plainFieldStyle) +
+      _textAir +
+      _suffixWidth(context, count);
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    String? count;
-    if (filter.active) {
-      // `8 of 20` while a search or a quick filter hides some projectors.
-      final shows = watchMonitoringFilter(ref);
-      final shown = ref.watch(
-        workspaceProvider.select((nodes) => nodes.where(shows).length),
-      );
-      final total = ref.watch(
-        workspaceProvider.select((nodes) => nodes.length),
-      );
-      count = '$shown of $total';
-    }
+    final count = countText(ref, filter);
     final countStyle = AppText.of(context).description;
     return LayoutBuilder(
       builder: (context, c) {
-        // The longer hint only when it fits the text room, so it is never
-        // cut; the count at the end takes room from it.
-        final suffix =
-            _suffixPadding +
-            FieldSlotButton.slot +
-            (count == null
-                ? 0
-                : _textWidth(context, count, countStyle) + _countGap);
-        final room = c.maxWidth - pillPrefixSlot - _textAir - suffix - _textAir;
+        // The longer hint only when it fits the text room, the short one if
+        // that fits, else none, so it is never cut; the count at the end
+        // takes room from it.
+        final room =
+            c.maxWidth -
+            pillPrefixSlot -
+            _textAir -
+            _suffixWidth(context, count) -
+            _textAir;
         final hint = monitoringSearchHint(
           textRoom: room,
-          longWidth: _textWidth(
+          longWidth: ambientTextWidth(
             context,
             monitoringSearchHintLong,
+            plainFieldStyle,
+          ),
+          shortWidth: ambientTextWidth(
+            context,
+            monitoringSearchHintShort,
             plainFieldStyle,
           ),
         );
@@ -490,7 +510,7 @@ class _SearchField extends ConsumerWidget {
           style: plainFieldStyle,
           decoration: dialogFieldDecoration(
             context,
-            hintText: hint,
+            hintText: hint.isEmpty ? null : hint,
             prefixIcon: Icons.search,
             pill: true,
             suffixIcon: Padding(
@@ -543,7 +563,9 @@ class _GroupByButton extends ConsumerWidget {
     required bool iconOnly,
   }) =>
       2 * BarChip.defaultPadding +
-      (iconOnly ? 14 : _textWidth(context, labelOf(byGroup), _style(context))) +
+      (iconOnly
+          ? 14
+          : ambientTextWidth(context, labelOf(byGroup), _style(context))) +
       BarChip.gap +
       16;
 

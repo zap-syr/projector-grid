@@ -374,21 +374,57 @@ String noMatchDescription(EventLogFilter filter, String query) {
   return text[0].toUpperCase() + text.substring(1);
 }
 
-/// Below this panel width the header is narrow: no title text, chips as
-/// icon and count, a narrower search.
+/// Below this panel width the rows are narrow (the header chooses by its
+/// own room, see [eventLogHeaderNarrow]).
 const double eventLogNarrowBelow = 1120;
 
 /// Above this width it is full again. The band in between keeps the current
 /// mode, so resizing across the edge doesn't flicker (as the toolbar does).
 const double eventLogFullAbove = 1200;
 
-/// Whether the header is narrow at [width]. [wasNarrow] is the current mode,
+/// Whether the rows are narrow at [width]. [wasNarrow] is the current mode,
 /// null on the first build (the band then splits at its middle).
 bool eventLogNarrow(double width, {bool? wasNarrow}) {
   if (width < eventLogNarrowBelow) return true;
   if (width > eventLogFullAbove) return false;
   return wasNarrow ?? width < (eventLogNarrowBelow + eventLogFullAbove) / 2;
 }
+
+/// How much the header spells out, from most to least.
+enum EventLogHeaderMode {
+  /// The title, the chips with names, counts and icons, the full search.
+  full,
+
+  /// No title text, the chips as icon and count, a narrower search.
+  narrow,
+
+  /// Also no counts on the chips (they go to their tooltips).
+  bare,
+}
+
+/// The header's mode, from the room it leaves the search: full only when the
+/// search gets its whole [searchWidth] beside [fullRest], the width of
+/// everything else the full header lays out; else narrow when the narrow
+/// search keeps [searchWidthNarrow] beside [narrowRest]; else bare. There is
+/// no band between the modes: the choice follows the width and the counts
+/// alone.
+EventLogHeaderMode eventLogHeaderMode({
+  required double width,
+  required double fullRest,
+  required double narrowRest,
+  required double searchWidth,
+  required double searchWidthNarrow,
+}) {
+  if (width - fullRest >= searchWidth) return EventLogHeaderMode.full;
+  if (width - narrowRest >= searchWidthNarrow) return EventLogHeaderMode.narrow;
+  return EventLogHeaderMode.bare;
+}
+
+/// The count on a filter chip. The narrow header stops at `999+`, so a chip
+/// keeps one width from 1000 rows up (the log holds up to 5000) however the
+/// count moves.
+String eventLogChipCount(int count, {required bool narrow}) =>
+    narrow && count > 999 ? '999+' : '$count';
 
 /// Below this width the Source column hides (the 800 px window).
 const double eventLogSourceColumnBelow = 900;

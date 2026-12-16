@@ -152,12 +152,40 @@ void main() {
     expect(noMatchDescription(EventLogFilter.alerts, ''), 'Alerts');
   });
 
-  test('narrow header with hysteresis', () {
+  test('narrow rows with hysteresis', () {
     expect(eventLogNarrow(800), isTrue);
     expect(eventLogNarrow(1600), isFalse);
     const mid = (eventLogNarrowBelow + eventLogFullAbove) / 2;
     expect(eventLogNarrow(mid + 1, wasNarrow: true), isTrue);
     expect(eventLogNarrow(mid - 1, wasNarrow: false), isFalse);
+  });
+
+  test('the header mode follows the room left for its search', () {
+    EventLogHeaderMode mode(double width) => eventLogHeaderMode(
+      width: width,
+      fullRest: 900,
+      narrowRest: 600,
+      searchWidth: 204,
+      searchWidthNarrow: 160,
+    );
+    expect(mode(1103.9), EventLogHeaderMode.narrow);
+    // Exactly the search's width is enough.
+    expect(mode(1104), EventLogHeaderMode.full);
+    expect(mode(1600), EventLogHeaderMode.full);
+    expect(mode(760), EventLogHeaderMode.narrow);
+    expect(mode(759.9), EventLogHeaderMode.bare);
+    expect(mode(300), EventLogHeaderMode.bare);
+    // No memory: the same width gives the same answer.
+    expect(mode(1104), mode(1104));
+  });
+
+  test('a chip reads 999+ in the narrow header from 1000 up', () {
+    expect(eventLogChipCount(0, narrow: true), '0');
+    expect(eventLogChipCount(999, narrow: true), '999');
+    expect(eventLogChipCount(1000, narrow: true), '999+');
+    expect(eventLogChipCount(5000, narrow: true), '999+');
+    expect(eventLogChipCount(1000, narrow: false), '1000');
+    expect(eventLogChipCount(5000, narrow: false), '5000');
   });
 
   test('panel height: the saved value within min and max', () {
