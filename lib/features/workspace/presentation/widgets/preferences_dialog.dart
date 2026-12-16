@@ -375,6 +375,8 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
         children: [
           SettingsRow(
             label: 'Theme',
+            // Three tabs: the strip grows to the left inside the slot.
+            controlWidth: 280,
             control: SegmentedTabs<ThemeMode>(
               expand: false,
               tabs: const [
@@ -387,6 +389,12 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
                   value: ThemeMode.dark,
                   label: 'Dark',
                   icon: Icons.dark_mode,
+                ),
+                // Follows the OS light / dark setting, live.
+                SegmentedTab(
+                  value: ThemeMode.system,
+                  label: 'System',
+                  icon: Icons.monitor,
                 ),
               ],
               selected: _selectedTheme,
