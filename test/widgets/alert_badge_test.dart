@@ -195,13 +195,13 @@ void main() {
         AlertRule.exhaustTemp,
         AlertSeverity.warning,
         '58 C',
-        since: DateTime(2026, 12, 16, 0, 1),
+        since: DateTime(2026, 3, 10, 0, 1),
       ),
     ]);
     await hoverOpen(tester);
 
     expect(find.text('00:01'), findsOneWidget);
-  }, now: DateTime(2026, 12, 16, 0, 5));
+  }, now: testJustAfterMidnight);
 
   testWidgets('shows the date of a start on an earlier day', (tester) async {
     await pump(tester, [
@@ -209,13 +209,13 @@ void main() {
         AlertRule.exhaustTemp,
         AlertSeverity.warning,
         '58 C',
-        since: DateTime(2026, 12, 15, 23, 53),
+        since: DateTime(2026, 3, 9, 23, 53),
       ),
     ]);
     await hoverOpen(tester);
 
-    expect(find.text('Dec 15 23:53'), findsOneWidget);
-  }, now: DateTime(2026, 12, 16, 0, 5));
+    expect(find.text('Mar 9 23:53'), findsOneWidget);
+  }, now: testJustAfterMidnight);
 
   testWidgets('the compact panel acknowledges all from its header icon', (
     tester,

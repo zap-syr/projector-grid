@@ -3,7 +3,11 @@ import 'package:flutter_test/flutter_test.dart' as ft;
 
 /// The time the alert tests run at unless one says otherwise: mid-day, so a
 /// start a few minutes back is still today.
-final testNoon = DateTime(2026, 12, 16, 12);
+final testNoon = DateTime(2026, 3, 10, 12);
+
+/// Five past midnight on the same day as [testNoon]: the time of day where a
+/// start a few minutes back is yesterday.
+final testJustAfterMidnight = DateTime(2026, 3, 10, 0, 5);
 
 /// A start [minutes] before [testNoon], as a fixed value (not read from the
 /// real clock at load time, which would be yesterday just after midnight).
