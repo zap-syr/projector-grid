@@ -788,6 +788,13 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                         const SelectGroupIntent(),
                     const SingleActivator(LogicalKeyboardKey.delete):
                         const DeleteIntent(),
+                    // The Mac key labelled "delete" is Backspace and MacBooks
+                    // have no forward-delete key, so it removes the selection
+                    // there too. No text field lives in this subtree, and one
+                    // in a dialog sits on another route, so it keeps Backspace.
+                    if (defaultTargetPlatform == TargetPlatform.macOS)
+                      const SingleActivator(LogicalKeyboardKey.backspace):
+                          const DeleteIntent(),
                     primaryShortcut(LogicalKeyboardKey.keyZ):
                         const UndoIntent(),
                     // Redo is Ctrl+Y here (Windows/Linux convention). macOS
