@@ -140,9 +140,9 @@ Logic that can be tested on its own goes into pure functions under `domain/` (fo
 Project files, app settings and window geometry are JSON in the platform config directory, and the daily log files sit in its `logs/` folder (kept 14 days):
 
 - Windows: `%APPDATA%\ProjectorGrid\`
-- macOS: `~/Library/Application Support/ProjectorGrid/`
+- macOS: `~/Library/Application Support/ProjectorGrid/` (the app is not sandboxed; releases up to 2.0.1 were, and kept their data in `~/Library/Containers/com.projectorGrid.projectorGrid/Data/Library/Application Support/ProjectorGrid/`, which is copied once to the folder above on the first launch when that folder does not exist yet, the old one is left untouched)
 
-To run with an isolated profile (settings, window geometry, recent projects, logs), start the app with `--config-dir=<path>`, for example `projector_grid.exe "--config-dir=D:\temp profile"`. The folder is created if missing, a relative path is resolved against the current directory, and the app does not start if the folder cannot be created. Other arguments are ignored. The app log (`logs/app-*.log`) names the active folder in a `Config dir:` line at startup. Notification and audio plugins may still write outside this folder.
+To run with an isolated profile (settings, window geometry, recent projects, logs), start the app with `--config-dir=<path>`, for example `projector_grid.exe "--config-dir=D:\temp profile"`. The folder is created if missing, a relative path is resolved against the current directory, and a small file is written and removed in it to check it can be written. If that fails the app prints `Projector Grid: the config dir is not writable: <path> (<reason>)` to stderr and exits with code 2 instead of starting. Other arguments are ignored. The app log (`logs/app-*.log`) names the active folder in a `Config dir:` line at startup. Notification and audio plugins may still write outside this folder.
 
 ## Development Workflow
 

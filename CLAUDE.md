@@ -201,6 +201,14 @@ Window geometry is persisted separately (`window_prefs_service.dart`), debounced
 `--config-dir=<path>` (`launch_args.dart`) moves all of these, and the logs, to another folder; live
 checks of a release build use it so they never touch the real profile, and the app log names the
 active folder in a `Config dir:` line at startup.
+The macOS build is **not sandboxed** (no `com.apple.security.app-sandbox` in the entitlements), so
+saves and `--config-dir` can use any folder and the default config dir is the real
+`~/Library/Application Support/ProjectorGrid/`. Releases up to 2.0.1 were sandboxed and kept their
+data in `~/Library/Containers/com.projectorGrid.projectorGrid/Data/Library/Application Support/ProjectorGrid/`;
+`mac_config_migration.dart` copies that folder (not `logs/`) once at startup, only when the new one does
+not exist yet, and never deletes the old one. `--config-dir` is probed with a small file at startup: if it
+cannot be written the app prints `Projector Grid: the config dir is not writable: <path> (<reason>)` to
+stderr and exits with code 2.
 
 ### Window close / quit flow (subtle)
 
