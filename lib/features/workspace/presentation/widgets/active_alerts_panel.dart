@@ -9,6 +9,7 @@ import '../../domain/alert_rule.dart';
 import '../../domain/alerts.dart';
 import '../../domain/projector_group.dart';
 import '../../domain/projector_node.dart';
+import '../providers/acked_fold_provider.dart';
 import '../providers/alerts_provider.dart';
 import '../providers/app_settings_provider.dart';
 import '../providers/event_log_request_provider.dart';
@@ -56,7 +57,6 @@ class _ActiveAlertsPanelState extends ConsumerState<ActiveAlertsPanel> {
   /// Folded / unfolded by hand, keyed by grouping and group key; groups not
   /// in here follow the default.
   final _open = <String, bool>{};
-  bool? _ackedOpen;
 
   @override
   void initState() {
@@ -145,7 +145,9 @@ class _ActiveAlertsPanelState extends ConsumerState<ActiveAlertsPanel> {
     ];
     final allOpen = foldable.isNotEmpty && foldable.every((f) => f.$2);
     // With nothing left to acknowledge the acknowledged lines are the list.
-    final ackedOpen = _ackedOpen ?? (unacked.isEmpty || acked.length <= 3);
+    final ackedOpen =
+        ref.watch(ackedFoldProvider.select((m) => m[AckedFoldPanel.active])) ??
+        (unacked.isEmpty || acked.length <= 3);
 
     void acknowledgeAlerts(Iterable<ActiveAlert> alerts) {
       final keys = {for (final a in alerts) a.key};
@@ -311,7 +313,9 @@ class _ActiveAlertsPanelState extends ConsumerState<ActiveAlertsPanel> {
           child: AcknowledgedHeader(
             count: acked.length,
             open: ackedOpen,
-            onTap: () => setState(() => _ackedOpen = !ackedOpen),
+            onTap: () => ref
+                .read(ackedFoldProvider.notifier)
+                .set(AckedFoldPanel.active, open: !ackedOpen),
           ),
           height: AcknowledgedHeader.heightOf(open: ackedOpen),
           counts: false,
