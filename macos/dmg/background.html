@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Projector Grid DMG background</title>
+<!-- Source of macos/dmg/background.png (660 x 400) and background@2x.png (1320 x 800).
+     Finder draws the two icons and their labels on top: the app icon centred at (180, 198),
+     the Applications link centred at (480, 198), icon size 128. Render:
+     Chrome --headless --hide-scrollbars --window-size=660,400 --force-device-scale-factor=1|2 --screenshot -->
+<style>
+html,body{margin:0;width:660px;height:400px;overflow:hidden}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif}
+.bg{position:relative;width:660px;height:400px;overflow:hidden;background:linear-gradient(#10328A,#081845)}
+.glow{position:absolute;left:0;top:40px;width:660px;height:340px;background:radial-gradient(ellipse at 50% 55%,rgba(40,110,230,.6),rgba(40,110,230,0) 65%)}
+.grid{position:absolute;left:0;top:0;width:660px;height:400px;background-image:linear-gradient(rgba(112,192,255,.10) 1px,transparent 1px),linear-gradient(90deg,rgba(112,192,255,.10) 1px,transparent 1px);background-size:40px 40px;-webkit-mask-image:radial-gradient(ellipse at 50% 50%,#000 25%,transparent 75%);mask-image:radial-gradient(ellipse at 50% 50%,#000 25%,transparent 75%)}
+.shelf{position:absolute;left:50px;top:116px;width:560px;height:194px;box-sizing:border-box;border-radius:28px;background:linear-gradient(#6880A9,#5A719A);border:1px solid rgba(190,215,255,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 18px 40px rgba(0,0,0,.35),0 0 0 6px rgba(112,192,255,.07)}
+.word{position:absolute;left:0;right:0;top:44px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:28px;font-weight:700;letter-spacing:-.3px;color:#FFFFFF}
+.word svg{width:24px;height:24px;flex:none}
+.arr{position:absolute;left:252px;top:150px;width:156px;height:96px}
+.hint{position:absolute;left:0;right:0;top:350px;text-align:center;font-size:12px;color:#A9BCE6}
+</style>
+</head>
+<body>
+<div class="bg">
+<div class="glow"></div>
+<div class="grid"></div>
+<div class="word"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="6" height="6" rx="1.5" fill="#3A5A8A"></rect><rect x="9" y="1" width="6" height="6" rx="1.5" fill="#3A5A8A"></rect><rect x="17" y="1" width="6" height="6" rx="1.5" fill="#3A5A8A"></rect><rect x="1" y="9" width="6" height="6" rx="1.5" fill="#3A5A8A"></rect><rect x="9" y="9" width="6" height="6" rx="1.5" fill="#70C0FF"></rect><rect x="17" y="9" width="6" height="6" rx="1.5" fill="#3A5A8A"></rect><rect x="1" y="17" width="6" height="6" rx="1.5" fill="#3A5A8A"></rect><rect x="9" y="17" width="6" height="6" rx="1.5" fill="#3A5A8A"></rect><rect x="17" y="17" width="6" height="6" rx="1.5" fill="#3A5A8A"></rect></svg>Projector Grid</div>
+<div class="shelf"></div>
+<svg class="arr" viewBox="0 0 156 96" aria-hidden="true"><defs><linearGradient id="beam" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".7"></stop><stop offset="1" stop-color="#CFE4FF" stop-opacity=".06"></stop></linearGradient></defs><path d="M8 42L140 12V84L8 54Z" fill="url(#beam)"></path><path d="M8 42L140 12M8 54L140 84" stroke="#FFFFFF" stroke-opacity=".25" stroke-width="1"></path><circle cx="8" cy="48" r="12" fill="#FFFFFF" fill-opacity=".22"></circle><circle cx="8" cy="48" r="6" fill="#FFFFFF"></circle></svg>
+<div class="hint">Drag Projector Grid to Applications to install it</div>
+</div>
+</body>
+</html>
