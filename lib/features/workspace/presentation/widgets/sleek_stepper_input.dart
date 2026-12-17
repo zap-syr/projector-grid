@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import 'common/dialog_parts.dart';
+import 'common/stepper_arrow_slot.dart';
 
 // The value field next to a slider (72 x 32: the one field below
 // 40 px, so a row of sliders stays compact), with integrated up/down stepper
@@ -201,7 +202,6 @@ class _SleekStepperInputState extends State<SleekStepperInput> {
     final t = AppText.of(context);
     final dividerColor = colorScheme.outlineVariant;
     final borderColor = _hasFocus ? colorScheme.primary : dividerColor;
-    final arrowColor = t.secondary;
 
     return Container(
       width: widget.width,
@@ -246,44 +246,7 @@ class _SleekStepperInputState extends State<SleekStepperInput> {
               ),
             ),
           ),
-          // Vertical divider between text field and stepper buttons.
-          Container(width: 1, color: dividerColor),
-          SizedBox(
-            width: 18,
-            child: Column(
-              children: [
-                Expanded(
-                  child: GestureDetector(
-                    onTapDown: (_) => _startStepping(1),
-                    onTapUp: (_) => _stopStepping(),
-                    onTapCancel: _stopStepping,
-                    child: Center(
-                      child: Icon(
-                        Icons.arrow_drop_up,
-                        size: 16,
-                        color: arrowColor,
-                      ),
-                    ),
-                  ),
-                ),
-                Container(height: 1, color: dividerColor),
-                Expanded(
-                  child: GestureDetector(
-                    onTapDown: (_) => _startStepping(-1),
-                    onTapUp: (_) => _stopStepping(),
-                    onTapCancel: _stopStepping,
-                    child: Center(
-                      child: Icon(
-                        Icons.arrow_drop_down,
-                        size: 16,
-                        color: arrowColor,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          StepperArrowSlot(onStart: _startStepping, onStop: _stopStepping),
         ],
       ),
     );

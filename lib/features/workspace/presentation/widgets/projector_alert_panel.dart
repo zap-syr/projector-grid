@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../domain/alerts.dart';
 import '../../domain/projector_node.dart';
+import '../providers/acked_fold_provider.dart';
 import '../providers/alerts_provider.dart';
 import '../providers/app_settings_provider.dart';
 import '../providers/event_log_request_provider.dart';
@@ -39,7 +40,6 @@ class ProjectorAlertPanel extends ConsumerStatefulWidget {
 class _ProjectorAlertPanelState extends ConsumerState<ProjectorAlertPanel> {
   /// Start times' tooltips count up while the panel is open.
   late final Timer _tick;
-  bool? _ackedOpen;
 
   @override
   void initState() {
@@ -71,7 +71,11 @@ class _ProjectorAlertPanelState extends ConsumerState<ProjectorAlertPanel> {
     ];
     final now = clock.now();
     final notifier = ref.read(alertsProvider.notifier);
-    final ackedOpen = _ackedOpen ?? (active.isEmpty || acked.length <= 3);
+    final ackedOpen =
+        ref.watch(
+          ackedFoldProvider.select((m) => m[AckedFoldPanel.projector]),
+        ) ??
+        (active.isEmpty || acked.length <= 3);
     const rowWidth = ProjectorAlertPanel.width - AlertPanelList.inset;
 
     final entries = <AlertScrollEntry>[
@@ -102,7 +106,9 @@ class _ProjectorAlertPanelState extends ConsumerState<ProjectorAlertPanel> {
           child: AcknowledgedHeader(
             count: acked.length,
             open: ackedOpen,
-            onTap: () => setState(() => _ackedOpen = !ackedOpen),
+            onTap: () => ref
+                .read(ackedFoldProvider.notifier)
+                .set(AckedFoldPanel.projector, open: !ackedOpen),
           ),
           height: AcknowledgedHeader.heightOf(open: ackedOpen),
           counts: false,

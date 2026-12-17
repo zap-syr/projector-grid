@@ -14,6 +14,8 @@ import 'package:projector_grid/features/workspace/presentation/providers/selecti
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/arrange/arrange_grid_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_dropdown.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/stepper_arrow_slot.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/stepper_number_field.dart';
 
 import '../helpers/app_fonts.dart';
@@ -347,11 +349,177 @@ void main() {
     );
   });
 
+  Finder inField(ValueKey<String> key, Finder part) =>
+      find.descendant(of: find.byKey(key), matching: part);
+
+  testWidgets('the arrange fields draw the drop arrows of the other dialogs', (
+    tester,
+  ) async {
+    await open(tester);
+    expect(find.byIcon(Icons.keyboard_arrow_up), findsNothing);
+    expect(find.byIcon(Icons.keyboard_arrow_down), findsNothing);
+    for (final key in [_rows, _columns, _hGap, _vGap]) {
+      expect(
+        inField(key, find.byIcon(Icons.arrow_drop_up)),
+        findsOneWidget,
+        reason: '$key',
+      );
+      expect(
+        inField(key, find.byIcon(Icons.arrow_drop_down)),
+        findsOneWidget,
+        reason: '$key',
+      );
+      expect(inField(key, find.byType(StepperArrowSlot)), findsOneWidget);
+    }
+  });
+
+  testWidgets('the arrow slot sits against the border between its lines', (
+    tester,
+  ) async {
+    await open(tester);
+    final verticalDivider = find.byWidgetPredicate(
+      (w) => w is Container && w.constraints?.maxWidth == 1,
+    );
+    // Rows has the focus (a 2 px border); the others are idle (1 px).
+    for (final (key, border) in [
+      (_rows, 2.0),
+      (_columns, 1.0),
+      (_hGap, 1.0),
+      (_vGap, 1.0),
+    ]) {
+      final field = rect(tester, find.byKey(key));
+      final slot = rect(tester, inField(key, find.byType(StepperArrowSlot)));
+      // The cells always sit against the idle 1 px border.
+      expect(slot.top, field.top + 1, reason: '$key top');
+      expect(slot.bottom, field.bottom - 1, reason: '$key bottom');
+      expect(slot.right, field.right - 1, reason: '$key against the border');
+      expect(slot.width, 19, reason: '$key: a divider and 18 px');
+      // The vertical divider keeps between the border lines, whatever width.
+      final vertical = rect(tester, inField(key, verticalDivider));
+      expect(vertical.top, field.top + border, reason: '$key divider top');
+      expect(
+        vertical.bottom,
+        field.bottom - border,
+        reason: '$key divider bottom',
+      );
+      expect(
+        (tester.widget<Container>(inField(key, verticalDivider)).color),
+        dialogFieldNeutralBorder(AppTheme.darkTheme.colorScheme),
+        reason: '$key divider colour is the field border\'s',
+      );
+    }
+    // The arrows do not move when the focus leaves.
+    Rect icons(Finder f) => rect(tester, f);
+    final upFocused = icons(inField(_rows, find.byIcon(Icons.arrow_drop_up)));
+    final downFocused = icons(
+      inField(_rows, find.byIcon(Icons.arrow_drop_down)),
+    );
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pump();
+    expect(icons(inField(_rows, find.byIcon(Icons.arrow_drop_up))), upFocused);
+    expect(
+      icons(inField(_rows, find.byIcon(Icons.arrow_drop_down))),
+      downFocused,
+    );
+    expect(
+      rect(tester, inField(_rows, find.byType(StepperArrowSlot))).height,
+      38,
+    );
+    // Focus back: the horizontal divider stops at the thicker border's edge.
+    await tester.tap(
+      inField(_rows, find.byType(TextField)),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    final divider = find.descendant(
+      of: find.descendant(
+        of: find.byKey(_rows),
+        matching: find.byType(StepperArrowSlot),
+      ),
+      matching: find.byWidgetPredicate(
+        (w) => w is Container && w.constraints?.maxHeight == 1,
+      ),
+    );
+    final horizontal = tester.getRect(divider.last);
+    expect(horizontal.width, 18 - 1);
+    expect(horizontal.right, rect(tester, find.byKey(_rows)).right - 2);
+  });
+
+  testWidgets('the arrange dialog keeps its layout', (tester) async {
+    await open(tester);
+    // Measured before the arrows were redrawn.
+    expect(
+      rect(tester, find.byKey(_box)),
+      const Rect.fromLTRB(260, 205, 940, 695),
+    );
+    final fields = [
+      (_rows, const Rect.fromLTRB(301, 327, 442, 367), const Offset(317, 337)),
+      (
+        _columns,
+        const Rect.fromLTRB(458, 327, 599, 367),
+        const Offset(474, 337),
+      ),
+      (_hGap, const Rect.fromLTRB(301, 427, 442, 467), const Offset(317, 437)),
+      (_vGap, const Rect.fromLTRB(458, 427, 599, 467), const Offset(474, 437)),
+    ];
+    for (final (key, box, text) in fields) {
+      expect(rect(tester, find.byKey(key)), box, reason: '$key field');
+      expect(
+        tester.getTopLeft(inField(key, find.byType(EditableText))),
+        text,
+        reason: '$key text start',
+      );
+    }
+    // The arrows are in the slot's column, 10 px in from the field's edge
+    // (they were 23 px in without a unit, 19 px with one).
+    for (final key in [_rows, _columns, _hGap, _vGap]) {
+      final right = rect(tester, find.byKey(key)).right;
+      expect(
+        tester.getCenter(inField(key, find.byIcon(Icons.arrow_drop_up))).dx,
+        right - 1 - 9,
+        reason: '$key arrows: the slot is flush right',
+      );
+    }
+    // The unit keeps its 6 px before the slot (it was 6 px before the old
+    // column); it moves by the 12 px the slot gave up.
+    for (final (key, oldRight) in [(_hGap, 404.0), (_vGap, 561.0)]) {
+      final unit = rect(tester, inField(key, find.text('px')));
+      expect(unit.right, closeTo(oldRight + 12, 0.1), reason: '$key unit');
+      expect(
+        rect(tester, inField(key, find.byType(StepperArrowSlot))).left -
+            unit.right,
+        6,
+        reason: '$key gap before the divider',
+      );
+    }
+  });
+
+  testWidgets('the whole half of the slot is the arrow\'s hit area', (
+    tester,
+  ) async {
+    await open(tester);
+    final slot = rect(tester, inField(_columns, find.byType(StepperArrowSlot)));
+    // Next to the glyph, not on it: the top left of the up half.
+    await tester.tapAt(
+      slot.topLeft + const Offset(3, 3),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(field(tester, _columns).controller!.text, '4');
+    // And the bottom right of the down half.
+    await tester.tapAt(
+      slot.bottomRight - const Offset(3, 3),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(field(tester, _columns).controller!.text, '3');
+  });
+
   testWidgets('the steps change the number and stay in range', (tester) async {
     await open(tester);
     final up = find.descendant(
       of: find.byKey(_columns),
-      matching: find.byIcon(Icons.keyboard_arrow_up),
+      matching: find.byIcon(Icons.arrow_drop_up),
     );
     await tester.tap(up, kind: PointerDeviceKind.mouse);
     await tester.pump(const Duration(milliseconds: 500));

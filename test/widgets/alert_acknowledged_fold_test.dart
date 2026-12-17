@@ -34,8 +34,82 @@ void main() {
     matching: find.byType(InkWell),
   );
 
+  Finder inHeader(Finder part) =>
+      find.descendant(of: find.byType(AcknowledgedHeader), matching: part);
+
+  /// Where the header's parts sit, from the header's own top left.
+  ({double height, Offset divider, Offset chevron, Offset text, Rect ink})
+  parts(WidgetTester tester) {
+    final origin = tester.getTopLeft(find.byType(AcknowledgedHeader));
+    return (
+      height: tester.getSize(find.byType(AcknowledgedHeader)).height,
+      divider: tester.getTopLeft(inHeader(find.byType(Divider))) - origin,
+      chevron: tester.getTopLeft(inHeader(find.byType(AlertChevron))) - origin,
+      text:
+          tester.getTopLeft(
+            inHeader(find.textContaining('Acknowledged', findRichText: true)),
+          ) -
+          origin,
+      ink: tester.getRect(headerInk()).shift(-origin),
+    );
+  }
+
+  /// Both panels, the fold closed and then open.
+  Future<void> inBothPanels(
+    WidgetTester tester,
+    void Function(String where, bool open) check,
+  ) async {
+    await pumpManyAlerts(tester);
+    check('Active alerts, closed', false);
+    await tester.tap(headerInk(), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    check('Active alerts, open', true);
+    // A new scope, not the first one with other overrides.
+    await tester.pumpWidget(const SizedBox());
+    await pumpOneProjectorPanel(tester);
+    check('projector panel, closed', false);
+    await tester.tap(headerInk(), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    check('projector panel, open', true);
+  }
+
+  group('the Acknowledged header', () {
+    testWidgets('the acknowledged header\'s hover keeps clear of the divider', (
+      tester,
+    ) async {
+      await inBothPanels(tester, (where, open) {
+        final p = parts(tester);
+        final dividerBottom = p.divider.dy + 1;
+        expect(
+          p.ink.top - dividerBottom,
+          AcknowledgedHeader.hoverGap,
+          reason: '$where: gap under the divider',
+        );
+        // The same gap below, so the centred row stays centred.
+        expect(
+          AcknowledgedHeader.height - p.ink.bottom,
+          AcknowledgedHeader.hoverGap,
+          reason: '$where: gap under the fill',
+        );
+      });
+    }, variant: windows);
+
+    testWidgets('the acknowledged header\'s text and chevron stay put', (
+      tester,
+    ) async {
+      // Measured on the base, from the header's own top left.
+      await inBothPanels(tester, (where, open) {
+        final p = parts(tester);
+        expect(p.height, open ? 43 : 40, reason: where);
+        expect(p.divider, const Offset(0, 5), reason: where);
+        expect(p.chevron, const Offset(6, 15), reason: where);
+        expect(p.text, const Offset(30, 14), reason: where);
+      });
+    }, variant: windows);
+  });
+
   group('the Acknowledged fold', () {
-    testWidgets('an open fold leaves 4 px of air under the header\'s ring', (
+    testWidgets('an open fold leaves 7 px of air under the header\'s ring', (
       tester,
     ) async {
       await pumpManyAlerts(tester);
@@ -55,15 +129,16 @@ void main() {
         AcknowledgedHeader.height + AcknowledgedHeader.openExtra,
       );
       final ink = tester.getRect(headerInk());
-      // The control itself keeps its 34 px; only the entry grew, below it.
-      expect(ink.height, 34);
+      // The 34 px of room less the gap above and below; only the entry grew,
+      // below it.
+      expect(ink.height, 34 - 2 * AcknowledgedHeader.hoverGap);
       final firstLine = find.byType(AcknowledgedAlertLine).first;
       final ringBottom = ink.bottom + 4;
-      // The ring's edge was on the row's top edge (0 px); now 3 px above it,
-      // so the row's icon, which starts 1 px inside the row, is 4 px clear.
+      // The ring ends where the room ends: the 3 px of the entry and the 4 px
+      // between entries are clear below it, the row's icon one more.
       expect(
         tester.getTopLeft(firstLine).dy - ringBottom,
-        3,
+        7,
         reason: 'air between the ring and the first acknowledged row',
       );
       final icon = tester.getRect(

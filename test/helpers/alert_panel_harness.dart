@@ -10,6 +10,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/protoco
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/active_alerts_panel.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/anchored_panel_layout.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/projector_alert_panel.dart';
 
 import 'fake_protocol_service.dart';
 
@@ -54,6 +55,62 @@ class ManyAlerts extends AlertsNotifier {
     ];
     return {for (final a in alerts) a.key: a};
   }
+}
+
+/// One projector with an alert to acknowledge and five acknowledged ones: the
+/// Acknowledged fold starts closed, at the end of a short list.
+class OneProjectorAlerts extends AlertsNotifier {
+  @override
+  Map<AlertKey, ActiveAlert> build() {
+    final alerts = [
+      for (var i = 0; i < 6; i++)
+        ActiveAlert(
+          nodeId: '1',
+          rule: AlertRule.error,
+          item: 'E$i',
+          severity: AlertSeverity.critical,
+          value: 'Error $i',
+          since: _since,
+          acknowledged: i > 0,
+          restoredAt: null,
+        ),
+    ];
+    return {for (final a in alerts) a.key: a};
+  }
+}
+
+/// [OneProjectorAlerts] in that projector's own panel, top left of a 1280 x
+/// 800 window.
+Future<void> pumpOneProjectorPanel(WidgetTester tester) async {
+  tester.view.physicalSize = const Size(1280, 800);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        protocolServiceProvider.overrideWithValue(FakeProtocolService()),
+        alertsProvider.overrideWith(OneProjectorAlerts.new),
+      ],
+      child: MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: const Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: ProjectorAlertPanel(
+              node: ProjectorNode(
+                id: '1',
+                name: 'PT-RZ1',
+                ipAddress: '10.0.0.1',
+                x: 0,
+                y: 0,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
 }
 
 /// The Active alerts panel with [ManyAlerts] in a [size] window, anchored
