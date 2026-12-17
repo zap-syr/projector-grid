@@ -14,6 +14,8 @@ import 'core/services/device_setup_credentials.dart';
 import 'core/services/launch_args.dart';
 import 'core/services/mac_config_migration.dart';
 import 'core/services/window_prefs_service.dart';
+import 'core/window/title_bar_appearance.dart';
+import 'features/workspace/presentation/providers/app_settings_provider.dart';
 
 import 'dart:io' show Platform, exit, stderr;
 
@@ -131,6 +133,7 @@ void main(List<String> args) async {
     ], await rootBundle.loadString('assets/fonts/ibm_plex_mono/OFL.txt'));
   });
 
+  final container = ProviderContainer();
   if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
     await windowManager.ensureInitialized();
 
@@ -154,6 +157,15 @@ void main(List<String> args) async {
     await windowManager.setPreventClose(true);
 
     windowManager.waitUntilReadyToShow(windowOptions, () async {
+      // The title bar gets the app theme before the window shows (no flash).
+      if (Platform.isMacOS) {
+        await applyTitleBarBrightness(
+          titleBarBrightness(
+            container.read(appSettingsProvider).themeMode,
+            PlatformDispatcher.instance.platformBrightness,
+          ),
+        );
+      }
       final prefs = savedPrefs;
       if (prefs != null) {
         await windowManager.setPosition(Offset(prefs.x, prefs.y));
@@ -166,7 +178,7 @@ void main(List<String> args) async {
     });
   }
 
-  runApp(const ProviderScope(child: MyApp()));
+  runApp(UncontrolledProviderScope(container: container, child: const MyApp()));
 }
 
 /// Persists window size/position/maximized-state across launches.
