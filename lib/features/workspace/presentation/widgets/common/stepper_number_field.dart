@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import 'dialog_parts.dart';
+import 'stepper_arrow_slot.dart';
 
 /// A whole-number field that stands on its own (40 px, as every field of the
 /// dialogs, not the 32 px field next to a slider) with a small up and down
@@ -52,6 +53,10 @@ class StepperNumberField extends StatefulWidget {
 }
 
 class _StepperNumberFieldState extends State<StepperNumberField> {
+  /// The outline widths of `dialogFieldDecoration`.
+  static const double _idleBorder = 1;
+  static const double _focusedBorder = 2;
+
   late final _controller = TextEditingController(text: '${widget.value}');
   final _focus = FocusNode();
   Timer? _holdDelay;
@@ -90,6 +95,8 @@ class _StepperNumberFieldState extends State<StepperNumberField> {
   }
 
   void _onFocus() {
+    // The border is wider while focused, and the slot follows it.
+    setState(() {});
     if (_focus.hasFocus) {
       // The number is replaced by typing, as in the other number fields.
       _controller.selection = TextSelection(
@@ -157,21 +164,12 @@ class _StepperNumberFieldState extends State<StepperNumberField> {
     return KeyEventResult.ignored;
   }
 
-  Widget _arrow(IconData icon, int delta, Color color) => Expanded(
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => _startHold(delta),
-      onTapUp: (_) => _stopHold(),
-      onTapCancel: _stopHold,
-      child: Center(child: Icon(icon, size: 16, color: color)),
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
     final unit = widget.unit;
     final digits = '${widget.max}'.length;
+    final border = _focus.hasFocus ? _focusedBorder : _idleBorder;
     return Semantics(
       label: widget.semanticLabel,
       child: Focus(
@@ -188,31 +186,40 @@ class _StepperNumberFieldState extends State<StepperNumberField> {
             FilteringTextInputFormatter.digitsOnly,
             LengthLimitingTextInputFormatter(digits),
           ],
-          decoration: dialogFieldDecoration(
-            context,
-            error: widget.error,
-            warning: widget.warning,
-            suffixIcon: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (unit != null) ...[
-                  Text(unit, style: t.body.copyWith(color: t.secondary)),
-                  const SizedBox(width: 6),
-                ],
-                SizedBox(
-                  width: 26,
-                  height: 36,
-                  child: Column(
-                    children: [
-                      _arrow(Icons.keyboard_arrow_up, 1, t.secondary),
-                      _arrow(Icons.keyboard_arrow_down, -1, t.secondary),
+          decoration:
+              dialogFieldDecoration(
+                context,
+                error: widget.error,
+                warning: widget.warning,
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (unit != null) ...[
+                      Text(unit, style: t.body.copyWith(color: t.secondary)),
+                      const SizedBox(width: 6),
                     ],
-                  ),
+                    // Between the top and bottom border lines, whatever their
+                    // width: the dividers never paint over the border.
+                    SizedBox(
+                      height: dialogFieldHeight - 2 * border,
+                      child: StepperArrowSlot(
+                        onStart: _startHold,
+                        onStop: _stopHold,
+                        behavior: HitTestBehavior.opaque,
+                        bleed: border - _idleBorder,
+                      ),
+                    ),
+                    // The idle border's width: the slot sits against it.
+                    const SizedBox(width: _idleBorder),
+                  ],
                 ),
-                const SizedBox(width: 6),
-              ],
-            ),
-          ),
+              ).copyWith(
+                // The slot is the suffix's whole width: the default minimum would
+                // leave room to its right.
+                suffixIconConstraints: const BoxConstraints(
+                  minHeight: dialogFieldHeight,
+                ),
+              ),
           onChanged: _onText,
           // Not the default, which would also leave the field.
           onEditingComplete: () {
