@@ -172,14 +172,12 @@ jobs:
 
       - name: Create DMG
         run: |
-          mkdir -p dmg_staging
-          cp -r "build/macos/Build/Products/Release/Projector Grid.app" "dmg_staging/Projector Grid.app"
-          ln -s /Applications dmg_staging/Applications
-          hdiutil create \
-            -volname "Projector Grid" \
-            -srcfolder dmg_staging \
-            -ov -format UDZO \
-            "ProjectorGrid-macOS.dmg"
+          python3 -m venv "$RUNNER_TEMP/dmgbuild-venv"
+          "$RUNNER_TEMP/dmgbuild-venv/bin/pip" install dmgbuild==1.6.5
+          "$RUNNER_TEMP/dmgbuild-venv/bin/dmgbuild" -s macos/dmg/dmg_settings.py \
+            -D app="build/macos/Build/Products/Release/Projector Grid.app" \
+            "Projector Grid ${{ steps.version.outputs.VERSION }}" \
+            ProjectorGrid-macOS.dmg
 
       # Fixed asset names keep README's releases/latest/download links valid
       # for every release, so nothing has to push back to main.
