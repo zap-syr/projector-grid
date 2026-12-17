@@ -29,14 +29,46 @@ void ensureConfigDir(String path) {
   Directory(path).createSync(recursive: true);
 }
 
+/// The `--config-dir` folder cannot be created or written to. The app must
+/// not start: it would run without saving anything.
+class ConfigDirNotWritable implements Exception {
+  final String path;
+  final String reason;
+  const ConfigDirNotWritable(this.path, this.reason);
+
+  /// The line for stderr.
+  String get message =>
+      'Projector Grid: the config dir is not writable: $path ($reason)';
+
+  @override
+  String toString() => message;
+}
+
+/// Creates [path] when missing and proves it can be written to by creating
+/// and deleting a small file in it. Returns null when it can, else the OS
+/// reason.
+String? configDirWriteError(String path) {
+  try {
+    ensureConfigDir(path);
+    final probe = File('$path${Platform.pathSeparator}.write_probe_$pid');
+    probe.writeAsStringSync('probe', flush: true);
+    probe.deleteSync();
+    return null;
+  } on FileSystemException catch (e) {
+    final os = e.osError;
+    return os == null ? e.message : '${os.message}, errno = ${os.errorCode}';
+  }
+}
+
 /// Applies `--config-dir` from [args] to [appConfigDirOverride] and returns
 /// the config folder now in use, with whether it came from the argument.
 /// Must run before anything reads or writes a per-user file, the log
-/// included.
+/// included. Throws [ConfigDirNotWritable] when the folder is not usable.
 ({String path, bool fromArg}) applyLaunchArgs(List<String> args) {
   final dir = configDirFromArgs(args);
   if (dir == null) return (path: appConfigDirPath, fromArg: false);
-  ensureConfigDir(dir);
+  final error = configDirWriteError(dir);
+  if (error != null) throw ConfigDirNotWritable(dir, error);
   appConfigDirOverride = dir;
   return (path: dir, fromArg: true);
 }
