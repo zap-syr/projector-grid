@@ -233,8 +233,14 @@ class AcknowledgedHeader extends StatelessWidget {
 
   static const double height = 40;
 
-  /// What an open header adds below itself: with the 4 px gap between rows,
-  /// 4 px of air between its focus ring and the first acknowledged row.
+  /// The gap between the divider and the hover fill, and the same below it:
+  /// the 4 px the list leaves between its rows' fills.
+  static const double hoverGap = 4;
+
+  /// What an open header adds below itself. The hover fill ends [hoverGap]
+  /// above it, so the focus ring (4 px out) ends where the room under the
+  /// divider ends and the first acknowledged row sits 7 px below it (3 px of
+  /// this and the 4 px between entries). Kept as it was, so no row moves.
   static const double openExtra = 3;
 
   /// The header's entry height: [openExtra] taller while the fold is [open].
@@ -258,32 +264,37 @@ class AcknowledgedHeader extends StatelessWidget {
         const SizedBox(height: 5),
         Divider(height: 1, thickness: 1, color: cs.outlineVariant),
         Expanded(
-          child: RingFocus(
-            radius: radius,
-            child: InkWell(
-              onTap: onTap,
-              borderRadius: BorderRadius.circular(radius),
-              // The ring is the focus look.
-              focusColor: Colors.transparent,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Row(
-                  spacing: 8,
-                  children: [
-                    AlertChevron(open: open),
-                    Text.rich(
-                      TextSpan(
-                        children: [
-                          const TextSpan(text: 'Acknowledged '),
-                          TextSpan(
-                            text: '$count',
-                            style: TextStyle(color: t.tertiary),
-                          ),
-                        ],
+          // Top and bottom alike, so the centred row stays where it was while
+          // the hover fill (and the ring around it) clears the divider.
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: hoverGap),
+            child: RingFocus(
+              radius: radius,
+              child: InkWell(
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(radius),
+                // The ring is the focus look.
+                focusColor: Colors.transparent,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Row(
+                    spacing: 8,
+                    children: [
+                      AlertChevron(open: open),
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            const TextSpan(text: 'Acknowledged '),
+                            TextSpan(
+                              text: '$count',
+                              style: TextStyle(color: t.tertiary),
+                            ),
+                          ],
+                        ),
+                        style: t.label,
                       ),
-                      style: t.label,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
