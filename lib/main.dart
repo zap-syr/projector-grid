@@ -12,9 +12,10 @@ import 'app/app.dart';
 import 'core/services/app_log_file.dart';
 import 'core/services/device_setup_credentials.dart';
 import 'core/services/launch_args.dart';
+import 'core/services/mac_config_migration.dart';
 import 'core/services/window_prefs_service.dart';
 
-import 'dart:io' show Platform;
+import 'dart:io' show Platform, exit, stderr;
 
 /// Whether a window at [prefs]'s saved geometry would land visibly on one of
 /// the currently-connected displays.
@@ -77,7 +78,22 @@ void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Before the log starts and before any per-user file is read.
-  final configDir = applyLaunchArgs(args);
+  final ({String path, bool fromArg}) configDir;
+  try {
+    configDir = applyLaunchArgs(args);
+  } on ConfigDirNotWritable catch (e) {
+    stderr.writeln(e.message);
+    exit(2);
+  }
+
+  // Also before the log starts: it would create the new folder and the
+  // migration then skips.
+  final migration = await migrateConfigAtStartup(
+    isMacOS: Platform.isMacOS,
+    configDirFromArg: configDir.fromArg,
+    home: Platform.environment['HOME'] ?? '',
+    newDir: configDir.path,
+  );
 
   final package = await PackageInfo.fromPlatform();
   AppLog.start(
@@ -92,6 +108,11 @@ void main(List<String> args) async {
     'Config dir: ${configDir.path} '
     '(${configDir.fromArg ? 'from --config-dir' : 'default'})',
   );
+  if (migration.isProblem) {
+    AppLog.warn(migration.logLine);
+  } else {
+    AppLog.info(migration.logLine);
+  }
   final setupNote = deviceSetupBuildNote(deviceSetupAccount);
   if (setupNote != null) AppLog.info(setupNote);
   _logInternalErrors();

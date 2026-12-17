@@ -137,9 +137,33 @@ void main() {
       final file = File('${temp.path}${sep}file')..writeAsStringSync('x');
       expect(
         () => applyLaunchArgs(['--config-dir=${file.path}${sep}sub']),
-        throwsA(isA<FileSystemException>()),
+        throwsA(isA<ConfigDirNotWritable>()),
       );
       expect(appConfigDirOverride, isNull);
+    });
+
+    test('config dir probe accepts a writable folder', () {
+      final dir = '${temp.path}${sep}new profile';
+      expect(configDirWriteError(dir), isNull);
+      expect(Directory(dir).existsSync(), isTrue);
+      expect(Directory(dir).listSync(), isEmpty, reason: 'probe removed');
+      expect(configDirWriteError(dir), isNull);
+    });
+
+    test('config dir probe rejects a folder that cannot be created', () {
+      final file = File('${temp.path}${sep}file')..writeAsStringSync('x');
+      final error = configDirWriteError('${file.path}${sep}sub');
+      expect(error, isNotNull);
+      expect(error, isNotEmpty);
+    });
+
+    test('the unwritable config dir message names the path and the reason', () {
+      const failure = ConfigDirNotWritable('/p q', 'Operation not permitted');
+      expect(
+        failure.message,
+        'Projector Grid: the config dir is not writable: /p q '
+        '(Operation not permitted)',
+      );
     });
   });
 }
