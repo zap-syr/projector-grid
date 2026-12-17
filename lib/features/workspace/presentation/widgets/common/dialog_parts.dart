@@ -139,6 +139,11 @@ class FieldSlotButton extends StatelessWidget {
   }
 }
 
+/// The idle outline colour of a [dialogFieldDecoration] field that is neither
+/// in error nor warning; also what lines drawn inside the field take.
+Color dialogFieldNeutralBorder(ColorScheme cs) =>
+    cs.outline.withValues(alpha: 0.6);
+
 /// The outlined field of these dialogs: [dialogFieldHeight] tall, radius 10,
 /// label above it (see [LabeledField]) rather than inside, so the help line
 /// can sit under.
@@ -170,7 +175,7 @@ InputDecoration dialogFieldDecoration(
       ? cs.error
       : warning
       ? AppStatusColors.of(context).warning
-      : cs.outline.withValues(alpha: 0.6);
+      : dialogFieldNeutralBorder(cs);
   return InputDecoration(
     isDense: true,
     filled: true,

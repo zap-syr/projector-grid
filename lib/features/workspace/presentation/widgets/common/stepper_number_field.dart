@@ -198,15 +198,20 @@ class _StepperNumberFieldState extends State<StepperNumberField> {
                       Text(unit, style: t.body.copyWith(color: t.secondary)),
                       const SizedBox(width: 6),
                     ],
-                    // Between the top and bottom border lines, whatever their
-                    // width: the dividers never paint over the border.
+                    // The cells are laid out against the idle border and never
+                    // move; a focused field's wider border only shortens the
+                    // dividers, so they never paint over it.
                     SizedBox(
-                      height: dialogFieldHeight - 2 * border,
+                      height: dialogFieldHeight - 2 * _idleBorder,
                       child: StepperArrowSlot(
                         onStart: _startHold,
                         onStop: _stopHold,
                         behavior: HitTestBehavior.opaque,
                         bleed: border - _idleBorder,
+                        verticalInset: border - _idleBorder,
+                        dividerColor: dialogFieldNeutralBorder(
+                          Theme.of(context).colorScheme,
+                        ),
                       ),
                     ),
                     // The idle border's width: the slot sits against it.

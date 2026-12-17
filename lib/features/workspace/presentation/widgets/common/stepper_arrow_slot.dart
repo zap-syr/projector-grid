@@ -17,6 +17,8 @@ class StepperArrowSlot extends StatelessWidget {
     required this.onStop,
     this.behavior = HitTestBehavior.deferToChild,
     this.bleed = 0,
+    this.verticalInset = 0,
+    this.dividerColor,
   });
 
   /// The column's width, the vertical divider not counted.
@@ -37,9 +39,17 @@ class StepperArrowSlot extends StatelessWidget {
   /// paints over the border.
   final double bleed;
 
+  /// How much shorter the vertical divider is at each end, so it stays off a
+  /// border thicker than 1 px while the arrow cells keep their place.
+  final double verticalInset;
+
+  /// The dividers' colour; `outlineVariant` by default.
+  final Color? dividerColor;
+
   @override
   Widget build(BuildContext context) {
-    final dividerColor = Theme.of(context).colorScheme.outlineVariant;
+    final dividerColor =
+        this.dividerColor ?? Theme.of(context).colorScheme.outlineVariant;
     final arrowColor = AppText.of(context).secondary;
 
     Widget arrow(IconData icon, int delta) => Expanded(
@@ -55,7 +65,10 @@ class StepperArrowSlot extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(width: 1, color: dividerColor),
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: verticalInset),
+          child: Container(width: 1, color: dividerColor),
+        ),
         SizedBox(
           width: width,
           child: Column(

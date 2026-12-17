@@ -14,6 +14,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/selecti
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/arrange/arrange_grid_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_dropdown.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/stepper_arrow_slot.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/stepper_number_field.dart';
 
@@ -376,6 +377,9 @@ void main() {
     tester,
   ) async {
     await open(tester);
+    final verticalDivider = find.byWidgetPredicate(
+      (w) => w is Container && w.constraints?.maxWidth == 1,
+    );
     // Rows has the focus (a 2 px border); the others are idle (1 px).
     for (final (key, border) in [
       (_rows, 2.0),
@@ -385,12 +389,48 @@ void main() {
     ]) {
       final field = rect(tester, find.byKey(key));
       final slot = rect(tester, inField(key, find.byType(StepperArrowSlot)));
-      expect(slot.top, field.top + border, reason: '$key top line');
-      expect(slot.bottom, field.bottom - border, reason: '$key bottom line');
+      // The cells always sit against the idle 1 px border.
+      expect(slot.top, field.top + 1, reason: '$key top');
+      expect(slot.bottom, field.bottom - 1, reason: '$key bottom');
       expect(slot.right, field.right - 1, reason: '$key against the border');
       expect(slot.width, 19, reason: '$key: a divider and 18 px');
+      // The vertical divider keeps between the border lines, whatever width.
+      final vertical = rect(tester, inField(key, verticalDivider));
+      expect(vertical.top, field.top + border, reason: '$key divider top');
+      expect(
+        vertical.bottom,
+        field.bottom - border,
+        reason: '$key divider bottom',
+      );
+      expect(
+        (tester.widget<Container>(inField(key, verticalDivider)).color),
+        dialogFieldNeutralBorder(AppTheme.darkTheme.colorScheme),
+        reason: '$key divider colour is the field border\'s',
+      );
     }
-    // Focused: the horizontal divider stops at the thicker border's edge.
+    // The arrows do not move when the focus leaves.
+    Rect icons(Finder f) => rect(tester, f);
+    final upFocused = icons(inField(_rows, find.byIcon(Icons.arrow_drop_up)));
+    final downFocused = icons(
+      inField(_rows, find.byIcon(Icons.arrow_drop_down)),
+    );
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pump();
+    expect(icons(inField(_rows, find.byIcon(Icons.arrow_drop_up))), upFocused);
+    expect(
+      icons(inField(_rows, find.byIcon(Icons.arrow_drop_down))),
+      downFocused,
+    );
+    expect(
+      rect(tester, inField(_rows, find.byType(StepperArrowSlot))).height,
+      38,
+    );
+    // Focus back: the horizontal divider stops at the thicker border's edge.
+    await tester.tap(
+      inField(_rows, find.byType(TextField)),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
     final divider = find.descendant(
       of: find.descendant(
         of: find.byKey(_rows),
