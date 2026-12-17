@@ -113,6 +113,13 @@ class AppSettings {
   /// change. It is kept when that adapter is missing, as it may be back.
   final String? networkSetupInterface;
 
+  /// Look for a newer release once, a few seconds after the app starts.
+  final bool checkForUpdatesAtStartup;
+
+  /// The version (`X.Y.Z`) the user chose *Skip This Version* for: the status
+  /// bar stops announcing it. A newer release is announced again.
+  final String? skippedUpdateVersion;
+
   const AppSettings({
     this.pollingIntervalSeconds = defaultPollingIntervalSeconds,
     this.themeMode = ThemeMode.dark,
@@ -147,6 +154,8 @@ class AppSettings {
     this.freeGridLivePreview = true,
     this.freeGridOverlayRgb = defaultFreeGridOverlayRgb,
     this.networkSetupInterface,
+    this.checkForUpdatesAtStartup = true,
+    this.skippedUpdateVersion,
   });
 
   AppSettings copyWith({
@@ -184,6 +193,9 @@ class AppSettings {
     bool? freeGridLivePreview,
     int? freeGridOverlayRgb,
     String? networkSetupInterface,
+    bool? checkForUpdatesAtStartup,
+    String? skippedUpdateVersion,
+    bool clearSkippedUpdateVersion = false,
   }) {
     return AppSettings(
       pollingIntervalSeconds:
@@ -226,6 +238,11 @@ class AppSettings {
       freeGridOverlayRgb: freeGridOverlayRgb ?? this.freeGridOverlayRgb,
       networkSetupInterface:
           networkSetupInterface ?? this.networkSetupInterface,
+      checkForUpdatesAtStartup:
+          checkForUpdatesAtStartup ?? this.checkForUpdatesAtStartup,
+      skippedUpdateVersion: clearSkippedUpdateVersion
+          ? null
+          : (skippedUpdateVersion ?? this.skippedUpdateVersion),
     );
   }
 
@@ -266,6 +283,8 @@ class AppSettings {
     'freeGridLivePreview': freeGridLivePreview,
     'freeGridOverlayRgb': freeGridOverlayRgb,
     'networkSetupInterface': networkSetupInterface,
+    'checkForUpdatesAtStartup': checkForUpdatesAtStartup,
+    'skippedUpdateVersion': skippedUpdateVersion,
   };
 
   /// Each key is read on its own ([LenientJson]): a value of the wrong type
@@ -357,6 +376,13 @@ class AppSettings {
       // Empty means none, like a key that is missing.
       networkSetupInterface: switch (j.readStringOrNull(
         'networkSetupInterface',
+      )) {
+        final String s when s.isNotEmpty => s,
+        _ => null,
+      },
+      checkForUpdatesAtStartup: j.readBool('checkForUpdatesAtStartup', true),
+      skippedUpdateVersion: switch (j.readStringOrNull(
+        'skippedUpdateVersion',
       )) {
         final String s when s.isNotEmpty => s,
         _ => null,
@@ -569,6 +595,22 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
   void setNetworkSetupInterface(String address) {
     if (state.networkSetupInterface == address) return;
     state = state.copyWith(networkSetupInterface: address);
+    _save(state);
+  }
+
+  void setCheckForUpdatesAtStartup(bool check) {
+    if (state.checkForUpdatesAtStartup == check) return;
+    state = state.copyWith(checkForUpdatesAtStartup: check);
+    _save(state);
+  }
+
+  /// Null forgets the skipped version.
+  void setSkippedUpdateVersion(String? version) {
+    if (state.skippedUpdateVersion == version) return;
+    state = state.copyWith(
+      skippedUpdateVersion: version,
+      clearSkippedUpdateVersion: version == null,
+    );
     _save(state);
   }
 
