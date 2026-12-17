@@ -36,8 +36,14 @@ show_pathbar = False
 show_sidebar = False
 default_view = "icon-view"
 
-# Window ((x, y), (width, height)) in points. The picture is 660 x 400.
-window_rect = ((200, 120), (660, 400))
+# Window ((x, y), (width, height)) in points. The picture is 660 x 400, but the height
+# is the whole window frame including the title bar (about 32 pt), hence 432. A Finder
+# with the Path Bar and Status Bar turned on in its global View settings still scrolls:
+# that is a global setting the .DS_Store cannot override.
+window_rect = ((200, 120), (660, 432))
+
+# Show "Projector Grid" without ".app" even when Finder shows all extensions.
+hide_extensions = [appname]
 
 arrange_by = None
 label_pos = "bottom"
