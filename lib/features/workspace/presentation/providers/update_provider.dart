@@ -489,6 +489,47 @@ class UpdateNotifier extends _$UpdateNotifier {
   }
 
   bool _installerStarted = false;
+  bool _reopening = false;
+
+  /// Opening the dialog after a failed install (declined, failed, not
+  /// writable): when the downloaded file is still there and its checksum
+  /// holds, the state is `ready` again, so the user can press *Install and
+  /// Restart* again. A file that is gone or no longer matches puts it back to
+  /// `available` (a mismatching file is deleted by the check), to download
+  /// again. No log row: the install failure was logged when it happened.
+  ///
+  /// Returns false when nothing was done: another call is checking the file
+  /// right now, or the state is not a failed install. Hashing the file takes
+  /// a moment, so the dialog opens after this completes and never shows the
+  /// error card first. Other errors and phases are left as they are.
+  Future<bool> reopenAfterInstallError() async {
+    final offer = state.offer;
+    if (_reopening ||
+        state.phase != UpdatePhase.error ||
+        state.failure?.stage != UpdateStage.install ||
+        offer == null ||
+        state.filePath == null) {
+      return false;
+    }
+    _reopening = true;
+    try {
+      final verified = await ref
+          .read(updateServiceProvider)
+          .existingVerifiedDownload(
+            asset: offer.asset,
+            version: '${offer.version}',
+          );
+      if (!ref.mounted || state.phase != UpdatePhase.error) return true;
+      if (verified == null) {
+        _emit(UpdatePhase.available, offer: offer);
+      } else {
+        _emit(UpdatePhase.ready, offer: offer, filePath: verified);
+      }
+      return true;
+    } finally {
+      _reopening = false;
+    }
+  }
 
   /// Starts the downloaded installer, the last step before the app closes.
   /// Returns true when it is running (the caller closes the app now), false

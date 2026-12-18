@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/update_installer.dart';
+import 'package:projector_grid/core/services/update_service.dart';
 import 'package:projector_grid/features/workspace/domain/log_event.dart';
 import 'package:projector_grid/features/workspace/domain/update_check.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
@@ -243,6 +247,135 @@ void main() {
         expect(installer.starts, hasLength(2));
       },
     );
+  });
+
+  group('reopenAfterInstallError', () {
+    final payload = utf8.encode('the installer bytes');
+    final sha = sha256.convert(payload).toString();
+    late File file;
+
+    setUp(() {
+      file = File(
+        UpdateService.downloadedFilePath('2.2.0', 'ProjectorGrid_Setup.exe'),
+      )..createSync(recursive: true);
+      file.writeAsBytesSync(payload);
+      // The real file check, on a real file in the temp config folder.
+      final real = UpdateService(feed: Uri.parse('https://example.test'));
+      service
+        ..onFetch = (() async => fakeRelease(sha: sha))
+        ..onExisting = ((asset, version) {
+          return real.existingVerifiedDownload(asset: asset, version: version);
+        });
+    });
+
+    /// A failed install: the file was found verified, then Setup refused.
+    Future<ProviderContainer> failedInstall() async {
+      installer.result = const InstallDeclined();
+      final c = ProviderContainer(
+        overrides: updateBaseOverrides(service, installer: installer),
+      );
+      addTearDown(c.dispose);
+      await notifier(c).checkNow();
+      expect(c.read(updateProvider).phase, UpdatePhase.ready);
+      notifier(c).requestInstall();
+      await notifier(c).startInstaller();
+      expect(c.read(updateProvider).phase, UpdatePhase.error);
+      return c;
+    }
+
+    test('a verified file puts the state back to ready, no log row', () async {
+      final c = await failedInstall();
+      final rows = log(c).length;
+      expect(await notifier(c).reopenAfterInstallError(), isTrue);
+      final state = c.read(updateProvider);
+      expect(state.phase, UpdatePhase.ready);
+      expect(state.filePath, file.path);
+      expect(state.offer, isNotNull);
+      expect(state.failure, isNull);
+      expect(log(c), hasLength(rows));
+      // It can install again.
+      notifier(c).requestInstall();
+      expect(c.read(updateProvider).phase, UpdatePhase.installing);
+    });
+
+    test(
+      'a file that is gone puts the state to available, not ready',
+      () async {
+        final c = await failedInstall();
+        file.deleteSync();
+        expect(await notifier(c).reopenAfterInstallError(), isTrue);
+        final state = c.read(updateProvider);
+        expect(state.phase, UpdatePhase.available);
+        expect(state.offer, isNotNull);
+        expect(state.filePath, isNull);
+      },
+    );
+
+    test('a file whose content changed is not ready and is deleted', () async {
+      final c = await failedInstall();
+      file.writeAsStringSync('damaged');
+      expect(await notifier(c).reopenAfterInstallError(), isTrue);
+      expect(c.read(updateProvider).phase, UpdatePhase.available);
+      expect(file.existsSync(), isFalse);
+    });
+
+    test(
+      'a second call while the first checks the file does nothing',
+      () async {
+        final c = await failedInstall();
+        final first = notifier(c).reopenAfterInstallError();
+        expect(await notifier(c).reopenAfterInstallError(), isFalse);
+        expect(await first, isTrue);
+        expect(c.read(updateProvider).phase, UpdatePhase.ready);
+      },
+    );
+
+    test('a check error is left as it is', () async {
+      service.onFetch = () async => throw const UpdateFailure(
+        UpdateStage.check,
+        UpdateFailureReason.noNetwork,
+      );
+      final c = ProviderContainer(
+        overrides: updateBaseOverrides(service, installer: installer),
+      );
+      addTearDown(c.dispose);
+      await notifier(c).checkNow();
+      final before = c.read(updateProvider);
+      expect(before.phase, UpdatePhase.error);
+      expect(await notifier(c).reopenAfterInstallError(), isFalse);
+      expect(c.read(updateProvider), same(before));
+    });
+
+    test('a download error is left as it is', () async {
+      file.deleteSync();
+      service.onDownload = (_, _, _, _) async => throw const UpdateFailure(
+        UpdateStage.download,
+        UpdateFailureReason.checksumMismatch,
+      );
+      final c = ProviderContainer(
+        overrides: updateBaseOverrides(service, installer: installer),
+      );
+      addTearDown(c.dispose);
+      await notifier(c).checkNow();
+      await notifier(c).download();
+      final before = c.read(updateProvider);
+      expect(before.phase, UpdatePhase.error);
+      expect(before.failure!.stage, UpdateStage.download);
+      expect(await notifier(c).reopenAfterInstallError(), isFalse);
+      expect(c.read(updateProvider), same(before));
+    });
+
+    test('other phases are left as they are', () async {
+      final c = ProviderContainer(
+        overrides: updateBaseOverrides(service, installer: installer),
+      );
+      addTearDown(c.dispose);
+      expect(await notifier(c).reopenAfterInstallError(), isFalse);
+      await notifier(c).checkNow();
+      expect(c.read(updateProvider).phase, UpdatePhase.ready);
+      expect(await notifier(c).reopenAfterInstallError(), isFalse);
+      expect(c.read(updateProvider).phase, UpdatePhase.ready);
+    });
   });
 
   group('failure wording', () {

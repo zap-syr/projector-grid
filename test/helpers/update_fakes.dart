@@ -20,6 +20,7 @@ ReleaseInfo fakeRelease({
       '## Fixed\n- The Offline count lags no more',
   DateTime? publishedAt,
   int size = 24600000,
+  String sha = fakeSha,
 }) => ReleaseInfo(
   tag: tag,
   name: 'Projector Grid $tag',
@@ -34,13 +35,13 @@ ReleaseInfo fakeRelease({
       name: 'ProjectorGrid_Setup.exe',
       downloadUrl: 'https://example.test/ProjectorGrid_Setup.exe',
       size: size,
-      digest: 'sha256:$fakeSha',
+      digest: 'sha256:$sha',
     ),
     ReleaseAsset(
       name: 'ProjectorGrid-macOS.dmg',
       downloadUrl: 'https://example.test/ProjectorGrid-macOS.dmg',
       size: size,
-      digest: 'sha256:$fakeSha',
+      digest: 'sha256:$sha',
     ),
   ],
 );
@@ -157,6 +158,12 @@ class FakeUpdateNotifier extends UpdateNotifier {
   void cancelInstall() => calls.add('cancelInstall');
 
   @override
+  Future<bool> reopenAfterInstallError() async {
+    calls.add('reopenAfterInstallError');
+    return true;
+  }
+
+  @override
   Future<bool> startInstaller() async {
     calls.add('startInstaller');
     return true;
@@ -196,6 +203,10 @@ class FakeUpdateService implements UpdateService {
   onDownload;
   String? existing;
 
+  /// Answers the check for an earlier download instead of [existing], e.g.
+  /// with the real file check.
+  Future<String?> Function(UpdateAsset asset, String version)? onExisting;
+
   int fetchCalls = 0;
   final downloads = <String>[];
 
@@ -224,7 +235,7 @@ class FakeUpdateService implements UpdateService {
   Future<String?> existingVerifiedDownload({
     required UpdateAsset asset,
     required String version,
-  }) async => existing;
+  }) async => onExisting == null ? existing : onExisting!(asset, version);
 
   @override
   void dispose() {}
