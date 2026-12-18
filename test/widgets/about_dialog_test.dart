@@ -10,6 +10,7 @@ import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/update_check.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/device_setup_account_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/about_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_icon.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/update_dialog.dart';
 
 import '../helpers/fake_easynt_service.dart';
@@ -146,6 +147,20 @@ void main() {
     await tester.tap(find.text('Project page'), warnIfMissed: false);
     await tester.pump();
     expect(opened, isEmpty);
+  });
+
+  testWidgets('the app icon keeps its shadow', (tester) async {
+    await pumpAbout(tester);
+    final box = tester.widget<DecoratedBox>(
+      find
+          .descendant(
+            of: find.byType(AppIcon),
+            matching: find.byType(DecoratedBox),
+          )
+          .first,
+    );
+    expect((box.decoration as BoxDecoration).boxShadow, hasLength(1));
+    expect(tester.getSize(find.byType(AppIcon)), const Size(80, 80));
   });
 
   testWidgets('Check for Updates is the first row', (tester) async {

@@ -238,6 +238,38 @@ void main() {
       expect(line.style!.color, AppTheme.darkTheme.colorScheme.error);
     });
 
+    for (final phase in [UpdatePhase.upToDate, UpdatePhase.error]) {
+      testWidgets('the ${phase.name} tile is the 34 px card tile', (
+        tester,
+      ) async {
+        await pumpHost(
+          tester,
+          notifier: FakeUpdateNotifier(fakeUpdateState(phase)),
+        );
+        expect(
+          tester.getSize(find.byType(DialogIconTile)),
+          const Size.square(34),
+        );
+      });
+    }
+
+    testWidgets('the app icon in the state line is flat', (tester) async {
+      await pumpHost(
+        tester,
+        notifier: FakeUpdateNotifier(fakeUpdateState(UpdatePhase.available)),
+      );
+      final box = tester.widget<DecoratedBox>(
+        find
+            .descendant(
+              of: find.byType(AppIcon),
+              matching: find.byType(DecoratedBox),
+            )
+            .first,
+      );
+      expect((box.decoration as BoxDecoration).boxShadow, isNull);
+      expect(tester.getSize(find.byType(AppIcon)), const Size(44, 44));
+    });
+
     testWidgets('the idle state is shown as checking', (tester) async {
       await pumpHost(
         tester,

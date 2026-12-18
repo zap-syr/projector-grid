@@ -278,7 +278,7 @@ class _StateLine extends StatelessWidget {
       height: UpdateDialog.stateLineHeight,
       child: Row(
         children: [
-          const AppIcon(size: 44),
+          const AppIcon(size: 44, shadow: false),
           const SizedBox(width: 14),
           Expanded(
             child: Column(

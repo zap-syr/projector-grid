@@ -136,7 +136,6 @@ class _UpToDateCard extends StatelessWidget {
         children: [
           DialogIconTile(
             Icons.check,
-            size: 40,
             iconColor: AppStatusColors.of(context).success,
           ),
           const SizedBox(height: 12),
@@ -457,7 +456,7 @@ class _ErrorCard extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const DialogIconTile(Icons.cloud_off, size: 40, muted: true),
+            const DialogIconTile(Icons.cloud_off, muted: true),
             const SizedBox(height: 12),
             Text(
               'Nothing has changed',
