@@ -442,11 +442,16 @@ class DialogIconTile extends StatelessWidget {
     super.key,
     this.size = 34,
     this.muted = false,
+    this.iconColor,
   });
 
   final IconData icon;
   final double size;
   final bool muted;
+
+  /// A status colour for the icon (a green check): the one case where a
+  /// tile's icon is not primary or muted.
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
@@ -461,7 +466,7 @@ class DialogIconTile extends StatelessWidget {
       child: Icon(
         icon,
         size: size * 0.53,
-        color: muted ? cs.outline : cs.primary,
+        color: iconColor ?? (muted ? cs.outline : cs.primary),
       ),
     );
   }

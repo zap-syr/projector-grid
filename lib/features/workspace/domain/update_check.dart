@@ -458,7 +458,7 @@ String updateFailureText(UpdateFailure f) {
     UpdateFailureReason.noNetwork => 'could not reach the update server',
     UpdateFailureReason.rateLimited => switch (f.retryAfter) {
       final DateTime t =>
-        'the update server limit is reached, try again after ${_hhmm(t)}',
+        'the update server limit is reached, try again after ${formatClock(t)}',
       null => 'the update server limit is reached, try again later',
     },
     UpdateFailureReason.httpError =>
@@ -479,5 +479,63 @@ String updateFailureText(UpdateFailure f) {
   return '$text ($shown)';
 }
 
-String _hhmm(DateTime t) =>
+/// `21:04`: the local clock time, as the dialog and the log say it.
+String formatClock(DateTime t) =>
     '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+/// `2.1.0` for `2.1.0+14` or `v2.1.0`: a version as the user reads it, with
+/// no build number. Text that is not a version is returned as it is.
+String shownVersion(String version) =>
+    SemVer.tryParse(version)?.toString() ?? version;
+
+/// `24.6 MB`: bytes with one decimal, 1 MB = 1,000,000 bytes like GitHub.
+String formatMegabytes(int bytes) =>
+    '${(bytes / 1000000).toStringAsFixed(1)} MB';
+
+/// The whole percent of a download for the dialog and the status bar: 100
+/// only when the download is complete, never a rounded-up 99.6.
+int updatePercent(double progress) => (progress * 100).floor().clamp(0, 100);
+
+const _monthNames = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/// `9 Dec 2026`, in local time (the feed gives UTC).
+String formatReleaseDate(DateTime t) {
+  final local = t.toLocal();
+  return '${local.day} ${_monthNames[local.month - 1]} ${local.year}';
+}
+
+/// The sentence the update dialog shows for a failed step: what happened
+/// and what the user can do, no codes. [updateFailureText] is the log's
+/// wording of the same failures.
+String updateFailureSentence(UpdateFailure f) => switch (f.reason) {
+  UpdateFailureReason.noNetwork =>
+    'No connection to github.com. Check the network.',
+  UpdateFailureReason.rateLimited => switch (f.retryAfter) {
+    final DateTime t =>
+      'GitHub limits checks for now. Try again after ${formatClock(t)}.',
+    null => 'GitHub limits checks for now. Try again later.',
+  },
+  UpdateFailureReason.httpError => 'GitHub answered with HTTP ${f.httpStatus}.',
+  UpdateFailureReason.badResponse =>
+    'GitHub sent an answer the app cannot read.',
+  UpdateFailureReason.noAsset =>
+    'This release has no installer for this computer.',
+  UpdateFailureReason.noChecksum =>
+    'This release has no checksum, so it is not installed.',
+  UpdateFailureReason.checksumMismatch =>
+    'The download did not match its checksum and was deleted.',
+  UpdateFailureReason.diskError => 'Could not save the download to the disk.',
+};

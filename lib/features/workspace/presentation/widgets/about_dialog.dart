@@ -6,10 +6,12 @@ import '../../../../core/services/device_setup_credentials.dart';
 import '../../../../core/services/external_links.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../providers/device_setup_account_provider.dart';
+import 'common/app_icon.dart';
 import 'common/dialog_parts.dart';
 import 'common/ring_focus.dart';
 import 'common/scroll_fade.dart';
 import 'dialog_title_bar.dart';
+import 'update_dialog.dart';
 
 class AppAboutDialog extends ConsumerStatefulWidget {
   const AppAboutDialog({super.key});
@@ -48,6 +50,13 @@ class _AppAboutDialogState extends ConsumerState<AppAboutDialog> {
     );
   }
 
+  /// Closes About first, so the update dialog does not open over it.
+  void _checkForUpdates() {
+    final navigator = Navigator.of(context);
+    navigator.pop();
+    checkForUpdatesAndShow(navigator.context, ref);
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -60,7 +69,9 @@ class _AppAboutDialogState extends ConsumerState<AppAboutDialog> {
     return Dialog(
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 615),
+        // Tall enough for the header, the six link rows and the footer at
+        // the default text scale; smaller windows scroll the body.
+        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 640),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -72,7 +83,7 @@ class _AppAboutDialogState extends ConsumerState<AppAboutDialog> {
                   padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
                   child: Column(
                     children: [
-                      const _AppIcon(),
+                      const AppIcon(),
                       const SizedBox(height: 12),
                       Text(_appName, style: t.hero),
                       const SizedBox(height: 8),
@@ -115,6 +126,12 @@ class _AppAboutDialogState extends ConsumerState<AppAboutDialog> {
                       const SizedBox(height: 18),
                       _LinksCard(
                         children: [
+                          _LinkRow(
+                            icon: Icons.system_update_alt,
+                            label: 'Check for Updates',
+                            inApp: true,
+                            onTap: _checkForUpdates,
+                          ),
                           _LinkRow(
                             icon: Icons.new_releases_outlined,
                             label: info == null
@@ -178,36 +195,6 @@ class _AppAboutDialogState extends ConsumerState<AppAboutDialog> {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AppIcon extends StatelessWidget {
-  const _AppIcon();
-
-  @override
-  Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(18);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.35),
-            blurRadius: 22,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: Image.asset(
-          'assets/launcher_icon/app_icon_160.png',
-          width: 80,
-          height: 80,
-          filterQuality: FilterQuality.medium,
         ),
       ),
     );
