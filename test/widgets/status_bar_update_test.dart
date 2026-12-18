@@ -24,13 +24,21 @@ import '../helpers/test_config_dir.dart';
 import '../helpers/update_fakes.dart';
 
 class _FakeOsc extends OscNotifier {
+  _FakeOsc(this.status);
+
+  final OscStatus status;
+
   @override
-  OscStatus build() => const OscListening(9000);
+  OscStatus build() => status;
 }
 
 class _FakeWeb extends WebServerNotifier {
+  _FakeWeb(this.running);
+
+  final bool running;
+
   @override
-  bool build() => true;
+  bool build() => running;
 }
 
 ProjectorNode _node(int i, {ConnectionStatus? status}) => ProjectorNode(
@@ -65,6 +73,8 @@ void main() {
     ThemeData? theme,
     List<ProjectorNode> nodes = const [],
     List<Override> overrides = const [],
+    OscStatus osc = const OscListening(9000),
+    bool web = true,
   }) async {
     tester.view.physicalSize = Size(width, 600);
     tester.view.devicePixelRatio = 1;
@@ -75,8 +85,8 @@ void main() {
           protocolServiceProvider.overrideWithValue(FakeProtocolService()),
           ...updateBaseOverrides(FakeUpdateService()),
           updateProvider.overrideWith(() => notifier),
-          oscProvider.overrideWith(_FakeOsc.new),
-          webServerProvider.overrideWith(_FakeWeb.new),
+          oscProvider.overrideWith(() => _FakeOsc(osc)),
+          webServerProvider.overrideWith(() => _FakeWeb(web)),
           ...overrides,
         ],
         child: MaterialApp(
@@ -136,37 +146,113 @@ void main() {
       expect(find.byKey(_entry), findsNothing);
     });
 
-    testWidgets('OSC, Web and Updated do not move when it comes and goes', (
-      tester,
-    ) async {
-      final notifier = FakeUpdateNotifier(_state(UpdatePhase.idle));
-      await pump(tester, notifier, nodes: [_node(1)]);
-      final without = [for (final k in _fixedKeys) rectOf(tester, k)];
-      final dividersWithout = find.byType(StatusBarDivider).evaluate().length;
+    for (final (name, osc, web) in [
+      ('OSC and Web on', const OscListening(9000), true),
+      ('OSC and Web off', const OscOff(), false),
+      ('OSC on only', const OscListening(9000), false),
+      ('Web on only', const OscOff(), true),
+    ]) {
+      testWidgets('OSC, Web and Updated do not move when it comes and goes '
+          '($name)', (tester) async {
+        final notifier = FakeUpdateNotifier(_state(UpdatePhase.idle));
+        await pump(tester, notifier, nodes: [_node(1)], osc: osc, web: web);
+        // The items that are shown; the others are not on the bar.
+        final keys = [
+          for (final k in _fixedKeys)
+            if (find.byKey(k).evaluate().isNotEmpty) k,
+        ];
+        expect(keys, contains(const ValueKey('status-updated')));
+        final without = [for (final k in keys) rectOf(tester, k)];
+        final dividersWithout = find.byType(StatusBarDivider).evaluate().length;
+        final ownDivider = osc is OscOff && !web ? 0 : 1;
 
-      for (final phase in [
-        UpdatePhase.available,
-        UpdatePhase.downloading,
-        UpdatePhase.ready,
-      ]) {
-        notifier.set(_state(phase));
+        for (final phase in [
+          UpdatePhase.available,
+          UpdatePhase.downloading,
+          UpdatePhase.ready,
+        ]) {
+          notifier.set(_state(phase));
+          await tester.pump();
+          expect(find.byKey(_entry), findsOneWidget, reason: phase.name);
+          expect(
+            find.byType(StatusBarDivider).evaluate().length,
+            dividersWithout + ownDivider,
+            reason: '${phase.name}: its own divider',
+          );
+          expect(
+            [for (final k in keys) rectOf(tester, k)],
+            without,
+            reason: phase.name,
+          );
+        }
+        notifier.set(_state(UpdatePhase.idle));
         await tester.pump();
-        expect(find.byKey(_entry), findsOneWidget, reason: phase.name);
         expect(
           find.byType(StatusBarDivider).evaluate().length,
-          dividersWithout + 1,
-          reason: '${phase.name}: its own divider',
+          dividersWithout,
         );
-        expect(
-          [for (final k in _fixedKeys) rectOf(tester, k)],
-          without,
-          reason: phase.name,
-        );
-      }
-      notifier.set(_state(UpdatePhase.idle));
-      await tester.pump();
-      expect(find.byType(StatusBarDivider).evaluate().length, dividersWithout);
-      expect([for (final k in _fixedKeys) rectOf(tester, k)], without);
+        expect([for (final k in keys) rectOf(tester, k)], without);
+      });
+    }
+
+    /// The dividers between the entry and Updated.
+    int dividersAfterEntry(WidgetTester tester) {
+      final entry = rectOf(tester, _slot);
+      final updated = rectOf(tester, const ValueKey('status-updated'));
+      return [
+        for (final d in find.byType(StatusBarDivider).evaluate())
+          tester.getRect(find.byWidget(d.widget)),
+      ].where((r) => r.left > entry.right && r.right < updated.left).length;
+    }
+
+    testWidgets('with OSC and Web off, one divider stands between the entry '
+        'and Updated', (tester) async {
+      await pump(
+        tester,
+        FakeUpdateNotifier(_state(UpdatePhase.available)),
+        nodes: [_node(1)],
+        osc: const OscOff(),
+        web: false,
+      );
+      expect(find.byKey(const ValueKey('status-osc')), findsNothing);
+      expect(find.byKey(const ValueKey('status-web')), findsNothing);
+      expect(dividersAfterEntry(tester), 1);
+    });
+
+    testWidgets('with OSC on, the entry has its divider and the one before '
+        'Updated stays', (tester) async {
+      await pump(
+        tester,
+        FakeUpdateNotifier(_state(UpdatePhase.available)),
+        nodes: [_node(1)],
+        osc: const OscListening(9000),
+        web: false,
+      );
+      expect(dividersAfterEntry(tester), 2);
+    });
+
+    testWidgets('with Web on, the entry has its divider too', (tester) async {
+      await pump(
+        tester,
+        FakeUpdateNotifier(_state(UpdatePhase.available)),
+        nodes: [_node(1)],
+        osc: const OscOff(),
+        web: true,
+      );
+      expect(dividersAfterEntry(tester), 2);
+    });
+
+    testWidgets('a port that failed to bind keeps the OSC item and the '
+        'divider', (tester) async {
+      await pump(
+        tester,
+        FakeUpdateNotifier(_state(UpdatePhase.available)),
+        nodes: [_node(1)],
+        osc: const OscBindFailed(9000),
+        web: false,
+      );
+      expect(find.byKey(const ValueKey('status-osc')), findsOneWidget);
+      expect(dividersAfterEntry(tester), 2);
     });
 
     testWidgets('sits between the alerts and OSC, with its divider after it', (

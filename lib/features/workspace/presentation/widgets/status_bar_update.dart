@@ -2,16 +2,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../domain/status_bar_view.dart';
 import '../../domain/update_check.dart';
+import '../providers/osc_provider.dart';
 import '../providers/update_provider.dart';
+import '../providers/web_server_provider.dart';
 import 'custom_tooltip.dart';
 import 'status_bar_item.dart';
 import 'update_dialog.dart';
 
 /// The status bar's update entry and the divider after it, while a version is
 /// found (and not skipped): *Update 2.2.0 available*, *Downloading update 45%*
-/// or *Update 2.2.0 ready to install*. Absent otherwise, and its divider with
-/// it. A click opens the Software Update dialog on the current state.
+/// or *Update 2.2.0 ready to install*. Absent otherwise. Its divider shows
+/// only while the OSC or the Web item does; without them the divider before
+/// Updated is the only one. A click opens the Software Update dialog on the
+/// current state.
 ///
 /// It sits in a slot as wide as the longest of its labels, with the item at
 /// the slot's right edge, so a label that changes (and the percentage that
@@ -29,6 +34,12 @@ class StatusBarUpdate extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final entry = ref.watch(updateStatusEntryProvider);
+    // Its divider only separates it from the OSC and Web items; without
+    // them the divider before Updated is the one.
+    final servicesShown = statusBarShowsServices(
+      osc: ref.watch(oscProvider),
+      webRunning: ref.watch(webServerProvider),
+    );
     if (entry == null) return const SizedBox.shrink();
     final state = ref.watch(updateProvider);
     final running = state.currentVersion;
@@ -99,7 +110,7 @@ class StatusBarUpdate extends ConsumerWidget {
             ),
           ),
         ),
-        const StatusBarDivider(),
+        if (servicesShown) const StatusBarDivider(),
       ],
     );
   }

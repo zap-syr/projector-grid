@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../domain/osc_status.dart';
+import '../../domain/status_bar_view.dart';
 import '../providers/app_settings_provider.dart';
 import '../providers/osc_provider.dart';
 import 'preferences_dialog.dart';
@@ -22,12 +23,9 @@ class StatusBarOsc extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final status = ref.watch(oscProvider);
-    final (port, failed) = switch (status) {
-      OscOff() => (null, false),
-      OscListening(:final port) => (port, false),
-      OscBindFailed(:final port) => (port, true),
-    };
+    final port = statusBarOscPort(status);
     if (port == null) return const SizedBox.shrink();
+    final failed = status is OscBindFailed;
     final t = AppText.of(context);
     final error = Theme.of(context).colorScheme.error;
     final target = ref.watch(
