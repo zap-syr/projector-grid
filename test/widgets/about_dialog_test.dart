@@ -11,9 +11,12 @@ import 'package:projector_grid/features/workspace/domain/update_check.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/device_setup_account_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/about_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_icon.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/scroll_fade.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/update_dialog.dart';
 
 import '../helpers/fake_easynt_service.dart';
+import '../helpers/scrollbar_probe.dart';
 import '../helpers/test_config_dir.dart';
 import '../helpers/update_fakes.dart';
 
@@ -42,6 +45,7 @@ void main() {
     WidgetTester tester, {
     bool setupAccount = true,
     Size window = const Size(800, 600),
+    ThemeData? theme,
   }) async {
     tester.view.physicalSize = window;
     tester.view.devicePixelRatio = 1.0;
@@ -55,7 +59,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
-          theme: AppTheme.darkTheme,
+          theme: theme ?? AppTheme.darkTheme,
           home: Scaffold(
             body: Builder(
               builder: (context) => TextButton(
@@ -200,6 +204,36 @@ void main() {
     expect(find.text('Checking for updates'), findsOneWidget);
     expect(updateService.fetchCalls, 1);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('at 800 x 600 the body overflows and shows a thumb on its '
+      'viewport', (tester) async {
+    // The desktop scrollbar: the test default's would not paint a thumb.
+    await pumpAbout(tester, theme: windowsTheme(Brightness.dark));
+    final scroll = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(AppAboutDialog),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(scroll.position.maxScrollExtent, greaterThan(0));
+    final bar = find.byType(AppScrollbar);
+    expect(bar, findsOneWidget);
+    final thumb = paintedThumbRect(tester, bar);
+    expect(thumb, isNotNull, reason: 'the thumb rests on the body');
+    // Exactly the body's viewport: under the title bar, above the footer
+    // line, at the dialog's right edge.
+    final viewport = tester.getRect(
+      find.descendant(of: bar, matching: find.byType(SingleChildScrollView)),
+    );
+    expect(thumb!.top, greaterThanOrEqualTo(viewport.top));
+    expect(thumb.bottom, lessThanOrEqualTo(viewport.bottom));
+    expect(thumb.right, lessThanOrEqualTo(viewport.right));
+    expect(thumb.left, greaterThan(viewport.right - 12));
+    expect(tester.state<ScrollFadeState>(find.byType(ScrollFade)).faded, (
+      top: false,
+      bottom: true,
+    ));
   });
 
   testWidgets('the body does not scroll in a tall window', (tester) async {
