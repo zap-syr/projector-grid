@@ -84,7 +84,7 @@
   .field i {
     position: absolute;
     top: 50%;
-    left: 10px;
+    left: 14px;
     width: 22px;
     height: 14px;
     border-radius: 2px;
@@ -101,17 +101,24 @@
     flex: 1;
     height: 36px;
     min-width: 0;
-    padding: 0 34px 0 10px;
-    border-radius: 10px;
-    border: 1px solid var(--line-strong);
+    padding: 0 34px 0 14px;
+    border-radius: 999px;
+    border: 1px solid var(--field-line);
     background: var(--field);
     color: var(--text);
     font: inherit;
     font-size: 13.5px;
   }
 
+  /* A field shows keyboard focus as its own 2 px border, not the page's ring. */
+  select:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
   .sw select {
-    padding-left: 40px;
+    padding-left: 44px;
   }
 
   .chev {
@@ -127,7 +134,7 @@
   .btn {
     height: 36px;
     padding: 0 16px;
-    border-radius: 10px;
+    border-radius: 999px;
     border: 0;
     background: var(--pc);
     color: var(--on-pc);
@@ -148,7 +155,6 @@
   .touch select,
   .touch .btn {
     height: 44px;
-    border-radius: 12px;
   }
 
   .touch select {

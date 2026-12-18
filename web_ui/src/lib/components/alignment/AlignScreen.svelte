@@ -216,7 +216,7 @@
     justify-content: center;
     padding: 0;
     border: 1px solid var(--line-strong);
-    border-radius: 16px;
+    border-radius: 50%;
     background: var(--app);
     color: var(--text);
     cursor: pointer;
@@ -295,7 +295,7 @@
     gap: 6px;
     padding: 0 6px;
     border: 1px solid var(--line-strong);
-    border-radius: 12px;
+    border-radius: 999px;
     background: none;
     color: var(--muted);
     font-size: 13px;
@@ -431,7 +431,7 @@
     gap: 8px;
     margin-top: 4px;
     border: 1px solid var(--line-strong);
-    border-radius: 12px;
+    border-radius: 999px;
     background: none;
     font-size: 15px;
     font-weight: 600;

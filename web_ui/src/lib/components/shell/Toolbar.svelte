@@ -382,7 +382,7 @@
     gap: 7px;
     height: 32px;
     padding: 0 12px;
-    border-radius: var(--r-sm);
+    border-radius: 999px;
     border: 1px solid var(--line-strong);
     background: var(--surface);
     font-size: 13px;
@@ -457,16 +457,16 @@
   .touch .bulk {
     flex: none;
     height: 44px;
-    border-radius: 10px;
   }
 
+  /* The pill's round end takes room from the box and the menu part, not from
+     the control: the box gains 2 px, the menu part loses 2 px. */
   .touch .bcb {
-    padding: 0 13px;
+    padding: 0 13px 0 15px;
   }
 
   .touch .bmenu {
-    padding: 0 10px 0 12px;
-    border-radius: 0 10px 10px 0;
+    padding: 0 10px;
     font-size: 14px;
   }
 
@@ -482,7 +482,6 @@
     min-width: 44px;
     height: 44px;
     padding: 0 14px;
-    border-radius: 10px;
     font-size: 14px;
   }
 
@@ -533,7 +532,7 @@
     align-items: stretch;
     height: 32px;
     border: 1px solid var(--line-strong);
-    border-radius: var(--r-sm);
+    border-radius: 999px;
     background: var(--surface);
   }
 
@@ -545,7 +544,7 @@
   .bcb {
     display: flex;
     align-items: center;
-    padding: 0 10px;
+    padding: 0 10px 0 12px;
     border-right: 1px solid var(--line-strong);
   }
 
@@ -557,9 +556,9 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    padding: 0 8px 0 10px;
+    padding: 0 8px;
     border: 0;
-    border-radius: 0 var(--r-sm) var(--r-sm) 0;
+    border-radius: 0 999px 999px 0;
     background: none;
     color: var(--muted);
     font-size: 13px;
@@ -588,7 +587,7 @@
     height: 22px;
     padding: 0 5px 0 4px;
     border: 0;
-    border-radius: 6px;
+    border-radius: 999px;
     background: var(--warn-soft);
     color: var(--warn);
     font-size: 12px;

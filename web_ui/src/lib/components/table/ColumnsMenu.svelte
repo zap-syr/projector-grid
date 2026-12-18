@@ -151,7 +151,7 @@
   .presets button {
     height: 28px;
     padding: 0 10px;
-    border-radius: 7px;
+    border-radius: 999px;
     border: 1px solid var(--line-strong);
     background: var(--surface);
     font-size: 12.5px;

@@ -392,7 +392,7 @@
     justify-content: center;
     gap: 7px;
     border: 0;
-    border-radius: 10px;
+    border-radius: 999px;
     background: var(--pc);
     color: var(--on-pc);
     font-size: 13px;
@@ -412,7 +412,6 @@
   .touch .x {
     width: 44px;
     height: 44px;
-    border-radius: 12px;
     background: var(--soft);
     color: var(--text);
   }
@@ -445,7 +444,6 @@
 
   .touch .act {
     height: 48px;
-    border-radius: 12px;
     font-size: 15px;
   }
 </style>

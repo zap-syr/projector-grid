@@ -616,7 +616,7 @@
     align-items: center;
     justify-content: center;
     border: 0;
-    border-radius: var(--r-sm);
+    border-radius: 50%;
     background: none;
     color: var(--muted);
     cursor: pointer;
@@ -641,7 +641,6 @@
   .touch .x {
     width: 44px;
     height: 44px;
-    border-radius: 12px;
     background: var(--hover);
     color: var(--text);
   }
@@ -672,7 +671,6 @@
 
   .touch .ab {
     height: 44px;
-    border-radius: 12px;
     font-size: 14px;
   }
 
@@ -723,8 +721,8 @@
     justify-content: center;
     gap: 8px;
     margin-bottom: 10px;
-    border: 1px solid var(--line-strong);
-    border-radius: 12px;
+    border: 1px solid var(--field-line);
+    border-radius: 999px;
     background: none;
     font-size: 15px;
     font-weight: 600;
@@ -813,7 +811,6 @@
     width: auto;
     min-width: 0;
     height: 44px;
-    border-radius: 12px;
   }
 
   .touchpats .pt.off {
@@ -850,16 +847,12 @@
     background: none;
   }
 
-  .dpad :global(button) {
-    border-radius: 16px;
-  }
-
   .hub {
     display: flex;
     align-items: center;
     justify-content: center;
     border: 1px dashed var(--line-strong);
-    border-radius: 16px;
+    border-radius: 50%;
     color: var(--faint);
     font-size: 11.5px;
     font-weight: 600;
@@ -882,7 +875,6 @@
 
   .big :global(button) {
     height: 56px;
-    border-radius: 12px;
   }
 
   .bl {
@@ -1002,11 +994,11 @@
     align-items: center;
     gap: 8px;
     padding: 0 12px;
-    border: 1px solid var(--line-strong);
-    border-radius: 10px;
+    border: 1px solid var(--field-line);
+    border-radius: 999px;
     background: none;
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
   }
@@ -1040,8 +1032,8 @@
     align-items: center;
     justify-content: center;
     padding: 0;
-    border: 1px solid var(--line-strong);
-    border-radius: 10px;
+    border: 1px solid var(--field-line);
+    border-radius: 999px;
     background: none;
     cursor: pointer;
   }

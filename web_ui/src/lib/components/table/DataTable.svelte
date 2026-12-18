@@ -809,7 +809,7 @@
     align-items: center;
     justify-content: center;
     border: 0;
-    border-radius: var(--r-sm);
+    border-radius: 999px;
     background: none;
     color: var(--muted);
     vertical-align: middle;

@@ -46,7 +46,7 @@
     flex: none;
     padding: 0;
     border: 0;
-    border-radius: 9px;
+    border-radius: 50%;
     background: none;
     color: var(--muted);
     cursor: pointer;
@@ -105,7 +105,6 @@
   .touch {
     width: 44px;
     height: 44px;
-    border-radius: 12px;
   }
 
   .touch .bdg {

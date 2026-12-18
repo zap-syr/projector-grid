@@ -154,8 +154,8 @@
     height: 32px;
     gap: 8px;
     padding: 0 6px 0 10px;
-    border: 1px solid var(--line-strong);
-    border-radius: 9px;
+    border: 1px solid var(--field-line);
+    border-radius: 999px;
     background: var(--field);
     color: var(--muted);
     font-size: 12.5px;

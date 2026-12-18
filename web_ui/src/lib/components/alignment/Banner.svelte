@@ -303,7 +303,7 @@
     gap: 8px;
     padding: 0 14px;
     border: 1px solid var(--line-strong);
-    border-radius: 10px;
+    border-radius: 999px;
     background: none;
     font-size: 13px;
     font-weight: 600;
@@ -326,10 +326,6 @@
   .touch .tog,
   .touch .exit {
     height: 44px;
-  }
-
-  .touch .tog {
-    border-radius: 12px;
   }
 
   .touch .seg button {

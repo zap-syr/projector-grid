@@ -337,7 +337,6 @@
   .touch .x {
     width: 44px;
     height: 44px;
-    border-radius: 12px;
     background: var(--soft);
     color: var(--text);
   }
@@ -496,7 +495,7 @@
     flex: none;
     align-items: center;
     justify-content: center;
-    border-radius: 10px;
+    border-radius: 50%;
     background: var(--soft);
     color: var(--accent);
   }
@@ -641,7 +640,6 @@
   .touch .nb {
     width: 48px;
     height: 48px;
-    border-radius: 14px;
   }
 
   .pos {
@@ -726,7 +724,6 @@
   .full .nb {
     width: 56px;
     height: 56px;
-    border-radius: 16px;
   }
 
   .full .pos {

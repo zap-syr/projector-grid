@@ -72,7 +72,7 @@
     height: 28px;
     padding: 0 10px;
     border: 0;
-    border-radius: 7px;
+    border-radius: 999px;
     background: color-mix(in srgb, var(--app) 16%, transparent);
     color: inherit;
     font-size: 12.5px;
@@ -89,7 +89,6 @@
   .touch button {
     height: 40px;
     padding: 0 16px;
-    border-radius: 10px;
     font-size: 14px;
   }
 

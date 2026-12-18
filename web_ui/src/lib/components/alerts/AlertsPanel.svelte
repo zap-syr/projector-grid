@@ -523,7 +523,7 @@
     gap: 8px;
     padding: 0;
     border: 0;
-    border-radius: 9px;
+    border-radius: 999px;
     background: none;
     color: var(--muted);
   }
@@ -643,8 +643,11 @@
   }
 
   @media (hover: hover) {
-    .fold:hover,
-    .ak:hover {
+    .fold:hover {
+      background: var(--hover);
+    }
+
+    .ak:hover::before {
       background: var(--hover);
     }
   }
@@ -736,7 +739,7 @@
     justify-content: center;
     padding: 0;
     border: 0;
-    border-radius: 9px;
+    border-radius: 999px;
     background: none;
     color: var(--muted);
   }
@@ -839,6 +842,20 @@
     font-size: 12.5px;
     font-weight: 600;
     text-align: left;
+    position: relative;
+    isolation: isolate;
+  }
+
+  /* The hover fill keeps 4 px off the divider above and the edge below, so it
+     reads as a rounded row and never as part of the divider; the header's own
+     height does not change. */
+  .ak::before {
+    content: '';
+    position: absolute;
+    inset: 4px 0;
+    z-index: -1;
+    border-radius: 8px;
+    pointer-events: none;
   }
 
   .ak b {
@@ -982,7 +999,6 @@
   .touch .ab {
     width: 44px;
     height: 44px;
-    border-radius: 12px;
   }
 
   .touch .ab.x {
@@ -1061,7 +1077,6 @@
   .touch .ack {
     width: 44px;
     height: 44px;
-    border-radius: 12px;
   }
 
   .touch .ar {
@@ -1100,7 +1115,6 @@
   .touch .btn-u.ic {
     width: 48px;
     padding: 0;
-    border-radius: 14px;
     display: inline-flex;
     align-items: center;
     justify-content: center;

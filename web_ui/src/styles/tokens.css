@@ -181,10 +181,11 @@ input {
   letter-spacing: inherit;
 }
 
+/* The ring follows the control's own radius (a pill gets a pill ring), so no
+   radius is forced here. A field shows its own 2 px border instead. */
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {

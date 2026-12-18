@@ -364,7 +364,7 @@
     gap: 8px;
     padding: 0 12px 0 10px;
     border: 0;
-    border-radius: 10px;
+    border-radius: 999px;
     background: none;
     color: var(--muted);
     font-size: 13.5px;
@@ -431,7 +431,7 @@
     gap: 8px;
     padding: 0 14px;
     border: 0;
-    border-radius: 10px;
+    border-radius: 999px;
     background: var(--pc);
     color: var(--on-pc);
     font-size: 13px;
@@ -444,7 +444,6 @@
     height: 44px;
     justify-content: center;
     padding: 0;
-    border-radius: 12px;
   }
 
   .vsep {
@@ -495,7 +494,6 @@
 
   .touch .tool.ic {
     width: 44px;
-    border-radius: 12px;
   }
 
   .touch .role {

@@ -558,7 +558,7 @@
     margin-top: -4px;
     padding: 0;
     border: 0;
-    border-radius: 8px;
+    border-radius: 50%;
     background: none;
     color: var(--muted);
     cursor: pointer;
@@ -568,7 +568,6 @@
     width: 44px;
     height: 44px;
     margin-top: -10px;
-    border-radius: 10px;
   }
 
   .compact .info {
