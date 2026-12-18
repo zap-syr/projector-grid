@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [2.1.0] - Unreleased
+## [2.1.0] - 2026-12-18
 
 From this version on, updates can be installed from the app itself. Coming
 from 2.0.1, install 2.1.0 by hand once; later versions are offered in Help,
