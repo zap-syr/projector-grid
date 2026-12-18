@@ -14,6 +14,7 @@ import 'monitoring/monitoring_actions.dart';
 import 'status_bar_alerts_button.dart';
 import 'status_bar_item.dart';
 import 'status_bar_osc.dart';
+import 'status_bar_update.dart';
 import 'status_bar_web_clients.dart';
 
 /// The status bar: projectors with the health meter and the
@@ -52,6 +53,9 @@ class _StatusBarState extends ConsumerState<StatusBar> {
         const StatusBarDivider(),
         StatusBarAlertsButton(narrow: narrow, shown: narrow == _narrowShown),
         const Spacer(),
+        // With its own divider, and both gone while nothing is found: only
+        // the Spacer's side changes, OSC, Web and Updated stay put.
+        StatusBarUpdate(narrow: narrow),
         StatusBarOsc(narrow: narrow),
         StatusBarWebClients(narrow: narrow),
         const StatusBarDivider(),

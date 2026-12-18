@@ -1,0 +1,181 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/app_theme.dart';
+import '../../domain/update_check.dart';
+import '../providers/update_provider.dart';
+import 'custom_tooltip.dart';
+import 'status_bar_item.dart';
+import 'update_dialog.dart';
+
+/// The status bar's update entry and the divider after it, while a version is
+/// found (and not skipped): *Update 2.2.0 available*, *Downloading update 45%*
+/// or *Update 2.2.0 ready to install*. Absent otherwise, and its divider with
+/// it. A click opens the Software Update dialog on the current state.
+///
+/// It sits in a slot as wide as the longest of its labels, with the item at
+/// the slot's right edge, so a label that changes (and the percentage that
+/// counts up) never moves what is left of it, and OSC, Web and Updated on its
+/// right never move at all.
+class StatusBarUpdate extends ConsumerWidget {
+  const StatusBarUpdate({super.key, this.narrow = false});
+
+  /// The icon and the version (or percentage) only.
+  final bool narrow;
+
+  /// The item's padding on each side, as [StatusBarItem] sets it.
+  static double _padding(bool narrow) => narrow ? 6 : 8;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final entry = ref.watch(updateStatusEntryProvider);
+    if (entry == null) return const SizedBox.shrink();
+    final state = ref.watch(updateProvider);
+    final running = state.currentVersion;
+    final current = running == null ? '' : shownVersion(running);
+    final t = AppText.of(context);
+    final primary = Theme.of(context).colorScheme.primary;
+    final v = entry.version;
+    final downloading = entry.phase == UpdatePhase.downloading;
+    final percent = downloading
+        ? '${updatePercent(entry.progress ?? 0)}%'
+        : null;
+
+    final (label, icon, message, detail, footer) = switch (entry.phase) {
+      UpdatePhase.downloading => (
+        'Downloading update $percent',
+        null,
+        'Downloading Projector Grid $v',
+        _downloaded(state),
+        'Click to see the progress',
+      ),
+      UpdatePhase.ready => (
+        'Update $v ready to install',
+        Icons.restart_alt,
+        'Projector Grid $v is ready to install',
+        'Downloaded and checked',
+        'Click to install',
+      ),
+      // Available, or a failed download of an offered version: the update is
+      // still there to take.
+      _ => (
+        'Update $v available',
+        Icons.arrow_circle_up,
+        'Projector Grid $v is available',
+        'You have $current. Nothing is downloaded yet.',
+        "Click to see what's new and install",
+      ),
+    };
+
+    final shownLabel = narrow ? (percent ?? v) : label;
+    final slot = _slotWidth(context, v);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 4,
+      children: [
+        SizedBox(
+          key: const ValueKey('status-update-slot'),
+          width: slot,
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: StatusBarItem(
+              key: const ValueKey('status-update'),
+              narrow: narrow,
+              onTap: () => showUpdateDialog(context),
+              tooltip: message,
+              tooltipDetail: detail,
+              tooltipBody: (_) => TooltipFooter(footer),
+              semanticLabel: label,
+              children: [
+                _Glyph(icon: icon, progress: entry.progress, color: primary),
+                Text(
+                  shownLabel,
+                  maxLines: 1,
+                  style: t.description.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const StatusBarDivider(),
+      ],
+    );
+  }
+
+  /// `11.2 MB of 24.6 MB`, or the part alone when the size is not known.
+  static String _downloaded(UpdateState state) {
+    final total = state.total ?? state.offer?.asset.size;
+    return total == null
+        ? formatMegabytes(state.received)
+        : '${formatMegabytes(state.received)} of ${formatMegabytes(total)}';
+  }
+
+  /// The width of the item with the longest label it ever has for [version]:
+  /// the widest of the three labels (the narrow bar: the version or `100%`),
+  /// measured with the bar's own text style.
+  double _slotWidth(BuildContext context, String version) {
+    final style = DefaultTextStyle.of(context).style
+        .merge(AppText.of(context).description);
+    double width(String text) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: style.copyWith(
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        maxLines: 1,
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      final w = painter.width;
+      painter.dispose();
+      return w;
+    }
+
+    final widest = narrow
+        ? [version, '100%']
+        : [
+            'Update $version available',
+            'Downloading update 100%',
+            'Update $version ready to install',
+          ];
+    final text = widest.map(width).reduce((a, b) => a > b ? a : b);
+    // Padding on both sides, the 14 px icon and the gap after it.
+    return text + 2 * _padding(narrow) + 14 + 6;
+  }
+}
+
+/// The 14 px icon of the entry, or while downloading a ring that shows the
+/// value and nothing else: no spinning, no animation.
+class _Glyph extends StatelessWidget {
+  const _Glyph({
+    required this.icon,
+    required this.progress,
+    required this.color,
+  });
+
+  final IconData? icon;
+  final double? progress;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 14,
+    child: icon == null
+        ? Padding(
+            padding: const EdgeInsets.all(1),
+            child: CircularProgressIndicator(
+              value: progress ?? 0,
+              strokeWidth: 2,
+              color: color,
+              backgroundColor: Theme.of(context)
+                  .colorScheme
+                  .surfaceContainerHighest,
+            ),
+          )
+        : Icon(icon, size: 14, color: color),
+  );
+}
