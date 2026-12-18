@@ -13,6 +13,8 @@ AppPublisher={#AppPublisher}
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
+; An info page, not LicenseFile: GPL section 9 does not require acceptance to run the program.
+InfoBeforeFile=LICENSE.md
 OutputDir=installer\output\
 OutputBaseFilename=ProjectorGrid_Setup
 Compression=lzma
