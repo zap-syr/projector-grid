@@ -52,14 +52,14 @@ Step through the wall one projector at a time. Leaving the mode puts every shutt
 Start and width per edge on a canvas with draggable zones. Open two projectors as a pair to see and link the overlap.
 </td>
 <td width="50%" valign="top">
-<img src=".github/aux-images/geometry.png" alt="Geometry Correction in Free Grid mode with the warp grid of the projector">
+<img src=".github/aux-images/geometry.png" alt="Geometry Correction in Free Grid mode with a bent control grid">
 <h3>Geometry, brightness and colour</h3>
 Keystone, curved and corner correction with a live preview, Free Grid warp editing point by point, brightness for one projector or many at once, and colour matching.
 </td>
 </tr>
 </table>
 
-<img src=".github/aux-images/network-setup.png" alt="Projector Network Setup with found projectors selected">
+<img src=".github/aux-images/network-setup.png" alt="Projector Network Setup with projectors found on the network and some selected">
 
 ### Projector Network Setup
 
@@ -76,7 +76,7 @@ Watch every projector at a glance and hear about a problem before the audience s
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src=".github/aux-images/monitoring.png" alt="The Monitoring table">
+<img src=".github/aux-images/monitoring.png" alt="The Monitoring table grouped by project groups">
 <h3>Monitoring</h3>
 Power, shutter, input and signal, temperatures, runtime and errors for every projector, with search and quick filters.
 </td>
