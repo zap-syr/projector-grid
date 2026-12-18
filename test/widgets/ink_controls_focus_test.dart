@@ -913,7 +913,8 @@ void main() {
       );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      // The first link row that opens something.
+      // The first link row that opens a page: the row before it, Check for
+      // Updates, closes About and opens the update dialog instead.
       return find
           .descendant(
             of: _byTypeName('_LinkRow'),
@@ -921,7 +922,7 @@ void main() {
               (w) => w is InkWell && w.onTap != null,
             ),
           )
-          .first;
+          .at(1);
     }
 
     testWidgets('a link wears the ring around its hint and icon', (

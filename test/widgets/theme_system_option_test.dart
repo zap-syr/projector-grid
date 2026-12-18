@@ -198,7 +198,8 @@ void main() {
         Rect rect(Finder f) => tester.getRect(f.first);
 
         final groups = find.byType(SettingsGroup);
-        expect(groups, findsNWidgets(2));
+        // Monitoring, Appearance, then Updates under them.
+        expect(groups, findsNWidgets(3));
         expectRect(rect(groups.at(0)), base.group1, 'monitoring group');
         expectRect(rect(groups.at(1)), base.group2, 'appearance group');
         final rows = find.byType(SettingsRow);
