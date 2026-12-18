@@ -60,7 +60,9 @@ class StatusBarUpdate extends ConsumerWidget {
         _downloaded(state),
         'Click to see the progress',
       ),
-      UpdatePhase.ready => (
+      // Installing reads as ready: the entry does not change under the
+      // unsaved changes question.
+      UpdatePhase.ready || UpdatePhase.installing => (
         _Label('Update ', v, ' ready to install'),
         Icons.restart_alt,
         'Projector Grid $v is ready to install',

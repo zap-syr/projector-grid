@@ -195,7 +195,7 @@ class UpdateOffer {
 }
 
 /// Where an update attempt stopped.
-enum UpdateStage { check, download }
+enum UpdateStage { check, download, install }
 
 /// Why a stage failed. The UI words each one.
 enum UpdateFailureReason {
@@ -223,6 +223,18 @@ enum UpdateFailureReason {
 
   /// The download folder cannot be written.
   diskError,
+
+  /// Windows: the user refused the permission prompt, so the installer did
+  /// not run.
+  installDeclined,
+
+  /// The installer, or the helper that starts it, could not be started, or
+  /// the downloaded file is gone.
+  installFailed,
+
+  /// macOS: the folder that holds the app cannot be written, so the app
+  /// cannot replace itself there.
+  notWritable,
 }
 
 /// A failed update step, thrown by the service and carried in the state.
@@ -472,6 +484,11 @@ String updateFailureText(UpdateFailure f) {
     UpdateFailureReason.checksumMismatch =>
       'the downloaded file does not match its checksum and was deleted',
     UpdateFailureReason.diskError => 'the download folder cannot be written',
+    UpdateFailureReason.installDeclined =>
+      'Windows did not allow the installer to run',
+    UpdateFailureReason.installFailed => 'the installer could not be started',
+    UpdateFailureReason.notWritable =>
+      'the folder that holds the app cannot be written',
   };
   final detail = f.detail;
   if (detail == null || detail.isEmpty) return text;
@@ -538,4 +555,10 @@ String updateFailureSentence(UpdateFailure f) => switch (f.reason) {
   UpdateFailureReason.checksumMismatch =>
     'The download did not match its checksum and was deleted.',
   UpdateFailureReason.diskError => 'Could not save the download to the disk.',
+  UpdateFailureReason.installDeclined =>
+    'Windows did not allow the installer to run.',
+  UpdateFailureReason.installFailed => 'The installer could not be started.',
+  // One line of the dialog's state line; the error card says what to do.
+  UpdateFailureReason.notWritable =>
+    'Projector Grid cannot replace itself in this folder.',
 };

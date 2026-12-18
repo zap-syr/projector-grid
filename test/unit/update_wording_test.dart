@@ -42,6 +42,18 @@ void main() {
         say(UpdateFailureReason.diskError),
         'Could not save the download to the disk.',
       );
+      expect(
+        say(UpdateFailureReason.installDeclined),
+        'Windows did not allow the installer to run.',
+      );
+      expect(
+        say(UpdateFailureReason.installFailed),
+        'The installer could not be started.',
+      );
+      expect(
+        say(UpdateFailureReason.notWritable),
+        'Projector Grid cannot replace itself in this folder.',
+      );
     });
 
     test('a rate limit names the local reset time when it has one', () {

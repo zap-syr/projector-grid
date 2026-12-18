@@ -53,7 +53,10 @@ UpdateSummary updateSummary(
         'Downloading ${offer!.version}',
         'You can keep working, the app installs nothing yet',
       );
+    // Installing keeps the words of ready: the unsaved changes question can
+    // still send it back, and the line must not flicker.
     case UpdatePhase.ready:
+    case UpdatePhase.installing:
       return UpdateSummary(
         'Ready to install ${offer!.version}',
         'Downloaded and checked${size == null ? '' : ', ${formatMegabytes(size)}'}',
@@ -61,11 +64,17 @@ UpdateSummary updateSummary(
     case UpdatePhase.error:
       final failure = state.failure!;
       return UpdateSummary(
-        failure.stage == UpdateStage.check
-            ? 'Could not check for updates'
-            : offer == null
-            ? 'Could not download the update'
-            : 'Could not download ${offer.version}',
+        switch (failure.stage) {
+          UpdateStage.check => 'Could not check for updates',
+          UpdateStage.download =>
+            offer == null
+                ? 'Could not download the update'
+                : 'Could not download ${offer.version}',
+          UpdateStage.install =>
+            offer == null
+                ? 'Could not install the update'
+                : 'Could not install ${offer.version}',
+        },
         updateFailureSentence(failure),
         isError: true,
       );
@@ -101,8 +110,11 @@ class UpdateCardBody extends StatelessWidget {
     ),
     UpdatePhase.available => throw StateError('built by the card itself'),
     UpdatePhase.downloading => _DownloadingCard(state),
-    UpdatePhase.ready => const _ReadyCard(),
-    UpdatePhase.error => _ErrorCard(current: current!),
+    UpdatePhase.ready || UpdatePhase.installing => const _ReadyCard(),
+    UpdatePhase.error => _ErrorCard(
+      current: current!,
+      dmgFallback: state.failure?.reason == UpdateFailureReason.notWritable,
+    ),
   };
 }
 
@@ -527,9 +539,13 @@ class _ReadyRow extends StatelessWidget {
 }
 
 class _ErrorCard extends StatelessWidget {
-  const _ErrorCard({required this.current});
+  const _ErrorCard({required this.current, required this.dmgFallback});
 
   final String current;
+
+  /// The app cannot replace itself here: the card says to drag it in from
+  /// the downloaded disk image.
+  final bool dmgFallback;
 
   @override
   Widget build(BuildContext context) {
@@ -548,8 +564,11 @@ class _ErrorCard extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              'Projector Grid $current keeps running. The release page on '
-              'GitHub has the installers too.',
+              dmgFallback
+                  ? 'Projector Grid $current keeps running. Open the '
+                        'downloaded DMG and drag the app to Applications.'
+                  : 'Projector Grid $current keeps running. The release page '
+                        'on GitHub has the installers too.',
               textAlign: TextAlign.center,
               style: t.description,
             ),

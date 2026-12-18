@@ -40,7 +40,6 @@ void main() {
     WidgetTester tester, {
     FakeUpdateNotifier? notifier,
     FakeUpdateService? service,
-    VoidCallback? onInstall,
     bool open = true,
   }) async {
     tester.view.physicalSize = const Size(800, 600);
@@ -61,8 +60,7 @@ void main() {
               builder: (context) => RingFocus(
                 radius: RingFocus.buttonRadius,
                 child: TextButton(
-                  onPressed: () =>
-                      showUpdateDialog(context, onInstall: onInstall),
+                  onPressed: () => showUpdateDialog(context),
                   child: const Text('open'),
                 ),
               ),
@@ -142,26 +140,37 @@ void main() {
         (UpdatePhase.available, 'Download and Install'),
         (UpdatePhase.downloading, 'cross'),
         (UpdatePhase.ready, 'Install and Restart'),
+        (UpdatePhase.installing, 'cross'),
         (UpdatePhase.error, 'Open Release Page'),
       ]) {
         await tester.pumpWidget(const SizedBox());
         await pumpHost(
           tester,
           notifier: FakeUpdateNotifier(fakeUpdateState(phase)),
-          onInstall: () {},
         );
         expect(focusedControl(tester), expected, reason: phase.name);
       }
     });
 
-    testWidgets('Ready without an install action opens on Later', (
-      tester,
-    ) async {
-      await pumpHost(
-        tester,
-        notifier: FakeUpdateNotifier(fakeUpdateState(UpdatePhase.ready)),
+    testWidgets('Enter on Install and Restart asks to install, once even '
+        'when it is pressed twice', (tester) async {
+      final service = FakeUpdateService()..existing = '/updates/x.exe';
+      final c = await pumpHost(tester, service: service);
+      final phases = <UpdatePhase>[];
+      c.listen(
+        updateProvider.select((s) => s.phase),
+        (_, next) => phases.add(next),
       );
-      expect(focusedButton(tester), 'Later');
+      await c.read(updateProvider.notifier).checkNow();
+      await settle(tester);
+      expect(c.read(updateProvider).phase, UpdatePhase.ready);
+      expect(focusedButton(tester), 'Install and Restart');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+      expect(phases.where((p) => p == UpdatePhase.installing), hasLength(1));
     });
 
     testWidgets('Enter presses the focused button', (tester) async {

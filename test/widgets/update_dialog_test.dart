@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -57,7 +58,6 @@ void main() {
     FakeUpdateService? service,
     List<Override> overrides = const [],
     ThemeData? theme,
-    VoidCallback? onInstall,
     bool open = true,
   }) async {
     tester.view.physicalSize = const Size(800, 600);
@@ -75,8 +75,7 @@ void main() {
           home: Scaffold(
             body: Builder(
               builder: (context) => TextButton(
-                onPressed: () =>
-                    showUpdateDialog(context, onInstall: onInstall),
+                onPressed: () => showUpdateDialog(context),
                 child: const Text('open'),
               ),
             ),
@@ -197,11 +196,7 @@ void main() {
       testWidgets('${row.name} says its headline, line and buttons', (
         tester,
       ) async {
-        await pumpHost(
-          tester,
-          notifier: FakeUpdateNotifier(row.state),
-          onInstall: () {},
-        );
+        await pumpHost(tester, notifier: FakeUpdateNotifier(row.state));
         expect(find.text('Software Update'), findsOneWidget);
         expect(find.text(row.headline), findsOneWidget);
         expect(find.text(row.line), findsOneWidget);
@@ -431,6 +426,7 @@ void main() {
           fakeUpdateState(UpdatePhase.available),
           fakeUpdateState(UpdatePhase.downloading),
           fakeUpdateState(UpdatePhase.ready),
+          fakeUpdateState(UpdatePhase.installing),
           fakeUpdateState(UpdatePhase.error),
           UpdateState(
             phase: UpdatePhase.error,
@@ -438,6 +434,8 @@ void main() {
             offer: fakeOffer(),
             failure: downloadFailure(),
           ),
+          installFailureState(UpdateFailureReason.installDeclined),
+          installFailureState(UpdateFailureReason.notWritable),
         ]) {
           notifier.set(state);
           await settle(tester);
@@ -468,11 +466,42 @@ void main() {
 
     testWidgets('a disabled button keeps its width', (tester) async {
       final notifier = FakeUpdateNotifier(fakeUpdateState(UpdatePhase.ready));
-      await pumpHost(tester, notifier: notifier, onInstall: () {});
+      await pumpHost(tester, notifier: notifier);
       final enabled = tester.getRect(button('Install and Restart'));
       notifier.set(fakeUpdateState(UpdatePhase.downloading));
       await settle(tester);
       expect(tester.getRect(button('Install and Restart')), enabled);
+    });
+
+    testWidgets('installing keeps both footer buttons where ready has them', (
+      tester,
+    ) async {
+      final notifier = FakeUpdateNotifier(fakeUpdateState(UpdatePhase.ready));
+      await pumpHost(tester, notifier: notifier);
+      final later = tester.getRect(button('Later'));
+      final install = tester.getRect(button('Install and Restart'));
+      final card = tester.getRect(find.byType(DialogCard));
+      notifier.set(fakeUpdateState(UpdatePhase.installing));
+      await settle(tester);
+      expect(tester.getRect(button('Later')), later);
+      expect(tester.getRect(button('Install and Restart')), install);
+      expect(tester.getRect(find.byType(DialogCard)), card);
+      expect(find.text('Windows asks for permission'), findsOneWidget);
+    });
+
+    testWidgets('Open Downloaded DMG fits the slot every state shares', (
+      tester,
+    ) async {
+      final notifier = FakeUpdateNotifier(fakeUpdateState(UpdatePhase.ready));
+      await pumpHost(tester, notifier: notifier);
+      final slot = find.byKey(const ValueKey('update-slot-right'));
+      final size = tester.getSize(slot);
+      final install = tester.getRect(button('Install and Restart'));
+      notifier.set(installFailureState(UpdateFailureReason.notWritable));
+      await settle(tester);
+      expect(tester.getSize(slot), size);
+      // The same place and size as every other filled button of the slot.
+      expect(tester.getRect(button('Open Downloaded DMG')), install);
     });
   });
 
@@ -483,13 +512,14 @@ void main() {
       final notifier = FakeUpdateNotifier(
         fakeUpdateState(UpdatePhase.checking),
       );
-      await pumpHost(tester, notifier: notifier, onInstall: () {});
+      await pumpHost(tester, notifier: notifier);
       const expected = {
         UpdatePhase.checking: 0,
         UpdatePhase.upToDate: 0,
         UpdatePhase.available: 1,
         UpdatePhase.downloading: 0,
         UpdatePhase.ready: 1,
+        UpdatePhase.installing: 0,
         UpdatePhase.error: 1,
       };
       for (final MapEntry(key: phase, value: count) in expected.entries) {
@@ -507,7 +537,6 @@ void main() {
       await pumpHost(
         tester,
         notifier: FakeUpdateNotifier(fakeUpdateState(UpdatePhase.downloading)),
-        onInstall: () {},
       );
       final install = footerButtons(tester)
           .singleWhere((b) => b.label == 'Install and Restart');
@@ -515,28 +544,91 @@ void main() {
       expect(install.enabled, isFalse);
     });
 
-    testWidgets('Install and Restart is disabled until it is given an action', (
+    testWidgets('installing disables Later and Install and Restart', (
       tester,
     ) async {
       await pumpHost(
         tester,
-        notifier: FakeUpdateNotifier(fakeUpdateState(UpdatePhase.ready)),
+        notifier: FakeUpdateNotifier(fakeUpdateState(UpdatePhase.installing)),
       );
+      final buttons = footerButtons(tester);
       expect(
-        footerButtons(tester).singleWhere((b) => b.filled).enabled,
-        isFalse,
+        [for (final b in buttons) b.label],
+        ['Later', 'Install and Restart'],
       );
+      expect(buttons.every((b) => !b.enabled), isTrue);
     });
 
-    testWidgets('Install and Restart calls the install action', (tester) async {
-      var installs = 0;
+    testWidgets('Install and Restart asks the provider to install', (
+      tester,
+    ) async {
+      final notifier = FakeUpdateNotifier(fakeUpdateState(UpdatePhase.ready));
+      await pumpHost(tester, notifier: notifier);
+      await press(tester, 'Install and Restart');
+      expect(notifier.calls, ['requestInstall']);
+    });
+
+    testWidgets('a double click on Install and Restart installs once', (
+      tester,
+    ) async {
+      final service = FakeUpdateService()..existing = '/updates/x.exe';
+      final c = await pumpHost(tester, service: service);
+      final phases = <UpdatePhase>[];
+      c.listen(updateProvider.select((s) => s.phase), (_, p) => phases.add(p));
+      await c.read(updateProvider.notifier).checkNow();
+      await settle(tester);
+
+      final at = tester.getCenter(button('Install and Restart'));
+      await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      expect(phases.where((p) => p == UpdatePhase.installing), hasLength(1));
+      expect(c.read(updateProvider).phase, UpdatePhase.installing);
+    });
+
+    testWidgets('Open Downloaded DMG opens the file, not the release page', (
+      tester,
+    ) async {
       await pumpHost(
         tester,
-        notifier: FakeUpdateNotifier(fakeUpdateState(UpdatePhase.ready)),
-        onInstall: () => installs++,
+        notifier: FakeUpdateNotifier(
+          installFailureState(UpdateFailureReason.notWritable),
+        ),
       );
-      await press(tester, 'Install and Restart');
-      expect(installs, 1);
+      // The slot's hidden labels hold the width, only the visible one counts.
+      expect(button('Open Release Page'), findsNothing);
+      expect(find.text('Could not install 2.2.0'), findsOneWidget);
+      expect(
+        find.text('Projector Grid cannot replace itself in this folder.'),
+        findsOneWidget,
+      );
+      // The reason fits the state line: it is not cut with an ellipsis.
+      final line = tester.renderObject<RenderParagraph>(
+        find.text('Projector Grid cannot replace itself in this folder.'),
+      );
+      expect(line.didExceedMaxLines, isFalse);
+      await press(tester, 'Open Downloaded DMG');
+      expect(opened, ['/updates/2.2.0/ProjectorGrid_Setup.exe']);
+    });
+
+    testWidgets('a declined install keeps Open Release Page and Close', (
+      tester,
+    ) async {
+      await pumpHost(
+        tester,
+        notifier: FakeUpdateNotifier(
+          installFailureState(UpdateFailureReason.installDeclined),
+        ),
+      );
+      expect(
+        [for (final b in footerButtons(tester)) b.label],
+        ['Close', 'Open Release Page'],
+      );
+      expect(
+        find.text('Windows did not allow the installer to run.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('Cancel while checking closes the dialog and nothing else', (

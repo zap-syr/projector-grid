@@ -7,7 +7,9 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../../core/services/app_log_file.dart';
+import '../../../../core/services/app_config_dir.dart';
 import '../../../../core/services/launch_args.dart';
+import '../../../../core/services/update_installer.dart';
 import '../../../../core/services/update_service.dart';
 import '../../domain/log_event.dart';
 import '../../domain/update_check.dart';
@@ -42,6 +44,14 @@ UpdatePlatform updatePlatform(Ref ref) =>
     ? UpdatePlatform.macos
     : UpdatePlatform.windows;
 
+/// The installer step of this computer, on the `--config-dir` the app runs
+/// with. A provider so tests replace it with a fake that starts no process.
+@Riverpod(keepAlive: true)
+UpdateInstaller updateInstaller(Ref ref) => SystemUpdateInstaller(
+  platform: ref.watch(updatePlatformProvider),
+  configDir: appConfigDirOverride,
+);
+
 /// How long after the first frame the startup check waits, so it never
 /// competes with loading the project and the first poll.
 @Riverpod(keepAlive: true)
@@ -62,9 +72,16 @@ enum UpdatePhase {
   /// [UpdateState.offer] and [UpdateState.filePath]: downloaded and verified.
   ready,
 
+  /// *Install and Restart* was pressed: the app is closing (the unsaved
+  /// changes question first) and then starts the installer. Same fields as
+  /// [ready]. Ends in `ready` (the question was cancelled), `error` (stage
+  /// install) or with the app gone.
+  installing,
+
   /// [UpdateState.failure] says where and why; [UpdateState.offer] is set
-  /// when the release was found (a failed download), [UpdateState.release]
-  /// when it was read at all.
+  /// when the release was found (a failed download or install; a failed
+  /// install keeps [UpdateState.filePath] too), [UpdateState.release] when it
+  /// was read at all.
   error,
 }
 
@@ -250,7 +267,8 @@ class UpdateNotifier extends _$UpdateNotifier {
   Future<void> _check({required bool startup}) async {
     if (_checking) return;
     if (state.phase == UpdatePhase.downloading ||
-        state.phase == UpdatePhase.ready) {
+        state.phase == UpdatePhase.ready ||
+        state.phase == UpdatePhase.installing) {
       return;
     }
     _checking = true;
@@ -441,6 +459,94 @@ class UpdateNotifier extends _$UpdateNotifier {
     } finally {
       run.complete();
     }
+  }
+
+  /// *Install and Restart*: only from `ready`. Sets `installing`, which the
+  /// main screen answers with the close sequence (the unsaved changes
+  /// question, then [startInstaller]); a second press while installing finds
+  /// another phase and does nothing.
+  void requestInstall() {
+    final offer = state.offer;
+    final path = state.filePath;
+    if (state.phase != UpdatePhase.ready || offer == null || path == null) {
+      return;
+    }
+    _emit(UpdatePhase.installing, offer: offer, filePath: path);
+  }
+
+  /// The unsaved changes question was cancelled: back to `ready`, nothing
+  /// was started and nothing is logged.
+  void cancelInstall() {
+    final offer = state.offer;
+    final path = state.filePath;
+    if (state.phase != UpdatePhase.installing ||
+        _installerStarted ||
+        offer == null ||
+        path == null) {
+      return;
+    }
+    _emit(UpdatePhase.ready, offer: offer, filePath: path);
+  }
+
+  bool _installerStarted = false;
+
+  /// Starts the downloaded installer, the last step before the app closes.
+  /// Returns true when it is running (the caller closes the app now), false
+  /// after it set the error state (stage install) with the reason; the
+  /// download stays where it is. Runs once per install request.
+  Future<bool> startInstaller() async {
+    final offer = state.offer;
+    final path = state.filePath;
+    if (state.phase != UpdatePhase.installing ||
+        _installerStarted ||
+        offer == null ||
+        path == null) {
+      return false;
+    }
+    _installerStarted = true;
+    final version = '${offer.version}';
+    InstallStartResult result;
+    try {
+      result = await ref
+          .read(updateInstallerProvider)
+          .start(filePath: path, version: version);
+    } catch (e, stack) {
+      AppLog.error('Update install', e, stack);
+      result = InstallFailed('$e');
+    }
+    if (result is InstallStarted) {
+      // The app closes now; the flag stays set so nothing starts twice.
+      if (ref.mounted) {
+        _log(
+          LogSeverity.info,
+          'Installing update $version: installer started, the app closes now',
+        );
+      }
+      AppLog.info('Update $version: installer started, the app closes now');
+      return true;
+    }
+    _installerStarted = false;
+    if (!ref.mounted) return false;
+    final (reason, detail) = switch (result) {
+      InstallDeclined() => (UpdateFailureReason.installDeclined, null),
+      InstallNotWritable() => (UpdateFailureReason.notWritable, null),
+      InstallFailed(detail: final why) => (
+        UpdateFailureReason.installFailed,
+        why,
+      ),
+      InstallStarted() => throw StateError('handled above'),
+    };
+    final failure = UpdateFailure(UpdateStage.install, reason, detail: detail);
+    _emit(UpdatePhase.error, offer: offer, filePath: path, failure: failure);
+    _log(
+      LogSeverity.error,
+      'Update $version install failed: ${updateFailureText(failure)}',
+    );
+    AppLog.warn(
+      'Update install failed: ${reason.name}'
+      '${detail == null ? '' : ', $detail'}',
+    );
+    return false;
   }
 
   /// Stops the download and goes back to `available`; the part file is
