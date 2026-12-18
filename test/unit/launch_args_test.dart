@@ -66,6 +66,49 @@ void main() {
     });
   });
 
+  group('updateFeedFromArgs', () {
+    test('returns the URL of --update-feed', () {
+      expect(
+        updateFeedFromArgs(['--update-feed=http://127.0.0.1:9/latest']),
+        'http://127.0.0.1:9/latest',
+      );
+    });
+
+    test('no argument or an empty value gives null', () {
+      expect(updateFeedFromArgs([]), isNull);
+      expect(updateFeedFromArgs(['--update-feed=']), isNull);
+    });
+
+    test('other arguments are ignored, the exact form only', () {
+      expect(
+        updateFeedFromArgs([
+          '-NSDocumentRevisionsDebugMode',
+          'YES',
+          '--config-dir=/x',
+          '--update-feed=http://a/b',
+          '--other=1',
+        ]),
+        'http://a/b',
+      );
+      expect(updateFeedFromArgs(['--update-feed', 'http://a/b']), isNull);
+      expect(updateFeedFromArgs(['--update-feeds=http://a/b']), isNull);
+    });
+
+    test('the last one wins, a later empty one clears it', () {
+      expect(
+        updateFeedFromArgs([
+          '--update-feed=http://a',
+          '--update-feed=http://b',
+        ]),
+        'http://b',
+      );
+      expect(
+        updateFeedFromArgs(['--update-feed=http://a', '--update-feed=']),
+        isNull,
+      );
+    });
+  });
+
   group('config dir override', () {
     late Directory temp;
 
@@ -73,6 +116,7 @@ void main() {
       temp = Directory.systemTemp.createTempSync('pgrid_args_');
     });
     tearDown(() {
+      updateFeedOverride = null;
       appConfigDirOverride = null;
       debugAppConfigDirOverride = null;
       if (temp.existsSync()) temp.deleteSync(recursive: true);
@@ -131,6 +175,14 @@ void main() {
       expect(result.fromArg, isFalse);
       expect(result.path, temp.path);
       expect(appConfigDirOverride, isNull);
+    });
+
+    test('applyLaunchArgs sets the update feed, also without --config-dir', () {
+      debugAppConfigDirOverride = temp.path;
+      applyLaunchArgs(['--update-feed=http://127.0.0.1:9/latest']);
+      expect(updateFeedOverride, 'http://127.0.0.1:9/latest');
+      applyLaunchArgs([]);
+      expect(updateFeedOverride, isNull);
     });
 
     test('applyLaunchArgs fails without falling back to the default', () {

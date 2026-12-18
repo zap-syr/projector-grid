@@ -14,6 +14,7 @@ import '../providers/alerts_provider.dart';
 import '../providers/alignment_provider.dart';
 import '../providers/app_settings_provider.dart';
 import '../providers/osc_provider.dart';
+import '../providers/update_provider.dart';
 import '../providers/warp_window_close_guard_provider.dart';
 import '../providers/web_server_provider.dart';
 import '../providers/project_provider.dart';
@@ -204,6 +205,11 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
     if (defaultTargetPlatform == TargetPlatform.macOS) {
       _quitChannel.setMethodCallHandler(_handleQuitChannelCall);
     }
+    // The provider waits its own delay, so the check never competes with the
+    // project load and the first poll.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(updateProvider.notifier).startupCheck();
+    });
   }
 
   @override

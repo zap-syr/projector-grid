@@ -23,6 +23,27 @@ String? configDirFromArgs(List<String> args) {
   return Directory(value).absolute.path;
 }
 
+const _updateFeedPrefix = '--update-feed=';
+
+/// The release feed URL given as `--update-feed=<url>`, or null when the
+/// argument is absent or empty. Same rules as [configDirFromArgs]: the last
+/// occurrence wins and unknown arguments are ignored. Tests and live checks
+/// point the update check at a local server with it.
+String? updateFeedFromArgs(List<String> args) {
+  String? value;
+  for (final arg in args) {
+    if (arg.startsWith(_updateFeedPrefix)) {
+      value = arg.substring(_updateFeedPrefix.length);
+    }
+  }
+  if (value == null || value.isEmpty) return null;
+  return value;
+}
+
+/// Set once at startup from `--update-feed=<url>`; the update check reads the
+/// default feed when it is null.
+String? updateFeedOverride;
+
 /// Creates [path] and its parents when missing. A failure is not caught: the
 /// app must not start on a different profile than the one that was asked for.
 void ensureConfigDir(String path) {
@@ -60,11 +81,13 @@ String? configDirWriteError(String path) {
   }
 }
 
-/// Applies `--config-dir` from [args] to [appConfigDirOverride] and returns
+/// Applies `--update-feed` from [args] to [updateFeedOverride], and
+/// `--config-dir` to [appConfigDirOverride], and returns
 /// the config folder now in use, with whether it came from the argument.
 /// Must run before anything reads or writes a per-user file, the log
 /// included. Throws [ConfigDirNotWritable] when the folder is not usable.
 ({String path, bool fromArg}) applyLaunchArgs(List<String> args) {
+  updateFeedOverride = updateFeedFromArgs(args);
   final dir = configDirFromArgs(args);
   if (dir == null) return (path: appConfigDirPath, fromArg: false);
   final error = configDirWriteError(dir);
