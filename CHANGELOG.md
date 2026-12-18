@@ -4,6 +4,98 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [2.1.0] - 2026-12-18
+
+From this version on, updates can be installed from the app itself. Coming
+from 2.0.1, install 2.1.0 by hand once; later versions are offered in Help,
+Check for Updates.
+
+### For Users
+
+#### Added
+- **Check for Updates** (Help menu, the Projector Grid menu on macOS, and
+  About): see the release notes, download the update and *Install and
+  Restart*; the app asks about unsaved changes first and starts again on
+  its own. It checks at startup (switch in Preferences, General) but never
+  downloads by itself; a found update is a quiet entry in the status bar
+- **Free Grid** in Geometry Correction for models with PC-1 to PC-3 warp
+  memories: drag, nudge or type the points of the warp grid, Bezier edges,
+  mirror, grid size up to 33 x 21, undo, a live preview with cursor, grid
+  overlay and point marks on the projector. *Store* writes the memory; a
+  backup is kept before the first write, with *Restore backup*
+- **Projector Network Setup** (Tools menu) finds Panasonic projectors on the
+  network by broadcast, whatever IP address they have. *Configure* sets the
+  name, login and password of a projector after a reset and its network
+  settings (IP, mask, gateway, DNS or DHCP), for one projector or several at
+  once (name pattern, sequential IP addresses, a Review step). *Add
+  selected* checks the login and adds them to the project
+- **Brightness Control for several projectors**: different values show as
+  Mixed, the slider sets one value on all, - / + shift each projector from
+  its own value so calibrated differences are kept; *Retry failed*
+- **Arrange menu** (and in the card menu): Align, Distribute, and *Arrange
+  in Grid* by rows, columns and order (on screen, name, IP address). Cards
+  are never stacked; each command is one undo step
+- **Confirmations** in Preferences: per command group (power, shutter, lens
+  home and calibration, lens steps, test pattern, input, custom commands),
+  when the app and the Web Access page ask before sending: never, for 2 or
+  more projectors, or always. The question lists the projectors
+- **Keyboard shortcuts on the Web Access page**, as in the app (shutter
+  `I` / `O`, lens arrows, `Ctrl/Cmd+D`, `Ctrl/Cmd+G`, `Ctrl/Cmd+F`,
+  `Ctrl/Cmd+L`, `Space`, `Esc`); the Operator menu lists them
+- **System** theme option that follows the operating system
+- `--config-dir=<path>` launch argument keeps settings, recent projects and
+  logs in another folder
+
+#### Changed
+- Cards dropped onto other cards settle in the nearest free spot, and new
+  projectors fill free grid slots instead of landing on existing cards
+- Lens home and calibration no longer ask by default (see Confirmations)
+- One 2 px keyboard focus ring on every control, hidden after a mouse
+  click; buttons, dropdowns, search fields and tabs are pill shaped
+- The Web Access page has the same look: pill shaped search field with its
+  own clear button, tabs, buttons and menus, and the same focus ring
+- macOS: Apple Silicon only (macOS 12 or later). The app is no longer
+  sandboxed; settings and recent projects are copied once to
+  `~/Library/Application Support/ProjectorGrid/`
+- Settings and projects are written safely: a crash while saving no longer
+  leaves a truncated file, and one damaged value resets only that value
+
+#### Fixed
+- Escape cancels the Unsaved changes question; before, it did nothing and
+  a following Return pressed Save
+- Save As and Open work in folders with non-ASCII names (such as
+  Cyrillic); a failed save or open now says so instead of failing silently
+- OSC bundles (sent by d3 and other show controllers) are accepted
+- Commands and polling no longer hang for good if the background worker
+  stops; a custom command that can't be read is logged, not lost
+- About shows the build number again
+- Brightness Control: a press right after a mode switch goes to the new
+  mode; raising Max light output together with Light output works
+- Shortcuts use Cmd on macOS and Ctrl on Windows, not both
+- macOS: the delete key removes projectors, projects save to any folder,
+  the title bar follows the app theme, the menu bar is disabled while a
+  dialog is open
+- Web Access on phones keeps the lens step speed when the Control sheet
+  closes
+- Keyboard and display fixes: holding Escape on a Preferences dropdown no
+  longer closes Preferences, shortcuts work after a dropdown closes, `Tab`
+  order in Add Projectors and Active alerts, long dropdown values and
+  search hints are no longer cut
+
+### For Developers
+
+#### Changed
+- Flutter 3.50.3 (was 3.47.9), Freezed 4, Riverpod 3.5, imports from
+  `material_ui`, `riverpod_lint` in `dart analyze --fatal-infos .`; CI runs
+  tests in shards and analyzes once on Linux
+- Device setup values are passed at build time with
+  `--dart-define-from-file=secrets.json` (see `secrets.example.json`)
+- macOS release builds are arm64 only, without App Sandbox, in a DMG built
+  with `dmgbuild`
+- Installer: waits for the app in silent mode, relaunches it with
+  `/RELAUNCH=1`, `AppName` can be overridden for test builds;
+  `--update-feed=<url>` points the update check at another feed
+
 ## [2.0.1] - 2026-11-07
 
 ### For Users
