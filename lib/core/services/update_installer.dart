@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 
 import '../../features/workspace/domain/update_check.dart';
@@ -15,7 +15,8 @@ class InstallStarted extends InstallStartResult {
   const InstallStarted();
 }
 
-/// Windows: the user refused the permission prompt. Nothing was started.
+/// Windows: the user refused the permission prompt Setup raised. Nothing was
+/// installed.
 class InstallDeclined extends InstallStartResult {
   const InstallDeclined();
 }
@@ -58,6 +59,38 @@ typedef ProcessStartDetached = Future<void> Function(
   List<String> args,
 );
 
+/// A started process, as far as the installer step looks at it.
+abstract class SpawnedProcess {
+  /// Completes with the exit code when the process ends.
+  Future<int> get exitCode;
+}
+
+/// Starts [exe] with [args] and returns while it runs. A parameter so tests
+/// start no process.
+typedef ProcessSpawn = Future<SpawnedProcess> Function(
+  String exe,
+  List<String> args,
+);
+
+class _SystemProcess implements SpawnedProcess {
+  _SystemProcess(this._process);
+
+  final Process _process;
+
+  @override
+  Future<int> get exitCode => _process.exitCode;
+}
+
+/// Normal mode (not detached) because the exit code is read. The child is not
+/// in a job that ends with the app, so Setup outlives it. Its output pipes are
+/// drained so it can never block on a full pipe.
+Future<SpawnedProcess> _defaultSpawn(String exe, List<String> args) async {
+  final process = await Process.start(exe, args);
+  process.stdout.drain<void>();
+  process.stderr.drain<void>();
+  return _SystemProcess(process);
+}
+
 Future<ProcessResult> _defaultRun(String exe, List<String> args) =>
     Process.run(exe, args);
 
@@ -71,12 +104,15 @@ class SystemUpdateInstaller implements UpdateInstaller {
     this.configDir,
     String? updatesDir,
     ProcessRun? run,
+    ProcessSpawn? spawn,
+    this.pollInterval = const Duration(milliseconds: 250),
     ProcessStartDetached? startDetached,
     String? resolvedExecutable,
     int? processId,
     Directory? tempDir,
   }) : updatesDir = updatesDir ?? UpdateService.updatesDirPath,
        _run = run ?? _defaultRun,
+       _spawn = spawn ?? _defaultSpawn,
        _startDetached = startDetached ?? _defaultStartDetached,
        _resolvedExecutable = resolvedExecutable ?? Platform.resolvedExecutable,
        _pid = processId ?? pid,
@@ -92,7 +128,11 @@ class SystemUpdateInstaller implements UpdateInstaller {
   /// The folder of the downloads, where the installer's log goes.
   final String updatesDir;
 
+  /// How often the Windows start looks for Setup's started marker.
+  final Duration pollInterval;
+
   final ProcessRun _run;
+  final ProcessSpawn _spawn;
   final ProcessStartDetached _startDetached;
   final String _resolvedExecutable;
   final int _pid;
@@ -118,32 +158,57 @@ class SystemUpdateInstaller implements UpdateInstaller {
     }
   }
 
+  String get _startedMarkerPath =>
+      '$updatesDir${Platform.pathSeparator}install-started';
+
+  /// Starts Setup itself, not through an elevating launcher: Setup carries an
+  /// `asInvoker` manifest and raises its own permission prompt, which leaves
+  /// the user's normal token for the relaunched app (`runasoriginaluser`); a
+  /// Setup started elevated would relaunch it elevated.
+  ///
+  /// Setup writes the marker file once the prompt is accepted. The start
+  /// waits for the marker, or for Setup to end first (exit 2: the prompt was
+  /// refused). While Setup runs without a marker there is no timeout: the
+  /// prompt waits for the user, and Setup is never ended from here.
   Future<InstallStartResult> _startWindows(String filePath) async {
-    final script = windowsLaunchScript(
-      installerPath: filePath,
-      arguments: windowsInstallerArguments(
+    final marker = File(_startedMarkerPath);
+    _deleteFileQuietly(marker);
+    final process = await _spawn(
+      filePath,
+      windowsInstallerArguments(
         logPath: _logPath,
+        startedPath: marker.path,
         configDir: configDir,
       ),
     );
-    final result = await _run(windowsPowerShellPath(), [
-      '-NoProfile',
-      '-NonInteractive',
-      '-WindowStyle',
-      'Hidden',
-      // Plain text on stderr, not the XML PowerShell wraps it in otherwise.
-      '-OutputFormat',
-      'Text',
-      '-EncodedCommand',
-      encodePowerShellCommand(script),
-    ]);
-    return switch (result.exitCode) {
-      0 => const InstallStarted(),
-      windowsUserCancelledExit => const InstallDeclined(),
-      final code => InstallFailed(
-        'the launcher exited with code $code: ${'${result.stderr}'.trim()}',
-      ),
-    };
+    int? exited;
+    unawaited(process.exitCode.then((code) => exited = code));
+    while (true) {
+      if (marker.existsSync()) {
+        _deleteFileQuietly(marker);
+        return const InstallStarted();
+      }
+      final code = exited;
+      if (code != null) {
+        // The marker may have been written just before Setup ended.
+        if (marker.existsSync()) {
+          _deleteFileQuietly(marker);
+          return const InstallStarted();
+        }
+        return code == windowsSetupDeclinedExit
+            ? const InstallDeclined()
+            : InstallFailed('Setup exited with code $code');
+      }
+      await Future<void>.delayed(pollInterval);
+    }
+  }
+
+  static void _deleteFileQuietly(File f) {
+    try {
+      if (f.existsSync()) f.deleteSync();
+    } on FileSystemException {
+      // A stale marker is replaced by the next start anyway.
+    }
   }
 
   Future<InstallStartResult> _startMac(String dmgPath) async {
@@ -250,98 +315,41 @@ class SystemUpdateInstaller implements UpdateInstaller {
   }
 }
 
-/// PowerShell's own exit code for "the user cancelled the permission prompt"
-/// (ERROR_CANCELLED).
-const windowsUserCancelledExit = 1223;
+/// What Setup exits with when the user refuses the permission prompt it
+/// raises for itself (measured: about 2 s after the start, nothing installed).
+const windowsSetupDeclinedExit = 2;
 
-/// The Windows PowerShell that ships with every supported Windows, by its
-/// full path so a program of the same name earlier on the PATH is not run.
-String windowsPowerShellPath() {
-  final root = Platform.environment['SystemRoot'];
-  return root == null
-      ? 'powershell.exe'
-      : '$root\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
-}
-
-/// The installer's command line, as one string, in the quoting Setup reads:
-/// silent, no message boxes, no restart, no closing of other programs (the
-/// app waits for itself to exit), the app started again afterwards, a log in
-/// the updates folder and, only when the app runs on a `--config-dir`, that
+/// The installer's arguments, one list item each (the process start quotes
+/// them for Windows): silent, no message boxes, no restart, no closing of
+/// other programs (the app waits for itself to exit), the app started again
+/// afterwards, a log and the marker file Setup writes once it runs, both in
+/// the updates folder, and, only when the app runs on a `--config-dir`, that
 /// folder again for the restarted app.
-String windowsInstallerArguments({required String logPath, String? configDir}) {
-  final args = [
-    '/SILENT',
-    '/SUPPRESSMSGBOXES',
-    '/NORESTART',
-    '/NOCLOSEAPPLICATIONS',
-    '/RELAUNCH=1',
-    '/LOG="${_trimTrailingSeparators(logPath)}"',
-    if (configDir != null && configDir.isNotEmpty)
-      '/CONFIGDIR="${_trimTrailingSeparators(configDir)}"',
-  ];
-  return args.join(' ');
-}
+List<String> windowsInstallerArguments({
+  required String logPath,
+  required String startedPath,
+  String? configDir,
+}) => [
+  '/SILENT',
+  '/SUPPRESSMSGBOXES',
+  '/NORESTART',
+  '/NOCLOSEAPPLICATIONS',
+  '/RELAUNCH=1',
+  '/LOG=${_trimTrailingSeparators(logPath)}',
+  '/STARTED=${_trimTrailingSeparators(startedPath)}',
+  if (configDir != null && configDir.isNotEmpty)
+    '/CONFIGDIR=${_trimTrailingSeparators(configDir)}',
+];
 
-/// A path as it goes inside quotes on a Windows command line: a trailing
-/// backslash would escape the closing quote.
+/// A path without its trailing separators (a root such as `C:\` keeps its
+/// one): a trailing backslash before the closing quote of a quoted argument
+/// would escape the quote.
 String _trimTrailingSeparators(String path) {
   var end = path.length;
   while (end > 3 && (path[end - 1] == '\\' || path[end - 1] == '/')) {
     end--;
   }
   return path.substring(0, end);
-}
-
-/// A PowerShell single-quoted string literal: nothing inside is expanded and
-/// only a quote needs doubling. PowerShell reads the typographic single
-/// quotes as quotes too, so they are doubled as well.
-String powerShellQuote(String value) {
-  final escaped = StringBuffer();
-  for (final unit in value.codeUnits) {
-    final char = String.fromCharCode(unit);
-    escaped.write(_powerShellQuoteUnits.contains(unit) ? '$char$char' : char);
-  }
-  return "'$escaped'";
-}
-
-/// The apostrophe and the four typographic single quotes (U+2018 to U+201B).
-const _powerShellQuoteUnits = {0x27, 0x2018, 0x2019, 0x201A, 0x201B};
-
-/// The script that starts the installer with the Windows permission prompt
-/// and returns at once, while it runs (no wait). Exit code 0: started, 1223:
-/// the user refused the prompt, 1: anything else (the reason goes to the error
-/// output).
-String windowsLaunchScript({
-  required String installerPath,
-  required String arguments,
-}) =>
-    '''
-\$ErrorActionPreference = 'Stop'
-try {
-  Start-Process -FilePath ${powerShellQuote(installerPath)} -ArgumentList ${powerShellQuote(arguments)} -Verb RunAs -PassThru | Out-Null
-} catch {
-  \$e = \$_.Exception
-  while (\$null -ne \$e) {
-    if (\$e -is [System.ComponentModel.Win32Exception] -and \$e.NativeErrorCode -eq $windowsUserCancelledExit) { exit $windowsUserCancelledExit }
-    \$e = \$e.InnerException
-  }
-  [Console]::Error.WriteLine(\$_.Exception.Message)
-  exit 1
-}
-exit 0
-''';
-
-/// [script] as the value of `powershell -EncodedCommand`: base64 of its
-/// UTF-16LE bytes, so paths with spaces, quotes or non-ASCII letters need no
-/// shell quoting.
-String encodePowerShellCommand(String script) {
-  final bytes = <int>[];
-  for (final unit in script.codeUnits) {
-    bytes
-      ..add(unit & 0xff)
-      ..add(unit >> 8);
-  }
-  return base64.encode(bytes);
 }
 
 /// The app bundle that holds [resolvedExecutable]

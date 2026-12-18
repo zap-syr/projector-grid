@@ -1,205 +1,223 @@
-import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/update_installer.dart';
 import 'package:projector_grid/features/workspace/domain/update_check.dart';
 
-/// What `powershell -EncodedCommand` does with its value, backwards.
-String decodePowerShellCommand(String encoded) {
-  final bytes = base64.decode(encoded);
-  return String.fromCharCodes([
-    for (var i = 0; i < bytes.length; i += 2) bytes[i] | (bytes[i + 1] << 8),
-  ]);
-}
-
 ProcessResult _result(int exitCode, {String stderr = ''}) =>
     ProcessResult(0, exitCode, '', stderr);
+
+/// A Setup process the test ends when it wants.
+class _FakeSetup implements SpawnedProcess {
+  final _exit = Completer<int>();
+
+  void end(int code) => _exit.complete(code);
+
+  @override
+  Future<int> get exitCode => _exit.future;
+}
 
 void main() {
   group('windowsInstallerArguments', () {
     test('is silent, never closes other programs and relaunches', () {
       final args = windowsInstallerArguments(
         logPath: r'C:\cfg\updates\install.log',
+        startedPath: r'C:\cfg\updates\install-started',
       );
-      expect(
-        args,
-        '/SILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS '
-        r'/RELAUNCH=1 /LOG="C:\cfg\updates\install.log"',
-      );
-      expect(args, isNot(contains('CONFIGDIR')));
+      expect(args, [
+        '/SILENT',
+        '/SUPPRESSMSGBOXES',
+        '/NORESTART',
+        '/NOCLOSEAPPLICATIONS',
+        '/RELAUNCH=1',
+        r'/LOG=C:\cfg\updates\install.log',
+        r'/STARTED=C:\cfg\updates\install-started',
+      ]);
     });
 
     test('passes the config folder on only when the app runs with one', () {
       final args = windowsInstallerArguments(
         logPath: r'C:\Users\Alexey Vlasov\cfg\updates\install.log',
+        startedPath: r'C:\Users\Alexey Vlasov\cfg\updates\install-started',
         configDir: r'C:\Users\Alexey Vlasov\cfg',
       );
-      expect(
-        args,
-        endsWith(
-          r'/LOG="C:\Users\Alexey Vlasov\cfg\updates\install.log" '
-          r'/CONFIGDIR="C:\Users\Alexey Vlasov\cfg"',
-        ),
-      );
+      // Paths with spaces stay one item each: the process start quotes them.
+      expect(args.length, 8);
+      expect(args.last, r'/CONFIGDIR=C:\Users\Alexey Vlasov\cfg');
+      expect(args[5], r'/LOG=C:\Users\Alexey Vlasov\cfg\updates\install.log');
     });
 
-    test('a trailing backslash does not escape the closing quote', () {
+    test('a path with an exclamation mark is kept as it is', () {
+      final args = windowsInstallerArguments(
+        logPath: r'E:\!Dev\cfg\install.log',
+        startedPath: r'E:\!Dev\cfg\install-started',
+        configDir: r'E:\!Dev\cfg',
+      );
+      expect(args.last, r'/CONFIGDIR=E:\!Dev\cfg');
+      expect(args[5], r'/LOG=E:\!Dev\cfg\install.log');
+    });
+
+    test('a trailing backslash is dropped, a drive root keeps its one', () {
       final args = windowsInstallerArguments(
         logPath: r'C:\cfg\install.log',
+        startedPath: r'C:\cfg\started',
         configDir: r'C:\cfg\',
       );
-      expect(args, endsWith(r'/CONFIGDIR="C:\cfg"'));
+      expect(args.last, r'/CONFIGDIR=C:\cfg');
+      expect(
+        windowsInstallerArguments(
+          logPath: r'C:\l.log',
+          startedPath: r'C:\s',
+          configDir: r'C:\',
+        ).last,
+        r'/CONFIGDIR=C:\',
+      );
     });
 
     test('an empty config folder counts as none', () {
-      expect(
-        windowsInstallerArguments(logPath: r'C:\l.log', configDir: ''),
-        isNot(contains('CONFIGDIR')),
+      final args = windowsInstallerArguments(
+        logPath: r'C:\l.log',
+        startedPath: r'C:\s',
+        configDir: '',
       );
-    });
-  });
-
-  group('windows launch script', () {
-    test('quotes a path with a single quote by doubling it', () {
-      expect(
-        powerShellQuote(r"C:\O'Brien\Setup.exe"),
-        r"'C:\O''Brien\Setup.exe'",
-      );
-      expect(powerShellQuote(r'C:\a b\Setup.exe'), r"'C:\a b\Setup.exe'");
-    });
-
-    test(
-      'doubles the typographic single quotes PowerShell reads as quotes',
-      () {
-        expect(powerShellQuote('a\u2019b'), "'a\u2019\u2019b'");
-        expect(powerShellQuote('\u2018x\u201A'), "'\u2018\u2018x\u201A\u201A'");
-      },
-    );
-
-    test('keeps the path, the arguments and the verb in the script', () {
-      final script = windowsLaunchScript(
-        installerPath: r"C:\Users\Alexey O'Brien\Setup.exe",
-        arguments: r'/SILENT /LOG="C:\a b\install.log"',
-      );
-      expect(
-        script,
-        contains(r"-FilePath 'C:\Users\Alexey O''Brien\Setup.exe'"),
-      );
-      expect(
-        script,
-        contains(r"""-ArgumentList '/SILENT /LOG="C:\a b\install.log"'"""),
-      );
-      expect(script, contains('-Verb RunAs'));
-      // Returns when the installer runs, not when it is done.
-      expect(script, isNot(contains('-Wait')));
-    });
-
-    test('maps the refusal of the prompt to 1223, any other failure to 1', () {
-      final script = windowsLaunchScript(
-        installerPath: r'C:\Setup.exe',
-        arguments: '/SILENT',
-      );
-      expect(script, contains('NativeErrorCode -eq 1223'));
-      expect(script, contains('exit 1223'));
-      expect(script, contains('exit 1\n'));
-      expect(script.trimRight(), endsWith('exit 0'));
-      expect(windowsUserCancelledExit, 1223);
-    });
-
-    test('the encoded command round-trips, non-ASCII letters included', () {
-      final script = windowsLaunchScript(
-        installerPath:
-            'C:\\Users\\Alexey \u0412\u043b\u0430\u0441\u043e\u0432\\Setup.exe',
-        arguments: '/SILENT',
-      );
-      expect(script, contains('\u0412\u043b\u0430\u0441\u043e\u0432'));
-      expect(decodePowerShellCommand(encodePowerShellCommand(script)), script);
-    });
-
-    test('the encoded command is the UTF-16 little-endian bytes in base64', () {
-      // "A" is 0x41 0x00; "\u0412" is 0x12 0x04.
-      expect(base64.decode(encodePowerShellCommand('A\u0412')), [
-        0x41,
-        0x00,
-        0x12,
-        0x04,
-      ]);
+      expect(args.where((a) => a.startsWith('/CONFIGDIR')), isEmpty);
     });
   });
 
   group('SystemUpdateInstaller on Windows', () {
     late Directory dir;
     late File setup;
+    late String marker;
+    late _FakeSetup process;
+    String? spawnedExe;
+    List<String>? spawnedArgs;
+    var spawns = 0;
+
     setUp(() {
       dir = Directory.systemTemp.createTempSync('pgrid_installer_test');
+      Directory('${dir.path}/updates').createSync();
       setup = File('${dir.path}/Setup.exe')..writeAsStringSync('x');
+      marker = '${dir.path}/updates${Platform.pathSeparator}install-started';
+      process = _FakeSetup();
+      spawnedExe = null;
+      spawnedArgs = null;
+      spawns = 0;
     });
     tearDown(() => dir.deleteSync(recursive: true));
 
-    SystemUpdateInstaller installer(ProcessRun run, {String? configDir}) =>
-        SystemUpdateInstaller(
-          platform: UpdatePlatform.windows,
-          configDir: configDir,
-          updatesDir: '${dir.path}/updates',
-          run: run,
-        );
+    SystemUpdateInstaller installer({
+      String? configDir,
+      void Function()? onSpawn,
+    }) => SystemUpdateInstaller(
+      platform: UpdatePlatform.windows,
+      configDir: configDir,
+      updatesDir: '${dir.path}/updates',
+      pollInterval: const Duration(milliseconds: 5),
+      spawn: (exe, args) async {
+        spawns++;
+        spawnedExe = exe;
+        spawnedArgs = args;
+        onSpawn?.call();
+        return process;
+      },
+    );
 
-    test('starts PowerShell hidden with the encoded script', () async {
-      String? exe;
-      List<String>? args;
-      final result = await installer(
-        (e, a) async {
-          exe = e;
-          args = a;
-          return _result(0);
-        },
-        configDir: '${dir.path}/cfg',
-      ).start(filePath: setup.path, version: '2.2.0');
-      expect(result, isA<InstallStarted>());
-      expect(exe, endsWith('powershell.exe'));
-      expect(args!.sublist(0, 7), [
-        '-NoProfile',
-        '-NonInteractive',
-        '-WindowStyle',
-        'Hidden',
-        '-OutputFormat',
-        'Text',
-        '-EncodedCommand',
-      ]);
-      final script = decodePowerShellCommand(args!.last);
-      expect(script, contains(powerShellQuote(setup.path)));
-      expect(script, contains('/RELAUNCH=1'));
-      expect(script, contains('/CONFIGDIR="${dir.path}/cfg"'));
+    Future<InstallStartResult> start(SystemUpdateInstaller i) =>
+        i.start(filePath: setup.path, version: '2.2.0');
+
+    /// Whether [future] has completed after [wait].
+    Future<bool> completesWithin(Future<Object?> future, Duration wait) async {
+      var done = false;
+      unawaited(future.then((_) => done = true));
+      await Future<void>.delayed(wait);
+      return done;
+    }
+
+    test('starts Setup itself with the argument list, no launcher', () async {
+      final future = start(installer(configDir: '${dir.path}/cfg'));
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      File(marker).writeAsStringSync('started');
+      expect(await future, isA<InstallStarted>());
+      expect(spawnedExe, setup.path);
+      expect(spawnedArgs, contains('/RELAUNCH=1'));
+      expect(spawnedArgs, contains('/STARTED=$marker'));
+      expect(spawnedArgs, contains('/CONFIGDIR=${dir.path}/cfg'));
+      expect(spawnedArgs!.where((a) => a.startsWith('/LOG=')), hasLength(1));
     });
 
-    test('exit 1223 is a refused prompt, other codes a failed start', () async {
-      Future<InstallStartResult> startWith(int code) =>
-          installer((_, _) async => _result(code, stderr: 'boom'))
-              .start(filePath: setup.path, version: '2.2.0');
+    test('the marker is started even while Setup is still running', () async {
+      final future = start(installer());
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      File(marker).writeAsStringSync('started');
+      // Setup never ends in this test: the answer cannot wait for it.
+      expect(await future, isA<InstallStarted>());
+      expect(File(marker).existsSync(), isFalse, reason: 'the marker is taken');
+    });
 
-      expect(await startWith(1223), isA<InstallDeclined>());
-      final failed = await startWith(1) as InstallFailed;
-      expect(failed.detail, contains('boom'));
+    test('a stale marker is deleted before Setup starts', () async {
+      File(marker).writeAsStringSync('old run');
+      var existedAtSpawn = true;
+      final future = start(
+        installer(onSpawn: () => existedAtSpawn = File(marker).existsSync()),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      // The old marker did not count as a start.
+      expect(await completesWithin(future, Duration.zero), isFalse);
+      process.end(2);
+      expect(await future, isA<InstallDeclined>());
+      expect(existedAtSpawn, isFalse);
+    });
+
+    test('exit 2 before the marker is a refused prompt', () async {
+      final future = start(installer());
+      process.end(2);
+      expect(await future, isA<InstallDeclined>());
     });
 
     test(
-      'a missing file or a launcher that throws is a failed start',
+      'any other exit before the marker is a failure with the code',
       () async {
-        var started = false;
-        final missing = await installer((_, _) async {
-          started = true;
-          return _result(0);
-        }).start(filePath: '${dir.path}/gone.exe', version: '2.2.0');
-        expect(missing, isA<InstallFailed>());
-        expect(started, isFalse);
-
-        final thrown = await installer(
-          (_, _) async => throw const ProcessException('powershell', []),
-        ).start(filePath: setup.path, version: '2.2.0');
-        expect(thrown, isA<InstallFailed>());
+        final future = start(installer());
+        process.end(1);
+        final failed = await future as InstallFailed;
+        expect(failed.detail, 'Setup exited with code 1');
       },
     );
+
+    test('it waits as long as Setup runs without a marker', () async {
+      final future = start(installer());
+      expect(
+        await completesWithin(future, const Duration(milliseconds: 200)),
+        isFalse,
+        reason: 'the prompt can wait for the user',
+      );
+      process.end(2);
+      expect(await future, isA<InstallDeclined>());
+    });
+
+    test('a marker written just before Setup ended still counts', () async {
+      final future = start(installer());
+      File(marker).writeAsStringSync('started');
+      process.end(0);
+      expect(await future, isA<InstallStarted>());
+    });
+
+    test('a missing file or a spawn that throws is a failed start', () async {
+      final missing = await installer().start(
+        filePath: '${dir.path}/gone.exe',
+        version: '2.2.0',
+      );
+      expect(missing, isA<InstallFailed>());
+      expect(spawns, 0);
+
+      final thrown = await SystemUpdateInstaller(
+        platform: UpdatePlatform.windows,
+        updatesDir: '${dir.path}/updates',
+        spawn: (_, _) async => throw const ProcessException('Setup', []),
+      ).start(filePath: setup.path, version: '2.2.0');
+      expect(thrown, isA<InstallFailed>());
+    });
   });
 
   group('macAppBundleOf', () {

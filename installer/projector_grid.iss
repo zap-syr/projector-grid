@@ -73,8 +73,15 @@ const
 function InitializeSetup(): Boolean;
 var
   Waited: Integer;
+  StartedFile: String;
 begin
   Result := True;
+  // The app starts Setup as the normal user; Setup raises its own permission
+  // prompt, and this runs after it is accepted. The app waits for this file
+  // before it closes.
+  StartedFile := ExpandConstant('{param:STARTED|}');
+  if StartedFile <> '' then
+    SaveStringToFile(StartedFile, 'started', False);
   if WizardSilent and CheckForMutexes(RunningMutex) then
   begin
     Log('Waiting for Projector Grid to exit');
