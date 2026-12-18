@@ -177,12 +177,24 @@
       tabindex={view.search === '' ? -1 : 0}
       onmousedown={(e) => e.preventDefault()}
       onclick={clearSearch}
+      onkeydown={(e) => {
+        // As Escape in the field: clear, and the focus goes back to it.
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          clearSearch();
+        }
+      }}
     >
       <span class="face"><Icon name="close" size={16} /></span>
     </button>
   </label>
   {#if device.phone}
-    <span class="count"><b>{shown.length}</b>/{live.projectors.length}</span>
+    <!-- Sized by an invisible "total/total", so typing never moves the search. -->
+    <span class="count"
+      ><span class="sizer" aria-hidden="true"
+        ><b>{live.projectors.length}</b>/{live.projectors.length}</span
+      ><span><b>{shown.length}</b>/{live.projectors.length}</span></span
+    >
   {/if}
   <!-- Always all five, an empty one dimmed: filters never come and go. Phones
        and tablets show the app's compact step: the mark and the count, the
@@ -462,9 +474,16 @@
   }
 
   .count {
+    display: grid;
+    justify-items: end;
     font-size: 13px;
+    font-variant-numeric: tabular-nums;
     color: var(--muted);
     white-space: nowrap;
+  }
+
+  .count > span {
+    grid-area: 1 / 1;
   }
 
   .count b {

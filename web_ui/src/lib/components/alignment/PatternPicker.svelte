@@ -152,8 +152,9 @@
   /* In the banner: a field with the label, the swatch and ▾. */
   .banner .trigger {
     height: 32px;
-    gap: 8px;
-    padding: 0 6px 0 10px;
+    /* Value inset 14 (+4); the gap gives it back so the trigger keeps its width. */
+    gap: 6px;
+    padding: 0 6px 0 14px;
     border: 1px solid var(--field-line);
     border-radius: 999px;
     background: var(--field);

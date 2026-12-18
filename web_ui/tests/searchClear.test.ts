@@ -66,6 +66,17 @@ describe('the search field clear button', () => {
     expect(document.activeElement).toBe(input);
   });
 
+  test('Escape on the focused clear button clears the search and refocuses the input', async () => {
+    const input = toolbar();
+    await fireEvent.input(input, { target: { value: '10' } });
+    const clear = screen.getByRole('button', { name: 'Clear search' });
+    clear.focus();
+    await fireEvent.keyDown(clear, { key: 'Escape' });
+    flushSync();
+    expect(view.search).toBe('');
+    expect(document.activeElement).toBe(input);
+  });
+
   test('Escape in the field is left to the browser, which clears a search field', async () => {
     const input = toolbar();
     await fireEvent.input(input, { target: { value: '10' } });

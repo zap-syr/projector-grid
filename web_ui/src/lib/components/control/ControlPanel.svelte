@@ -725,7 +725,7 @@
     border-radius: 999px;
     background: none;
     font-size: 15px;
-    font-weight: 600;
+    font-weight: 500;
     cursor: pointer;
   }
 
@@ -1050,7 +1050,7 @@
     width: auto;
     gap: 6px;
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .pt.off :global(svg) {
@@ -1176,6 +1176,12 @@
     font-size: 13.5px;
     text-align: left;
     cursor: pointer;
+  }
+
+  /* The row has no radius of its own (a divider is its top border); only the
+     keyboard ring is rounded. */
+  .disc:focus-visible {
+    border-radius: 8px;
   }
 
   .disc > :global(svg) {

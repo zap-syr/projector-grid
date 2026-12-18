@@ -674,6 +674,12 @@
     touch-action: none;
   }
 
+  /* Inside the cell: outside, the neighbouring header cells cover the ring. */
+  .thc:focus-visible {
+    outline-offset: -2px;
+    border-radius: 8px;
+  }
+
   .thc:hover {
     color: var(--text);
   }

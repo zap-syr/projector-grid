@@ -495,7 +495,7 @@
     flex: none;
     align-items: center;
     justify-content: center;
-    border-radius: 50%;
+    border-radius: 10px;
     background: var(--soft);
     color: var(--accent);
   }

@@ -172,14 +172,10 @@
     color: var(--muted);
   }
 
-  /* The strip's look is controls.css; this is its grid and size. */
-  .seg {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
-  }
-
+  /* The strip's look is controls.css. Tabs take their labels' width, so "Comfortable" is not squeezed into an
+     equal third; the track keeps its rect. */
   .seg button {
+    flex: 1 1 auto;
     height: 28px;
     font-size: 12.5px;
     font-weight: 550;

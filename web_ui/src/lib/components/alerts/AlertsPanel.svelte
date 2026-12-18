@@ -858,6 +858,16 @@
     pointer-events: none;
   }
 
+  /* The keyboard ring wraps the inset fill, not the whole header. */
+  .ak:focus-visible {
+    outline: none;
+  }
+
+  .ak:focus-visible::before {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
   .ak b {
     color: var(--faint);
   }
