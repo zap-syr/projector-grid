@@ -681,10 +681,15 @@ class DialogScrollBody extends StatefulWidget {
     this.padding,
     this.fill,
     this.fillGap = 0,
+    this.controller,
   });
 
   final Widget child;
   final EdgeInsets? padding;
+
+  /// The caller's own controller, for a body the keyboard scrolls. It stays
+  /// the caller's to dispose; without one the body makes its own.
+  final ScrollController? controller;
 
   /// Placed under [child], [fillGap] below it, and stretched to the bottom
   /// of the body (a list or preview card that should end at the same
@@ -698,7 +703,7 @@ class DialogScrollBody extends StatefulWidget {
 }
 
 class _DialogScrollBodyState extends State<DialogScrollBody> {
-  final _controller = ScrollController();
+  late final _controller = widget.controller ?? ScrollController();
 
   // Whether the content is larger than the viewport, from the scroll
   // metrics: the thumb rests on the body then, so a cut-off card or list says
@@ -710,7 +715,7 @@ class _DialogScrollBodyState extends State<DialogScrollBody> {
 
   @override
   void dispose() {
-    _controller.dispose();
+    if (widget.controller == null) _controller.dispose();
     super.dispose();
   }
 

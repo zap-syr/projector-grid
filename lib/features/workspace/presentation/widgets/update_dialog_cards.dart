@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/services/external_links.dart';
@@ -168,16 +169,86 @@ class _UpToDateCard extends StatelessWidget {
   }
 }
 
-class _AvailableCard extends StatelessWidget {
+class _AvailableCard extends StatefulWidget {
   const _AvailableCard(this.offer);
 
   final UpdateOffer offer;
 
   @override
+  State<_AvailableCard> createState() => _AvailableCardState();
+}
+
+class _AvailableCardState extends State<_AvailableCard> {
+  /// The notes' own, so the keyboard scrolls them from the card's one Tab
+  /// stop.
+  final _scroll = ScrollController();
+  final _focus = FocusNode(debugLabel: 'release notes');
+
+  /// How far an arrow key moves the notes: about two lines.
+  static const double _lineStep = 48;
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Arrows, Page Up and Down, Home and End scroll the notes, which no
+  /// widget in them takes focus to do.
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if ((event is! KeyDownEvent && event is! KeyRepeatEvent) ||
+        !_scroll.hasClients) {
+      return KeyEventResult.ignored;
+    }
+    final position = _scroll.position;
+    final page = position.viewportDimension * 0.9;
+    final key = event.logicalKey;
+    final target = key == LogicalKeyboardKey.arrowDown
+        ? position.pixels + _lineStep
+        : key == LogicalKeyboardKey.arrowUp
+        ? position.pixels - _lineStep
+        : key == LogicalKeyboardKey.pageDown
+        ? position.pixels + page
+        : key == LogicalKeyboardKey.pageUp
+        ? position.pixels - page
+        : key == LogicalKeyboardKey.home
+        ? position.minScrollExtent
+        : key == LogicalKeyboardKey.end
+        ? position.maxScrollExtent
+        : null;
+    if (target == null) return KeyEventResult.ignored;
+    position.jumpTo(
+      target.clamp(position.minScrollExtent, position.maxScrollExtent),
+    );
+    return KeyEventResult.handled;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final offer = widget.offer;
     final t = AppText.of(context);
     final cs = Theme.of(context).colorScheme;
     final published = offer.release.publishedAt;
+    // One Tab stop for the whole card, ringed on its inner edge.
+    return RingFocus(
+      radius: DialogCard.radius - DialogCard.borderInset,
+      outside: false,
+      distance: 0,
+      child: Focus(
+        focusNode: _focus,
+        onKeyEvent: _onKey,
+        child: _card(t, cs, offer, published),
+      ),
+    );
+  }
+
+  Widget _card(
+    AppText t,
+    ColorScheme cs,
+    UpdateOffer offer,
+    DateTime? published,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -209,6 +280,7 @@ class _AvailableCard extends StatelessWidget {
         Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.6)),
         Expanded(
           child: DialogScrollBody(
+            controller: _scroll,
             padding: const EdgeInsets.all(16),
             child: offer.notes.isEmpty
                 ? Text('This release has no notes.', style: t.description)

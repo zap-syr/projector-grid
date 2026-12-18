@@ -11,6 +11,8 @@ import 'common/app_icon.dart';
 import 'common/dialog_parts.dart';
 import 'common/ring_focus.dart';
 import 'dialog_title_bar.dart';
+import 'network_setup/activation_key_guard.dart';
+import 'network_setup/press_lock.dart';
 import 'update_dialog_cards.dart';
 
 /// Opens the Software Update dialog on whatever the update state is now, with
@@ -59,7 +61,67 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
   /// fade must keep showing what was there, not flash "Checking".
   UpdateState? _shown;
 
+  /// Keeps a key held since before a change (the Enter that opened the dialog
+  /// from a menu, or that pressed Cancel) from pressing the button that takes
+  /// the focus now.
+  final _keyGuard = ActivationKeyGuard();
+
+  /// Locked for the double-click interval after the dialog opened and after
+  /// every phase change: a slot's button changes what it does on the first
+  /// click (Cancel, then Later), and the second click of a double click must
+  /// not land on the new one.
+  final _pressLock = PressLock(locked: true);
+
+  /// The state's enabled filled button, and its dismiss button: Enter goes to
+  /// the first when there is one, else the second.
+  final _primaryFocus = FocusNode(debugLabel: 'update primary');
+  final _dismissFocus = FocusNode(debugLabel: 'update dismiss');
+
+  /// The phase the footer was last built for.
+  UpdatePhase? _builtPhase;
+
   UpdateNotifier get _notifier => ref.read(updateProvider.notifier);
+
+  @override
+  void initState() {
+    super.initState();
+    _keyGuard
+      ..attach()
+      ..record();
+  }
+
+  @override
+  void dispose() {
+    _keyGuard.detach();
+    _pressLock.dispose();
+    _primaryFocus.dispose();
+    _dismissFocus.dispose();
+    super.dispose();
+  }
+
+  /// A footer button's press, ignored inside the double-click interval.
+  VoidCallback? _press(VoidCallback? action) => action == null
+      ? null
+      : () {
+          if (!_pressLock.locked) action();
+        };
+
+  /// On open and on every phase change: the lock, the held key and the
+  /// focus follow what the footer now holds.
+  void _phaseBuilt(UpdatePhase phase, {required bool primaryEnabled}) {
+    if (_builtPhase == phase) return;
+    final opening = _builtPhase == null;
+    _builtPhase = phase;
+    if (!opening) {
+      _pressLock.lock();
+      _keyGuard.record();
+    }
+    // The buttons are rebuilt and enabled by the next frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _builtPhase != phase) return;
+      (primaryEnabled ? _primaryFocus : _dismissFocus).requestFocus();
+    });
+  }
 
   /// The cross, Esc, the barrier, *Later* and *Close*. A download goes on:
   /// closing never cancels it.
@@ -81,6 +143,14 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
     final current = running == null ? null : shownVersion(running);
     final summary = updateSummary(state, phase, current);
     final surfaces = DialogSurfaces.of(context);
+    _phaseBuilt(
+      phase,
+      primaryEnabled: switch (phase) {
+        UpdatePhase.available || UpdatePhase.error => true,
+        UpdatePhase.ready => widget.onInstall != null,
+        _ => false,
+      },
+    );
 
     return PopScope(
       canPop: false,
@@ -127,7 +197,12 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
                   ),
                 ),
               ),
-              _footer(state, phase),
+              // Behind the guard for a key held across a change; it takes no
+              // focus itself.
+              ActivationKeyGuarded(
+                guard: _keyGuard,
+                child: _footer(state, phase),
+              ),
             ],
           ),
         ),
@@ -148,27 +223,27 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
     switch (phase) {
       case UpdatePhase.idle:
       case UpdatePhase.checking:
-        right = _textButton('Cancel', _close);
+        right = _textButton('Cancel', _close, dismiss: true);
       case UpdatePhase.upToDate:
-        right = _textButton('Close', _close);
+        right = _textButton('Close', _close, dismiss: true);
       case UpdatePhase.available:
         left = _textButton('Skip This Version', () {
           notifier.skipVersion();
           Navigator.of(context).pop();
         });
-        middle = _textButton('Later', _close);
+        middle = _textButton('Later', _close, dismiss: true);
         right = _filledButton('Download and Install', notifier.download);
         rightFilled = true;
       case UpdatePhase.downloading:
-        middle = _textButton('Cancel', notifier.cancelDownload);
+        middle = _textButton('Cancel', notifier.cancelDownload, dismiss: true);
         right = _filledButton('Install and Restart', null);
         rightFilled = true;
       case UpdatePhase.ready:
-        middle = _textButton('Later', _close);
+        middle = _textButton('Later', _close, dismiss: true);
         right = _filledButton('Install and Restart', widget.onInstall);
         rightFilled = true;
       case UpdatePhase.error:
-        middle = _textButton('Close', _close);
+        middle = _textButton('Close', _close, dismiss: true);
         right = _filledButton(
           'Open Release Page',
           () => openInBrowser(releaseUrl),
@@ -203,11 +278,18 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
     );
   }
 
-  Widget _textButton(String label, VoidCallback onPressed) => RingFocus(
+  /// [dismiss]: the state's dismiss button, which Enter reaches when the
+  /// state has no enabled filled one.
+  Widget _textButton(
+    String label,
+    VoidCallback onPressed, {
+    bool dismiss = false,
+  }) => RingFocus(
     radius: RingFocus.buttonRadius,
     child: TextButton(
+      focusNode: dismiss ? _dismissFocus : null,
       style: RingFocus.style(),
-      onPressed: onPressed,
+      onPressed: _press(onPressed),
       child: Text(label),
     ),
   );
@@ -215,8 +297,9 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
   Widget _filledButton(String label, VoidCallback? onPressed) => RingFocus(
     radius: RingFocus.buttonRadius,
     child: FilledButton(
+      focusNode: _primaryFocus,
       style: RingFocus.style(),
-      onPressed: onPressed,
+      onPressed: _press(onPressed),
       child: Text(label),
     ),
   );

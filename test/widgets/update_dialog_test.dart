@@ -16,6 +16,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/update_
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_icon.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/dialog_title_bar.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/press_lock.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/update_dialog.dart';
 
 import '../helpers/app_fonts.dart';
@@ -23,9 +24,13 @@ import '../helpers/test_config_dir.dart';
 import '../helpers/update_fakes.dart';
 
 /// The checking state has a spinner, so nothing here pumps until it settles.
+/// The footer's buttons ignore presses for the double-click interval after
+/// the dialog opens and after each state change: this waits it out.
 Future<void> settle(WidgetTester tester) async {
   await tester.pump();
-  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pump(
+    kDesktopDoubleClickInterval + const Duration(milliseconds: 50),
+  );
 }
 
 Future<void> openDialog(WidgetTester tester) async {
