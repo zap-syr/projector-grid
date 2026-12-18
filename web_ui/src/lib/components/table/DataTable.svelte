@@ -19,6 +19,7 @@
   import { device } from '../../state/device.svelte';
   import { preview } from '../../state/preview.svelte';
   import { selection } from '../../state/selection.svelte';
+  import { shortcutTargets } from '../../state/shortcuts.svelte';
   import Checkbox from '../Checkbox.svelte';
   import Icon from '../Icon.svelte';
   import Cell from './Cell.svelte';
@@ -107,6 +108,12 @@
 
   // ── Selection (operator) ────────────────────────────────────────────────
   const rowOrder = $derived(entries.flatMap((e) => (e.kind === 'row' ? [e.projector] : [])));
+
+  // The keys (Space, Primary+G) read the rows' order as shown.
+  $effect(() => {
+    shortcutTargets.order = rowOrder.map((p) => p.id);
+    return () => (shortcutTargets.order = []);
+  });
 
   function rowClick(e: MouseEvent, p: Projector) {
     if (!operator || !isSelectable(p)) return;

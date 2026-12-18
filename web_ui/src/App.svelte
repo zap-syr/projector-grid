@@ -33,6 +33,7 @@
   import { preview } from './lib/state/preview.svelte';
   import { selection } from './lib/state/selection.svelte';
   import { session } from './lib/state/session.svelte';
+  import { onPageKeydown } from './lib/state/shortcuts.svelte';
   import { tableLayout } from './lib/state/tableLayout.svelte';
   // Applies the stored theme before the first paint of the page.
   import './lib/state/theme.svelte';
@@ -102,26 +103,10 @@
       selection.set(new Set([focused]));
     }
   });
-
-  const inField = (e: KeyboardEvent) =>
-    e.target instanceof HTMLInputElement ||
-    e.target instanceof HTMLTextAreaElement ||
-    e.target instanceof HTMLSelectElement;
-
-  /** The app's Alignment keys: `,` / `.` (or `<` / `>`) step, `A` Show all, `N` Neighbours. */
-  function alignmentKeys(e: KeyboardEvent) {
-    if (!operator || !alignment.active || inField(e) || e.ctrlKey || e.metaKey || e.altKey) return;
-    const key = e.key.toLowerCase();
-    if (key === ',' || key === '<') alignment.prev();
-    else if (key === '.' || key === '>') alignment.next();
-    else if (key === 'a') alignment.toggle('showAll');
-    else if (key === 'n') alignment.toggle('neighbours');
-    else return;
-    e.preventDefault();
-  }
 </script>
 
-<svelte:window onkeydown={alignmentKeys} />
+<!-- The page's keys, decided in one place (logic/keys.ts). -->
+<svelte:window onkeydown={onPageKeydown} />
 
 {#if session.status === 'signedIn'}
   <div class="app" class:aligning={aligning && device.control === 'side'}>

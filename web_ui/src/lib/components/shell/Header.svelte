@@ -2,7 +2,7 @@
   The page's header (shell canvas, *Desktop header…*, *Phone header…*).
   Desktop and tablets: logo, project over *Projector Grid*, the Live pill;
   the operator's Alignment toggle and Refresh, then the role pill whose menu
-  holds Lock control, Theme and Sign out. A viewer gets *Unlock control*
+  holds Lock control, Keyboard shortcuts, Theme and Sign out. A viewer gets *Unlock control*
   (while control is allowed) and a menu with Theme and Sign out. Phones:
   name over Live, the Alignment icon or the viewer's Unlock icon, the bell
   and ⋮ with the rest.
@@ -20,11 +20,13 @@
   import AlertBell from '../alerts/AlertBell.svelte';
   import Icon, { type IconName } from '../Icon.svelte';
   import AppLogo from './AppLogo.svelte';
+  import ShortcutsDialog from './ShortcutsDialog.svelte';
   import UnlockDialog from './UnlockDialog.svelte';
 
   let { operator }: { operator: boolean } = $props();
 
   let unlocking = $state(false);
+  let shortcuts = $state(false);
   let menuOpen = $state(false);
   let menuWrap = $state<HTMLElement>();
   /** A refresh request is out: the button spins and ignores more presses. */
@@ -135,6 +137,12 @@
       <button class="mi" role="menuitem" onclick={() => run(() => session.lock())}
         ><Icon name="lock" size={18} />Lock control</button
       >
+      {#if !phone}
+        <!-- The page's keys are for a keyboard: not offered on a phone. -->
+        <button class="mi" role="menuitem" onclick={() => run(() => (shortcuts = true))}
+          ><Icon name="keyboard" size={18} />Keyboard shortcuts</button
+        >
+      {/if}
     {/if}
     <div class="hr"></div>
     <div class="trow">
@@ -247,6 +255,9 @@
 
 {#if unlocking}
   <UnlockDialog onclose={() => (unlocking = false)} />
+{/if}
+{#if shortcuts}
+  <ShortcutsDialog onclose={() => (shortcuts = false)} />
 {/if}
 
 <style>

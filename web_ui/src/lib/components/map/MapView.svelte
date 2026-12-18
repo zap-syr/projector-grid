@@ -28,6 +28,7 @@
   import { device } from '../../state/device.svelte';
   import { preview } from '../../state/preview.svelte';
   import { selection } from '../../state/selection.svelte';
+  import { shortcutTargets } from '../../state/shortcuts.svelte';
   import { view } from '../../state/view.svelte';
   import Icon from '../Icon.svelte';
   import MapDetails from './MapDetails.svelte';
@@ -132,6 +133,41 @@
   }
 
   const closeDetails = () => (openId = null);
+
+  /** F: the selected tiles fill the view, Shift+F (or nothing selected): the whole wall again. */
+  function focusTiles(all: boolean) {
+    const el = scroller;
+    const tiles = selection.projectors;
+    if (!el) return;
+    if (all || tiles.length === 0) {
+      manual = null;
+      return;
+    }
+    const b = mapBounds(tiles);
+    const r = el.getBoundingClientRect();
+    void zoomAt(
+      clampZoom(fitZoom(b, viewW, viewH), fit),
+      { x: b.x + b.w / 2, y: b.y + b.h / 2 },
+      r.left + r.width / 2,
+      r.top + r.height / 2,
+    );
+  }
+
+  // The page's keys (logic/keys.ts) reach the Map through these while it is shown.
+  $effect(() => {
+    shortcutTargets.map = {
+      focus: focusTiles,
+      toggleDetails: (id) => {
+        if (openId === id) closeDetails();
+        else openDetails(id);
+      },
+    };
+    return () => (shortcutTargets.map = null);
+  });
+  $effect(() => {
+    shortcutTargets.order = shown.map((p) => p.id);
+    return () => (shortcutTargets.order = []);
+  });
 
   /** ◀ ▶ in reading order — the API's layout order — over the tiles not dimmed. */
   function openPreview() {
