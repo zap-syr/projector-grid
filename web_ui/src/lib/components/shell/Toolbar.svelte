@@ -69,6 +69,11 @@
 
   let searchInput = $state<HTMLInputElement>();
 
+  function clearSearch() {
+    view.search = '';
+    searchInput?.focus();
+  }
+
   // The search field is where Primary+F goes (the page's keys, logic/keys.ts).
   $effect(() => {
     shortcutTargets.search = searchInput ?? null;
@@ -152,7 +157,7 @@
       {/if}
     </div>
   {/if}
-  <label class="search">
+  <label class="search" class:filled={view.search !== ''}>
     <Icon name="search" size={15} />
     <input
       type="search"
@@ -161,6 +166,20 @@
       bind:this={searchInput}
       bind:value={view.search}
     />
+    <!-- Our own clear button (the browser's differs per engine and colour
+         scheme). Its slot is always there, hidden while the field is empty,
+         so the field never changes size. A press keeps the focus in the input. -->
+    <button
+      type="button"
+      class="clear"
+      aria-label="Clear search"
+      aria-hidden={view.search === '' ? 'true' : undefined}
+      tabindex={view.search === '' ? -1 : 0}
+      onmousedown={(e) => e.preventDefault()}
+      onclick={clearSearch}
+    >
+      <span class="face"><Icon name="close" size={16} /></span>
+    </button>
   </label>
   {#if device.phone}
     <span class="count"><b>{shown.length}</b>/{live.projectors.length}</span>
@@ -310,7 +329,11 @@
     border-bottom: 1px solid var(--line);
   }
 
+  /* A pill field like the app's: the field fill, the field line, and on focus
+     a 2 px accent border (an inset shadow, so nothing resizes) with no halo. */
   .search {
+    --clear-room: 20px;
+    position: relative;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -319,10 +342,11 @@
     flex: 1 1 140px;
     min-width: 0; /* or the input's own width stops it shrinking */
     max-width: 260px;
-    padding: 0 10px;
-    border-radius: 8px;
-    border: 1px solid var(--line);
-    background: var(--app);
+    /* The round end takes 3 px more on the left. */
+    padding: 0 10px 0 13px;
+    border-radius: 999px;
+    border: 1px solid var(--field-line);
+    background: var(--field);
     color: var(--faint);
   }
 
@@ -342,9 +366,9 @@
     font-size: 16px; /* smaller text makes iOS Safari zoom in on focus */
   }
 
-  .search:focus-within {
+  .search:has(> input:focus) {
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
 
   .search input {
@@ -355,6 +379,84 @@
     outline: none;
     color: var(--text);
     font-size: 13px;
+  }
+
+  .search input::placeholder {
+    color: var(--faint);
+  }
+
+  /* The text stops before the clear button once there is text; the input
+     itself keeps its size, so the placeholder has the whole width. */
+  .filled input {
+    padding-right: var(--clear-room);
+  }
+
+  .search input::-webkit-search-cancel-button {
+    appearance: none;
+    -webkit-appearance: none;
+    display: none;
+  }
+
+  /* 24 px round face, a hit area as tall as the field (a finger gets 36 px). */
+  .clear {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+    visibility: hidden;
+  }
+
+  .filled .clear {
+    visibility: visible;
+  }
+
+  .face {
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+  }
+
+  @media (hover: hover) {
+    .clear:hover .face {
+      background: var(--hover);
+    }
+  }
+
+  .clear:active .face {
+    background: var(--hover);
+  }
+
+  /* The ring hugs the face, inside the field's edge. */
+  .clear:focus-visible {
+    outline: none;
+  }
+
+  .clear:focus-visible .face {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .touch .search,
+  .phone .search {
+    --clear-room: 24px;
+  }
+
+  .touch .clear,
+  .phone .clear {
+    width: 36px;
   }
 
   .count {
@@ -442,7 +544,6 @@
   .touch .search {
     flex: 1 1 140px;
     height: 44px;
-    border-radius: 10px;
   }
 
   .touch .search input {
