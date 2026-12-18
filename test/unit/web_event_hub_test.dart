@@ -106,12 +106,22 @@ void main() {
         .map(utf8.decode)
         .listen(received.add, onDone: () => done = true);
 
-    await Future<void>.delayed(const Duration(milliseconds: 25));
+    // Poll instead of a fixed wait: a slow CI runner takes longer.
+    Future<void> waitFor(bool Function() ok) async {
+      final end = DateTime.now().add(const Duration(seconds: 5));
+      while (!ok() && DateTime.now().isBefore(end)) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+
+    await waitFor(
+      () => received.contains(': ping\n\n') && touched.contains('t'),
+    );
     expect(received, contains(': ping\n\n'));
     expect(touched, contains('t'));
 
     alive = false;
-    await Future<void>.delayed(const Duration(milliseconds: 25));
+    await waitFor(() => done);
     expect(done, isTrue);
     expect(hub.clientCount, 0);
   });
