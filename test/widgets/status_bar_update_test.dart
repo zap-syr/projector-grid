@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -348,6 +349,76 @@ void main() {
       expect(find.text('Update 2.2.0 available'), findsOneWidget);
     });
 
+    for (final (name, theme) in [
+      ('dark', AppTheme.darkTheme),
+      ('light', AppTheme.lightTheme),
+    ]) {
+      testWidgets('the version and the percentage are bold like the counts, '
+          '$name', (tester) async {
+        final notifier = FakeUpdateNotifier(_state(UpdatePhase.available));
+        await pump(tester, notifier, theme: theme);
+        final t = AppText.of(tester.element(find.byKey(_entry)));
+
+        /// The bold span of the label with [text]: its style and the words
+        /// around it.
+        (TextStyle?, List<String>) parts(String text) {
+          final span =
+              tester.widget<Text>(find.text(text)).textSpan! as TextSpan;
+          final children = span.children!.cast<TextSpan>();
+          return (children[1].style, [for (final c in children) c.text!]);
+        }
+
+        for (final (text, words) in [
+          ('Update 2.2.0 available', ['Update ', '2.2.0', ' available']),
+        ]) {
+          final (style, got) = parts(text);
+          expect(got, words);
+          expect(style!.fontWeight, FontWeight.w600);
+          expect(style.color, t.primary);
+          expect(style.fontSize, t.body.fontSize);
+          expect(
+            style.fontFeatures,
+            contains(const FontFeature.tabularFigures()),
+          );
+        }
+        // The words around it stay in the bar's description style.
+        final plain =
+            (tester.widget<Text>(find.text('Update 2.2.0 available')).textSpan!
+                    as TextSpan)
+                .children!
+                .first;
+        expect(plain.style, isNull);
+
+        notifier.set(_state(UpdatePhase.downloading));
+        await tester.pump();
+        final (pctStyle, pct) = parts('Downloading update 45%');
+        expect(pct, ['Downloading update ', '45%', '']);
+        expect(pctStyle!.fontWeight, FontWeight.w600);
+
+        notifier.set(_state(UpdatePhase.ready));
+        await tester.pump();
+        final (readyStyle, ready) = parts('Update 2.2.0 ready to install');
+        expect(ready, ['Update ', '2.2.0', ' ready to install']);
+        expect(readyStyle!.fontWeight, FontWeight.w600);
+      });
+    }
+
+    testWidgets('the narrow label is the bold value alone', (tester) async {
+      await pump(
+        tester,
+        FakeUpdateNotifier(_state(UpdatePhase.available)),
+        width: 800,
+        nodes: [
+          for (var i = 1; i <= 120; i++) _node(i),
+          for (var i = 121; i <= 230; i++)
+            _node(i, status: ConnectionStatus.offline),
+        ],
+      );
+      final span =
+          tester.widget<Text>(find.text('2.2.0')).textSpan! as TextSpan;
+      expect(span.style!.fontWeight, FontWeight.w600);
+    });
+
     testWidgets('the icon is 14 px in the primary colour', (tester) async {
       await pump(tester, FakeUpdateNotifier(_state(UpdatePhase.available)));
       final icon = tester.widget<Icon>(find.byIcon(Icons.arrow_circle_up));
@@ -607,16 +678,72 @@ void main() {
   });
 
   group('tooltip', () {
+    /// How many lines each of [texts] takes in the open tooltip.
+    List<int> lineCounts(WidgetTester tester, List<String> texts) {
+      int lines(String text) {
+        final paragraph = tester.renderObject<RenderParagraph>(find.text(text));
+        // The same text with all the room it wants is its one-line height.
+        final oneLine = TextPainter(
+          text: paragraph.text,
+          textDirection: TextDirection.ltr,
+          textScaler: paragraph.textScaler,
+        )..layout();
+        final count = (paragraph.size.height / oneLine.height).round();
+        oneLine.dispose();
+        return count;
+      }
+
+      return [for (final text in texts) lines(text)];
+    }
+
     testWidgets('available', (tester) async {
       await pump(tester, FakeUpdateNotifier(_state(UpdatePhase.available)));
       await hover(tester, find.byKey(_entry));
       expect(find.text('Projector Grid 2.2.0 is available'), findsOneWidget);
       expect(
-        find.text('You have 2.1.0. Nothing is downloaded yet.'),
+        find.text('You have 2.1.0. Nothing is downloaded.'),
         findsOneWidget,
       );
       expect(find.text("Click to see what's new and install"), findsOneWidget);
     });
+
+    for (final (name, phase, texts) in [
+      (
+        'available',
+        UpdatePhase.available,
+        [
+          'Projector Grid 2.2.0 is available',
+          'You have 2.1.0. Nothing is downloaded.',
+          "Click to see what's new and install",
+        ],
+      ),
+      (
+        'downloading',
+        UpdatePhase.downloading,
+        [
+          'Downloading Projector Grid 2.2.0',
+          '11.2 MB of 24.6 MB',
+          'Click to see the progress',
+        ],
+      ),
+      (
+        'ready',
+        UpdatePhase.ready,
+        [
+          'Projector Grid 2.2.0 is ready to install',
+          'Downloaded and checked',
+          'Click to install',
+        ],
+      ),
+    ]) {
+      testWidgets('$name: every line of text is one line, no word alone', (
+        tester,
+      ) async {
+        await pump(tester, FakeUpdateNotifier(_state(phase)));
+        await hover(tester, find.byKey(_entry));
+        expect(lineCounts(tester, texts), [1, 1, 1], reason: name);
+      });
+    }
 
     testWidgets('downloading', (tester) async {
       await pump(tester, FakeUpdateNotifier(_state(UpdatePhase.downloading)));

@@ -54,14 +54,14 @@ class StatusBarUpdate extends ConsumerWidget {
 
     final (label, icon, message, detail, footer) = switch (entry.phase) {
       UpdatePhase.downloading => (
-        'Downloading update $percent',
+        _Label('Downloading update ', percent!, ''),
         null,
         'Downloading Projector Grid $v',
         _downloaded(state),
         'Click to see the progress',
       ),
       UpdatePhase.ready => (
-        'Update $v ready to install',
+        _Label('Update ', v, ' ready to install'),
         Icons.restart_alt,
         'Projector Grid $v is ready to install',
         'Downloaded and checked',
@@ -70,15 +70,14 @@ class StatusBarUpdate extends ConsumerWidget {
       // Available, or a failed download of an offered version: the update is
       // still there to take.
       _ => (
-        'Update $v available',
+        _Label('Update ', v, ' available'),
         Icons.arrow_circle_up,
         'Projector Grid $v is available',
-        'You have $current. Nothing is downloaded yet.',
+        'You have $current. Nothing is downloaded.',
         "Click to see what's new and install",
       ),
     };
 
-    final shownLabel = narrow ? (percent ?? v) : label;
     final slot = _slotWidth(context, v);
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -96,16 +95,10 @@ class StatusBarUpdate extends ConsumerWidget {
               tooltip: message,
               tooltipDetail: detail,
               tooltipBody: (_) => TooltipFooter(footer),
-              semanticLabel: label,
+              semanticLabel: label.text,
               children: [
                 _Glyph(icon: icon, progress: entry.progress, color: primary),
-                Text(
-                  shownLabel,
-                  maxLines: 1,
-                  style: t.description.copyWith(
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
+                Text.rich(label.span(narrow, _boldStyle(t)), maxLines: 1),
               ],
             ),
           ),
@@ -123,20 +116,24 @@ class StatusBarUpdate extends ConsumerWidget {
         : '${formatMegabytes(state.received)} of ${formatMegabytes(total)}';
   }
 
+  /// The version or the percentage, as the bar's counts are: `body`, w600,
+  /// primary, tabular figures.
+  static TextStyle _boldStyle(AppText t) => t.body.copyWith(
+    fontWeight: FontWeight.w600,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
+
   /// The width of the item with the longest label it ever has for [version]:
   /// the widest of the three labels (the narrow bar: the version or `100%`),
-  /// measured with the bar's own text style.
+  /// measured from the same spans the label is drawn with, in the bar's own
+  /// text style.
   double _slotWidth(BuildContext context, String version) {
     final style = DefaultTextStyle.of(context).style
         .merge(AppText.of(context).description);
-    double width(String text) {
+    final bold = _boldStyle(AppText.of(context));
+    double width(_Label label) {
       final painter = TextPainter(
-        text: TextSpan(
-          text: text,
-          style: style.copyWith(
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
+        text: TextSpan(style: style, children: [label.span(narrow, bold)]),
         maxLines: 1,
         textDirection: Directionality.of(context),
         textScaler: MediaQuery.textScalerOf(context),
@@ -146,17 +143,38 @@ class StatusBarUpdate extends ConsumerWidget {
       return w;
     }
 
-    final widest = narrow
-        ? [version, '100%']
-        : [
-            'Update $version available',
-            'Downloading update 100%',
-            'Update $version ready to install',
-          ];
+    final widest = [
+      _Label('Update ', version, ' available'),
+      _Label('Downloading update ', '100%', ''),
+      _Label('Update ', version, ' ready to install'),
+    ];
     final text = widest.map(width).reduce((a, b) => a > b ? a : b);
     // Padding on both sides, the 14 px icon and the gap after it.
     return text + 2 * _padding(narrow) + 14 + 6;
   }
+}
+
+/// The entry's words around the one value that is bold: the version, or the
+/// percentage. The narrow bar shows the value alone.
+class _Label {
+  const _Label(this.before, this.value, this.after);
+
+  final String before;
+  final String value;
+  final String after;
+
+  /// The full label as plain text, for the semantics.
+  String get text => '$before$value$after';
+
+  InlineSpan span(bool narrow, TextStyle bold) => narrow
+      ? TextSpan(text: value, style: bold)
+      : TextSpan(
+          children: [
+            TextSpan(text: before),
+            TextSpan(text: value, style: bold),
+            TextSpan(text: after),
+          ],
+        );
 }
 
 /// The 14 px icon of the entry, or while downloading a ring that shows the
