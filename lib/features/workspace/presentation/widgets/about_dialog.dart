@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../../../../core/services/build_commit.dart';
 import '../../../../core/services/device_setup_credentials.dart';
 import '../../../../core/services/external_links.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -94,7 +95,11 @@ class _AppAboutDialogState extends ConsumerState<AppAboutDialog> {
                       child: info == null
                           ? null
                           : _VersionPill(
-                              'Version ${info.version} (build ${info.buildNumber})',
+                              aboutVersionLine(
+                                info.version,
+                                info.buildNumber,
+                                kBuildCommit,
+                              ),
                             ),
                     ),
                     const SizedBox(height: 14),
