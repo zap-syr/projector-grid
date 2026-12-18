@@ -21,7 +21,9 @@ import 'status_bar_web_clients.dart';
 /// Online / Offline counts, the alerts, and on the right OSC, Web and the
 /// time of the last poll. When the full bar doesn't fit with the current
 /// values ([statusBarNarrow]), the words step down to icons and counts, the
-/// names going to the tooltips.
+/// names going to the tooltips. The update entry steps down first, on its
+/// own: when only its words are what does not fit, the rest of the bar stays
+/// full ([_BarMode.compact]).
 class StatusBar extends ConsumerStatefulWidget {
   const StatusBar({super.key});
 
@@ -31,38 +33,45 @@ class StatusBar extends ConsumerStatefulWidget {
   ConsumerState<StatusBar> createState() => _StatusBarState();
 }
 
-class _StatusBarState extends ConsumerState<StatusBar> {
-  /// The mode last laid out, for focus only: the hidden bar is kept out of
-  /// Tab traversal. The layout itself picks the mode in the same frame.
-  bool _narrowShown = false;
+/// How the bar is laid out: every word, every word but the update entry's
+/// (icon and version only), or icons and counts throughout.
+enum _BarMode { full, compact, narrow }
 
-  void _onMode(bool narrow) {
-    if (narrow != _narrowShown) setState(() => _narrowShown = narrow);
+class _StatusBarState extends ConsumerState<StatusBar> {
+  /// The mode last laid out, for focus only: the hidden bars are kept out of
+  /// Tab traversal. The layout itself picks the mode in the same frame.
+  _BarMode _shown = _BarMode.full;
+
+  void _onMode(_BarMode mode) {
+    if (mode != _shown) setState(() => _shown = mode);
   }
 
-  Widget _row(bool narrow) => ExcludeFocus(
-    excluding: narrow != _narrowShown,
-    child: Row(
-      // A hidden OSC or Web item still gets its gap, but only left of the
-      // divider, where nothing shows it.
-      spacing: 4,
-      children: [
-        _Projectors(narrow: narrow),
-        const StatusBarDivider(),
-        _CountButtons(narrow: narrow),
-        const StatusBarDivider(),
-        StatusBarAlertsButton(narrow: narrow, shown: narrow == _narrowShown),
-        const Spacer(),
-        // With its own divider, and both gone while nothing is found: only
-        // the Spacer's side changes, OSC, Web and Updated stay put.
-        StatusBarUpdate(narrow: narrow),
-        StatusBarOsc(narrow: narrow),
-        StatusBarWebClients(narrow: narrow),
-        const StatusBarDivider(),
-        _Updated(narrow: narrow),
-      ],
-    ),
-  );
+  Widget _row(_BarMode mode) {
+    final narrow = mode == _BarMode.narrow;
+    return ExcludeFocus(
+      excluding: mode != _shown,
+      child: Row(
+        // A hidden OSC or Web item still gets its gap, but only left of the
+        // divider, where nothing shows it.
+        spacing: 4,
+        children: [
+          _Projectors(narrow: narrow),
+          const StatusBarDivider(),
+          _CountButtons(narrow: narrow),
+          const StatusBarDivider(),
+          StatusBarAlertsButton(narrow: narrow, shown: mode == _shown),
+          const Spacer(),
+          // With its own divider, and both gone while nothing is found: only
+          // the Spacer's side changes, OSC, Web and Updated stay put.
+          StatusBarUpdate(narrow: mode != _BarMode.full),
+          StatusBarOsc(narrow: narrow),
+          StatusBarWebClients(narrow: narrow),
+          const StatusBarDivider(),
+          _Updated(narrow: narrow),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -77,8 +86,9 @@ class _StatusBarState extends ConsumerState<StatusBar> {
       child: DefaultTextStyle.merge(
         style: AppText.of(context).description,
         child: _FullOrNarrow(
-          full: _row(false),
-          narrow: _row(true),
+          full: _row(_BarMode.full),
+          compact: _row(_BarMode.compact),
+          narrow: _row(_BarMode.narrow),
           onMode: _onMode,
         ),
       ),
@@ -86,37 +96,40 @@ class _StatusBarState extends ConsumerState<StatusBar> {
   }
 }
 
-enum _BarSlot { full, narrow }
-
 /// Lays out and shows [full] while its items fit the width with the current
-/// values, else [narrow] (owner, 2026-10-20), deciding in the layout itself
-/// so a value that grows never shows a frame of overflow. Both stay built;
-/// only the shown one is painted, hit and in the semantics tree.
+/// values, else [compact] (the same bar with the update entry's words cut
+/// down to its icon and version) while that fits, else [narrow]
+/// (owner, 2026-10-20), deciding in the layout itself so a value that grows
+/// never shows a frame of overflow. All stay built; only the shown one is
+/// painted, hit and in the semantics tree.
 class _FullOrNarrow
-    extends SlottedMultiChildRenderObjectWidget<_BarSlot, RenderBox> {
+    extends SlottedMultiChildRenderObjectWidget<_BarMode, RenderBox> {
   const _FullOrNarrow({
     required this.full,
+    required this.compact,
     required this.narrow,
     required this.onMode,
   });
 
   final Widget full;
+  final Widget compact;
   final Widget narrow;
 
-  /// After a layout that changed the mode: true for narrow.
-  final ValueChanged<bool> onMode;
+  /// After a layout that changed the mode.
+  final ValueChanged<_BarMode> onMode;
 
   @override
-  Iterable<_BarSlot> get slots => _BarSlot.values;
+  Iterable<_BarMode> get slots => _BarMode.values;
 
   @override
-  Widget? childForSlot(_BarSlot slot) => switch (slot) {
-    _BarSlot.full => full,
-    _BarSlot.narrow => narrow,
+  Widget? childForSlot(_BarMode slot) => switch (slot) {
+    _BarMode.full => full,
+    _BarMode.compact => compact,
+    _BarMode.narrow => narrow,
   };
 
   @override
-  SlottedRenderObjectElement<_BarSlot, RenderBox> createElement() =>
+  SlottedRenderObjectElement<_BarMode, RenderBox> createElement() =>
       _FullOrNarrowElement(this);
 
   @override
@@ -131,7 +144,7 @@ class _FullOrNarrow
 }
 
 class _FullOrNarrowElement
-    extends SlottedRenderObjectElement<_BarSlot, RenderBox> {
+    extends SlottedRenderObjectElement<_BarMode, RenderBox> {
   _FullOrNarrowElement(super.widget);
 
   // Finders and the inspector see only the bar on screen.
@@ -145,36 +158,58 @@ class _FullOrNarrowElement
 }
 
 class _RenderFullOrNarrow extends RenderBox
-    with SlottedContainerRenderObjectMixin<_BarSlot, RenderBox> {
+    with SlottedContainerRenderObjectMixin<_BarMode, RenderBox> {
   _RenderFullOrNarrow(this.onMode);
 
-  ValueChanged<bool> onMode;
-  bool? _narrow;
+  ValueChanged<_BarMode> onMode;
+  _BarMode? _mode;
 
-  _BarSlot get shownSlot => _narrow ?? false ? _BarSlot.narrow : _BarSlot.full;
+  _BarMode get shownSlot => _mode ?? _BarMode.full;
 
   RenderBox get _shown => childForSlot(shownSlot)!;
 
+  double _widthOf(_BarMode mode) =>
+      childForSlot(mode)!.getMaxIntrinsicWidth(constraints.maxHeight);
+
+  /// The first mode, from the fullest, whose items fit. Each step down keeps
+  /// its own hysteresis, from [was].
+  _BarMode _pick(_BarMode? was) {
+    final width = constraints.maxWidth;
+    final steppedDown = was != null && was != _BarMode.full;
+    if (!statusBarNarrow(
+      width,
+      fullWidth: _widthOf(_BarMode.full),
+      wasNarrow: steppedDown,
+    )) {
+      return _BarMode.full;
+    }
+    // Without an update entry the compact bar is the full one, and this
+    // lands on narrow at the same width as before.
+    if (!statusBarNarrow(
+      width,
+      fullWidth: _widthOf(_BarMode.compact),
+      wasNarrow: was == _BarMode.narrow,
+    )) {
+      return _BarMode.compact;
+    }
+    return _BarMode.narrow;
+  }
+
   @override
   void performLayout() {
-    final was = _narrow;
-    final fullWidth = childForSlot(_BarSlot.full)!
-        .getMaxIntrinsicWidth(constraints.maxHeight);
-    final narrow = _narrow = statusBarNarrow(
-      constraints.maxWidth,
-      fullWidth: fullWidth,
-      wasNarrow: was,
-    );
+    final was = _mode;
+    final mode = _mode = _pick(was);
     final child = _shown..layout(constraints, parentUsesSize: true);
     size = child.size;
-    // The hidden copy is laid out too, unpainted: an open popover of its
+    // The hidden copies are laid out too, unpainted: an open popover of its
     // own (the frame before it closes after a mode change) is laid out with
     // its anchor, and the mouse tracker can't hit test one that never was.
     // An overflow is only reported when painted.
-    childForSlot(shownSlot == _BarSlot.full ? _BarSlot.narrow : _BarSlot.full)!
-        .layout(constraints);
-    if (narrow != (was ?? false)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => onMode(narrow));
+    for (final other in _BarMode.values) {
+      if (other != mode) childForSlot(other)!.layout(constraints);
+    }
+    if (mode != (was ?? _BarMode.full)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => onMode(mode));
     }
   }
 

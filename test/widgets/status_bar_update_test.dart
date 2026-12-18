@@ -59,6 +59,20 @@ const _fixedKeys = [
   ValueKey('status-updated'),
 ];
 
+/// Where the bar's other items are, by key, plus the first word.
+Map<Object, Rect> _rects(WidgetTester tester) => {
+  for (final k in const [
+    ValueKey('status-online'),
+    ValueKey('status-offline'),
+    ValueKey('status-alerts'),
+    ValueKey('status-osc'),
+    ValueKey('status-web'),
+    ValueKey('status-updated'),
+  ])
+    k: tester.getRect(find.byKey(k).first),
+  'projectors': tester.getRect(find.text('Projectors')),
+};
+
 UpdateState _state(UpdatePhase phase, {int received = 11200000}) =>
     fakeUpdateState(phase, received: received);
 
@@ -79,6 +93,9 @@ void main() {
     tester.view.physicalSize = Size(width, 600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    // A fresh scope and bar each time: a second pump would keep the first's
+    // providers and the bar's last mode.
+    await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -417,6 +434,104 @@ void main() {
         widths.add(tester.getSize(find.byKey(_slot).first).width);
       }
       expect(widths.toSet(), hasLength(1), reason: '$widths');
+    });
+  });
+
+  group('steps down', () {
+    final nodes = [
+      for (var i = 1; i <= 16; i++) _node(i),
+      for (var i = 17; i <= 18; i++) _node(i, status: ConnectionStatus.offline),
+    ];
+
+    /// What the bar looks like at [width] with [state] in the entry.
+    Future<String> modeAt(
+      WidgetTester tester,
+      double width,
+      UpdateState state,
+    ) async {
+      await pump(tester, FakeUpdateNotifier(state), width: width, nodes: nodes);
+      expect(tester.takeException(), isNull, reason: '$width');
+      final words = find.text('Projectors').evaluate().isNotEmpty;
+      if (!words) return 'narrow';
+      if (find.text('Update 2.2.0 available').evaluate().isNotEmpty) {
+        return 'full';
+      }
+      return find.text('2.2.0').evaluate().isNotEmpty ? 'compact' : 'no entry';
+    }
+
+    testWidgets('the entry steps down first, then the whole bar', (
+      tester,
+    ) async {
+      final modes = <double, String>{};
+      for (var w = 800.0; w <= 1500; w += 20) {
+        modes[w] = await modeAt(tester, w, _state(UpdatePhase.available));
+      }
+      // Narrow, then compact, then full as the window grows, and each one
+      // happens.
+      final order = ['narrow', 'compact', 'full'];
+      final seen = modes.values.map(order.indexOf).toList();
+      expect(seen, [...seen]..sort(), reason: '$modes');
+      expect(modes.values.toSet(), {
+        'narrow',
+        'compact',
+        'full',
+      }, reason: '$modes');
+    });
+
+    testWidgets('in the compact range only the entry changes', (tester) async {
+      // The middle of the windows where the entry is narrow and the bar is
+      // full, clear of the hysteresis at both ends.
+      final compact = <double>[];
+      for (var w = 800.0; w <= 1500; w += 10) {
+        if (await modeAt(tester, w, _state(UpdatePhase.available)) ==
+            'compact') {
+          compact.add(w);
+        }
+      }
+      expect(compact.length, greaterThan(10), reason: '$compact');
+      final width = compact[compact.length ~/ 2];
+      final entry = _state(UpdatePhase.available);
+      await pump(tester, FakeUpdateNotifier(entry), width: width, nodes: nodes);
+      expect(find.text('2.2.0'), findsOneWidget);
+      expect(find.text('Projectors'), findsOneWidget);
+      for (final word in ['Online', 'Offline', 'Alerts', 'Web']) {
+        expect(find.text(word), findsOneWidget, reason: word);
+      }
+      expect(
+        find.textContaining('OSC', findRichText: true),
+        findsOneWidget,
+        reason: 'the OSC item keeps its word',
+      );
+      expect(find.byIcon(Icons.arrow_circle_up), findsOneWidget);
+      final shown = _rects(tester);
+
+      // Without the entry the same width is the full bar, and nothing else
+      // moved when the entry came.
+      await pump(
+        tester,
+        FakeUpdateNotifier(_state(UpdatePhase.idle)),
+        width: width,
+        nodes: nodes,
+      );
+      expect(find.text('Projectors'), findsOneWidget);
+      expect(find.byKey(_entry), findsNothing);
+      final hidden = _rects(tester);
+      expect(shown.keys, hidden.keys);
+      for (final key in hidden.keys) {
+        expect(shown[key], hidden[key], reason: '$key');
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('below the lower threshold the whole bar is narrow', (
+      tester,
+    ) async {
+      expect(
+        await modeAt(tester, 800, _state(UpdatePhase.available)),
+        'narrow',
+      );
+      expect(find.text('2.2.0'), findsOneWidget);
+      expect(find.text('Online'), findsNothing);
     });
   });
 
