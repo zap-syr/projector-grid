@@ -616,7 +616,7 @@
     align-items: center;
     justify-content: center;
     border: 0;
-    border-radius: var(--r-sm);
+    border-radius: 50%;
     background: none;
     color: var(--muted);
     cursor: pointer;
@@ -641,7 +641,6 @@
   .touch .x {
     width: 44px;
     height: 44px;
-    border-radius: 12px;
     background: var(--hover);
     color: var(--text);
   }
@@ -672,7 +671,6 @@
 
   .touch .ab {
     height: 44px;
-    border-radius: 12px;
     font-size: 14px;
   }
 
@@ -723,11 +721,11 @@
     justify-content: center;
     gap: 8px;
     margin-bottom: 10px;
-    border: 1px solid var(--line-strong);
-    border-radius: 12px;
+    border: 1px solid var(--field-line);
+    border-radius: 999px;
     background: none;
     font-size: 15px;
-    font-weight: 600;
+    font-weight: 500;
     cursor: pointer;
   }
 
@@ -813,7 +811,6 @@
     width: auto;
     min-width: 0;
     height: 44px;
-    border-radius: 12px;
   }
 
   .touchpats .pt.off {
@@ -821,35 +818,18 @@
     font-size: 15px;
   }
 
+  /* The strip's look is controls.css; this is its grid and size. */
   .seg {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
-    gap: 2px;
-    padding: 3px;
-    border-radius: 8px;
-    background: var(--hover);
+    margin-bottom: 14px;
   }
 
   .seg button {
     height: 38px;
-    border: 0;
-    border-radius: 6px;
-    background: none;
-    color: var(--muted);
     font-size: 14px;
     font-weight: 550;
-    cursor: pointer;
-  }
-
-  .seg button[aria-pressed='true'] {
-    background: var(--surface);
-    color: var(--text);
-    box-shadow: var(--sh-1);
-  }
-
-  .seg {
-    margin-bottom: 14px;
   }
 
   /* Touch lens block: 64 px arrows 10 px apart, an inert centre. */
@@ -867,16 +847,12 @@
     background: none;
   }
 
-  .dpad :global(button) {
-    border-radius: 16px;
-  }
-
   .hub {
     display: flex;
     align-items: center;
     justify-content: center;
     border: 1px dashed var(--line-strong);
-    border-radius: 16px;
+    border-radius: 50%;
     color: var(--faint);
     font-size: 11.5px;
     font-weight: 600;
@@ -899,7 +875,6 @@
 
   .big :global(button) {
     height: 56px;
-    border-radius: 12px;
   }
 
   .bl {
@@ -1019,11 +994,11 @@
     align-items: center;
     gap: 8px;
     padding: 0 12px;
-    border: 1px solid var(--line-strong);
-    border-radius: 10px;
+    border: 1px solid var(--field-line);
+    border-radius: 999px;
     background: none;
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
   }
@@ -1057,8 +1032,8 @@
     align-items: center;
     justify-content: center;
     padding: 0;
-    border: 1px solid var(--line-strong);
-    border-radius: 10px;
+    border: 1px solid var(--field-line);
+    border-radius: 999px;
     background: none;
     cursor: pointer;
   }
@@ -1075,7 +1050,7 @@
     width: auto;
     gap: 6px;
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .pt.off :global(svg) {
@@ -1201,6 +1176,12 @@
     font-size: 13.5px;
     text-align: left;
     cursor: pointer;
+  }
+
+  /* The row has no radius of its own (a divider is its top border); only the
+     keyboard ring is rounded. */
+  .disc:focus-visible {
+    border-radius: 8px;
   }
 
   .disc > :global(svg) {

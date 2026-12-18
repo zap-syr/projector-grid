@@ -69,6 +69,11 @@
 
   let searchInput = $state<HTMLInputElement>();
 
+  function clearSearch() {
+    view.search = '';
+    searchInput?.focus();
+  }
+
   // The search field is where Primary+F goes (the page's keys, logic/keys.ts).
   $effect(() => {
     shortcutTargets.search = searchInput ?? null;
@@ -152,7 +157,7 @@
       {/if}
     </div>
   {/if}
-  <label class="search">
+  <label class="search" class:filled={view.search !== ''}>
     <Icon name="search" size={15} />
     <input
       type="search"
@@ -161,9 +166,35 @@
       bind:this={searchInput}
       bind:value={view.search}
     />
+    <!-- Our own clear button (the browser's differs per engine and colour
+         scheme). Its slot is always there, hidden while the field is empty,
+         so the field never changes size. A press keeps the focus in the input. -->
+    <button
+      type="button"
+      class="clear"
+      aria-label="Clear search"
+      aria-hidden={view.search === '' ? 'true' : undefined}
+      tabindex={view.search === '' ? -1 : 0}
+      onmousedown={(e) => e.preventDefault()}
+      onclick={clearSearch}
+      onkeydown={(e) => {
+        // As Escape in the field: clear, and the focus goes back to it.
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          clearSearch();
+        }
+      }}
+    >
+      <span class="face"><Icon name="close" size={16} /></span>
+    </button>
   </label>
   {#if device.phone}
-    <span class="count"><b>{shown.length}</b>/{live.projectors.length}</span>
+    <!-- Sized by an invisible "total/total", so typing never moves the search. -->
+    <span class="count"
+      ><span class="sizer" aria-hidden="true"
+        ><b>{live.projectors.length}</b>/{live.projectors.length}</span
+      ><span><b>{shown.length}</b>/{live.projectors.length}</span></span
+    >
   {/if}
   <!-- Always all five, an empty one dimmed: filters never come and go. Phones
        and tablets show the app's compact step: the mark and the count, the
@@ -235,7 +266,7 @@
   {/if}
   {#if listMode.value === 'cards' && !device.cardSizeInMenu}
     <!-- Card size, left of the view switch, in the Cards view only. -->
-    <div class="seg" role="radiogroup" aria-label="Card size">
+    <div class="seg" style:--n="2" role="radiogroup" aria-label="Card size">
       <button
         role="radio"
         aria-checked={cardSize.value === 'compact'}
@@ -255,7 +286,7 @@
   {/if}
   {#if device.mapAllowed}
     <!-- Upright tablets have no table: just Cards / Map. -->
-    <div class="seg" role="group" aria-label="View">
+    <div class="seg" style:--n={device.cardsOnly ? 2 : 3} role="group" aria-label="View">
       {#if !device.cardsOnly}
         <button
           aria-pressed={listMode.value === 'table'}
@@ -310,7 +341,11 @@
     border-bottom: 1px solid var(--line);
   }
 
+  /* A pill field like the app's: the field fill, the field line, and on focus
+     a 2 px accent border (an inset shadow, so nothing resizes) with no halo. */
   .search {
+    --clear-room: 22px;
+    position: relative;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -319,10 +354,13 @@
     flex: 1 1 140px;
     min-width: 0; /* or the input's own width stops it shrinking */
     max-width: 260px;
-    padding: 0 10px;
-    border-radius: 8px;
-    border: 1px solid var(--line);
-    background: var(--app);
+    /* The round end takes 3 px more on the left; the right side gives 4 px
+       back (the clear button's slot is hidden while the field is empty), so
+       "Name, IP or serial" keeps its room. */
+    padding: 0 6px 0 13px;
+    border-radius: 999px;
+    border: 1px solid var(--field-line);
+    background: var(--field);
     color: var(--faint);
   }
 
@@ -342,9 +380,9 @@
     font-size: 16px; /* smaller text makes iOS Safari zoom in on focus */
   }
 
-  .search:focus-within {
+  .search:has(> input:focus) {
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
 
   .search input {
@@ -357,10 +395,95 @@
     font-size: 13px;
   }
 
+  .search input::placeholder {
+    color: var(--faint);
+  }
+
+  /* The text stops before the clear button once there is text; the input
+     itself keeps its size, so the placeholder has the whole width. */
+  .filled input {
+    padding-right: var(--clear-room);
+  }
+
+  .search input::-webkit-search-cancel-button {
+    appearance: none;
+    -webkit-appearance: none;
+    display: none;
+  }
+
+  /* 24 px round face, a hit area as tall as the field (a finger gets 36 px). */
+  .clear {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+    visibility: hidden;
+  }
+
+  .filled .clear {
+    visibility: visible;
+  }
+
+  .face {
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+  }
+
+  @media (hover: hover) {
+    .clear:hover .face {
+      background: var(--hover);
+    }
+  }
+
+  .clear:active .face {
+    background: var(--hover);
+  }
+
+  /* The ring hugs the face, inside the field's edge. */
+  .clear:focus-visible {
+    outline: none;
+  }
+
+  .clear:focus-visible .face {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .touch .search,
+  .phone .search {
+    --clear-room: 26px;
+  }
+
+  .touch .clear,
+  .phone .clear {
+    width: 36px;
+  }
+
   .count {
+    display: grid;
+    justify-items: end;
     font-size: 13px;
+    font-variant-numeric: tabular-nums;
     color: var(--muted);
     white-space: nowrap;
+  }
+
+  .count > span {
+    grid-area: 1 / 1;
   }
 
   .count b {
@@ -382,7 +505,7 @@
     gap: 7px;
     height: 32px;
     padding: 0 12px;
-    border-radius: var(--r-sm);
+    border-radius: 999px;
     border: 1px solid var(--line-strong);
     background: var(--surface);
     font-size: 13px;
@@ -407,27 +530,18 @@
     color: var(--accent);
   }
 
+  /* The strip's look is controls.css. Its 3 px inset and gap come out of the
+     tabs (--give per tab), so the strip keeps its outer size. */
   .seg {
-    display: flex;
-    gap: 2px;
-    padding: 2px;
-    border-radius: var(--r-sm);
-    background: var(--hover);
+    --give: calc((var(--n) + 1) / var(--n) * 1px);
   }
 
   .seg button {
-    display: inline-flex;
-    align-items: center;
     gap: 6px;
-    height: 28px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 5px;
-    background: none;
-    color: var(--muted);
+    height: 26px;
+    padding: 0 calc(10px - var(--give) / 2);
     font-size: 13px;
     font-weight: 550;
-    cursor: pointer;
   }
 
   /* The view switch's words go first, so the bar keeps one row on a 1440
@@ -451,7 +565,6 @@
   .touch .search {
     flex: 1 1 140px;
     height: 44px;
-    border-radius: 10px;
   }
 
   .touch .search input {
@@ -466,16 +579,16 @@
   .touch .bulk {
     flex: none;
     height: 44px;
-    border-radius: 10px;
   }
 
+  /* The pill's round end takes room from the box and the menu part, not from
+     the control: the box gains 2 px, the menu part loses 2 px. */
   .touch .bcb {
-    padding: 0 13px;
+    padding: 0 13px 0 15px;
   }
 
   .touch .bmenu {
-    padding: 0 10px 0 12px;
-    border-radius: 0 10px 10px 0;
+    padding: 0 10px;
     font-size: 14px;
   }
 
@@ -491,22 +604,19 @@
     min-width: 44px;
     height: 44px;
     padding: 0 14px;
-    border-radius: 10px;
     font-size: 14px;
   }
 
+  /* Touch tabs were already inset 3 px: only the gap grows. */
   .touch .seg {
+    --give: calc((var(--n) - 1) / var(--n) * 1px);
     flex: none;
-    padding: 3px;
-    border-radius: 10px;
   }
 
   .touch .seg button {
-    min-width: 44px;
+    min-width: calc(44px - var(--give));
     height: 38px;
-    justify-content: center;
-    padding: 0 12px;
-    border-radius: 8px;
+    padding: 0 calc(12px - var(--give) / 2);
     font-size: 14px;
   }
 
@@ -537,13 +647,6 @@
     }
   }
 
-  .seg button[aria-pressed='true'],
-  .seg button[aria-checked='true'] {
-    background: var(--surface);
-    color: var(--text);
-    box-shadow: var(--sh-1);
-  }
-
   /* Bulk selector: [ box │ count ▾ ] as one bordered control. */
   .bulk {
     position: relative;
@@ -551,7 +654,7 @@
     align-items: stretch;
     height: 32px;
     border: 1px solid var(--line-strong);
-    border-radius: var(--r-sm);
+    border-radius: 999px;
     background: var(--surface);
   }
 
@@ -563,7 +666,7 @@
   .bcb {
     display: flex;
     align-items: center;
-    padding: 0 10px;
+    padding: 0 10px 0 12px;
     border-right: 1px solid var(--line-strong);
   }
 
@@ -575,9 +678,9 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    padding: 0 8px 0 10px;
+    padding: 0 8px;
     border: 0;
-    border-radius: 0 var(--r-sm) var(--r-sm) 0;
+    border-radius: 0 999px 999px 0;
     background: none;
     color: var(--muted);
     font-size: 13px;
@@ -606,7 +709,7 @@
     height: 22px;
     padding: 0 5px 0 4px;
     border: 0;
-    border-radius: 6px;
+    border-radius: 999px;
     background: var(--warn-soft);
     color: var(--warn);
     font-size: 12px;
@@ -658,10 +761,10 @@
     min-width: 210px;
     display: flex;
     flex-direction: column;
-    padding: 5px;
+    padding: 6px;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 11px;
+    border-radius: 12px;
     box-shadow: var(--sh-2);
   }
 
@@ -672,7 +775,7 @@
     height: 32px;
     padding: 0 9px;
     border: 0;
-    border-radius: 7px;
+    border-radius: 8px;
     background: none;
     font-size: 13px;
     text-align: left;

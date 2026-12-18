@@ -29,7 +29,7 @@
     gap: 8px;
     height: 44px;
     border: 1px solid var(--accent);
-    border-radius: var(--r-sm);
+    border-radius: 999px;
     background: var(--accent);
     color: var(--on-accent);
     font-size: 15px;

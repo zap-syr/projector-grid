@@ -64,7 +64,7 @@
     align-items: center;
     justify-content: center;
     border: 1px solid var(--line-strong);
-    border-radius: 9px;
+    border-radius: 999px;
     background: var(--surface);
     color: var(--text);
     cursor: pointer;

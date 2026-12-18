@@ -117,7 +117,7 @@
       <!-- An upright phone's or tablet's bar has no room for the toolbar's switch. -->
       <div class="hr"></div>
       <div class="lbl">Card size</div>
-      <div class="mseg" role="radiogroup" aria-label="Card size">
+      <div class="seg mseg" role="radiogroup" aria-label="Card size">
         <button
           role="radio"
           aria-checked={cardSize.value === 'compact'}
@@ -364,7 +364,7 @@
     gap: 8px;
     padding: 0 12px 0 10px;
     border: 0;
-    border-radius: 10px;
+    border-radius: 999px;
     background: none;
     color: var(--muted);
     font-size: 13.5px;
@@ -431,7 +431,7 @@
     gap: 8px;
     padding: 0 14px;
     border: 0;
-    border-radius: 10px;
+    border-radius: 999px;
     background: var(--pc);
     color: var(--on-pc);
     font-size: 13px;
@@ -444,7 +444,6 @@
     height: 44px;
     justify-content: center;
     padding: 0;
-    border-radius: 12px;
   }
 
   .vsep {
@@ -495,7 +494,6 @@
 
   .touch .tool.ic {
     width: 44px;
-    border-radius: 12px;
   }
 
   .touch .role {
@@ -612,33 +610,13 @@
     color: var(--muted);
   }
 
-  .seg {
-    display: flex;
-    gap: 2px;
-    padding: 3px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--hover);
-  }
-
+  /* The strip's look is controls.css. The old 1 px border plus 3 px padding
+     is now a 3 px inset with the edge drawn inside it, so the tabs grow by 2
+     px to keep the strip's outer size. */
   .seg button {
     width: 36px;
-    height: 28px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    height: 30px;
     padding: 0;
-    border: 0;
-    border-radius: 7px;
-    background: none;
-    color: var(--faint);
-    cursor: pointer;
-  }
-
-  .seg button[aria-checked='true'] {
-    background: var(--card);
-    color: var(--text);
-    box-shadow: var(--sh-1);
   }
 
   .lbl {
@@ -650,36 +628,16 @@
 
   /* Card size: both choices spelled out, the menu's full width. */
   .mseg {
-    display: flex;
-    gap: 2px;
     margin: 0 6px 6px;
-    padding: 3px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--hover);
   }
 
   .mseg button {
     flex: 1;
-    height: 38px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    height: 40px;
     gap: 8px;
     padding: 0;
-    border: 0;
-    border-radius: 9px;
-    background: none;
-    color: var(--muted);
     font-size: 14px;
     font-weight: 550;
-    cursor: pointer;
-  }
-
-  .mseg button[aria-checked='true'] {
-    background: var(--card);
-    color: var(--text);
-    box-shadow: var(--sh-1);
   }
 
   /* Phone: 44 px menu rows and a larger theme switch. */
@@ -696,7 +654,6 @@
 
   .phone .seg button {
     width: 42px;
-    height: 38px;
-    border-radius: 9px;
+    height: 40px;
   }
 </style>

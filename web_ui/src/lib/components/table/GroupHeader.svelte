@@ -87,7 +87,7 @@
     align-items: center;
     justify-content: center;
     border: 0;
-    border-radius: 6px;
+    border-radius: 50%;
     background: none;
     color: var(--muted);
     cursor: pointer;

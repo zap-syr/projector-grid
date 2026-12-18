@@ -1,0 +1,44 @@
+/*
+ * Shared control looks: the app's segmented strip (SegmentedTabs). Components
+ * keep only their own sizes (heights, widths, touch sizes) and give a tab back
+ * what the track's inset takes, so a strip keeps its outer rect.
+ *
+ * The edge is an inset shadow, not a border, so no state changes a size.
+ */
+.seg {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .seg button:not([aria-pressed='true'], [aria-checked='true']):hover:not(:disabled) {
+    background: var(--hover);
+  }
+}
+
+.seg button[aria-pressed='true'],
+.seg button[aria-checked='true'] {
+  background: var(--seg-on);
+  color: var(--seg-on-text);
+  box-shadow: inset 0 0 0 1px var(--seg-on-line);
+}
+
+/* The ring sits inside the tab, clear of its neighbour (the gap is 3 px). */
+.seg button:focus-visible {
+  outline-offset: -2px;
+}

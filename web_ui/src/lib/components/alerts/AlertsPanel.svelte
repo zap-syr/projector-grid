@@ -523,7 +523,7 @@
     gap: 8px;
     padding: 0;
     border: 0;
-    border-radius: 9px;
+    border-radius: 999px;
     background: none;
     color: var(--muted);
   }
@@ -533,34 +533,18 @@
     color: var(--on-pc);
   }
 
+  /* The strip's look is controls.css. The old 1 px border plus 2 px padding
+     and 2 px gap became a 3 px inset and gap: the tabs give back 1 px between
+     them so the strip keeps its outer size. */
   .seg {
-    display: flex;
     flex: none;
-    gap: 2px;
-    padding: 2px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--hover);
   }
 
   .seg button {
-    width: 30px;
+    width: 29.5px;
     height: 26px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     gap: 7px;
     padding: 0;
-    border: 0;
-    border-radius: 8px;
-    background: none;
-    color: var(--muted);
-  }
-
-  .seg button[aria-pressed='true'] {
-    background: var(--card);
-    color: var(--text);
-    box-shadow: var(--sh-1);
   }
 
   @media (hover: hover) {
@@ -659,8 +643,11 @@
   }
 
   @media (hover: hover) {
-    .fold:hover,
-    .ak:hover {
+    .fold:hover {
+      background: var(--hover);
+    }
+
+    .ak:hover::before {
       background: var(--hover);
     }
   }
@@ -752,7 +739,7 @@
     justify-content: center;
     padding: 0;
     border: 0;
-    border-radius: 9px;
+    border-radius: 999px;
     background: none;
     color: var(--muted);
   }
@@ -855,6 +842,30 @@
     font-size: 12.5px;
     font-weight: 600;
     text-align: left;
+    position: relative;
+    isolation: isolate;
+  }
+
+  /* The hover fill keeps 4 px off the divider above and the edge below, so it
+     reads as a rounded row and never as part of the divider; the header's own
+     height does not change. */
+  .ak::before {
+    content: '';
+    position: absolute;
+    inset: 4px 0;
+    z-index: -1;
+    border-radius: 8px;
+    pointer-events: none;
+  }
+
+  /* The keyboard ring wraps the inset fill, not the whole header. */
+  .ak:focus-visible {
+    outline: none;
+  }
+
+  .ak:focus-visible::before {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
   .ak b {
@@ -998,7 +1009,6 @@
   .touch .ab {
     width: 44px;
     height: 44px;
-    border-radius: 12px;
   }
 
   .touch .ab.x {
@@ -1006,14 +1016,9 @@
     color: var(--text);
   }
 
-  .touch .seg {
-    border-radius: 12px;
-  }
-
   .touch .seg button {
-    width: 42px;
+    width: 41.5px;
     height: 38px;
-    border-radius: 9px;
   }
 
   .labelled .hd {
@@ -1040,7 +1045,7 @@
 
   .labelled .seg button {
     width: auto;
-    padding: 0 12px;
+    padding: 0 11.75px;
     font-size: 13.5px;
     font-weight: 500;
   }
@@ -1082,7 +1087,6 @@
   .touch .ack {
     width: 44px;
     height: 44px;
-    border-radius: 12px;
   }
 
   .touch .ar {
@@ -1121,7 +1125,6 @@
   .touch .btn-u.ic {
     width: 48px;
     padding: 0;
-    border-radius: 14px;
     display: inline-flex;
     align-items: center;
     justify-content: center;

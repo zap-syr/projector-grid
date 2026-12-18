@@ -494,7 +494,7 @@
     padding: 3px;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 999px;
     box-shadow: var(--sh-2);
   }
 
@@ -505,7 +505,7 @@
     align-items: center;
     justify-content: center;
     border: 0;
-    border-radius: 7px;
+    border-radius: 999px;
     background: none;
     color: var(--muted);
     font-size: 13px;
