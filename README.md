@@ -24,7 +24,9 @@
 
 </div>
 
-> **What's new in 2.0:** a full redesign, **telemetry alerts** with desktop notifications and sound, **Web Access** for phones and tablets, **Alignment mode**, **Edge Blending**, a new Monitoring view and daily log files. See the [changelog](CHANGELOG.md).
+> **What's new in 2.1:** **Free Grid** warp editing, **Projector Network Setup** to find and set up new projectors, Brightness Control for several projectors at once, an **Arrange** menu, **Confirmations** settings, keyboard shortcuts on the Web Access page and updates installed from the app. See the [changelog](CHANGELOG.md).
+>
+> **2.0** brought a full redesign, **telemetry alerts** with desktop notifications and sound, **Web Access** for phones and tablets, **Alignment mode**, **Edge Blending**, a new Monitoring view and daily log files.
 
 ## 1. Set up the rig
 
@@ -52,10 +54,18 @@ Start and width per edge on a canvas with draggable zones. Open two projectors a
 <td width="50%" valign="top">
 <img src=".github/aux-images/geometry.png" alt="Geometry Correction in Corner Correction mode with its preview">
 <h3>Geometry, brightness and colour</h3>
-Keystone, curved and corner correction with a live preview, brightness modes in 0.1 % steps and colour matching.
+Keystone, curved and corner correction with a live preview, Free Grid warp editing point by point, brightness for one projector or many at once, and colour matching.
 </td>
 </tr>
 </table>
+
+### Projector Network Setup
+
+Find Panasonic projectors on the network whatever IP address they have, even fresh out of the box. Set the name, login and password and the network settings of one projector or a whole batch (name pattern, sequential IP addresses), then add them to the project.
+
+### Arrange the wall
+
+Dropped cards settle in a free spot. The Arrange menu aligns and distributes the selected cards or lays them out in a grid by name or IP address.
 
 ## 2. Run the show
 
@@ -78,7 +88,7 @@ Offline, projector errors decoded by name, signal lost and temperature. Desktop 
 
 ### Web Access
 
-Any phone, tablet or laptop on the show network can watch and control the projectors in a browser, nothing to install. Viewer and Operator PINs, fully offline.
+Any phone, tablet or laptop on the show network can watch and control the projectors in a browser, nothing to install. Viewer and Operator PINs, fully offline. On a laptop the page has the app's keyboard shortcuts.
 
 <p align="center">
 <img src=".github/aux-images/web-phone.png" height="560" alt="Web Access on a phone">
@@ -100,6 +110,10 @@ Power, shutter or any command at a set time, daily, weekly or once, for all proj
 </td>
 </tr>
 </table>
+
+### Confirmations
+
+Choose per command group (power, shutter, lens, test pattern, input, custom commands) when the app and the Web Access page ask before sending: never, for 2 or more projectors, or always.
 
 ## Fits into your show control
 
@@ -138,6 +152,8 @@ Projector Grid talks to projectors over NTCONTROL, the control protocol built in
 |---|---|---|
 | Windows | [Windows installer](https://github.com/zap-syr/projector-grid/releases/latest/download/ProjectorGrid_Setup.exe) | Windows 10 (64-bit) or later |
 | macOS | [macOS disk image](https://github.com/zap-syr/projector-grid/releases/latest/download/ProjectorGrid-macOS.dmg) | Mac with Apple Silicon, macOS 12 or later |
+
+From 2.1 on, the app checks for new versions at startup and installs them from Help, Check for Updates (on macOS, the Projector Grid menu). Coming from 2.0, install 2.1 by hand once.
 
 ## Contributing
 
