@@ -5,6 +5,7 @@ library;
 import 'package:flutter/foundation.dart';
 
 import 'monitoring_layout.dart';
+import 'osc_status.dart';
 import 'projector_group.dart';
 import 'projector_node.dart';
 
@@ -36,6 +37,25 @@ bool statusBarNarrow(
       fullWidth + statusBarGap + (wasNarrow ?? false ? statusBarHysteresis : 0);
   return width < needs;
 }
+
+/// The port the status bar's OSC item shows, or null while the item is
+/// hidden (OSC off, or starting). A failed bind keeps its port: the item
+/// stays to say the port is busy.
+int? statusBarOscPort(OscStatus status) => switch (status) {
+  OscOff() => null,
+  OscListening(:final port) || OscBindFailed(:final port) => port,
+};
+
+/// Whether the status bar's Web item is shown: while the server runs.
+bool statusBarShowsWeb(bool serverRunning) => serverRunning;
+
+/// Whether the OSC or the Web item is shown. The update entry's divider
+/// follows it: without either, the divider before *Updated* is the only one
+/// right of the entry.
+bool statusBarShowsServices({
+  required OscStatus osc,
+  required bool webRunning,
+}) => statusBarOscPort(osc) != null || statusBarShowsWeb(webRunning);
 
 /// One projector in the Offline tooltip.
 typedef OfflineTooltipRow = ({String ip, String model});

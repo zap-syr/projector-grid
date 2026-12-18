@@ -1,21 +1,33 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:projector_grid/core/services/external_links.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
+import 'package:projector_grid/features/workspace/domain/update_check.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/device_setup_account_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/about_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_icon.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/scroll_fade.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/update_dialog.dart';
 
 import '../helpers/fake_easynt_service.dart';
+import '../helpers/scrollbar_probe.dart';
 import '../helpers/test_config_dir.dart';
+import '../helpers/update_fakes.dart';
 
 void main() {
   useTempConfigDir();
   final opened = <String>[];
+  var updateService = FakeUpdateService();
 
   setUp(() {
     opened.clear();
+    updateService = FakeUpdateService();
     debugOpenInBrowserOverride = opened.add;
     PackageInfo.setMockInitialValues(
       appName: 'Projector Grid',
@@ -32,19 +44,22 @@ void main() {
   Future<void> pumpAbout(
     WidgetTester tester, {
     bool setupAccount = true,
+    Size window = const Size(800, 600),
+    ThemeData? theme,
   }) async {
-    tester.view.physicalSize = const Size(800, 600);
+    tester.view.physicalSize = window;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          ...updateBaseOverrides(updateService),
           deviceSetupAccountProvider.overrideWithValue(
             setupAccount ? fakeDeviceSetupAccount : null,
           ),
         ],
         child: MaterialApp(
-          theme: AppTheme.darkTheme,
+          theme: theme ?? AppTheme.darkTheme,
           home: Scaffold(
             body: Builder(
               builder: (context) => TextButton(
@@ -117,6 +132,9 @@ void main() {
       'GitHub issues',
       'gumroad.com',
     ]) {
+      // The last rows are under the fold of the 800 x 600 window.
+      await tester.ensureVisible(find.text(hint));
+      await tester.pump();
       await tester.tap(find.text(hint));
       await tester.pump();
     }
@@ -135,9 +153,103 @@ void main() {
     expect(opened, isEmpty);
   });
 
+  testWidgets('the app icon keeps its shadow', (tester) async {
+    await pumpAbout(tester);
+    final box = tester.widget<DecoratedBox>(
+      find
+          .descendant(
+            of: find.byType(AppIcon),
+            matching: find.byType(DecoratedBox),
+          )
+          .first,
+    );
+    expect((box.decoration as BoxDecoration).boxShadow, hasLength(1));
+    expect(tester.getSize(find.byType(AppIcon)), const Size(80, 80));
+  });
+
+  testWidgets('Check for Updates is the first row', (tester) async {
+    await pumpAbout(tester);
+    final check = tester.getTopLeft(find.text('Check for Updates'));
+    for (final label in [
+      "What's new in 1.4.2",
+      'Project page',
+      'Report a bug',
+      'Third-party licenses',
+      'Support the project',
+    ]) {
+      expect(
+        check.dy,
+        lessThan(tester.getTopLeft(find.text(label)).dy),
+        reason: label,
+      );
+    }
+    // An in-app row: a chevron and no hint.
+    expect(find.byIcon(Icons.system_update_alt), findsOneWidget);
+    expect(find.byIcon(Icons.chevron_right), findsNWidgets(2));
+  });
+
+  testWidgets('Check for Updates closes About and opens the update dialog '
+      'checking', (tester) async {
+    // The check stays under way.
+    updateService.onFetch = () => Completer<ReleaseInfo>().future;
+    await pumpAbout(tester);
+    await tester.tap(
+      find.byIcon(Icons.chevron_right).first,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(AppAboutDialog), findsNothing);
+    expect(find.byType(UpdateDialog), findsOneWidget);
+    expect(find.text('Checking for updates'), findsOneWidget);
+    expect(updateService.fetchCalls, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('at 800 x 600 the body overflows and shows a thumb on its '
+      'viewport', (tester) async {
+    // The desktop scrollbar: the test default's would not paint a thumb.
+    await pumpAbout(tester, theme: windowsTheme(Brightness.dark));
+    final scroll = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(AppAboutDialog),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(scroll.position.maxScrollExtent, greaterThan(0));
+    final bar = find.byType(AppScrollbar);
+    expect(bar, findsOneWidget);
+    final thumb = paintedThumbRect(tester, bar);
+    expect(thumb, isNotNull, reason: 'the thumb rests on the body');
+    // Exactly the body's viewport: under the title bar, above the footer
+    // line, at the dialog's right edge.
+    final viewport = tester.getRect(
+      find.descendant(of: bar, matching: find.byType(SingleChildScrollView)),
+    );
+    expect(thumb!.top, greaterThanOrEqualTo(viewport.top));
+    expect(thumb.bottom, lessThanOrEqualTo(viewport.bottom));
+    expect(thumb.right, lessThanOrEqualTo(viewport.right));
+    expect(thumb.left, greaterThan(viewport.right - 12));
+    expect(tester.state<ScrollFadeState>(find.byType(ScrollFade)).faded, (
+      top: false,
+      bottom: true,
+    ));
+  });
+
+  testWidgets('the body does not scroll in a tall window', (tester) async {
+    await pumpAbout(tester, window: const Size(1200, 900));
+    final scroll = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(AppAboutDialog),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(scroll.position.maxScrollExtent, 0);
+  });
+
   testWidgets('the chevron opens the license page', (tester) async {
     await pumpAbout(tester);
-    await tester.tap(find.byIcon(Icons.chevron_right));
+    await tester.tap(find.byIcon(Icons.chevron_right).last);
     await tester.pumpAndSettle();
     expect(find.byType(LicensePage), findsOneWidget);
     expect(find.byType(AppAboutDialog), findsNothing);

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:projector_grid/features/workspace/domain/osc_status.dart';
 import 'package:projector_grid/features/workspace/domain/projector_group.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/domain/status_bar_view.dart';
@@ -115,6 +116,28 @@ void main() {
         ),
         isFalse,
       );
+    });
+  });
+
+  group('the OSC and Web items', () {
+    test('OSC shows its port while it listens or after a failed bind', () {
+      expect(statusBarOscPort(const OscOff()), isNull);
+      expect(statusBarOscPort(const OscListening(9000)), 9000);
+      expect(statusBarOscPort(const OscBindFailed(9001)), 9001);
+    });
+
+    test('Web shows while the server runs', () {
+      expect(statusBarShowsWeb(true), isTrue);
+      expect(statusBarShowsWeb(false), isFalse);
+    });
+
+    test('either one shows the services', () {
+      bool shown(OscStatus osc, bool web) =>
+          statusBarShowsServices(osc: osc, webRunning: web);
+      expect(shown(const OscOff(), false), isFalse);
+      expect(shown(const OscListening(9000), false), isTrue);
+      expect(shown(const OscBindFailed(9000), false), isTrue);
+      expect(shown(const OscOff(), true), isTrue);
     });
   });
 }

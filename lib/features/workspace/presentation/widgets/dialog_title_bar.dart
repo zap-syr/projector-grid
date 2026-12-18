@@ -31,10 +31,14 @@ class DialogTitleBar extends StatelessWidget {
     this.subtitle,
     this.plainSubtitle = false,
     this.badges = const [],
+    this.closeFocusNode,
   });
 
   final IconData icon;
   final String title;
+
+  /// The cross's focus node, for a dialog that puts the focus there.
+  final FocusNode? closeFocusNode;
 
   /// Defaults to popping the current route. Override when closing needs a
   /// side effect first (e.g. a warning that a setting stays active).
@@ -125,6 +129,7 @@ class DialogTitleBar extends StatelessWidget {
                 child: RingFocus(
                   radius: 20,
                   child: IconButton(
+                    focusNode: closeFocusNode,
                     icon: const Icon(Icons.close),
                     iconSize: 20,
                     color: cs.onSurfaceVariant,

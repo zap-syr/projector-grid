@@ -442,11 +442,16 @@ class DialogIconTile extends StatelessWidget {
     super.key,
     this.size = 34,
     this.muted = false,
+    this.iconColor,
   });
 
   final IconData icon;
   final double size;
   final bool muted;
+
+  /// A status colour for the icon (a green check): the one case where a
+  /// tile's icon is not primary or muted.
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
@@ -461,7 +466,7 @@ class DialogIconTile extends StatelessWidget {
       child: Icon(
         icon,
         size: size * 0.53,
-        color: muted ? cs.outline : cs.primary,
+        color: iconColor ?? (muted ? cs.outline : cs.primary),
       ),
     );
   }
@@ -676,10 +681,21 @@ class DialogScrollBody extends StatefulWidget {
     this.padding,
     this.fill,
     this.fillGap = 0,
+    this.controller,
+    this.onOverflowChanged,
   });
 
   final Widget child;
   final EdgeInsets? padding;
+
+  /// Told when the content turns larger than the viewport, or fits again:
+  /// what the thumb rests on. For a body that is a Tab stop only while there
+  /// is something to scroll.
+  final ValueChanged<bool>? onOverflowChanged;
+
+  /// The caller's own controller, for a body the keyboard scrolls. It stays
+  /// the caller's to dispose; without one the body makes its own.
+  final ScrollController? controller;
 
   /// Placed under [child], [fillGap] below it, and stretched to the bottom
   /// of the body (a list or preview card that should end at the same
@@ -693,7 +709,7 @@ class DialogScrollBody extends StatefulWidget {
 }
 
 class _DialogScrollBodyState extends State<DialogScrollBody> {
-  final _controller = ScrollController();
+  late final _controller = widget.controller ?? ScrollController();
 
   // Whether the content is larger than the viewport, from the scroll
   // metrics: the thumb rests on the body then, so a cut-off card or list says
@@ -705,14 +721,17 @@ class _DialogScrollBodyState extends State<DialogScrollBody> {
 
   @override
   void dispose() {
-    _controller.dispose();
+    if (widget.controller == null) _controller.dispose();
     super.dispose();
   }
 
   bool _onMetrics(ScrollMetrics m) {
     final overflows =
         m.maxScrollExtent > m.minScrollExtent + _padding.bottom + 0.5;
-    if (overflows != _overflows) setState(() => _overflows = overflows);
+    if (overflows != _overflows) {
+      setState(() => _overflows = overflows);
+      widget.onOverflowChanged?.call(overflows);
+    }
     return false;
   }
 

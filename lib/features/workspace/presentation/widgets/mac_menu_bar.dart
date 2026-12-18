@@ -24,6 +24,7 @@ import 'preferences_dialog.dart';
 import 'projector_network_setup_dialog.dart';
 import 'scheduled_tasks/scheduled_tasks_dialog.dart';
 import 'top_menu_bar.dart';
+import 'update_dialog.dart';
 
 /// Wraps [child] with a native macOS menu bar via [PlatformMenuBar].
 /// On Windows/Linux the widget is a transparent pass-through.
@@ -95,6 +96,15 @@ class MacMenuBar extends ConsumerWidget {
                             context: context,
                             builder: (_) => const AppAboutDialog(),
                           );
+                        },
+                ),
+                PlatformMenuItem(
+                  label: 'Check for Updates…',
+                  onSelected: underDialog
+                      ? null
+                      : () {
+                          if (!context.mounted) return;
+                          checkForUpdatesAndShow(context, ref);
                         },
                 ),
               ],

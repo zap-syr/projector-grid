@@ -14,6 +14,7 @@ import 'manage_groups_dialog.dart';
 import 'scheduled_tasks/scheduled_tasks_dialog.dart';
 import 'keyboard_shortcuts_dialog.dart';
 import 'about_dialog.dart';
+import 'update_dialog.dart';
 import 'common/confirm_dialog.dart';
 import 'common/menu_check_gutter.dart';
 import 'add_projector_dialog.dart';
@@ -517,6 +518,12 @@ class TopMenuBar extends ConsumerWidget {
                     onPressed: AppLog.openFolder,
                   ),
                   const Divider(),
+                  _menuItem(
+                    context,
+                    label: 'Check for Updates',
+                    width: _menuItemWidth,
+                    onPressed: () => checkForUpdatesAndShow(context, ref),
+                  ),
                   _menuItem(
                     context,
                     label: 'About',

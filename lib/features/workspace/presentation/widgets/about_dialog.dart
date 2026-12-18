@@ -6,10 +6,11 @@ import '../../../../core/services/device_setup_credentials.dart';
 import '../../../../core/services/external_links.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../providers/device_setup_account_provider.dart';
+import 'common/app_icon.dart';
 import 'common/dialog_parts.dart';
 import 'common/ring_focus.dart';
-import 'common/scroll_fade.dart';
 import 'dialog_title_bar.dart';
+import 'update_dialog.dart';
 
 class AppAboutDialog extends ConsumerStatefulWidget {
   const AppAboutDialog({super.key});
@@ -48,6 +49,13 @@ class _AppAboutDialogState extends ConsumerState<AppAboutDialog> {
     );
   }
 
+  /// Closes About first, so the update dialog does not open over it.
+  void _checkForUpdates() {
+    final navigator = Navigator.of(context);
+    navigator.pop();
+    checkForUpdatesAndShow(navigator.context, ref);
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -60,106 +68,111 @@ class _AppAboutDialogState extends ConsumerState<AppAboutDialog> {
     return Dialog(
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 615),
+        // Tall enough for the header, the six link rows and the footer at
+        // the default text scale; smaller windows scroll the body.
+        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 640),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const DialogTitleBar(icon: Icons.info_outline, title: 'About'),
             Flexible(
-              child: ScrollFade(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-                  child: Column(
-                    children: [
-                      const _AppIcon(),
-                      const SizedBox(height: 12),
-                      Text(_appName, style: t.hero),
-                      const SizedBox(height: 8),
-                      // Height held while PackageInfo loads, so the rows
-                      // below don't jump when the pill appears.
-                      SizedBox(
-                        height: 24,
-                        child: info == null
-                            ? null
-                            : _VersionPill(
-                                'Version ${info.version} (build ${info.buildNumber})',
-                              ),
-                      ),
-                      const SizedBox(height: 14),
-                      Text.rich(
-                        const TextSpan(
-                          text: 'Made by ',
-                          children: [
-                            TextSpan(
-                              text: _author,
-                              style: TextStyle(fontWeight: FontWeight.w700),
+              // The shared scrolling body: a thumb on exactly its viewport
+              // while the rows overflow (small windows), and the edge fades.
+              child: DialogScrollBody(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+                child: Column(
+                  children: [
+                    const AppIcon(),
+                    const SizedBox(height: 12),
+                    Text(_appName, style: t.hero),
+                    const SizedBox(height: 8),
+                    // Height held while PackageInfo loads, so the rows
+                    // below don't jump when the pill appears.
+                    SizedBox(
+                      height: 24,
+                      child: info == null
+                          ? null
+                          : _VersionPill(
+                              'Version ${info.version} (build ${info.buildNumber})',
                             ),
-                          ],
-                        ),
-                        style: t.cardTitle.copyWith(
-                          fontWeight: FontWeight.w400,
-                          color: t.secondary,
-                        ),
-                      ),
-                      // Only a build without the device setup account says so.
-                      if (setupNote != null) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          setupNote,
-                          key: const ValueKey('about-device-setup-note'),
-                          textAlign: TextAlign.center,
-                          style: t.description,
-                        ),
-                      ],
-                      const SizedBox(height: 18),
-                      _LinksCard(
+                    ),
+                    const SizedBox(height: 14),
+                    Text.rich(
+                      const TextSpan(
+                        text: 'Made by ',
                         children: [
-                          _LinkRow(
-                            icon: Icons.new_releases_outlined,
-                            label: info == null
-                                ? "What's new"
-                                : "What's new in ${info.version}",
-                            hint: 'Release notes',
-                            onTap: info == null
-                                ? null
-                                : () => openInBrowser(
-                                    AppAboutDialog.releaseNotesUrl(
-                                      info.version,
-                                    ),
-                                  ),
-                          ),
-                          _LinkRow(
-                            icon: Icons.public,
-                            label: 'Project page',
-                            hint: 'github.com/zap-syr',
-                            onTap: () => openInBrowser(AppAboutDialog.repoUrl),
-                          ),
-                          _LinkRow(
-                            icon: Icons.bug_report_outlined,
-                            label: 'Report a bug',
-                            hint: 'GitHub issues',
-                            onTap: () =>
-                                openInBrowser(AppAboutDialog.newIssueUrl),
-                          ),
-                          _LinkRow(
-                            icon: Icons.description_outlined,
-                            label: 'Third-party licenses',
-                            inApp: true,
-                            onTap: _openLicenses,
-                          ),
-                          _LinkRow(
-                            icon: Icons.favorite,
-                            label: 'Support the project',
-                            hint: 'gumroad.com',
-                            heart: true,
-                            onTap: () =>
-                                openInBrowser(AppAboutDialog.supportUrl),
+                          TextSpan(
+                            text: _author,
+                            style: TextStyle(fontWeight: FontWeight.w700),
                           ),
                         ],
                       ),
+                      style: t.cardTitle.copyWith(
+                        fontWeight: FontWeight.w400,
+                        color: t.secondary,
+                      ),
+                    ),
+                    // Only a build without the device setup account says so.
+                    if (setupNote != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        setupNote,
+                        key: const ValueKey('about-device-setup-note'),
+                        textAlign: TextAlign.center,
+                        style: t.description,
+                      ),
                     ],
-                  ),
+                    const SizedBox(height: 18),
+                    _LinksCard(
+                      children: [
+                        _LinkRow(
+                          icon: Icons.system_update_alt,
+                          label: 'Check for Updates',
+                          inApp: true,
+                          onTap: _checkForUpdates,
+                        ),
+                        _LinkRow(
+                          icon: Icons.new_releases_outlined,
+                          label: info == null
+                              ? "What's new"
+                              : "What's new in ${info.version}",
+                          hint: 'Release notes',
+                          onTap: info == null
+                              ? null
+                              : () => openInBrowser(
+                                  AppAboutDialog.releaseNotesUrl(info.version),
+                                ),
+                        ),
+                        _LinkRow(
+                          icon: Icons.public,
+                          label: 'Project page',
+                          hint: 'github.com/zap-syr',
+                          onTap: () => openInBrowser(AppAboutDialog.repoUrl),
+                        ),
+                        _LinkRow(
+                          icon: Icons.bug_report_outlined,
+                          label: 'Report a bug',
+                          hint: 'GitHub issues',
+                          onTap: () =>
+                              openInBrowser(AppAboutDialog.newIssueUrl),
+                        ),
+                        _LinkRow(
+                          icon: Icons.description_outlined,
+                          label: 'Third-party licenses',
+                          inApp: true,
+                          onTap: _openLicenses,
+                        ),
+                        _LinkRow(
+                          icon: Icons.favorite,
+                          label: 'Support the project',
+                          hint: 'gumroad.com',
+                          heart: true,
+                          onTap: () => openInBrowser(AppAboutDialog.supportUrl),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -178,36 +191,6 @@ class _AppAboutDialogState extends ConsumerState<AppAboutDialog> {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AppIcon extends StatelessWidget {
-  const _AppIcon();
-
-  @override
-  Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(18);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.35),
-            blurRadius: 22,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: Image.asset(
-          'assets/launcher_icon/app_icon_160.png',
-          width: 80,
-          height: 80,
-          filterQuality: FilterQuality.medium,
         ),
       ),
     );

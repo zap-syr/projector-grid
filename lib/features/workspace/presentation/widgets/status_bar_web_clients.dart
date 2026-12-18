@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/services/web_auth.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../domain/status_bar_view.dart';
 import '../providers/web_clients_provider.dart';
 import '../providers/web_server_provider.dart';
 import 'custom_tooltip.dart';
@@ -25,7 +26,9 @@ class StatusBarWebClients extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!ref.watch(webServerProvider)) return const SizedBox.shrink();
+    if (!ref.watch(webServerProvider.select(statusBarShowsWeb))) {
+      return const SizedBox.shrink();
+    }
     final t = AppText.of(context);
     final online = [
       for (final c in ref.watch(webClientsProvider))

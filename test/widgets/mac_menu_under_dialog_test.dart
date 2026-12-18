@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/features/workspace/domain/arrange_rules.dart';
+import 'package:projector_grid/features/workspace/domain/update_check.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/alignment_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/project_provider.dart';
@@ -17,6 +18,7 @@ import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
+import '../helpers/update_fakes.dart';
 
 void main() {
   useTempConfigDir();
@@ -26,6 +28,7 @@ void main() {
   /// Items the native menu must grey while a dialog is open.
   const disabledUnderDialog = [
     'About Projector Grid',
+    'Check for Updates…',
     'Settings…',
     'New Project',
     'Open…',
@@ -57,7 +60,10 @@ void main() {
   var saveCalls = 0;
   var openCalls = 0;
 
-  Future<void> pumpMac(WidgetTester tester) async {
+  Future<void> pumpMac(
+    WidgetTester tester, {
+    FakeUpdateService? updateService,
+  }) async {
     saveCalls = 0;
     openCalls = 0;
     menuCalls = [];
@@ -83,6 +89,7 @@ void main() {
       tester,
       FakeProtocolService(),
       overrides: [
+        ...updateBaseOverrides(updateService ?? FakeUpdateService()),
         projectSaveDialogProvider.overrideWithValue(({
           required title,
           required defaultName,
@@ -125,6 +132,31 @@ void main() {
 
     walk(menuCalls.last['0']);
     return out;
+  }
+
+  /// What the native menu does when the user picks the item [label].
+  Future<void> selectMenuItem(WidgetTester tester, String label) async {
+    int? id;
+    void walk(Object? items) {
+      for (final raw in items as List<Object?>) {
+        final item = raw as Map<Object?, Object?>;
+        if (item['label'] == label) id = item['id'] as int;
+        final children = item['children'];
+        if (children != null) walk(children);
+      }
+    }
+
+    walk(menuCalls.last['0']);
+    expect(id, isNotNull, reason: '$label is in the menu');
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      SystemChannels.menu.name,
+      SystemChannels.menu.codec.encodeMethodCall(
+        MethodCall('Menu.selectedCallback', id),
+      ),
+      (_) {},
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
   }
 
   Future<void> openDialog(WidgetTester tester) async {
@@ -199,6 +231,32 @@ void main() {
     for (final label in activeUnderDialog) {
       expect(menu[label], isTrue, reason: '$label stays enabled');
     }
+  });
+
+  testWidgets('Check for Updates… sits under About and starts a check', (
+    tester,
+  ) async {
+    final service = FakeUpdateService()
+      ..onFetch = () => Completer<ReleaseInfo>().future;
+    await pumpMac(tester, updateService: service);
+    // In the app menu, right under About Projector Grid, in its group.
+    final app = (menuCalls.last['0'] as List<Object?>).first as Map;
+    final labels = [
+      for (final group in app['children'] as List<Object?>)
+        if ((group as Map)['label'] != null) group['label'],
+    ];
+    expect(
+      labels.indexOf('Check for Updates…'),
+      labels.indexOf('About Projector Grid') + 1,
+    );
+    expect(lastMenu()['Check for Updates…'], isTrue);
+
+    await selectMenuItem(tester, 'Check for Updates…');
+    expect(service.fetchCalls, 1);
+    expect(find.text('Software Update'), findsOneWidget);
+    expect(find.text('Checking for updates'), findsOneWidget);
+    // Under the update dialog the item is off like the others.
+    expect(lastMenu()['Check for Updates…'], isFalse);
   });
 
   testWidgets('menu items come back when the dialog closes', (tester) async {
