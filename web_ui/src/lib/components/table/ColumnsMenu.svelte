@@ -85,8 +85,10 @@
     overflow: auto;
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    padding: 12px;
+    gap: 2px;
+    /* The app's menu inset is 6 px: the sections take 6 px more of their own,
+       so the content and the menu's size stay as they were. */
+    padding: 6px;
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: 12px;
@@ -97,6 +99,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+    padding: 6px;
   }
 
   h6 {
@@ -111,7 +114,7 @@
   .list {
     display: flex;
     flex-direction: column;
-    margin: 0 -4px;
+    margin: 0 -6px;
   }
 
   .item,
@@ -120,8 +123,8 @@
     align-items: center;
     gap: 9px;
     min-height: 30px;
-    padding: 0 6px;
-    border-radius: 7px;
+    padding: 0 8px;
+    border-radius: 8px;
     font-size: 13px;
     cursor: pointer;
   }
@@ -184,6 +187,6 @@
 
   .opts {
     gap: 2px;
-    margin: 0 -4px;
+    padding: 6px 0;
   }
 </style>

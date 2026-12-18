@@ -740,10 +740,10 @@
     min-width: 210px;
     display: flex;
     flex-direction: column;
-    padding: 5px;
+    padding: 6px;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 11px;
+    border-radius: 12px;
     box-shadow: var(--sh-2);
   }
 
@@ -754,7 +754,7 @@
     height: 32px;
     padding: 0 9px;
     border: 0;
-    border-radius: 7px;
+    border-radius: 8px;
     background: none;
     font-size: 13px;
     text-align: left;

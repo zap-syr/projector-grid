@@ -111,7 +111,7 @@
     padding: 6px;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 11px;
+    border-radius: 12px;
     box-shadow: var(--sh-2);
   }
 
