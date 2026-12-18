@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -63,6 +64,7 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
   // General
   late final TextEditingController _intervalController;
   late ThemeMode _selectedTheme;
+  late bool _checkForUpdates;
 
   /// The Theme row's control slot: the labelled strip is 276.6 px at text
   /// scale 1.0 and sits at the slot's right edge; the extra room keeps the
@@ -122,6 +124,7 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
       text: settings.pollingIntervalSeconds.toString(),
     );
     _selectedTheme = settings.themeMode;
+    _checkForUpdates = settings.checkForUpdatesAtStartup;
     _confirmations = settings.confirmations;
     _alerts = settings.alerts;
     String degrees(double c) => c.round().toString();
@@ -261,6 +264,7 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
     ref.read(appSettingsProvider.notifier).setThemeMode(_selectedTheme);
 
     final settingsNotifier = ref.read(appSettingsProvider.notifier);
+    settingsNotifier.setCheckForUpdatesAtStartup(_checkForUpdates);
 
     // Confirmations
     settingsNotifier.setConfirmations(_confirmations);
@@ -416,6 +420,37 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
                 ),
               );
             },
+          ),
+        ],
+      ),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SettingsGroup(
+            title: 'Updates',
+            children: [
+              SettingsRow(
+                label: 'Check for updates at startup',
+                hint:
+                    'Looks for a new version once per start. Nothing '
+                    'downloads until you ask.',
+                controlWidth: 52,
+                control: AppSwitch(
+                  value: _checkForUpdates,
+                  onChanged: (v) => setState(() => _checkForUpdates = v),
+                ),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+            child: Text(
+              defaultTargetPlatform == TargetPlatform.macOS
+                  ? 'Check for Updates in the Projector Grid menu works '
+                        'with this off.'
+                  : 'Check for Updates in the Help menu works with this off.',
+              style: AppText.of(context).description.copyWith(height: 1.44),
+            ),
           ),
         ],
       ),
