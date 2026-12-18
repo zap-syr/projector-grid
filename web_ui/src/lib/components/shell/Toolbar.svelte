@@ -10,13 +10,13 @@
   } from '../../logic/selection';
   import { alignment } from '../../state/alignment.svelte';
   import { cardSize } from '../../state/cardSize.svelte';
-  import { control } from '../../state/control.svelte';
   import { details } from '../../state/details.svelte';
   import { device } from '../../state/device.svelte';
   import { listMode } from '../../state/listMode.svelte';
   import { live } from '../../state/live.svelte';
   import { panel } from '../../state/panel.svelte';
   import { selection } from '../../state/selection.svelte';
+  import { shortcutTargets } from '../../state/shortcuts.svelte';
   import Checkbox from '../Checkbox.svelte';
   import { tableLayout, type StoredLayout } from '../../state/tableLayout.svelte';
   import { view } from '../../state/view.svelte';
@@ -67,24 +67,22 @@
     menu = null;
   }
 
-  const inField = (e: KeyboardEvent) =>
-    e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+  let searchInput = $state<HTMLInputElement>();
+
+  // The search field is where Primary+F goes (the page's keys, logic/keys.ts).
+  $effect(() => {
+    shortcutTargets.search = searchInput ?? null;
+    return () => (shortcutTargets.search = null);
+  });
 </script>
 
+<!-- Capture phase: an open menu takes Esc before the page's keys see it. -->
 <svelte:window
   onpointerdown={onWindowPointer}
-  onkeydown={(e) => {
-    if (e.key === 'Escape' && !e.defaultPrevented) {
-      // Esc closes an open menu first, then the details, then clears the selection.
-      if (menu) {
-        menu = null;
-        e.preventDefault();
-      } else if (operator && !control.pending && !panel.sheet && !details.id) selection.clear();
-    }
-    // Ctrl/Cmd+A: every visible row, like the select-all box.
-    if (operator && (e.ctrlKey || e.metaKey) && e.key === 'a' && !inField(e)) {
+  onkeydowncapture={(e) => {
+    if (menu && e.key === 'Escape' && !e.defaultPrevented) {
+      menu = null;
       e.preventDefault();
-      selection.set(toggledAll(shown, new Set()));
     }
   }}
 />
@@ -160,6 +158,7 @@
       type="search"
       placeholder={device.phone || touch ? 'Search' : 'Name, IP or serial'}
       aria-label="Search"
+      bind:this={searchInput}
       bind:value={view.search}
     />
   </label>

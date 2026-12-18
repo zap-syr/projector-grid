@@ -18,6 +18,7 @@
   import { details } from '../../state/details.svelte';
   import { live } from '../../state/live.svelte';
   import { selection } from '../../state/selection.svelte';
+  import { shortcutTargets } from '../../state/shortcuts.svelte';
   import { tableLayout, type StoredLayout } from '../../state/tableLayout.svelte';
   import { view } from '../../state/view.svelte';
   import GroupHeader from '../table/GroupHeader.svelte';
@@ -44,10 +45,17 @@
   );
   /** Preview's ◀ ▶ from the details: the cards as shown (filtered, collapsed groups left out). */
   const order = $derived(entries.flatMap((e) => (e.kind === 'row' ? [e.projector.id] : [])));
+
+  // The keys (Space, Primary+G) read the cards' order as shown.
+  $effect(() => {
+    shortcutTargets.order = order;
+    return () => (shortcutTargets.order = []);
+  });
+
   const entryKey = (e: Entry) => (e.kind === 'group' ? `g:${e.key}` : e.projector.id);
 </script>
 
-<div class="list" class:compact={cardSize.value === 'compact'}>
+<div class="list" data-list-area class:compact={cardSize.value === 'compact'}>
   {#each entries as entry (entryKey(entry))}
     {#if entry.kind === 'group'}
       <!-- The table's group line; the whole line folds it, the chevron is the keyboard path. -->

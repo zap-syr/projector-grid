@@ -13,7 +13,7 @@
   const cap = (s: string) => s[0]?.toUpperCase() + s.slice(1);
 </script>
 
-<div class="menu" role="dialog" aria-label="Columns">
+<div class="menu" role="dialog" aria-label="Columns" data-blocks-keys>
   <section>
     <h6>Columns</h6>
     <div class="list">
