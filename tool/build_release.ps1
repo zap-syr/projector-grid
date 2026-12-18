@@ -85,6 +85,10 @@ try {
     }
 
     $flutterArgs = @('build', 'windows', '--release', "--dart-define-from-file=$SecretsFile")
+    # The commit About shows next to the build number; a build outside a git
+    # checkout simply has none.
+    $commit = (& git rev-parse --short=7 HEAD 2>$null)
+    if ($LASTEXITCODE -eq 0 -and $commit) { $flutterArgs += "--dart-define=PG_COMMIT=$commit" }
     if ($BuildName) { $flutterArgs += "--build-name=$BuildName" }
     if ($BuildNumber) { $flutterArgs += "--build-number=$BuildNumber" }
 

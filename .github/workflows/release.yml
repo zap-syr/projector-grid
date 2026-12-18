@@ -40,6 +40,7 @@ jobs:
         run: |
           echo "VERSION=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
           echo "BUILD_NUMBER=$(sed -n 's/^version:.*+\([0-9][0-9]*\).*/\1/p' pubspec.yaml)" >> $GITHUB_OUTPUT
+          echo "COMMIT=${GITHUB_SHA::7}" >> $GITHUB_OUTPUT
 
       - name: Extract release notes
         shell: bash
@@ -80,7 +81,7 @@ jobs:
         env:
           PG_DEVICE_SETUP_ID: ${{ secrets.PG_DEVICE_SETUP_ID }}
           PG_DEVICE_SETUP_KEY: ${{ secrets.PG_DEVICE_SETUP_KEY }}
-        run: flutter build windows --release --build-name=${{ steps.version.outputs.VERSION }} --build-number=${{ steps.version.outputs.BUILD_NUMBER }} --dart-define=PG_DEVICE_SETUP_ID="$PG_DEVICE_SETUP_ID" --dart-define=PG_DEVICE_SETUP_KEY="$PG_DEVICE_SETUP_KEY"
+        run: flutter build windows --release --build-name=${{ steps.version.outputs.VERSION }} --build-number=${{ steps.version.outputs.BUILD_NUMBER }} --dart-define=PG_COMMIT=${{ steps.version.outputs.COMMIT }} --dart-define=PG_DEVICE_SETUP_ID="$PG_DEVICE_SETUP_ID" --dart-define=PG_DEVICE_SETUP_KEY="$PG_DEVICE_SETUP_KEY"
 
       - name: Install Inno Setup
         run: choco install innosetup --yes
@@ -120,6 +121,7 @@ jobs:
         run: |
           echo "VERSION=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
           echo "BUILD_NUMBER=$(sed -n 's/^version:.*+\([0-9][0-9]*\).*/\1/p' pubspec.yaml)" >> $GITHUB_OUTPUT
+          echo "COMMIT=${GITHUB_SHA::7}" >> $GITHUB_OUTPUT
 
       - name: Extract release notes
         run: |
@@ -159,7 +161,7 @@ jobs:
         env:
           PG_DEVICE_SETUP_ID: ${{ secrets.PG_DEVICE_SETUP_ID }}
           PG_DEVICE_SETUP_KEY: ${{ secrets.PG_DEVICE_SETUP_KEY }}
-        run: flutter build macos --release --build-name=${{ steps.version.outputs.VERSION }} --build-number=${{ steps.version.outputs.BUILD_NUMBER }} --dart-define=PG_DEVICE_SETUP_ID="$PG_DEVICE_SETUP_ID" --dart-define=PG_DEVICE_SETUP_KEY="$PG_DEVICE_SETUP_KEY"
+        run: flutter build macos --release --build-name=${{ steps.version.outputs.VERSION }} --build-number=${{ steps.version.outputs.BUILD_NUMBER }} --dart-define=PG_COMMIT=${{ steps.version.outputs.COMMIT }} --dart-define=PG_DEVICE_SETUP_ID="$PG_DEVICE_SETUP_ID" --dart-define=PG_DEVICE_SETUP_KEY="$PG_DEVICE_SETUP_KEY"
 
       - name: Check the app is arm64 only
         run: |
