@@ -52,12 +52,14 @@ Step through the wall one projector at a time. Leaving the mode puts every shutt
 Start and width per edge on a canvas with draggable zones. Open two projectors as a pair to see and link the overlap.
 </td>
 <td width="50%" valign="top">
-<img src=".github/aux-images/geometry.png" alt="Geometry Correction in Corner Correction mode with its preview">
+<img src=".github/aux-images/geometry.png" alt="Geometry Correction in Free Grid mode with the warp grid of the projector">
 <h3>Geometry, brightness and colour</h3>
 Keystone, curved and corner correction with a live preview, Free Grid warp editing point by point, brightness for one projector or many at once, and colour matching.
 </td>
 </tr>
 </table>
+
+<img src=".github/aux-images/network-setup.png" alt="Projector Network Setup with found projectors selected">
 
 ### Projector Network Setup
 
@@ -162,3 +164,7 @@ Bug reports, model compatibility notes, feature ideas and code are all welcome. 
 ## License
 
 GNU GPL v3. If Projector Grid saves you time on a show, you can [support it on Gumroad](https://projectorhub.gumroad.com/l/projectorgrid).
+
+## Disclaimer
+
+Projector Grid is an independent project. It is not affiliated with, endorsed or sponsored by Panasonic. Panasonic and the product names mentioned here are trademarks of their respective owners.
