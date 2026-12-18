@@ -17,13 +17,8 @@ import 'update_dialog_cards.dart';
 
 /// Opens the Software Update dialog on whatever the update state is now, with
 /// no new check (the status bar entry).
-Future<void> showUpdateDialog(
-  BuildContext context, {
-  VoidCallback? onInstall,
-}) => showDialog<void>(
-  context: context,
-  builder: (_) => UpdateDialog(onInstall: onInstall),
-);
+Future<void> showUpdateDialog(BuildContext context) =>
+    showDialog<void>(context: context, builder: (_) => const UpdateDialog());
 
 /// *Check for Updates* of the menus and About: starts a check and opens the
 /// dialog at once, which shows it going on. While a download runs or is ready
@@ -39,10 +34,7 @@ void checkForUpdatesAndShow(BuildContext context, WidgetRef ref) {
 /// title bar, the state line, the card's frame and the footer's slots stay
 /// where they are.
 class UpdateDialog extends ConsumerStatefulWidget {
-  const UpdateDialog({super.key, this.onInstall});
-
-  /// What *Install and Restart* does. Null leaves the button disabled.
-  final VoidCallback? onInstall;
+  const UpdateDialog({super.key});
 
   /// The dialog's size in every state, as a cap for small windows.
   static const Size size = Size(560, 480);
@@ -150,12 +142,14 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
     _phaseBuilt(
       phase,
       target: switch (phase) {
-        UpdatePhase.available || UpdatePhase.error => _primaryFocus,
-        UpdatePhase.ready =>
-          widget.onInstall != null ? _primaryFocus : _dismissFocus,
+        UpdatePhase.available ||
+        UpdatePhase.ready ||
+        UpdatePhase.error => _primaryFocus,
         // Enter closes the dialog like Esc, and the download goes on: the
         // one button that would act on it (Cancel) is not what Enter is for.
-        UpdatePhase.downloading => _closeFocus,
+        // While the install starts both buttons are off, and the question
+        // about unsaved changes holds the focus anyway.
+        UpdatePhase.downloading || UpdatePhase.installing => _closeFocus,
         _ => _dismissFocus,
       },
     );
@@ -247,14 +241,25 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
         rightFilled = true;
       case UpdatePhase.ready:
         middle = _textButton('Later', _close, dismiss: true);
-        right = _filledButton('Install and Restart', widget.onInstall);
+        right = _filledButton('Install and Restart', notifier.requestInstall);
+        rightFilled = true;
+      case UpdatePhase.installing:
+        // The app is closing: nothing here can be pressed, and nothing moves.
+        middle = _textButton('Later', null);
+        right = _filledButton('Install and Restart', null);
         rightFilled = true;
       case UpdatePhase.error:
         middle = _textButton('Close', _close, dismiss: true);
-        right = _filledButton(
-          'Open Release Page',
-          () => openInBrowser(releaseUrl),
-        );
+        final dmg = state.filePath;
+        right =
+            state.failure?.reason == UpdateFailureReason.notWritable &&
+                dmg != null
+            // Mounts the disk image and shows it in Finder.
+            ? _filledButton('Open Downloaded DMG', () => openInBrowser(dmg))
+            : _filledButton(
+                'Open Release Page',
+                () => openInBrowser(releaseUrl),
+              );
         rightFilled = true;
     }
     return DialogFooter(
@@ -274,6 +279,7 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
             'Download and Install',
             'Install and Restart',
             'Open Release Page',
+            'Open Downloaded DMG',
           ],
           filled: true,
           // A filled button takes the slot's width; a text button keeps its
@@ -289,7 +295,7 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
   /// state has no enabled filled one.
   Widget _textButton(
     String label,
-    VoidCallback onPressed, {
+    VoidCallback? onPressed, {
     bool dismiss = false,
   }) => RingFocus(
     radius: RingFocus.buttonRadius,

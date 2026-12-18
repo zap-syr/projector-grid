@@ -304,13 +304,39 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
     }
     // The native close button is no Flutter pointer press.
     FocusRing.hideUntilNextKey();
-    final canProceed = await TopMenuBar.confirmUnsavedChanges(context, ref);
-    if (canProceed) {
-      await _releaseProjectors();
-      await _markTerminationApproved();
-      AppLog.stop();
-      await windowManager.destroy();
-    }
+    await _closeApp();
+  }
+
+  /// The one close sequence: the window close, the Exit shortcut and the
+  /// update install all end the app here. Asks about unsaved changes
+  /// (Cancel leaves the app as it is), then [beforeClose] (false leaves the
+  /// app as it is too), puts the projectors back and destroys the window.
+  /// Returns whether it did.
+  Future<bool> _closeApp({Future<bool> Function()? beforeClose}) async {
+    if (!await TopMenuBar.confirmUnsavedChanges(context, ref)) return false;
+    if (beforeClose != null && !await beforeClose()) return false;
+    await _releaseProjectors();
+    await _markTerminationApproved();
+    AppLog.stop();
+    await windowManager.destroy();
+    return true;
+  }
+
+  /// *Install and Restart* of the update dialog: the close sequence with the
+  /// installer started right before the window goes. Cancelling the unsaved
+  /// changes question puts the update back to ready; a failed start has set
+  /// the error state already.
+  Future<void> _installUpdate() async {
+    FocusRing.hideUntilNextKey();
+    final notifier = ref.read(updateProvider.notifier);
+    var tried = false;
+    await _closeApp(
+      beforeClose: () {
+        tried = true;
+        return notifier.startInstaller();
+      },
+    );
+    if (!tried && mounted) notifier.cancelInstall();
   }
 
   @override
@@ -320,6 +346,13 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
       final failure = next.failure;
       if (failure != null && !identical(failure, previous?.failure)) {
         _showProjectFailure(failure);
+      }
+    });
+
+    ref.listen(updateProvider.select((s) => s.phase), (previous, next) {
+      if (next == UpdatePhase.installing &&
+          previous != UpdatePhase.installing) {
+        _installUpdate();
       }
     });
 
@@ -391,13 +424,7 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
             ),
             ExitIntent: CallbackAction<ExitIntent>(
               onInvoke: (_) async {
-                if (!await TopMenuBar.confirmUnsavedChanges(context, ref)) {
-                  return null;
-                }
-                await _releaseProjectors();
-                await _markTerminationApproved();
-                AppLog.stop();
-                await windowManager.destroy();
+                await _closeApp();
                 return null;
               },
             ),

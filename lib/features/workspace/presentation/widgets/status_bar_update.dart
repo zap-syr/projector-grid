@@ -60,7 +60,9 @@ class StatusBarUpdate extends ConsumerWidget {
         _downloaded(state),
         'Click to see the progress',
       ),
-      UpdatePhase.ready => (
+      // Installing reads as ready: the entry does not change under the
+      // unsaved changes question.
+      UpdatePhase.ready || UpdatePhase.installing => (
         _Label('Update ', v, ' ready to install'),
         Icons.restart_alt,
         'Projector Grid $v is ready to install',
@@ -91,7 +93,7 @@ class StatusBarUpdate extends ConsumerWidget {
             child: StatusBarItem(
               key: const ValueKey('status-update'),
               narrow: narrow,
-              onTap: () => showUpdateDialog(context),
+              onTap: () => _open(context, ref, state),
               tooltip: message,
               tooltipDetail: detail,
               tooltipBody: (_) => TooltipFooter(footer),
@@ -106,6 +108,25 @@ class StatusBarUpdate extends ConsumerWidget {
         if (servicesShown) const StatusBarDivider(),
       ],
     );
+  }
+
+  /// Opens the dialog on the current state. After a failed install the file
+  /// is checked first, so the dialog opens on Ready (or Available when the
+  /// file is gone) and never shows the error card for a frame.
+  static Future<void> _open(
+    BuildContext context,
+    WidgetRef ref,
+    UpdateState state,
+  ) async {
+    if (state.phase == UpdatePhase.error &&
+        state.failure?.stage == UpdateStage.install) {
+      final handled = await ref
+          .read(updateProvider.notifier)
+          .reopenAfterInstallError();
+      // A second click while the first checks the file opens nothing.
+      if (!handled || !context.mounted) return;
+    }
+    if (context.mounted) await showUpdateDialog(context);
   }
 
   /// `11.2 MB of 24.6 MB`, or the part alone when the size is not known.

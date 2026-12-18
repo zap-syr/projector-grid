@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:projector_grid/core/services/update_installer.dart';
 import 'package:projector_grid/core/services/update_service.dart';
 import 'package:projector_grid/features/workspace/domain/update_check.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/update_provider.dart';
@@ -17,6 +20,7 @@ ReleaseInfo fakeRelease({
       '## Fixed\n- The Offline count lags no more',
   DateTime? publishedAt,
   int size = 24600000,
+  String sha = fakeSha,
 }) => ReleaseInfo(
   tag: tag,
   name: 'Projector Grid $tag',
@@ -31,13 +35,13 @@ ReleaseInfo fakeRelease({
       name: 'ProjectorGrid_Setup.exe',
       downloadUrl: 'https://example.test/ProjectorGrid_Setup.exe',
       size: size,
-      digest: 'sha256:$fakeSha',
+      digest: 'sha256:$sha',
     ),
     ReleaseAsset(
       name: 'ProjectorGrid-macOS.dmg',
       downloadUrl: 'https://example.test/ProjectorGrid-macOS.dmg',
       size: size,
-      digest: 'sha256:$fakeSha',
+      digest: 'sha256:$sha',
     ),
   ],
 );
@@ -90,7 +94,7 @@ UpdateState fakeUpdateState(
       received: received,
       total: total ?? offer.asset.size,
     ),
-    UpdatePhase.ready => UpdateState(
+    UpdatePhase.ready || UpdatePhase.installing => UpdateState(
       phase: phase,
       currentVersion: base.currentVersion,
       lastCheckedAt: base.lastCheckedAt,
@@ -107,6 +111,17 @@ UpdateState fakeUpdateState(
     ),
   };
 }
+
+/// The error state of a failed install: the offer and the downloaded file
+/// are still there.
+UpdateState installFailureState(UpdateFailureReason reason) => UpdateState(
+  phase: UpdatePhase.error,
+  currentVersion: fakeAppVersion,
+  lastCheckedAt: fakeCheckedAt,
+  offer: fakeOffer(),
+  filePath: '/updates/2.2.0/ProjectorGrid_Setup.exe',
+  failure: UpdateFailure(UpdateStage.install, reason),
+);
 
 /// The notifier with its state set by the test, and the calls it got
 /// recorded: it never reaches a service.
@@ -135,6 +150,45 @@ class FakeUpdateNotifier extends UpdateNotifier {
 
   @override
   void dismiss() => calls.add('dismiss');
+
+  @override
+  void requestInstall() => calls.add('requestInstall');
+
+  @override
+  void cancelInstall() => calls.add('cancelInstall');
+
+  @override
+  Future<bool> reopenAfterInstallError() async {
+    calls.add('reopenAfterInstallError');
+    return true;
+  }
+
+  @override
+  Future<bool> startInstaller() async {
+    calls.add('startInstaller');
+    return true;
+  }
+}
+
+/// An installer step the test steers: no process, no file.
+class FakeUpdateInstaller implements UpdateInstaller {
+  InstallStartResult result = const InstallStarted();
+  Completer<void>? gate;
+  final starts = <({String filePath, String version})>[];
+
+  /// Runs when a start begins, to see what had happened by then.
+  void Function()? onStart;
+
+  @override
+  Future<InstallStartResult> start({
+    required String filePath,
+    required String version,
+  }) async {
+    starts.add((filePath: filePath, version: version));
+    onStart?.call();
+    await gate?.future;
+    return result;
+  }
 }
 
 /// A feed and downloader the test steers: no socket, no file.
@@ -148,6 +202,10 @@ class FakeUpdateService implements UpdateService {
   )?
   onDownload;
   String? existing;
+
+  /// Answers the check for an earlier download instead of [existing], e.g.
+  /// with the real file check.
+  Future<String?> Function(UpdateAsset asset, String version)? onExisting;
 
   int fetchCalls = 0;
   final downloads = <String>[];
@@ -177,7 +235,7 @@ class FakeUpdateService implements UpdateService {
   Future<String?> existingVerifiedDownload({
     required UpdateAsset asset,
     required String version,
-  }) async => existing;
+  }) async => onExisting == null ? existing : onExisting!(asset, version);
 
   @override
   void dispose() {}
@@ -197,8 +255,10 @@ class FakeUpdateService implements UpdateService {
 List<Override> updateBaseOverrides(
   FakeUpdateService service, {
   UpdatePlatform platform = UpdatePlatform.windows,
+  UpdateInstaller? installer,
 }) => [
   updateServiceProvider.overrideWithValue(service),
+  updateInstallerProvider.overrideWithValue(installer ?? FakeUpdateInstaller()),
   appVersionProvider.overrideWith((ref) async => fakeAppVersion),
   updatePlatformProvider.overrideWithValue(platform),
 ];

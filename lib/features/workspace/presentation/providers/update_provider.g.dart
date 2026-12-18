@@ -144,6 +144,56 @@ final class UpdatePlatformProvider
 
 String _$updatePlatformHash() => r'b82afff57f28ba7f038f125fa40920e7386c4477';
 
+/// The installer step of this computer, on the `--config-dir` the app runs
+/// with. A provider so tests replace it with a fake that starts no process.
+
+@ProviderFor(updateInstaller)
+final updateInstallerProvider = UpdateInstallerProvider._();
+
+/// The installer step of this computer, on the `--config-dir` the app runs
+/// with. A provider so tests replace it with a fake that starts no process.
+
+final class UpdateInstallerProvider
+    extends
+        $FunctionalProvider<UpdateInstaller, UpdateInstaller, UpdateInstaller>
+    with $Provider<UpdateInstaller> {
+  /// The installer step of this computer, on the `--config-dir` the app runs
+  /// with. A provider so tests replace it with a fake that starts no process.
+  UpdateInstallerProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'updateInstallerProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$updateInstallerHash();
+
+  @$internal
+  @override
+  $ProviderElement<UpdateInstaller> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  UpdateInstaller create(Ref ref) {
+    return updateInstaller(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(UpdateInstaller value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<UpdateInstaller>(value),
+    );
+  }
+}
+
+String _$updateInstallerHash() => r'd4870b76d3c8dddbe767118810e6c8639517f12b';
+
 /// How long after the first frame the startup check waits, so it never
 /// competes with loading the project and the first poll.
 
@@ -288,7 +338,7 @@ final class UpdateNotifierProvider
   }
 }
 
-String _$updateNotifierHash() => r'5666cc3f67f2f3aa93f744ddc3fb84be12a8d409';
+String _$updateNotifierHash() => r'd5d0d3dcd39d0982c2e5f1a0e96a44a5065e6af9';
 
 /// Looks for a newer release and downloads it on request. The download lives
 /// here, not in a dialog: closing the dialog leaves it running.
