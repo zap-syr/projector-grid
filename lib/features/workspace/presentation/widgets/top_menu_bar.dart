@@ -80,6 +80,8 @@ class TopMenuBar extends ConsumerWidget {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => const ConfirmDialog<String>(
+        // The barrier does nothing here, so Esc is answered by the dialog.
+        escapeValue: 'cancel',
         icon: Icons.save_outlined,
         title: 'Unsaved changes',
         subtitle: 'Save this project before you continue?',

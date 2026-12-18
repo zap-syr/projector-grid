@@ -57,6 +57,41 @@ final _guardedRepeatKeys = {
   ..._arrowKeys,
 };
 
+/// True while [_dropEscapeRepeats] is registered, so it never is twice.
+bool _escapeHoldWatched = false;
+
+/// Call right after a question was answered with Esc. The dialog's State is
+/// gone by the next repeat, so the swallowing lives here: until Esc is let go
+/// its repeats are dropped before they reach what is under the question (a
+/// dialog below, the workspace shortcuts). A new press passes.
+void _swallowHeldEscape() {
+  if (_escapeHoldWatched ||
+      !HardwareKeyboard.instance.isLogicalKeyPressed(
+        LogicalKeyboardKey.escape,
+      )) {
+    return;
+  }
+  _escapeHoldWatched = true;
+  FocusManager.instance.addEarlyKeyEventHandler(_dropEscapeRepeats);
+}
+
+KeyEventResult _dropEscapeRepeats(KeyEvent event) {
+  if (event.logicalKey != LogicalKeyboardKey.escape) {
+    return KeyEventResult.ignored;
+  }
+  // A new press, the release, or a repeat of a key that is no longer down
+  // (the window lost focus) ends the hold.
+  if (event is KeyRepeatEvent &&
+      HardwareKeyboard.instance.isLogicalKeyPressed(
+        LogicalKeyboardKey.escape,
+      )) {
+    return KeyEventResult.handled;
+  }
+  _escapeHoldWatched = false;
+  FocusManager.instance.removeEarlyKeyEventHandler(_dropEscapeRepeats);
+  return KeyEventResult.ignored;
+}
+
 /// One projector in a [ConfirmDialog]'s list of targets: its model and its
 /// address, which tell projectors apart, so a row that is too narrow cuts the
 /// model and never the address.
@@ -81,7 +116,7 @@ class ConfirmTarget {
 /// The one confirmation layout of the app: round icon, title, a short line,
 /// an optional list of the projectors it is about or "What changes" box and
 /// the buttons. No title bar and no close button: it is answered with the
-/// buttons or Esc (which returns null).
+/// buttons or Esc (which returns null, or [escapeValue] when it is set).
 class ConfirmDialog<T> extends StatefulWidget {
   const ConfirmDialog({
     super.key,
@@ -96,6 +131,7 @@ class ConfirmDialog<T> extends StatefulWidget {
     this.details = const [],
     this.subtitleLocked,
     this.guardPresses = false,
+    this.escapeValue,
   });
 
   final IconData icon;
@@ -136,6 +172,12 @@ class ConfirmDialog<T> extends StatefulWidget {
   /// swallowed so they neither press the primary button nor move the focus.
   final bool guardPresses;
 
+  /// What Esc answers with: the value of the Cancel action. For a question
+  /// shown with a barrier that is not dismissible, where Flutter's own Esc
+  /// does nothing. Null keeps Esc as it is (it pops with null when the barrier
+  /// is dismissible); only Esc changes, no other key and no button.
+  final T? escapeValue;
+
   /// Rows of [targets] shown before the list scrolls.
   static const int targetRowsShown = 5;
 
@@ -168,7 +210,25 @@ class _ConfirmDialogState<T> extends State<ConfirmDialog<T>> {
     Navigator.of(context).pop(value);
   }
 
+  /// Esc has answered; a second event before the route is gone pops nothing.
+  bool _escaped = false;
+
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    // Esc answers at once even inside the open interval: it cancels, so there
+    // is nothing to guard, and a pop scope below would only delay it.
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (event is KeyRepeatEvent) return KeyEventResult.handled;
+      if (event is! KeyDownEvent) return KeyEventResult.ignored;
+      if (!_escaped) {
+        _escaped = true;
+        _swallowHeldEscape();
+        Navigator.of(context).pop(widget.escapeValue);
+      }
+      return KeyEventResult.handled;
+    }
+    // The rest is the guard's; an Esc-only question leaves every other key
+    // as it was.
+    if (!widget.guardPresses) return KeyEventResult.ignored;
     if (event is KeyRepeatEvent &&
         _guardedRepeatKeys.contains(event.logicalKey)) {
       return KeyEventResult.handled;
@@ -179,13 +239,6 @@ class _ConfirmDialogState<T> extends State<ConfirmDialog<T>> {
     if (_openLock.locked &&
         event is KeyDownEvent &&
         _arrowKeys.contains(event.logicalKey)) {
-      return KeyEventResult.handled;
-    }
-    // Esc answers at once even inside the interval: it cancels, so there is
-    // nothing to guard, and a pop scope below would only delay it.
-    if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.escape) {
-      Navigator.of(context).pop();
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -326,6 +379,13 @@ class _ConfirmDialogState<T> extends State<ConfirmDialog<T>> {
           onKeyEvent: _onKey,
           child: content,
         ),
+      );
+    } else if (w.escapeValue != null) {
+      content = Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _onKey,
+        child: content,
       );
     }
     return Dialog(clipBehavior: Clip.antiAlias, child: content);
