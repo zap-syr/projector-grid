@@ -682,10 +682,16 @@ class DialogScrollBody extends StatefulWidget {
     this.fill,
     this.fillGap = 0,
     this.controller,
+    this.onOverflowChanged,
   });
 
   final Widget child;
   final EdgeInsets? padding;
+
+  /// Told when the content turns larger than the viewport, or fits again:
+  /// what the thumb rests on. For a body that is a Tab stop only while there
+  /// is something to scroll.
+  final ValueChanged<bool>? onOverflowChanged;
 
   /// The caller's own controller, for a body the keyboard scrolls. It stays
   /// the caller's to dispose; without one the body makes its own.
@@ -722,7 +728,10 @@ class _DialogScrollBodyState extends State<DialogScrollBody> {
   bool _onMetrics(ScrollMetrics m) {
     final overflows =
         m.maxScrollExtent > m.minScrollExtent + _padding.bottom + 0.5;
-    if (overflows != _overflows) setState(() => _overflows = overflows);
+    if (overflows != _overflows) {
+      setState(() => _overflows = overflows);
+      widget.onOverflowChanged?.call(overflows);
+    }
     return false;
   }
 

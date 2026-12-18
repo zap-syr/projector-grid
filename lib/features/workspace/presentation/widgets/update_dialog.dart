@@ -77,6 +77,9 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
   final _primaryFocus = FocusNode(debugLabel: 'update primary');
   final _dismissFocus = FocusNode(debugLabel: 'update dismiss');
 
+  /// The title bar's cross, which Enter reaches while downloading.
+  final _closeFocus = FocusNode(debugLabel: 'update close');
+
   /// The phase the footer was last built for.
   UpdatePhase? _builtPhase;
 
@@ -96,6 +99,7 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
     _pressLock.dispose();
     _primaryFocus.dispose();
     _dismissFocus.dispose();
+    _closeFocus.dispose();
     super.dispose();
   }
 
@@ -108,7 +112,7 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
 
   /// On open and on every phase change: the lock, the held key and the
   /// focus follow what the footer now holds.
-  void _phaseBuilt(UpdatePhase phase, {required bool primaryEnabled}) {
+  void _phaseBuilt(UpdatePhase phase, {required FocusNode target}) {
     if (_builtPhase == phase) return;
     final opening = _builtPhase == null;
     _builtPhase = phase;
@@ -119,7 +123,7 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
     // The buttons are rebuilt and enabled by the next frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _builtPhase != phase) return;
-      (primaryEnabled ? _primaryFocus : _dismissFocus).requestFocus();
+      target.requestFocus();
     });
   }
 
@@ -145,10 +149,14 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
     final surfaces = DialogSurfaces.of(context);
     _phaseBuilt(
       phase,
-      primaryEnabled: switch (phase) {
-        UpdatePhase.available || UpdatePhase.error => true,
-        UpdatePhase.ready => widget.onInstall != null,
-        _ => false,
+      target: switch (phase) {
+        UpdatePhase.available || UpdatePhase.error => _primaryFocus,
+        UpdatePhase.ready =>
+          widget.onInstall != null ? _primaryFocus : _dismissFocus,
+        // Enter closes the dialog like Esc, and the download goes on: the
+        // one button that would act on it (Cancel) is not what Enter is for.
+        UpdatePhase.downloading => _closeFocus,
+        _ => _dismissFocus,
       },
     );
 
@@ -172,6 +180,7 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
                 icon: Icons.system_update_alt,
                 title: 'Software Update',
                 onClose: _close,
+                closeFocusNode: _closeFocus,
               ),
               Expanded(
                 child: ColoredBox(
@@ -184,12 +193,10 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
                         _StateLine(summary: summary),
                         const SizedBox(height: UpdateDialog.stateLineGap),
                         Expanded(
-                          child: DialogCard(
-                            child: UpdateCardBody(
-                              state: state,
-                              phase: phase,
-                              current: current,
-                            ),
+                          child: UpdateCardBody(
+                            state: state,
+                            phase: phase,
+                            current: current,
                           ),
                         ),
                       ],

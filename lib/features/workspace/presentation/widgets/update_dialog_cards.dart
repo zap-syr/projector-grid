@@ -72,8 +72,8 @@ UpdateSummary updateSummary(
   }
 }
 
-/// The content of the update dialog's card for [phase]. Only this changes
-/// between states: the card's frame is the dialog's.
+/// The update dialog's card for [phase]: the [DialogCard] and its content.
+/// Only the content changes between states, the card's frame is the dialog's.
 class UpdateCardBody extends StatelessWidget {
   const UpdateCardBody({
     super.key,
@@ -88,12 +88,18 @@ class UpdateCardBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch (phase) {
+    // Its own card: the focus ring goes around it, outside its clip.
+    UpdatePhase.available => _AvailableCard(state.offer!),
+    _ => DialogCard(child: _content()),
+  };
+
+  Widget _content() => switch (phase) {
     UpdatePhase.idle || UpdatePhase.checking => const _CheckingCard(),
     UpdatePhase.upToDate => _UpToDateCard(
       current: current!,
       checkedAt: state.lastCheckedAt,
     ),
-    UpdatePhase.available => _AvailableCard(state.offer!),
+    UpdatePhase.available => throw StateError('built by the card itself'),
     UpdatePhase.downloading => _DownloadingCard(state),
     UpdatePhase.ready => const _ReadyCard(),
     UpdatePhase.error => _ErrorCard(current: current!),
@@ -184,6 +190,9 @@ class _AvailableCardState extends State<_AvailableCard> {
   final _scroll = ScrollController();
   final _focus = FocusNode(debugLabel: 'release notes');
 
+  /// Whether the notes are longer than their viewport, from the body.
+  var _overflows = false;
+
   /// How far an arrow key moves the notes: about two lines.
   static const double _lineStep = 48;
 
@@ -230,15 +239,16 @@ class _AvailableCardState extends State<_AvailableCard> {
     final t = AppText.of(context);
     final cs = Theme.of(context).colorScheme;
     final published = offer.release.publishedAt;
-    // One Tab stop for the whole card, ringed on its inner edge.
+    // One Tab stop for the whole card, ringed on its outer edge (clear of
+    // the scrollbar), and only while there is something to scroll.
     return RingFocus(
-      radius: DialogCard.radius - DialogCard.borderInset,
-      outside: false,
-      distance: 0,
+      radius: DialogCard.radius,
       child: Focus(
         focusNode: _focus,
+        canRequestFocus: _overflows,
+        skipTraversal: !_overflows,
         onKeyEvent: _onKey,
-        child: _card(t, cs, offer, published),
+        child: DialogCard(child: _card(t, cs, offer, published)),
       ),
     );
   }
@@ -281,6 +291,8 @@ class _AvailableCardState extends State<_AvailableCard> {
         Expanded(
           child: DialogScrollBody(
             controller: _scroll,
+            onOverflowChanged: (overflows) =>
+                setState(() => _overflows = overflows),
             padding: const EdgeInsets.all(16),
             child: offer.notes.isEmpty
                 ? Text('This release has no notes.', style: t.description)

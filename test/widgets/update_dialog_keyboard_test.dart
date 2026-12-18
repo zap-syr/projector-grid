@@ -93,6 +93,29 @@ void main() {
     return label;
   }
 
+  /// What has the focus: a footer button's label, 'cross' (the title bar's
+  /// close), 'notes' or the focus node's own label.
+  String? focusedControl(WidgetTester tester) {
+    final node = FocusManager.instance.primaryFocus;
+    if (node == null) return null;
+    final button = focusedButton(tester);
+    if (button != null) return button;
+    if (node.debugLabel == 'release notes') return 'notes';
+    final cross = find.byTooltip('Close');
+    if (cross.evaluate().isNotEmpty &&
+        node.context != null &&
+        find
+            .descendant(
+              of: cross,
+              matching: find.byElementPredicate((e) => e == node.context),
+            )
+            .evaluate()
+            .isNotEmpty) {
+      return 'cross';
+    }
+    return node.debugLabel;
+  }
+
   Future<void> shiftTab(WidgetTester tester) async {
     await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -112,12 +135,12 @@ void main() {
 
   group('focus', () {
     testWidgets('every state opens on its enabled filled button, else on '
-        'its dismiss button', (tester) async {
+        'its dismiss button, and Downloading on the cross', (tester) async {
       for (final (phase, expected) in [
         (UpdatePhase.checking, 'Cancel'),
         (UpdatePhase.upToDate, 'Close'),
         (UpdatePhase.available, 'Download and Install'),
-        (UpdatePhase.downloading, 'Cancel'),
+        (UpdatePhase.downloading, 'cross'),
         (UpdatePhase.ready, 'Install and Restart'),
         (UpdatePhase.error, 'Open Release Page'),
       ]) {
@@ -127,7 +150,7 @@ void main() {
           notifier: FakeUpdateNotifier(fakeUpdateState(phase)),
           onInstall: () {},
         );
-        expect(focusedButton(tester), expected, reason: phase.name);
+        expect(focusedControl(tester), expected, reason: phase.name);
       }
     });
 
@@ -177,7 +200,7 @@ void main() {
       // Later every change does the same.
       notifier.set(fakeUpdateState(UpdatePhase.downloading));
       await settle(tester);
-      expect(focusedButton(tester), 'Cancel');
+      expect(focusedControl(tester), 'cross');
       notifier.set(fakeUpdateState(UpdatePhase.error));
       await settle(tester);
       expect(focusedButton(tester), 'Open Release Page');
@@ -215,13 +238,31 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await settle(tester);
       expect(c.read(updateProvider).phase, UpdatePhase.downloading);
-      expect(focusedButton(tester), 'Cancel');
+      // Downloading puts the focus on the cross, not on Cancel.
+      expect(focusedControl(tester), 'cross');
       return c;
     }
+
+    /// Moves the focus from the cross on to Cancel, the next stop.
+    Future<void> focusCancel(WidgetTester tester) async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(focusedControl(tester), 'Cancel');
+    }
+
+    testWidgets('Enter in Downloading closes the dialog and the download '
+        'goes on', (tester) async {
+      final c = await pumpDownloading(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+      expect(find.byType(UpdateDialog), findsNothing);
+      expect(c.read(updateProvider).phase, UpdatePhase.downloading);
+    });
 
     testWidgets('a held Enter on Cancel ends in Available with the dialog '
         'open', (tester) async {
       final c = await pumpDownloading(tester);
+      await focusCancel(tester);
 
       await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
       await tester.pump();
@@ -321,39 +362,56 @@ void main() {
       );
     }
 
-    /// What has the focus: a footer button's label, 'notes', 'cross' or null.
-    String? where(WidgetTester tester) {
-      final node = FocusManager.instance.primaryFocus;
-      if (node == null) return null;
-      final button = focusedButton(tester);
-      if (button != null) return button;
-      if (node.debugLabel == 'release notes') return 'notes';
-      final cross = find.byTooltip('Close');
-      if (cross.evaluate().isNotEmpty &&
-          node.context != null &&
-          find
-              .descendant(
-                of: cross,
-                matching: find.byElementPredicate((e) => e == node.context),
-              )
-              .evaluate()
-              .isNotEmpty) {
-        return 'cross';
-      }
-      return node.debugLabel;
+    UpdateState shortNotes() {
+      final base = fakeUpdateState(UpdatePhase.available);
+      return UpdateState(
+        phase: UpdatePhase.available,
+        currentVersion: base.currentVersion,
+        lastCheckedAt: base.lastCheckedAt,
+        offer: fakeOffer(release: fakeRelease(body: '- One short note')),
+      );
     }
 
     testWidgets('are one Tab stop between the cross and Skip This Version', (
       tester,
     ) async {
       await pumpHost(tester, notifier: FakeUpdateNotifier(longNotes()));
-      expect(where(tester), 'Download and Install');
+      expect(focusedControl(tester), 'Download and Install');
       final order = <String?>[];
       for (var i = 0; i < 4; i++) {
         await shiftTab(tester);
-        order.add(where(tester));
+        order.add(focusedControl(tester));
       }
       expect(order, ['Later', 'Skip This Version', 'notes', 'cross']);
+    });
+
+    testWidgets('are not a Tab stop when they fit', (tester) async {
+      await pumpHost(tester, notifier: FakeUpdateNotifier(shortNotes()));
+      expect(focusedControl(tester), 'Download and Install');
+      final order = <String?>[];
+      for (var i = 0; i < 3; i++) {
+        await shiftTab(tester);
+        order.add(focusedControl(tester));
+      }
+      expect(order, ['Later', 'Skip This Version', 'cross']);
+      // Forward from the cross: straight to Skip This Version.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(focusedControl(tester), 'Skip This Version');
+    });
+
+    testWidgets('become a Tab stop when the content grows past the viewport', (
+      tester,
+    ) async {
+      final notifier = FakeUpdateNotifier(shortNotes());
+      await pumpHost(tester, notifier: notifier);
+      notifier.set(longNotes());
+      await settle(tester);
+      // Back to the cross from the footer, three stops up.
+      await shiftTab(tester);
+      await shiftTab(tester);
+      await shiftTab(tester);
+      expect(focusedControl(tester), 'notes');
     });
 
     testWidgets('the arrow, Page, Home and End keys scroll them', (
@@ -363,7 +421,7 @@ void main() {
       for (var i = 0; i < 3; i++) {
         await shiftTab(tester);
       }
-      expect(where(tester), 'notes');
+      expect(focusedControl(tester), 'notes');
       final position = tester
           .state<ScrollableState>(
             find.descendant(
@@ -398,7 +456,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.home);
       await tester.pump();
       expect(position.pixels, 0);
-      expect(where(tester), 'notes', reason: 'the focus stays');
+      expect(focusedControl(tester), 'notes', reason: 'the focus stays');
     });
 
     testWidgets('the ring shows on the card after a key', (tester) async {
@@ -407,15 +465,22 @@ void main() {
         await shiftTab(tester);
       }
       expect(FocusRing.keyboardDriven, isTrue);
-      expect(where(tester), 'notes');
-      // The ring wraps the whole card: its header and the notes.
+      expect(focusedControl(tester), 'notes');
+      // The ring wraps the whole card, outside it: clear of the scrollbar
+      // thumb, with the card's own corner radius.
       final ring = find.ancestor(
-        of: find.text("What's new in 2.2.0"),
+        of: find.byType(DialogCard),
         matching: find.byType(FocusRing),
       );
       expect(ring, findsOneWidget);
-      expect(tester.widget<FocusRing>(ring).focused, isTrue);
-      expect(tester.widget<FocusRing>(ring).outside, isFalse);
+      final widget = tester.widget<FocusRing>(ring);
+      expect(widget.focused, isTrue);
+      expect(widget.outside, isTrue);
+      expect(widget.radius, DialogCard.radius);
+      expect(
+        find.descendant(of: ring, matching: find.text("What's new in 2.2.0")),
+        findsOneWidget,
+      );
     });
   });
 }
