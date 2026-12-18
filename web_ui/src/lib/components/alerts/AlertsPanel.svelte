@@ -533,34 +533,18 @@
     color: var(--on-pc);
   }
 
+  /* The strip's look is controls.css. The old 1 px border plus 2 px padding
+     and 2 px gap became a 3 px inset and gap: the tabs give back 1 px between
+     them so the strip keeps its outer size. */
   .seg {
-    display: flex;
     flex: none;
-    gap: 2px;
-    padding: 2px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--hover);
   }
 
   .seg button {
-    width: 30px;
+    width: 29.5px;
     height: 26px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     gap: 7px;
     padding: 0;
-    border: 0;
-    border-radius: 8px;
-    background: none;
-    color: var(--muted);
-  }
-
-  .seg button[aria-pressed='true'] {
-    background: var(--card);
-    color: var(--text);
-    box-shadow: var(--sh-1);
   }
 
   @media (hover: hover) {
@@ -1006,14 +990,9 @@
     color: var(--text);
   }
 
-  .touch .seg {
-    border-radius: 12px;
-  }
-
   .touch .seg button {
-    width: 42px;
+    width: 41.5px;
     height: 38px;
-    border-radius: 9px;
   }
 
   .labelled .hd {
@@ -1040,7 +1019,7 @@
 
   .labelled .seg button {
     width: auto;
-    padding: 0 12px;
+    padding: 0 11.75px;
     font-size: 13.5px;
     font-weight: 500;
   }

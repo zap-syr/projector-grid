@@ -79,7 +79,7 @@
       </button>
     {/each}
     <span class="sep"></span>
-    <div class="seg" role="group" aria-label="Patterns">
+    <div class="seg" style:--n={config.alignmentPresets.length} role="group" aria-label="Patterns">
       {#each config.alignmentPresets as p (p.id)}
         <button
           aria-pressed={a.preset === p.id}
@@ -262,39 +262,30 @@
     cursor: default;
   }
 
+  /* The strip's look is controls.css. The old 1 px border plus 3 px padding
+     is now a 3 px inset with the edge inside it (tabs 2 px taller), and the
+     gap grew from 2 to 3 px: --give takes that back from each tab's padding
+     so the strip keeps its outer size. */
   .seg {
-    display: flex;
+    --give: calc((var(--n) - 3) / var(--n) * 1px);
     flex: none;
-    gap: 2px;
-    padding: 3px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--hover);
   }
 
   .seg button {
-    height: 26px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 7px;
-    background: none;
-    color: var(--faint);
+    height: 28px;
+    padding: 0 calc(10px - var(--give) / 2);
     font-size: 12.5px;
     font-weight: 500;
   }
 
   .seg button[aria-pressed='true'] {
-    background: var(--card);
-    color: var(--text);
     font-weight: 600;
-    box-shadow: var(--sh-1);
   }
 
   /* Hover only where there's a mouse, and never over what's on. */
   @media (hover: hover) {
     .nb:hover,
     .tog:not([aria-pressed='true']):hover:not(:disabled),
-    .seg button:not([aria-pressed='true']):hover,
     .exit:hover {
       background: var(--hover);
     }
@@ -342,7 +333,7 @@
   }
 
   .touch .seg button {
-    height: 38px;
+    height: 40px;
     font-size: 13.5px;
   }
 

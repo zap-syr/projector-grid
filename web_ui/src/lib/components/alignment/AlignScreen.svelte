@@ -348,33 +348,22 @@
     color: var(--accent);
   }
 
+  /* The strip's look is controls.css. The old 1 px border plus 3 px padding is
+     now a 3 px inset with the edge inside it, so the tabs are 2 px taller and
+     the strip keeps its outer size. */
   .seg {
-    display: flex;
-    gap: 2px;
     margin-bottom: 4px;
-    padding: 3px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--hover);
   }
 
   .seg button {
     flex: 1;
-    height: 38px;
-    border: 0;
-    border-radius: 9px;
-    background: none;
-    color: var(--faint);
+    height: 40px;
     font-size: 13.5px;
     font-weight: 500;
-    cursor: pointer;
   }
 
   .seg button[aria-pressed='true'] {
-    background: var(--card);
-    color: var(--text);
     font-weight: 600;
-    box-shadow: var(--sh-1);
   }
 
   .order {

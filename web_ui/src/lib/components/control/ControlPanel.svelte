@@ -821,35 +821,18 @@
     font-size: 15px;
   }
 
+  /* The strip's look is controls.css; this is its grid and size. */
   .seg {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
-    gap: 2px;
-    padding: 3px;
-    border-radius: 8px;
-    background: var(--hover);
+    margin-bottom: 14px;
   }
 
   .seg button {
     height: 38px;
-    border: 0;
-    border-radius: 6px;
-    background: none;
-    color: var(--muted);
     font-size: 14px;
     font-weight: 550;
-    cursor: pointer;
-  }
-
-  .seg button[aria-pressed='true'] {
-    background: var(--surface);
-    color: var(--text);
-    box-shadow: var(--sh-1);
-  }
-
-  .seg {
-    margin-bottom: 14px;
   }
 
   /* Touch lens block: 64 px arrows 10 px apart, an inert centre. */

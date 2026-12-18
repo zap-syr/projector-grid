@@ -235,7 +235,7 @@
   {/if}
   {#if listMode.value === 'cards' && !device.cardSizeInMenu}
     <!-- Card size, left of the view switch, in the Cards view only. -->
-    <div class="seg" role="radiogroup" aria-label="Card size">
+    <div class="seg" style:--n="2" role="radiogroup" aria-label="Card size">
       <button
         role="radio"
         aria-checked={cardSize.value === 'compact'}
@@ -255,7 +255,7 @@
   {/if}
   {#if device.mapAllowed}
     <!-- Upright tablets have no table: just Cards / Map. -->
-    <div class="seg" role="group" aria-label="View">
+    <div class="seg" style:--n={device.cardsOnly ? 2 : 3} role="group" aria-label="View">
       {#if !device.cardsOnly}
         <button
           aria-pressed={listMode.value === 'table'}
@@ -407,27 +407,18 @@
     color: var(--accent);
   }
 
+  /* The strip's look is controls.css. Its 3 px inset and gap come out of the
+     tabs (--give per tab), so the strip keeps its outer size. */
   .seg {
-    display: flex;
-    gap: 2px;
-    padding: 2px;
-    border-radius: var(--r-sm);
-    background: var(--hover);
+    --give: calc((var(--n) + 1) / var(--n) * 1px);
   }
 
   .seg button {
-    display: inline-flex;
-    align-items: center;
     gap: 6px;
-    height: 28px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 5px;
-    background: none;
-    color: var(--muted);
+    height: 26px;
+    padding: 0 calc(10px - var(--give) / 2);
     font-size: 13px;
     font-weight: 550;
-    cursor: pointer;
   }
 
   /* The view switch's words go first, so the bar keeps one row on a 1440
@@ -495,18 +486,16 @@
     font-size: 14px;
   }
 
+  /* Touch tabs were already inset 3 px: only the gap grows. */
   .touch .seg {
+    --give: calc((var(--n) - 1) / var(--n) * 1px);
     flex: none;
-    padding: 3px;
-    border-radius: 10px;
   }
 
   .touch .seg button {
-    min-width: 44px;
+    min-width: calc(44px - var(--give));
     height: 38px;
-    justify-content: center;
-    padding: 0 12px;
-    border-radius: 8px;
+    padding: 0 calc(12px - var(--give) / 2);
     font-size: 14px;
   }
 
@@ -535,13 +524,6 @@
       background: var(--accent);
       color: var(--on-accent);
     }
-  }
-
-  .seg button[aria-pressed='true'],
-  .seg button[aria-checked='true'] {
-    background: var(--surface);
-    color: var(--text);
-    box-shadow: var(--sh-1);
   }
 
   /* Bulk selector: [ box │ count ▾ ] as one bordered control. */

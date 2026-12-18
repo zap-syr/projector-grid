@@ -31,6 +31,11 @@
   --warn: #8a5300;
   --err: #ba1a1a;
   --on-err: #ffffff;
+  /* The selected tab of a segmented strip (controls.css): a lifted field with
+     an outlineVariant edge; the dark theme uses primaryContainer instead. */
+  --seg-on: var(--field);
+  --seg-on-line: var(--outline-variant);
+  --seg-on-text: var(--t1);
   /* Alignment mode (AppTheme.alignmentAccent / alignmentNeighbour). */
   --align: #e8710a;
   --align-2: #f7b77e;
@@ -61,6 +66,9 @@
     --warn: #f5b544;
     --err: #ffb4ab;
     --on-err: #690005;
+    --seg-on: var(--pc);
+    --seg-on-line: color-mix(in srgb, var(--primary) 50%, transparent);
+    --seg-on-text: var(--on-pc);
     --align: #ff9e40;
     --align-2: #ffddb3;
     --scrim: rgba(0, 0, 0, 0.6);
@@ -90,6 +98,9 @@
   --warn: #f5b544;
   --err: #ffb4ab;
   --on-err: #690005;
+  --seg-on: var(--pc);
+  --seg-on-line: color-mix(in srgb, var(--primary) 50%, transparent);
+  --seg-on-text: var(--on-pc);
   --align: #ff9e40;
   --align-2: #ffddb3;
   --scrim: rgba(0, 0, 0, 0.6);
@@ -105,6 +116,8 @@
   /* Borders (outlineVariant) and the dividers inside a card (60 %). */
   --line-strong: var(--outline-variant);
   --line: color-mix(in srgb, var(--outline-variant) 60%, transparent);
+  /* The edge of a field and of a command button (the app's outline at 60 %). */
+  --field-line: color-mix(in srgb, var(--t3) 60%, transparent);
   --hover: color-mix(in srgb, var(--t1) 7%, transparent);
   /* Status fills and borders as the app's StatusPill: 14 % and 35 %. */
   --ok-soft: color-mix(in srgb, var(--ok) 14%, transparent);

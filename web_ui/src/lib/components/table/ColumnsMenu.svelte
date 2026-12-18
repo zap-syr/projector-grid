@@ -169,31 +169,17 @@
     color: var(--muted);
   }
 
+  /* The strip's look is controls.css; this is its grid and size. */
   .seg {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
-    gap: 2px;
-    padding: 3px;
-    border-radius: 8px;
-    background: var(--hover);
   }
 
   .seg button {
     height: 28px;
-    border: 0;
-    border-radius: 6px;
-    background: none;
-    color: var(--muted);
     font-size: 12.5px;
     font-weight: 550;
-    cursor: pointer;
-  }
-
-  .seg button[aria-pressed='true'] {
-    background: var(--surface);
-    color: var(--text);
-    box-shadow: var(--sh-1);
   }
 
   .opts {
