@@ -257,6 +257,10 @@ void main() {
     saveAnswers = [saveAnswers.first, good];
 
     await mouseTap(tester, find.text('Save As...'));
+    await waitUntil(
+      tester,
+      () => container.read(projectStateProvider).currentFilePath == good,
+    );
 
     expect(saveCalls, 2);
     expect(find.text('Project not saved'), findsNothing);
@@ -274,6 +278,10 @@ void main() {
     saveAnswers = [saveAnswers.first, second];
 
     await mouseTap(tester, find.text('Save As...'));
+    await waitUntil(
+      tester,
+      () => find.text(pathBreakingAtSeparators(second)).evaluate().isNotEmpty,
+    );
 
     expect(find.text('Project not saved'), findsOneWidget);
     expect(find.text(pathBreakingAtSeparators(second)), findsOneWidget);
