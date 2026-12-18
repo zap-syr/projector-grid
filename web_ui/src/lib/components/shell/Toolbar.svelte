@@ -332,7 +332,7 @@
   /* A pill field like the app's: the field fill, the field line, and on focus
      a 2 px accent border (an inset shadow, so nothing resizes) with no halo. */
   .search {
-    --clear-room: 20px;
+    --clear-room: 22px;
     position: relative;
     display: flex;
     align-items: center;
@@ -342,8 +342,10 @@
     flex: 1 1 140px;
     min-width: 0; /* or the input's own width stops it shrinking */
     max-width: 260px;
-    /* The round end takes 3 px more on the left. */
-    padding: 0 10px 0 13px;
+    /* The round end takes 3 px more on the left; the right side gives 4 px
+       back (the clear button's slot is hidden while the field is empty), so
+       "Name, IP or serial" keeps its room. */
+    padding: 0 6px 0 13px;
     border-radius: 999px;
     border: 1px solid var(--field-line);
     background: var(--field);
@@ -451,7 +453,7 @@
 
   .touch .search,
   .phone .search {
-    --clear-room: 24px;
+    --clear-room: 26px;
   }
 
   .touch .clear,
