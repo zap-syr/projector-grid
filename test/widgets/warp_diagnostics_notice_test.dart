@@ -368,13 +368,15 @@ void main() {
         expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
         hold.complete();
-        await Future<void>.delayed(const Duration(milliseconds: 500));
-        await tester.pump();
+        // Poll instead of a fixed wait: a slow CI runner takes longer.
+        final saved = find.text('$_notice, diagnostics saved to saved.txt');
+        final end = DateTime.now().add(const Duration(seconds: 10));
+        while (saved.evaluate().isEmpty && DateTime.now().isBefore(end)) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await tester.pump();
+        }
 
-        expect(
-          find.text('$_notice, diagnostics saved to saved.txt'),
-          findsOneWidget,
-        );
+        expect(saved, findsOneWidget);
         expect(_visibleText('Save diagnostics...'), findsOneWidget);
         expect(dialogNames, hasLength(1));
         expect(dialogNames.single, startsWith('warp-diagnostics-Proj-1-'));
