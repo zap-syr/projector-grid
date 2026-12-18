@@ -52,6 +52,8 @@ Check for Updates.
 - Lens home and calibration no longer ask by default (see Confirmations)
 - One 2 px keyboard focus ring on every control, hidden after a mouse
   click; buttons, dropdowns, search fields and tabs are pill shaped
+- The Web Access page has the same look: pill shaped search field with its
+  own clear button, tabs, buttons and menus, and the same focus ring
 - macOS: Apple Silicon only (macOS 12 or later). The app is no longer
   sandboxed; settings and recent projects are copied once to
   `~/Library/Application Support/ProjectorGrid/`
