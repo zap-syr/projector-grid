@@ -112,6 +112,26 @@ function toggleDetails(): void {
   else details.toggle(id, shortcutTargets.order);
 }
 
+/** Marks a list area (table, cards, Map): a press there hands the keys back to the page. */
+export const LIST_AREA = '[data-list-area]';
+
+// Map tiles are buttons, but their press never takes the focus (MapView), so they are not here.
+const OWN_FOCUS =
+  'input, textarea, select, button:not([data-id]), a[href], [contenteditable="true"]';
+
+/**
+ * A press on the list takes the focus out of a text field (the search), as a click on the app's
+ * canvas does, so the next key reaches the shortcuts instead of the field. A press on another
+ * control keeps its own focus behaviour.
+ */
+export function onPagePointerdown(e: PointerEvent): void {
+  const active = document.activeElement;
+  const t = e.target;
+  if (!(t instanceof Element) || !isTextTarget(active) || !(active instanceof HTMLElement)) return;
+  if (!t.closest(LIST_AREA) || t.closest(OWN_FOCUS)) return;
+  active.blur();
+}
+
 /**
  * The page's one keydown handler: the pure decision is `keyCommand`; this reads the page's state
  * for it and carries the command out. A key it takes is kept from the browser.

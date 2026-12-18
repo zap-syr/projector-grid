@@ -15,7 +15,11 @@ import { details } from '../src/lib/state/details.svelte';
 import { live } from '../src/lib/state/live.svelte';
 import { selection } from '../src/lib/state/selection.svelte';
 import { session } from '../src/lib/state/session.svelte';
-import { onPageKeydown, shortcutTargets } from '../src/lib/state/shortcuts.svelte';
+import {
+  onPageKeydown,
+  onPagePointerdown,
+  shortcutTargets,
+} from '../src/lib/state/shortcuts.svelte';
 
 const fixture = <T>(name: string): T =>
   JSON.parse(
@@ -233,6 +237,67 @@ describe('where a key does not act', () => {
     document.body.innerHTML = '<div role="dialog" aria-label="Projector 10.0.0.1"></div>';
     press({ key: 'i' });
     expect(act).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a click on the list hands the keys back from the search field', () => {
+  let search: HTMLInputElement;
+  let row: HTMLElement;
+  let tile: HTMLElement;
+  let other: HTMLInputElement;
+
+  beforeEach(() => {
+    document.body.innerHTML = `
+      <input id="search" type="search">
+      <input id="other" type="text">
+      <div data-list-area>
+        <table><tbody><tr><td id="row">PJ</td></tr></tbody></table>
+        <button id="tile" data-id="1">tile</button>
+        <button id="btn">details</button>
+      </div>
+      <div role="dialog"><input id="dlg" type="text"></div>`;
+    search = document.getElementById('search') as HTMLInputElement;
+    other = document.getElementById('other') as HTMLInputElement;
+    row = document.getElementById('row') as HTMLElement;
+    tile = document.getElementById('tile') as HTMLElement;
+    search.focus();
+    selection.set(new Set(['1']));
+  });
+
+  const down = (t: Element) => {
+    const e = new Event('pointerdown', { bubbles: true }) as PointerEvent;
+    Object.defineProperty(e, 'target', { value: t });
+    onPagePointerdown(e);
+  };
+
+  test('a press on a row blurs the search, and the next I sends the shutter', () => {
+    expect(document.activeElement).toBe(search);
+    down(row);
+    expect(document.activeElement).not.toBe(search);
+    press({ key: 'i' }, document.body);
+    expect(act).toHaveBeenLastCalledWith({ targets: ['1'], action: { shutter: 'open' } });
+  });
+
+  test('a press on a Map tile, which keeps no focus itself, blurs it too', () => {
+    down(tile);
+    expect(document.activeElement).not.toBe(search);
+  });
+
+  test('Space after a row click with the search focused toggles the details', () => {
+    down(row);
+    press({ key: ' ' }, document.body);
+    expect(details.id).toBe('1');
+  });
+
+  test('a press on the search itself, another field, a button or a dialog keeps the focus', () => {
+    down(search);
+    expect(document.activeElement).toBe(search);
+    down(other);
+    expect(document.activeElement).toBe(search);
+    down(document.getElementById('btn') as Element);
+    expect(document.activeElement).toBe(search);
+    down(document.getElementById('dlg') as Element);
+    expect(document.activeElement).toBe(search);
   });
 });
 

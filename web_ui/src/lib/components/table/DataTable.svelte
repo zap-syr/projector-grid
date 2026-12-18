@@ -356,7 +356,7 @@
     col !== sortColumn ? undefined : layout.sortAscending ? 'ascending' : 'descending';
 </script>
 
-<div class="scroller" bind:clientWidth={viewport}>
+<div class="scroller" data-list-area bind:clientWidth={viewport}>
   <table
     bind:this={table}
     class={layout.density}

@@ -361,7 +361,7 @@
   }
 </script>
 
-<div class="map">
+<div class="map" data-list-area>
   {#if live.projectors.length === 0}
     <p class="empty">No projectors in this project</p>
   {:else}

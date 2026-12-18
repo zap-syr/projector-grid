@@ -33,7 +33,7 @@
   import { preview } from './lib/state/preview.svelte';
   import { selection } from './lib/state/selection.svelte';
   import { session } from './lib/state/session.svelte';
-  import { onPageKeydown } from './lib/state/shortcuts.svelte';
+  import { onPageKeydown, onPagePointerdown } from './lib/state/shortcuts.svelte';
   import { tableLayout } from './lib/state/tableLayout.svelte';
   // Applies the stored theme before the first paint of the page.
   import './lib/state/theme.svelte';
@@ -106,7 +106,7 @@
 </script>
 
 <!-- The page's keys, decided in one place (logic/keys.ts). -->
-<svelte:window onkeydown={onPageKeydown} />
+<svelte:window onkeydown={onPageKeydown} onpointerdowncapture={onPagePointerdown} />
 
 {#if session.status === 'signedIn'}
   <div class="app" class:aligning={aligning && device.control === 'side'}>

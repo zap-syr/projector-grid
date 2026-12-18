@@ -55,7 +55,7 @@
   const entryKey = (e: Entry) => (e.kind === 'group' ? `g:${e.key}` : e.projector.id);
 </script>
 
-<div class="list" class:compact={cardSize.value === 'compact'}>
+<div class="list" data-list-area class:compact={cardSize.value === 'compact'}>
   {#each entries as entry (entryKey(entry))}
     {#if entry.kind === 'group'}
       <!-- The table's group line; the whole line folds it, the chevron is the keyboard path. -->
