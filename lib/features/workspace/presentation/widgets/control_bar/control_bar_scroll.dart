@@ -17,7 +17,12 @@ class ControlBarScroll extends StatelessWidget {
 
   final List<Widget> children;
 
-  static const padding = EdgeInsets.all(ControlBarMetrics.gutter);
+  static const padding = EdgeInsets.fromLTRB(
+    ControlBarMetrics.gutter,
+    10,
+    ControlBarMetrics.gutter,
+    ControlBarMetrics.gutter,
+  );
 
   @override
   Widget build(BuildContext context) {

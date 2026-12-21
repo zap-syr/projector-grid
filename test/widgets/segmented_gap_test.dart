@@ -211,10 +211,10 @@ void main() {
     final strip = find.byType(SegmentedTabs<ControlBarTab>);
     final before = tester.getSize(strip);
     _expectGapAndInset(tester, strip);
-    await _hover(tester, find.text('System'));
+    await _hover(tester, find.text('Panel'));
     expect(tester.getSize(strip), before);
     _expectGapAndInset(tester, strip);
-    await tester.tap(find.text('Custom'), kind: PointerDeviceKind.mouse);
+    await tester.tap(find.text('Panel'), kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
     expect(tester.getSize(strip), before);
     _expectGapAndInset(tester, strip);

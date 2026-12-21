@@ -229,11 +229,18 @@ class _RawRow extends ConsumerWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // 20 + 16 px: the two lines fill the 36 px row exactly.
                 PanelCutText(
                   raw.name,
-                  style: t.body.copyWith(fontWeight: FontWeight.w600),
+                  style: t.body.copyWith(
+                    fontWeight: FontWeight.w600,
+                    height: 20 / 14,
+                  ),
                 ),
-                PanelCutText(raw.command, style: t.monoSmall),
+                PanelCutText(
+                  raw.command,
+                  style: t.monoSmall.copyWith(height: 16 / 12),
+                ),
               ],
             ),
           ),

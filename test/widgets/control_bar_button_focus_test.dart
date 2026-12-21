@@ -15,7 +15,6 @@ import 'package:projector_grid/features/workspace/presentation/providers/event_l
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
-import 'package:projector_grid/features/workspace/presentation/widgets/common/ring_focus.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/lens_card.dart';
@@ -266,7 +265,7 @@ void main() {
   // with its whole ring in view, not under the viewport's edge.
   group('Tab through a scrolling bar', () {
     for (final size in const [Size(1280, 560), Size(1920, 1080)]) {
-      for (final tab in ['General', 'System', 'Custom']) {
+      for (final tab in ['General', 'Panel']) {
         for (final reverse in [false, true]) {
           testWidgets('$tab at ${size.width.toInt()} x ${size.height.toInt()}, '
               '${reverse ? 'Shift+Tab' : 'Tab'}: no ring cut', (tester) async {
@@ -294,7 +293,7 @@ void main() {
       Size(1280, 560),
       Size(800, 600),
     ]) {
-      for (final tab in ['General', 'System']) {
+      for (final tab in ['General', 'Panel']) {
         for (final reverse in [false, true]) {
           testWidgets('the main window at ${size.width.toInt()} x '
               '${size.height.toInt()}, $tab, '
@@ -453,67 +452,40 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
   });
 
-  testWidgets('Run and more are 6 px apart, more has 4 px to the list edge', (
-    tester,
-  ) async {
-    await pumpBar(tester, commands: [('Dynamic', 'OSH:1')]);
-    await tester.tap(find.text('Custom'));
-    await tester.pumpAndSettle();
-    final run = tester.getRect(find.byType(CommandButton).first);
-    final more = tester.getRect(
-      find
-          .ancestor(
-            of: find.byIcon(Icons.more_vert),
-            matching: find.byType(IconButton),
-          )
-          .first,
-    );
-    final list = tester.getRect(find.byType(ReorderableListView));
-    expect(more.left - run.right, 6);
-    // The ring reaches 4 px: 2 px of air before Run, and room to the list.
-    expect(more.inflate(6).overlaps(run), isFalse);
-    expect(list.right - more.right, greaterThanOrEqualTo(4));
-  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
-
   testWidgets('a ringed button in a menu anchor opens the menu; Escape gives '
       'the focus and the ring back', (tester) async {
     await pumpBar(tester, commands: [('Dynamic', 'OSH:1')]);
-    await tester.tap(find.text('Custom'));
-    await tester.pumpAndSettle();
-    final more = find
-        .ancestor(
-          of: find.byIcon(Icons.more_vert),
-          matching: find.byType(IconButton),
-        )
-        .first;
-    await tabOnto(tester, more);
+    final menu = find.descendant(
+      of: find.byKey(const ValueKey('panel-menu')),
+      matching: find.byType(IconButton),
+    );
+    await tabOnto(tester, menu);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    expect(find.text('Delete'), findsOneWidget, reason: 'the menu is open');
+    expect(find.text('Collapse All'), findsOneWidget, reason: 'it is open');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(find.text('Delete'), findsNothing);
-    expect(hasFocusInside(tester, more), isTrue);
-    expect(shownFocusRing(tester, more), isNotNull);
+    expect(find.text('Collapse All'), findsNothing);
+    expect(hasFocusInside(tester, menu), isTrue);
+    expect(shownFocusRing(tester, menu), isNotNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
-  testWidgets('the more button of a custom command wears the pill ring', (
+  testWidgets('the panel menu and the card chevron wear a round ring', (
     tester,
   ) async {
     await pumpBar(tester, commands: [('Dynamic', 'OSH:1')]);
-    await tester.tap(find.text('Custom'));
+    await tester.tap(find.text('Panel'));
     await tester.pumpAndSettle();
-    final more = find
-        .ancestor(
-          of: find.byIcon(Icons.more_vert),
+    for (final key in const ['panel-menu', 'panel-chevron-c-1']) {
+      await expectRingedButton(
+        tester,
+        find.descendant(
+          of: find.byKey(ValueKey(key)),
           matching: find.byType(IconButton),
-        )
-        .first;
-    await expectRingedButton(
-      tester,
-      more,
-      radius: RingFocus.buttonRadius,
-      face: const Size(34, 32),
-    );
+        ),
+        radius: 16,
+        face: const Size.square(32),
+      );
+    }
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }

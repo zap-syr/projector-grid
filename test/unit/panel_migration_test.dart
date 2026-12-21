@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
@@ -7,12 +6,63 @@ import 'package:projector_grid/features/workspace/domain/command_library/library
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/custom_command.dart';
 import 'package:projector_grid/features/workspace/domain/panel_migration.dart';
-import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/system_tab.dart';
 
 ChoiceKind _choice(String entryId) =>
     libraryEntryById(entryId)!.kind as ChoiceKind;
 
-/// What the System tab sends for [entryId]'s picks: the same commands under
+// What the System tab sent before the panel replaced it, pinned here as the
+// shipped strings: command to label, in the order the dropdowns listed them.
+const _pictureModeOptions = {
+  'VPM:DYN': 'Dynamic',
+  'VPM:NAT': 'Natural',
+  'VPM:STD': 'Standard',
+  'VPM:CIN': 'Cinema',
+  'VPM:GRA': 'Graphic',
+  'VPM:DIC': 'DICOM sim.',
+  'VPM:USR': 'User',
+};
+
+const _backColorOptions = {
+  'OBC:0': 'Blue',
+  'OBC:1': 'Black',
+  'OBC:2': 'User logo',
+  'OBC:3': 'Default logo',
+};
+
+const _startupLogoOptions = {
+  'MLO:0': 'Off',
+  'MLO:1': 'User logo',
+  'MLO:2': 'Default logo',
+};
+
+const _projectionMethodOptions = {
+  'OIL:0': 'Front, desk',
+  'OIL:1': 'Rear, desk',
+  'OIL:2': 'Front, ceiling',
+  'OIL:3': 'Rear, ceiling',
+  'OIL:4': 'Front, auto',
+  'OIL:5': 'Rear, auto',
+};
+
+Map<String, String> _fadeOptions(int which) => {
+  for (final s in [
+    '0.0',
+    '0.5',
+    '1.0',
+    '1.5',
+    '2.0',
+    '2.5',
+    '3.0',
+    '3.5',
+    '4.0',
+    '5.0',
+    '7.0',
+    '10.0',
+  ])
+    'VXX:SEFS$which=$s': s == '0.0' ? 'Off' : '$s s',
+};
+
+/// What the System tab sent for [entryId]'s picks: the same commands under
 /// the same labels, in the same order, first.
 void _expectSameOptions(String entryId, Map<String, String> shown) {
   final options = _choice(entryId).options;
@@ -35,36 +85,33 @@ String _commandOf(PanelItem item) {
 }
 
 void main() {
-  group('the Library carries what the System tab sends', () {
+  group('the Library carries what the System tab sent', () {
     test('picture mode', () {
-      _expectSameOptions('picture-mode', kPictureModeOptions);
+      _expectSameOptions('picture-mode', _pictureModeOptions);
     });
 
     test('back color', () {
-      _expectSameOptions('back-color', kBackColorOptions);
+      _expectSameOptions('back-color', _backColorOptions);
     });
 
     test('startup logo', () {
-      _expectSameOptions('startup-logo', kStartupLogoOptions);
+      _expectSameOptions('startup-logo', _startupLogoOptions);
     });
 
     test('projection method', () {
-      _expectSameOptions('projection-method', kProjectionMethodOptions);
+      _expectSameOptions('projection-method', _projectionMethodOptions);
     });
 
     test('shutter fade in and out', () {
-      _expectSameOptions('shutter-fade-in', kShutterFadeInOptions);
-      _expectSameOptions('shutter-fade-out', kShutterFadeOutOptions);
+      _expectSameOptions('shutter-fade-in', _fadeOptions(1));
+      _expectSameOptions('shutter-fade-out', _fadeOptions(2));
       expect(_choice('shutter-fade-in').options, hasLength(12));
     });
 
-    test('Quad Pixel Drive sends the on and off the System tab sends', () {
+    test('Quad Pixel Drive sends the on and off the System tab sent', () {
       final kind = libraryEntryById('quad-pixel-drive')!.kind as ToggleKind;
-      final source = File(
-        'lib/features/workspace/presentation/widgets/control_bar/system_tab.dart',
-      ).readAsStringSync();
-      expect(source, contains("send('${kind.on}')"));
-      expect(source, contains("send('${kind.off}')"));
+      expect(kind.on, 'VXX:QPDI1=+00001');
+      expect(kind.off, 'VXX:QPDI1=+00000');
     });
   });
 

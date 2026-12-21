@@ -70,14 +70,8 @@ const _menuFirstRow = Rect.fromLTWH(968.0, 323.0, 202.69878768920898, 36.0);
 /// 1200 x 900 window.
 const _dialogDropdownRect = Rect.fromLTRB(301.0, 527.0, 599.0, 567.0);
 
-/// The custom tab, one command.
-const _addCommandRect = Rect.fromLTWH(949.0, 135.0, 319.0, 36.0);
-const _runRect = Rect.fromLTWH(
-  1144.309492111206,
-  75.5,
-  74.69050788879395,
-  36.0,
-);
+/// Run, the button of a raw command on the panel.
+const _runSize = Size(74.69050788879395, 36.0);
 
 /// Where the picked value starts in each control bar dropdown on the base: the
 /// field's 12 px inset, the text field's own 4 px. The pill takes 14.
@@ -200,7 +194,6 @@ void main() {
         )
         .at(i),
   );
-  Finder addCommand() => find.byKey(const ValueKey('add-custom-command'));
 
   Map<String, Rect> generalBoxes(WidgetTester tester) => {
     for (var i = 0; i < 6; i++)
@@ -227,11 +220,10 @@ void main() {
       expect(generalBoxes(tester), _generalRects);
     }, variant: windows);
 
-    testWidgets('Add command and Run keep their rects', (tester) async {
+    testWidgets('Run keeps its size', (tester) async {
       await pumpBar(tester);
-      await openTab(tester, 'Custom');
-      expect(tester.getRect(addCommand()), _addCommandRect);
-      expect(tester.getRect(_buttonOf(_command('Run').first)), _runRect);
+      await openTab(tester, 'Panel');
+      expect(tester.getSize(_buttonOf(_command('Run').first)), _runSize);
     }, variant: windows);
 
     testWidgets('the dropdown value and its picture sit 2 px further in', (
@@ -280,7 +272,7 @@ void main() {
       );
       expect(_faceRadius(tester, filled), _pill);
       expect(_splashRadius(tester, filled), _pill);
-      await openTab(tester, 'Custom');
+      await openTab(tester, 'Panel');
       final run = _buttonOf(_command('Run').first);
       expect(_faceRadius(tester, run), _pill);
       expect(_splashRadius(tester, run), _pill);
@@ -297,7 +289,7 @@ void main() {
       expect(_borderRadius(tester, inputDropdown()), _pill);
       await tester.tapAt(const Offset(10, 10), kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
-      await openTab(tester, 'System');
+      await openTab(tester, 'Panel');
       final pickers = find.byType(AppDropdown<String>);
       expect(pickers, findsWidgets);
       for (var i = 0; i < pickers.evaluate().length; i++) {
@@ -317,19 +309,6 @@ void main() {
         );
         expect(ink.borderRadius, BorderRadius.circular(_pill));
       }
-    }, variant: windows);
-
-    testWidgets('Add command is a dashed pill', (tester) async {
-      await pumpBar(tester);
-      await openTab(tester, 'Custom');
-      final dashed = tester.widget<DashedBorder>(
-        find.ancestor(of: addCommand(), matching: find.byType(DashedBorder)),
-      );
-      expect(dashed.radius, _pill);
-      expect(
-        tester.widget<InkWell>(addCommand()).borderRadius,
-        BorderRadius.circular(_pill),
-      );
     }, variant: windows);
   });
 
@@ -356,26 +335,18 @@ void main() {
 
     testWidgets('Run is ringed', (tester) async {
       await pumpBar(tester);
-      await openTab(tester, 'Custom');
+      await openTab(tester, 'Panel');
       final run = _buttonOf(_command('Run').first);
       await expectRingedButton(tester, run, radius: _pill);
     }, variant: windows);
 
-    testWidgets('an empty slot and Add command wear a ring one gap round', (
-      tester,
-    ) async {
+    testWidgets('an empty slot wears a ring one gap round', (tester) async {
       await pumpBar(tester);
       await tabOnto(tester, slot(1));
-      var ring = shownFocusRing(tester, slot(1));
+      final ring = shownFocusRing(tester, slot(1));
       expect(ring, isNotNull);
       expect(ring!.radius + ring.distance, _pill + _ringGap);
       expect(tester.getSize(slot(1)), const Size(44, 36));
-
-      await openTab(tester, 'Custom');
-      await tabOnto(tester, addCommand());
-      ring = shownFocusRing(tester, addCommand());
-      expect(ring, isNotNull);
-      expect(ring!.radius + ring.distance, _pill + _ringGap);
     }, variant: windows);
   });
 

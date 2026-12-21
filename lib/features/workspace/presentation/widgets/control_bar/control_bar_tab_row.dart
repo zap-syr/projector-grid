@@ -25,9 +25,6 @@ class ControlBarTabRow extends ConsumerWidget {
   final ControlBarTab selected;
   final ValueChanged<ControlBarTab> onChanged;
 
-  /// The strip's own width: 244 px, so the two buttons fit the 320 px row.
-  static const double tabsWidth = 244;
-
   /// Between the strip and the pencil.
   static const double tabsGap = 8;
 
@@ -43,8 +40,9 @@ class ControlBarTabRow extends ConsumerWidget {
       height: height,
       child: Row(
         children: [
-          SizedBox(
-            width: tabsWidth,
+          // The strip takes what the two buttons leave: 243 px in the 319 px
+          // the bar's border and gutters leave, the same on every tab.
+          Expanded(
             child: SegmentedTabs<ControlBarTab>(
               key: const ValueKey('control-bar-tabs'),
               selected: selected,

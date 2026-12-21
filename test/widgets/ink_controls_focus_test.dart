@@ -27,7 +27,6 @@ import 'package:projector_grid/features/workspace/presentation/widgets/alert_pan
 import 'package:projector_grid/features/workspace/presentation/widgets/alert_row.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/anchored_panel_layout.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar.dart';
-import 'package:projector_grid/features/workspace/presentation/widgets/custom_command_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/event_log_panel.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/groups/group_color_palette.dart'
     show GroupColorPalette, contrastOn;
@@ -197,39 +196,6 @@ void main() {
       await expectNoRingAfterClick(
         tester,
         find.byKey(const ValueKey('favorite-slot-2')),
-      );
-    }, variant: windows);
-
-    testWidgets('Add command wears the ring outside its dashes', (
-      tester,
-    ) async {
-      await pumpBar(tester);
-      await tester.tap(find.text('Custom'));
-      await tester.pumpAndSettle();
-      final add = find.byKey(const ValueKey('add-custom-command'));
-      await expectRingedInk(tester, add);
-      expect(tester.getSize(add).height, 36);
-    }, variant: windows);
-
-    testWidgets('Enter on Add command opens the dialog once', (tester) async {
-      await pumpBar(tester);
-      await tester.tap(find.text('Custom'));
-      await tester.pumpAndSettle();
-      await expectActivatedByKeys(
-        tester,
-        find.byKey(const ValueKey('add-custom-command')),
-        state: () => find.byType(CustomCommandDialog).evaluate().length,
-        spaceToo: false,
-      );
-    }, variant: windows);
-
-    testWidgets('Add command shows no ring after a click', (tester) async {
-      await pumpBar(tester);
-      await tester.tap(find.text('Custom'));
-      await tester.pumpAndSettle();
-      await expectNoRingAfterClick(
-        tester,
-        find.byKey(const ValueKey('add-custom-command')),
       );
     }, variant: windows);
   });
