@@ -459,7 +459,7 @@ void main() {
     await pumpBar(tester, commands: [('Dynamic', 'OSH:1')]);
     final menu = find.descendant(
       of: find.byKey(const ValueKey('panel-menu')),
-      matching: find.byType(IconButton),
+      matching: find.byType(OutlinedButton),
     );
     await tabOnto(tester, menu);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -478,12 +478,15 @@ void main() {
     await pumpBar(tester, commands: [('Dynamic', 'OSH:1')]);
     await tester.tap(find.text('Panel'));
     await tester.pumpAndSettle();
-    for (final key in const ['panel-menu', 'panel-chevron-c-1']) {
+    for (final (key, type) in <(String, Type)>[
+      ('panel-menu', OutlinedButton),
+      ('panel-chevron-c-1', IconButton),
+    ]) {
       await expectRingedButton(
         tester,
         find.descendant(
           of: find.byKey(ValueKey(key)),
-          matching: find.byType(IconButton),
+          matching: find.byType(type),
         ),
         radius: 16,
         face: const Size.square(32),

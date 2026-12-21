@@ -26,9 +26,15 @@ class AppDropdownItem<T> {
     this.detail,
     this.leading,
     this.leadingWidth,
+    this.fieldPrefix,
   });
 
   final T value;
+
+  /// The start of [label] that the closed field draws as a lead-in in the
+  /// secondary role and regular weight, the rest in the primary role at w600
+  /// (`Page: ` before the page's name). [label] still holds all of it.
+  final String? fieldPrefix;
 
   /// A small picture before the text, in the list row and, for the picked
   /// item, in the field (a test pattern's thumbnail).
@@ -347,6 +353,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     // own text goes transparent (one font per text field) and the name and
     // the detail are drawn over it in their own roles.
     final pickedDetail = picked?.detail;
+    final pickedPrefix = picked?.fieldPrefix;
     final tt = Theme.of(context).textTheme;
     final scaler = MediaQuery.textScalerOf(context);
     // The same style the field's text gets (the input text role, then the
@@ -403,7 +410,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
           expandedInsets: EdgeInsets.zero,
           menuHeight: menuHeight,
           initialSelection: value,
-          textStyle: pickedDetail == null && !overflows
+          textStyle: pickedDetail == null && !overflows && pickedPrefix == null
               ? plainFieldStyle
               : plainFieldStyle.copyWith(color: Colors.transparent),
           trailingIcon: const UnconstrainedBox(
@@ -495,10 +502,31 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
           );
         }
         final room = constraints.maxWidth - leftInset - rightInset;
+        // A prefixed label is two spans in two roles, which one text field
+        // cannot hold: it is always drawn over the (transparent) field text.
+        InlineSpan labelSpan(Color prefixColor, Color nameColor) =>
+            pickedPrefix == null
+            ? TextSpan(
+                text: label,
+                style: valueStyle.copyWith(color: nameColor),
+              )
+            : TextSpan(
+                text: pickedPrefix,
+                style: valueStyle.copyWith(color: prefixColor),
+                children: [
+                  TextSpan(
+                    text: label!.substring(pickedPrefix.length),
+                    style: TextStyle(
+                      color: nameColor,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              );
         var overflows = false;
         if (label != null && measurable && constraints.hasBoundedWidth) {
           final painter = TextPainter(
-            text: TextSpan(text: label, style: valueStyle),
+            text: labelSpan(textColor, textColor),
             textDirection: Directionality.of(context),
             textScaler: scaler,
             maxLines: 1,
@@ -512,7 +540,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
           fit: StackFit.passthrough,
           children: [
             buildField(overflows),
-            if (overflows)
+            if (overflows || pickedPrefix != null)
               Positioned.fill(
                 child: IgnorePointer(
                   child: Padding(
@@ -522,13 +550,23 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
                     ),
                     child: Align(
                       alignment: AlignmentDirectional.centerStart,
-                      child: Text(
-                        label!,
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
-                        style: valueStyle.copyWith(color: textColor),
-                      ),
+                      child: pickedPrefix == null
+                          ? Text(
+                              label!,
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                              style: valueStyle.copyWith(color: textColor),
+                            )
+                          : Text.rich(
+                              labelSpan(
+                                onChanged == null ? t.disabled : t.secondary,
+                                textColor,
+                              ),
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                     ),
                   ),
                 ),

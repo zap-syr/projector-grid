@@ -92,6 +92,12 @@ class LibraryEntry {
   /// a red button.
   final bool dangerous;
 
+  /// For a dangerous entry: the one plain line the question shows under its
+  /// title, naming what goes wrong. `{targets}` stands for the projectors it
+  /// reaches (`the projector`, `every projector below`) and `{option}` for the
+  /// picked option's label.
+  final String? risk;
+
   /// The command that reads the current value back, where there is one.
   final String? query;
 
@@ -103,6 +109,7 @@ class LibraryEntry {
     required this.kind,
     this.series = const {},
     this.dangerous = false,
+    this.risk,
     this.query,
   });
 

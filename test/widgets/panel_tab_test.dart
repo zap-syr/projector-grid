@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,6 +26,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/common/co
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_tab_row.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/panel/panel_icon_data.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/fake_protocol_service.dart';
@@ -42,6 +45,11 @@ CommandPanel _panel(List<PanelItem> items, {String title = 'Test'}) =>
         ),
       ],
     );
+
+/// The closed page switcher's text: the field draws it as two spans.
+Finder pageLabel(String name) => find.byWidgetPredicate(
+  (w) => w is Text && w.textSpan?.toPlainText() == 'Page: $name',
+);
 
 Future<void> openTab(WidgetTester tester, String label) async {
   await tester.tap(find.text(label), kind: PointerDeviceKind.mouse);
@@ -73,6 +81,8 @@ void main() {
     int count = 1,
     Set<String>? select,
     CommandPanel? panel,
+    CommandPanel? panelOnDisk,
+    ThemeData? theme,
     ConfirmationPolicy policy = const ConfirmationPolicy(),
     Set<String> lensLocked = const {},
     List<(String, String)> commands = const [],
@@ -80,6 +90,11 @@ void main() {
     tester.view.physicalSize = const Size(1280, 1400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
+    // The panel as the app finds it at start, before any edit.
+    if (panelOnDisk != null) {
+      File('${configDir().path}/command_panel.json')
+          .writeAsStringSync(panelOnDisk.toJsonString());
+    }
     for (var i = 1; i <= count; i++) {
       fake.pollResults['10.0.0.$i'] = (ProbeResult.online, telemetry());
     }
@@ -87,7 +102,7 @@ void main() {
       ProviderScope(
         overrides: [protocolServiceProvider.overrideWithValue(fake)],
         child: MaterialApp(
-          theme: AppTheme.darkTheme,
+          theme: theme ?? AppTheme.darkTheme,
           home: const Scaffold(
             body: Row(
               children: [
@@ -247,7 +262,7 @@ void main() {
           .edit((p) => addPage(p, 'Stage'));
       await tester.pumpAndSettle();
       expect(switcher, findsOneWidget);
-      expect(find.text('Page: Stage'), findsOneWidget);
+      expect(pageLabel('Stage'), findsOneWidget);
 
       container
           .read(commandPanelProvider.notifier)
@@ -298,7 +313,7 @@ void main() {
           .read(commandPanelProvider.notifier)
           .edit((p) => showPage(p, 'p-1'));
       await tester.pumpAndSettle();
-      expect(find.text('Page: Panel'), findsOneWidget);
+      expect(pageLabel('Panel'), findsOneWidget);
 
       await click(tester, find.byKey(const ValueKey('panel-page-switcher')));
       await click(tester, find.widgetWithText(MenuItemButton, 'Stage').last);
@@ -770,16 +785,80 @@ void main() {
       expect(sent(), ['OIL:1']);
     });
 
-    testWidgets('a dangerous entry names its warning in the question', (
-      tester,
-    ) async {
+    testWidgets('a dangerous entry names its risk in the question, by the '
+        'number of projectors', (tester) async {
       await pumpBar(
         tester,
         panel: _panel([_entry('i-1', 'projection-method')]),
       );
       await click(tester, setButton('i-1'));
       expect(
-        find.text('Flips the picture for the way the unit is installed.'),
+        find.text('The picture flips on the projector until it is set back.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a dangerous entry on several projectors says every projector '
+        'below', (tester) async {
+      await pumpBar(
+        tester,
+        count: 2,
+        panel: _panel([_entry('i-1', 'projection-method')]),
+      );
+      await click(tester, setButton('i-1'));
+      expect(
+        find.text(
+          'The picture flips on every projector below until it is set back.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a lens memory save names the memory it overwrites', (
+      tester,
+    ) async {
+      await pumpBar(
+        tester,
+        panel: _panel([_entry('i-1', 'lens-memory-save', pick: 'memory-3')]),
+      );
+      await click(tester, setButton('i-1', label: 'Save'));
+      expect(
+        find.text('Overwrites the lens position stored in Memory 3.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('an Action asks with Send, a raw command with Run', (
+      tester,
+    ) async {
+      await pumpBar(
+        tester,
+        policy: const ConfirmationPolicy().withDesktop(
+          ConfirmGroup.customCommands,
+          ConfirmWhen.always,
+        ),
+        panel: _panel([
+          _entry('i-1', 'status-key'),
+          PanelItem(id: 'i-2', raw: _raw('r-1', 'Freeze', 'OFZ:1')),
+        ]),
+      );
+      await click(tester, find.byKey(const ValueKey('panel-action-i-1')));
+      expect(
+        find.descendant(
+          of: dialog,
+          matching: find.widgetWithText(FilledButton, 'Send'),
+        ),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      await click(tester, find.text('Cancel'));
+      await tester.pump(const Duration(milliseconds: 600));
+      await click(tester, find.byKey(const ValueKey('run-r-1')));
+      expect(
+        find.descendant(
+          of: dialog,
+          matching: find.widgetWithText(FilledButton, 'Run'),
+        ),
         findsOneWidget,
       );
     });
@@ -946,6 +1025,460 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('This page is empty'), findsOneWidget);
       expect(find.text('Your panel is empty'), findsNothing);
+    });
+  });
+
+  /// True when the primary focus sits in [scope] or under it.
+  bool focusedIn(Finder scope) {
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null) return false;
+    final scopes = scope.evaluate().toSet();
+    if (scopes.contains(ctx)) return true;
+    var found = false;
+    ctx.visitAncestorElements((a) {
+      if (scopes.contains(a)) found = true;
+      return !found;
+    });
+    return found;
+  }
+
+  /// The first `panel-` or tab-strip key above the focused widget: where the
+  /// focus is, as the walk below names it.
+  String? focusStop() {
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null) return null;
+    String? stop;
+    void look(Element e) {
+      final k = e.widget.key;
+      if (stop == null &&
+          k is ValueKey<String> &&
+          (k.value.startsWith('panel-') || k.value == 'control-bar-tabs')) {
+        stop = k.value;
+      }
+    }
+
+    look(ctx as Element);
+    ctx.visitAncestorElements((a) {
+      look(a);
+      return stop == null;
+    });
+    return stop;
+  }
+
+  Future<void> tabKey(WidgetTester tester, {bool back = false}) async {
+    if (back) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    if (back) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+  }
+
+  /// Tabs until the focus is in [scope].
+  Future<void> tabOnto(WidgetTester tester, Finder scope) async {
+    for (var i = 0; i < 30 && !focusedIn(scope); i++) {
+      await tabKey(tester);
+    }
+    expect(focusedIn(scope), isTrue);
+  }
+
+  group('the panel menu by keyboard', () {
+    final menuKey = find.byKey(const ValueKey('panel-menu'));
+    final collapse = find.byKey(const ValueKey('panel-menu-collapse'));
+    final expand = find.byKey(const ValueKey('panel-menu-expand'));
+    final anyRow = find.byWidgetPredicate(
+      (w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('panel-menu-'),
+    );
+
+    testWidgets('Enter opens it and the focus goes to the first row that '
+        'works', (tester) async {
+      await pumpBar(tester);
+      await tabOnto(tester, menuKey);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Collapse All'), findsOneWidget);
+      expect(focusedIn(collapse), isTrue);
+      // The key that opened it did not press the row it landed on.
+      expect(panelNow().currentPage.cards.first.collapsed, isFalse);
+    });
+
+    testWidgets('the arrows move inside the menu and Tab stays in it', (
+      tester,
+    ) async {
+      await pumpBar(tester);
+      await tabOnto(tester, menuKey);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(focusedIn(expand), isTrue);
+      for (var i = 0; i < 6; i++) {
+        await tabKey(tester);
+        expect(
+          find.text('Expand All'),
+          findsOneWidget,
+          reason: 'Tab keeps the menu open',
+        );
+        final stop = focusStop();
+        expect(
+          stop == null || stop.startsWith('panel-menu'),
+          isTrue,
+          reason: 'Tab $i reached $stop behind the menu',
+        );
+      }
+    });
+
+    testWidgets('Escape closes it and the focus goes back to the button', (
+      tester,
+    ) async {
+      await pumpBar(tester);
+      await tabOnto(tester, menuKey);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Collapse All'), findsNothing);
+      expect(focusedIn(menuKey), isTrue);
+    });
+
+    testWidgets('Enter on a row runs it, closes the menu and returns the '
+        'focus to the button', (tester) async {
+      await pumpBar(tester);
+      await tabOnto(tester, menuKey);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Collapse All'), findsNothing);
+      expect(panelNow().currentPage.cards.every((c) => c.collapsed), isTrue);
+      expect(focusedIn(menuKey), isTrue);
+    });
+
+    testWidgets('a mouse click opens it without taking the focus', (
+      tester,
+    ) async {
+      await pumpBar(tester);
+      await openPanelMenu(tester);
+      expect(find.text('Collapse All'), findsOneWidget);
+      expect(focusedIn(anyRow), isFalse);
+    });
+
+    testWidgets('an empty page opens it with nothing to focus and Escape '
+        'still closes it', (tester) async {
+      await pumpBar(
+        tester,
+        panel: const CommandPanel(
+          page: 'p-1',
+          pages: [PanelPage(id: 'p-1', name: 'Panel', cards: [])],
+        ),
+      );
+      await tabOnto(tester, menuKey);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Search Panel'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Search Panel'), findsNothing);
+      expect(focusedIn(menuKey), isTrue);
+    });
+  });
+
+  group('the focus order', () {
+    final panel = CommandPanel(
+      page: 'p-1',
+      pages: [
+        PanelPage(
+          id: 'p-1',
+          name: 'Panel',
+          cards: [
+            PanelCard(
+              id: 'c-1',
+              title: 'First',
+              items: [
+                _entry('i-1', 'picture-mode'),
+                _entry('i-2', 'quad-pixel-drive'),
+                _entry(
+                  'i-3',
+                  'lens-memory-load',
+                  show: PanelShow.buttons,
+                  options: ['memory-1', 'memory-2'],
+                ),
+              ],
+            ),
+            PanelCard(
+              id: 'c-2',
+              title: 'Second',
+              items: [_entry('i-4', 'status-key')],
+            ),
+          ],
+        ),
+        const PanelPage(id: 'p-2', name: 'Stage', cards: []),
+      ],
+    );
+
+    // The tab strip, the menu button, the page switcher, then card by card
+    // from the top, a card's controls left to right and down.
+    const expected = [
+      'control-bar-tabs',
+      'panel-menu',
+      'panel-page-switcher',
+      'panel-chevron-c-1',
+      'panel-choice-i-1',
+      'panel-on-i-2',
+      'panel-off-i-2',
+      'panel-option-i-3-memory-1',
+      'panel-option-i-3-memory-2',
+      'panel-chevron-c-2',
+      'panel-action-i-4',
+    ];
+
+    Future<List<String>> walk(WidgetTester tester, {bool back = false}) async {
+      final seen = <String>[];
+      for (var i = 0; i < 24; i++) {
+        await tabKey(tester, back: back);
+        final stop = focusStop();
+        if (stop != null && (seen.isEmpty || seen.last != stop)) {
+          if (seen.contains(stop)) break;
+          seen.add(stop);
+        }
+      }
+      return seen;
+    }
+
+    testWidgets('Tab follows the layout on a panel loaded from disk', (
+      tester,
+    ) async {
+      await pumpBar(tester, panelOnDisk: panel);
+      expect(await walk(tester), expected);
+    });
+
+    testWidgets('Shift+Tab walks it back', (tester) async {
+      await pumpBar(tester, panelOnDisk: panel);
+      await tabOnto(tester, find.byKey(const ValueKey('panel-action-i-4')));
+      final back = await walk(tester, back: true);
+      // Past the first stop the walk wraps to the last again.
+      expect(back.take(expected.length - 1), expected.reversed.skip(1));
+    });
+  });
+
+  group('the page switcher text', () {
+    testWidgets('draws Page: quiet and the name strong', (tester) async {
+      await pumpBar(tester);
+      container
+          .read(commandPanelProvider.notifier)
+          .edit((p) => addPage(p, 'Stage'));
+      await tester.pumpAndSettle();
+      final t = AppText.of(tester.element(find.byType(ControlBar)));
+      final root =
+          tester.widget<Text>(pageLabel('Stage')).textSpan! as TextSpan;
+      expect(root.text, 'Page: ');
+      expect(root.style!.color, t.secondary);
+      expect(root.style!.fontWeight, isNot(FontWeight.w600));
+      final name = root.children!.single as TextSpan;
+      expect(name.text, 'Stage');
+      expect(name.style!.color, t.primary);
+      expect(name.style!.fontWeight, FontWeight.w600);
+    });
+
+    testWidgets('the open menu lists the names without the prefix', (
+      tester,
+    ) async {
+      await pumpBar(tester);
+      container
+          .read(commandPanelProvider.notifier)
+          .edit((p) => addPage(p, 'Stage'));
+      await tester.pumpAndSettle();
+      await click(tester, find.byKey(const ValueKey('panel-page-switcher')));
+      expect(find.widgetWithText(MenuItemButton, 'Stage'), findsOneWidget);
+      expect(find.widgetWithText(MenuItemButton, 'Panel'), findsOneWidget);
+      expect(find.widgetWithText(MenuItemButton, 'Page: Stage'), findsNothing);
+    });
+  });
+
+  group('the menu rows', () {
+    for (final (name, theme) in [
+      ('dark', AppTheme.darkTheme),
+      ('light', AppTheme.lightTheme),
+    ]) {
+      // A desktop target takes shrink-wrapped tap targets by default, a phone
+      // target pads them: the rows must be 36 px on both.
+      for (final platform in [TargetPlatform.windows, TargetPlatform.macOS]) {
+        testWidgets('are 36 px high under the $name theme on $platform', (
+          tester,
+        ) async {
+          debugDefaultTargetPlatformOverride = platform;
+          addTearDown(() => debugDefaultTargetPlatformOverride = null);
+          await pumpBar(tester, theme: theme);
+          await openPanelMenu(tester);
+          for (final key in const [
+            'panel-menu-search',
+            'panel-menu-collapse',
+            'panel-menu-expand',
+            'panel-menu-new-page',
+            'panel-menu-rename-page',
+            'panel-menu-manage-pages',
+            'panel-menu-delete-page',
+          ]) {
+            expect(
+              tester.getSize(menuButton(key)).height,
+              36,
+              reason: '$key button',
+            );
+            expect(
+              tester
+                  .getSize(
+                    find.descendant(
+                      of: menuButton(key),
+                      matching: find.byType(InkWell),
+                    ),
+                  )
+                  .height,
+              36,
+              reason: '$key ink area',
+            );
+          }
+        });
+      }
+    }
+
+    testWidgets('have a 10 px gap from the icon to the label and a w500 '
+        'label', (tester) async {
+      await pumpBar(tester);
+      await openPanelMenu(tester);
+      final row = find.byKey(const ValueKey('panel-menu-collapse'));
+      final icon = find.descendant(of: row, matching: find.byType(Icon));
+      final label = find.descendant(
+        of: row,
+        matching: find.text('Collapse All'),
+      );
+      expect(tester.getTopLeft(label).dx - tester.getTopRight(icon).dx, 10);
+      expect(tester.widget<Text>(label).style!.fontWeight, FontWeight.w500);
+      expect(tester.getSize(icon).width, 18);
+    });
+  });
+
+  group('the menu button', () {
+    testWidgets('wears the hover fill and the primary icon while its menu is '
+        'open', (tester) async {
+      await pumpBar(tester);
+      final button = find.byKey(const ValueKey('panel-menu'));
+      final t = AppText.of(tester.element(find.byType(ControlBar)));
+      Color? iconColor() => tester
+          .widget<Icon>(
+            find.descendant(of: button, matching: find.byType(Icon)),
+          )
+          .color;
+      Color? fill() => tester
+          .widget<OutlinedButton>(
+            find.descendant(of: button, matching: find.byType(OutlinedButton)),
+          )
+          .style!
+          .backgroundColor
+          ?.resolve(<WidgetState>{});
+
+      expect(iconColor(), t.secondary);
+      expect(fill()?.a ?? 0, 0);
+      await openPanelMenu(tester);
+      expect(iconColor(), t.primary);
+      expect(fill()!.a, greaterThan(0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.text('Collapse All'), findsNothing);
+      expect(iconColor(), t.secondary);
+    });
+  });
+
+  group('a toggle row', () {
+    testWidgets('has a 128 px label column, 8 px of air and the buttons at '
+        '136', (tester) async {
+      await pumpBar(tester, panel: _panel([_entry('i-1', 'quad-pixel-drive')]));
+      final content = tester.getTopLeft(
+        find.byKey(const ValueKey('panel-item-i-1')),
+      );
+      final on = find.byKey(const ValueKey('panel-on-i-1'));
+      final off = find.byKey(const ValueKey('panel-off-i-1'));
+      expect(tester.getTopLeft(on).dx - content.dx, 136);
+      expect(tester.getSize(on).height, 36);
+      expect(tester.getTopLeft(off).dy, tester.getTopLeft(on).dy);
+      expect(tester.getTopLeft(off).dx - tester.getTopRight(on).dx, 8);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('panel-item-i-1'))).height,
+        36,
+      );
+    });
+
+    testWidgets('the Power card on General keeps its 64 px label and 50 px '
+        'rows', (tester) async {
+      await pumpBar(tester);
+      await openTab(tester, 'General');
+      final power = find.text('Power');
+      final row = find.ancestor(of: power, matching: find.byType(CommandRow));
+      final on = buttonIn(row, 'On');
+      expect(tester.getTopLeft(on).dx - tester.getTopLeft(power).dx, 64);
+      expect(tester.getSize(row).height, 50);
+    });
+  });
+
+  group('the card header', () {
+    testWidgets('takes the hover tint over its whole row and a click folds', (
+      tester,
+    ) async {
+      await pumpBar(tester);
+      final tint = find.byKey(const ValueKey('panel-header-tint-c-1'));
+      Color? fill() =>
+          (tester.widget<DecoratedBox>(tint).decoration as BoxDecoration).color;
+      expect(fill()?.a ?? 0, 0);
+
+      final rect = tester.getRect(tint);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      for (final p in [
+        rect.centerLeft + const Offset(4, 0),
+        rect.center,
+        rect.centerRight - const Offset(4, 0),
+      ]) {
+        await mouse.moveTo(p);
+        await tester.pump();
+        expect(fill()!.a, greaterThan(0), reason: 'hover at $p');
+      }
+      await mouse.moveTo(rect.bottomCenter + const Offset(0, 20));
+      await tester.pump();
+      expect(fill()?.a ?? 0, 0, reason: 'off the header');
+
+      await mouse.moveTo(rect.center);
+      await mouse.down(rect.center);
+      await tester.pump();
+      final pressed = fill()!.a;
+      await mouse.up();
+      await tester.pumpAndSettle();
+      expect(panelNow().currentPage.cards.first.collapsed, isTrue);
+      expect(pressed, greaterThan(0));
+    });
+
+    testWidgets('the Lens and Input cards take the General tab glyphs', (
+      tester,
+    ) async {
+      expect(panelIconData('lens'), Icons.center_focus_weak);
+      expect(panelIconData('input'), Icons.input);
+    });
+  });
+
+  group('a card without items', () {
+    testWidgets('says No commands in the description style', (tester) async {
+      await pumpBar(tester, panel: _panel(const [], title: 'Empty'));
+      final line = find.byKey(const ValueKey('panel-card-empty-c-1'));
+      expect(line, findsOneWidget);
+      expect(tester.widget<Text>(line).data, 'No commands');
+      final t = AppText.of(tester.element(find.byType(ControlBar)));
+      expect(tester.widget<Text>(line).style, t.description);
+    });
+
+    testWidgets('a card with items has no such line', (tester) async {
+      await pumpBar(tester);
+      expect(find.text('No commands'), findsNothing);
     });
   });
 

@@ -108,10 +108,11 @@ void main() {
       expect(w.single, 'Picture mode: Cinema?');
       expect(w.many(3), 'Picture mode: Cinema on 3 projectors?');
       expect(w.button, 'Set');
-      expect(w.warning, isNull);
+      expect(w.warningAt(1), isNull);
+      expect(w.warningAt(3), isNull);
     });
 
-    test('a dangerous entry always asks, in red, with its description', () {
+    test('a dangerous entry always asks, in red, with its risk line', () {
       final e = libraryEntryById('projection-method')!;
       final w = panelEntryWording(
         entry: e,
@@ -121,7 +122,74 @@ void main() {
       expect(w.kind, ConfirmKind.panelDangerous);
       expect(w.alwaysAsks, isTrue);
       expect(w.destructive, isTrue);
-      expect(w.warning, e.description);
+      expect(
+        w.warningAt(1),
+        'The picture flips on the projector until it is set back.',
+      );
+      expect(
+        w.warningAt(4),
+        'The picture flips on every projector below until it is set back.',
+      );
+    });
+
+    test('every dangerous entry has a risk line that says what goes wrong', () {
+      final dangerous = [
+        for (final e in kLibraryCatalog)
+          if (e.dangerous) e,
+      ];
+      expect(dangerous.map((e) => e.id), [
+        'digital-link-mode',
+        'lens-memory-save',
+        'mps-mode',
+        'lamp-select',
+        'projection-method',
+        'screen-setting',
+        'image-rotation',
+      ]);
+      for (final e in dangerous) {
+        final w = panelEntryWording(entry: e, what: e.name, button: 'Set');
+        for (final n in [1, 5]) {
+          final line = w.warningAt(n);
+          expect(line, isNotNull, reason: e.id);
+          expect(line, endsWith('.'), reason: e.id);
+          expect(line, isNot(contains('{')), reason: e.id);
+          expect(line, isNot(equals(e.description)), reason: e.id);
+        }
+      }
+    });
+
+    test('the risk lines name the target count and the picked option', () {
+      String risk(String id, int n, {String? option}) => panelEntryWording(
+        entry: libraryEntryById(id)!,
+        what: id,
+        button: 'Set',
+        option: option,
+      ).warningAt(n)!;
+      expect(
+        risk('lens-memory-save', 1, option: 'Memory 3'),
+        'Overwrites the lens position stored in Memory 3.',
+      );
+      expect(
+        risk('screen-setting', 1),
+        'The image area changes on the projector.',
+      );
+      expect(
+        risk('screen-setting', 2),
+        'The image area changes on every projector below.',
+      );
+      expect(
+        risk('image-rotation', 3),
+        'The picture turns on every projector below until it is set back.',
+      );
+      expect(
+        risk('digital-link-mode', 1),
+        'A wrong mode drops the picture from the Digital Link input.',
+      );
+      expect(
+        risk('mps-mode', 1),
+        'A wrong role breaks the sync of the projector array.',
+      );
+      expect(risk('lamp-select', 1), 'Fewer lamps make the picture darker.');
     });
 
     test('a lens memory load warns that the lens moves and asks by the lens '

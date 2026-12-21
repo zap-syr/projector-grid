@@ -23,7 +23,13 @@ class PanelTab extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (panel.pages.length > 1) _PageSwitcher(panel: panel),
+        // The bar walks its focus in build order, and a dropdown or a
+        // button group (built under a LayoutBuilder) attaches its stops after
+        // everything else. A group of its own for the page row and for each
+        // card keeps the order the eye reads: the row, then card by card, the
+        // controls of a card in reading order.
+        if (panel.pages.length > 1)
+          FocusTraversalGroup(child: _PageSwitcher(panel: panel)),
         Expanded(
           child: page.cards.isEmpty
               ? _EmptyPanel(
@@ -33,7 +39,8 @@ class PanelTab extends ConsumerWidget {
                 )
               : ControlBarScroll(
                   children: [
-                    for (final card in page.cards) PanelCardView(card: card),
+                    for (final card in page.cards)
+                      FocusTraversalGroup(child: PanelCardView(card: card)),
                   ],
                 ),
         ),
@@ -53,6 +60,8 @@ class _PageSwitcher extends ConsumerWidget {
   /// 8 px of air above the 36 px dropdown.
   static const double height = 44;
 
+  static const String _prefix = 'Page: ';
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return SizedBox(
@@ -70,8 +79,9 @@ class _PageSwitcher extends ConsumerWidget {
             for (final p in panel.pages)
               AppDropdownItem(
                 value: p.id,
-                label: 'Page: ${p.name}',
+                label: '$_prefix${p.name}',
                 menuTitle: p.name,
+                fieldPrefix: _prefix,
               ),
           ],
           value: panel.currentPage.id,

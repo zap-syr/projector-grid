@@ -89,6 +89,7 @@ class PanelItemView extends ConsumerWidget {
     option.command,
     what: '$name: ${option.label}',
     button: (entry.kind as ChoiceKind).sendLabel,
+    option: option.label,
   );
 
   Future<void> _send(
@@ -98,6 +99,7 @@ class PanelItemView extends ConsumerWidget {
     String command, {
     required String what,
     String? button,
+    String? option,
   }) => sendWithConfirmation(
     context,
     ref,
@@ -107,6 +109,7 @@ class PanelItemView extends ConsumerWidget {
       entry: entry,
       what: what,
       button: button ?? _confirmLabel(entry, command),
+      option: option,
     ),
   );
 
@@ -115,7 +118,7 @@ class PanelItemView extends ConsumerWidget {
   static String _confirmLabel(LibraryEntry entry, String command) =>
       switch (entry.kind) {
         ToggleKind(:final on) => command == on ? 'On' : 'Off',
-        _ => 'Run',
+        _ => 'Send',
       };
 }
 
@@ -133,39 +136,28 @@ class _ToggleRow extends StatelessWidget {
   final VoidCallback onOn;
   final VoidCallback onOff;
 
-  /// The column the labels of one card share, so the buttons line up.
+  /// The column the labels of one card share, so the buttons line up: 128 px,
+  /// then 8 px of air, so the buttons start 136 px in.
   static const double labelWidth = 128;
+  static const double labelGap = 8;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    return CommandRow(
+      label: name,
+      labelWidth: labelWidth,
+      labelGap: labelGap,
       height: ControlBarMetrics.commandButtonHeight,
-      child: Row(
-        spacing: 8,
-        children: [
-          SizedBox(
-            width: labelWidth - 8,
-            child: PanelCutText(
-              name,
-              style: AppText.of(context).body
-                  .copyWith(fontWeight: FontWeight.w500),
-            ),
-          ),
-          Expanded(
-            child: CommandButton(
-              key: ValueKey('panel-on-${item.id}'),
-              label: 'On',
-              onPressed: onOn,
-            ),
-          ),
-          Expanded(
-            child: CommandButton(
-              key: ValueKey('panel-off-${item.id}'),
-              label: 'Off',
-              onPressed: onOff,
-            ),
-          ),
-        ],
+      labelBuilder: (label, style) => PanelCutText(label, style: style),
+      first: CommandButton(
+        key: ValueKey('panel-on-${item.id}'),
+        label: 'On',
+        onPressed: onOn,
+      ),
+      second: CommandButton(
+        key: ValueKey('panel-off-${item.id}'),
+        label: 'Off',
+        onPressed: onOff,
       ),
     );
   }

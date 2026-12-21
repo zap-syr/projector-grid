@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,6 +9,8 @@ import '../../providers/command_panel_provider.dart';
 import '../common/ring_focus.dart';
 import '../common/segmented_tabs.dart';
 import '../custom_tooltip.dart';
+import '../network_setup/activation_key_guard.dart';
+import 'control_bar_parts.dart';
 
 /// The tabs of the control bar.
 enum ControlBarTab { general, panel }
@@ -70,7 +73,8 @@ class ControlBarTabRow extends ConsumerWidget {
   }
 }
 
-/// A round 32 px outlined icon button with a tooltip.
+/// A round 32 px outlined icon button with a tooltip: the shape of the Lens
+/// card's round buttons.
 class PanelRoundButton extends StatelessWidget {
   const PanelRoundButton({
     super.key,
@@ -78,6 +82,8 @@ class PanelRoundButton extends StatelessWidget {
     required this.tooltip,
     required this.onPressed,
     this.showTooltip = true,
+    this.active = false,
+    this.focusNode,
   });
 
   final IconData icon;
@@ -90,13 +96,31 @@ class PanelRoundButton extends StatelessWidget {
   /// it.
   final bool showTooltip;
 
+  /// While the button's menu is open: the hover fill stays and the icon takes
+  /// the primary text colour.
+  final bool active;
+
+  final FocusNode? focusNode;
+
   static const double size = 32;
 
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
     final cs = Theme.of(context).colorScheme;
-    final idle = cs.outline.withValues(alpha: 0.6);
+    var style = commandButtonStyle(
+      context,
+      height: size,
+      padding: EdgeInsets.zero,
+      shape: const CircleBorder(),
+    );
+    if (active) {
+      style = style.copyWith(
+        backgroundColor: WidgetStatePropertyAll(
+          cs.onSurface.withValues(alpha: 0.08),
+        ),
+      );
+    }
     return CustomTooltip(
       message: tooltip,
       enabled: showTooltip,
@@ -104,27 +128,19 @@ class PanelRoundButton extends StatelessWidget {
         dimension: size,
         child: RingFocus(
           radius: size / 2,
-          child: IconButton(
-            iconSize: 18,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(
-              width: size,
-              height: size,
-            ),
-            visualDensity: VisualDensity.standard,
-            style: RingFocus.style(
-              IconButton.styleFrom(
-                shape: const CircleBorder(),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                foregroundColor: t.secondary,
-                disabledForegroundColor: t.disabled,
-                side: BorderSide(
-                  color: onPressed == null ? idle.withValues(alpha: 0.3) : idle,
-                ),
-              ),
-            ),
-            icon: Icon(icon),
+          child: OutlinedButton(
+            focusNode: focusNode,
+            style: RingFocus.style(style),
             onPressed: onPressed,
+            child: Icon(
+              icon,
+              size: 18,
+              color: onPressed == null
+                  ? t.disabled
+                  : active
+                  ? t.primary
+                  : t.secondary,
+            ),
           ),
         ),
       ),
@@ -134,7 +150,12 @@ class PanelRoundButton extends StatelessWidget {
 
 /// The panel menu: find and fold, then the page commands, then deleting a
 /// page. It works on both tabs; a command run from General shows the Panel.
-class _PanelMenu extends ConsumerWidget {
+///
+/// Opened with Enter or Space, the focus goes to the first row that works,
+/// the arrows move between the rows, Tab stays in the menu and Escape closes
+/// it and gives the focus back to the button. Opened with the mouse, nothing
+/// takes the focus.
+class _PanelMenu extends ConsumerStatefulWidget {
   const _PanelMenu({required this.onCommand});
 
   final VoidCallback onCommand;
@@ -144,80 +165,193 @@ class _PanelMenu extends ConsumerWidget {
   static const double _contentWidth = 220;
   static const double _menuWidth = _contentWidth + 2 * 6 + 2 * 10;
 
+  /// The height of a row.
+  static const double _rowHeight = 36;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_PanelMenu> createState() => _PanelMenuState();
+}
+
+class _PanelMenuState extends ConsumerState<_PanelMenu> {
+  final _menu = MenuController();
+  final _button = FocusNode(debugLabel: 'panel menu button');
+  final _guard = ActivationKeyGuard();
+  final Map<String, FocusNode> _rows = {};
+  var _open = false;
+
+  /// The key that opened the menu: the focus goes into it then, and comes
+  /// back to the button when it closes.
+  var _openedByKey = false;
+  var _activationDown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _guard.attach();
+  }
+
+  @override
+  void dispose() {
+    _guard.detach();
+    _button.dispose();
+    for (final n in _rows.values) {
+      n.dispose();
+    }
+    super.dispose();
+  }
+
+  FocusNode _row(String id) =>
+      _rows.putIfAbsent(id, () => FocusNode(debugLabel: 'panel menu $id'));
+
+  KeyEventResult _onButtonKey(FocusNode node, KeyEvent event) {
+    if (!_button.hasPrimaryFocus) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape &&
+        _menu.isOpen &&
+        event is KeyDownEvent) {
+      // The menu has no row to take the focus (nothing on the page works):
+      // Escape still closes it.
+      _menu.close();
+      return KeyEventResult.handled;
+    }
+    final activation =
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.space;
+    if (!activation) return KeyEventResult.ignored;
+    // A held key opens the menu once, and the repeats do not press the row
+    // the focus then lands on.
+    if (_guard.onKeyEvent(node, event) == KeyEventResult.handled) {
+      return KeyEventResult.handled;
+    }
+    _activationDown = event is KeyDownEvent;
+    return KeyEventResult.ignored;
+  }
+
+  void _press() {
+    if (_menu.isOpen) {
+      _menu.close();
+      return;
+    }
+    _openedByKey = _activationDown;
+    _activationDown = false;
+    if (_openedByKey) _guard.record();
+    _menu.open();
+  }
+
+  void _onOpen() {
+    setState(() => _open = true);
+    if (!_openedByKey) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_menu.isOpen) return;
+      final hasCards = ref
+          .read(commandPanelProvider)
+          .currentPage
+          .cards
+          .isNotEmpty;
+      if (hasCards) _row('collapse').requestFocus();
+    });
+  }
+
+  void _onClose() {
+    final byKey = _openedByKey;
+    _openedByKey = false;
+    if (mounted) setState(() => _open = false);
+    if (!byKey) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _button.requestFocus();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final panel = ref.watch(commandPanelProvider);
-    final page = panel.currentPage;
-    final hasCards = page.cards.isNotEmpty;
+    final hasCards = panel.currentPage.cards.isNotEmpty;
     final mac = defaultTargetPlatform == TargetPlatform.macOS;
 
     void fold(bool collapsed) {
       ref
           .read(commandPanelProvider.notifier)
           .edit((p) => setAllCollapsed(p, p.currentPage.id, collapsed));
-      onCommand();
+      widget.onCommand();
     }
 
-    return MenuAnchor(
-      // Right-aligned under the button, as the mockup draws it.
-      alignmentOffset: const Offset(PanelRoundButton.size - _menuWidth, 4),
-      menuChildren: [
-        // Search, the page commands and Delete Page wait for their own
-        // changes; they are shown, in their final place, disabled.
-        _MenuRow(
-          key: const ValueKey('panel-menu-search'),
-          icon: Icons.search,
-          label: 'Search Panel',
-          shortcut: mac ? 'Cmd+F' : 'Ctrl+F',
-          onPressed: null,
+    Widget row(
+      String id,
+      IconData icon,
+      String label, {
+      VoidCallback? onPressed,
+      String? shortcut,
+      bool destructive = false,
+    }) => ActivationKeyGuarded(
+      guard: _guard,
+      child: _MenuRow(
+        key: ValueKey('panel-menu-$id'),
+        focusNode: _row(id),
+        icon: icon,
+        label: label,
+        onPressed: onPressed,
+        shortcut: shortcut,
+        destructive: destructive,
+      ),
+    );
+
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _onButtonKey,
+      child: MenuAnchor(
+        controller: _menu,
+        childFocusNode: _button,
+        onOpen: _onOpen,
+        onClose: _onClose,
+        // Right-aligned under the button, as the mockup draws it.
+        alignmentOffset: const Offset(
+          PanelRoundButton.size - _PanelMenu._menuWidth,
+          4,
         ),
-        _MenuRow(
-          key: const ValueKey('panel-menu-collapse'),
-          icon: Icons.unfold_less,
-          label: 'Collapse All',
-          onPressed: hasCards ? () => fold(true) : null,
+        menuChildren: [
+          // Search, the page commands and Delete Page wait for their own
+          // changes; they are shown, in their final place, disabled.
+          row(
+            'search',
+            Icons.search,
+            'Search Panel',
+            shortcut: mac ? 'Cmd+F' : 'Ctrl+F',
+          ),
+          row(
+            'collapse',
+            Icons.unfold_less,
+            'Collapse All',
+            onPressed: hasCards ? () => fold(true) : null,
+          ),
+          row(
+            'expand',
+            Icons.unfold_more,
+            'Expand All',
+            onPressed: hasCards ? () => fold(false) : null,
+          ),
+          const Divider(height: 13),
+          row('new-page', Icons.add_box_outlined, 'New Page...'),
+          row('rename-page', Icons.edit_outlined, 'Rename Page...'),
+          row('manage-pages', Icons.layers_outlined, 'Manage Pages...'),
+          const Divider(height: 13),
+          row(
+            'delete-page',
+            Icons.delete_outline,
+            'Delete Page',
+            destructive: true,
+          ),
+        ],
+        builder: (context, controller, _) => PanelRoundButton(
+          key: const ValueKey('panel-menu'),
+          icon: Icons.more_vert,
+          tooltip: 'Panel menu',
+          showTooltip: !_open,
+          active: _open,
+          focusNode: _button,
+          onPressed: _press,
         ),
-        _MenuRow(
-          key: const ValueKey('panel-menu-expand'),
-          icon: Icons.unfold_more,
-          label: 'Expand All',
-          onPressed: hasCards ? () => fold(false) : null,
-        ),
-        const Divider(height: 13),
-        const _MenuRow(
-          key: ValueKey('panel-menu-new-page'),
-          icon: Icons.add_box_outlined,
-          label: 'New Page...',
-          onPressed: null,
-        ),
-        const _MenuRow(
-          key: ValueKey('panel-menu-rename-page'),
-          icon: Icons.edit_outlined,
-          label: 'Rename Page...',
-          onPressed: null,
-        ),
-        const _MenuRow(
-          key: ValueKey('panel-menu-manage-pages'),
-          icon: Icons.layers_outlined,
-          label: 'Manage Pages...',
-          onPressed: null,
-        ),
-        const Divider(height: 13),
-        const _MenuRow(
-          key: ValueKey('panel-menu-delete-page'),
-          icon: Icons.delete_outline,
-          label: 'Delete Page',
-          destructive: true,
-          onPressed: null,
-        ),
-      ],
-      builder: (context, controller, _) => PanelRoundButton(
-        key: const ValueKey('panel-menu'),
-        icon: Icons.more_vert,
-        tooltip: 'Panel menu',
-        showTooltip: !controller.isOpen,
-        onPressed: () =>
-            controller.isOpen ? controller.close() : controller.open(),
       ),
     );
   }
@@ -228,6 +362,7 @@ class _PanelMenu extends ConsumerWidget {
 class _MenuRow extends StatelessWidget {
   const _MenuRow({
     super.key,
+    required this.focusNode,
     required this.icon,
     required this.label,
     required this.onPressed,
@@ -235,6 +370,7 @@ class _MenuRow extends StatelessWidget {
     this.destructive = false,
   });
 
+  final FocusNode focusNode;
   final IconData icon;
   final String label;
   final VoidCallback? onPressed;
@@ -253,10 +389,16 @@ class _MenuRow extends StatelessWidget {
         ? Theme.of(context).colorScheme.error
         : t.primary;
     return MenuItemButton(
+      focusNode: focusNode,
       onPressed: onPressed,
       style: MenuItemButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        minimumSize: const Size(0, 0),
+        // The theme's compact density and the padded tap target would each
+        // change the 36 px row.
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        minimumSize: const Size(0, _PanelMenu._rowHeight),
+        maximumSize: const Size(double.infinity, _PanelMenu._rowHeight),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints.tightFor(
@@ -273,13 +415,18 @@ class _MenuRow extends StatelessWidget {
                   ? color
                   : t.secondary,
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
             Expanded(
               child: Text(
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: t.body.copyWith(color: color),
+                // No role is 14 px at w500: the weight the control bar's
+                // row labels take, on the body role.
+                style: t.body.copyWith(
+                  color: color,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
             if (shortcut != null)

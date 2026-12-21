@@ -23,9 +23,9 @@ class PanelChoiceButtons extends StatelessWidget {
   /// Between two buttons, across and down: the On / Off pair's gap.
   static const double gap = 8;
 
-  /// What a button's face takes besides its label: the 10 px padding on each
-  /// side and the 1 px outline.
-  static const double _faceExtra = 22;
+  /// What a button's face takes besides its label: 12 px of air on each side,
+  /// as the board measures the longest label.
+  static const double _faceExtra = 24;
 
   @override
   Widget build(BuildContext context) {

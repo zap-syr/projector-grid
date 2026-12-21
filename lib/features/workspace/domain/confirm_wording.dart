@@ -38,6 +38,7 @@ class ConfirmWording {
     required this.many,
     required this.button,
     this.warning,
+    this.warningFor,
     this.panelGroup,
   });
 
@@ -58,6 +59,13 @@ class ConfirmWording {
 
   /// A line under the target for a command that moves the lens.
   final String? warning;
+
+  /// A line that says "the projector" or "every projector below" by the
+  /// number of targets; wins over [warning].
+  final String Function(int count)? warningFor;
+
+  /// The line under the title for [count] targets, or null.
+  String? warningAt(int count) => warningFor?.call(count) ?? warning;
 
   /// Only standby and closing the shutter are red: they take the picture
   /// away.
@@ -97,13 +105,16 @@ class ConfirmWording {
 /// [button] the item's own send label (`Set`, `Save`). The item asks by the
 /// group of its command where there is one (a lens memory load asks as the
 /// lens home does), else as a panel command; a dangerous entry asks always,
-/// with its description as the line under the title.
+/// with its [LibraryEntry.risk] as the line under the title ([option] is the
+/// label of the option the send picks, for a risk that names it).
 ConfirmWording panelEntryWording({
   required LibraryEntry entry,
   required String what,
   required String button,
+  String? option,
 }) {
   final lensMotion = isLensMotionCommand(entry.commands.first);
+  final risk = entry.risk;
   return ConfirmWording(
     kind: entry.dangerous
         ? ConfirmKind.panelDangerous
@@ -113,10 +124,14 @@ ConfirmWording panelEntryWording({
     single: '$what?',
     many: (n) => '$what on $n projectors?',
     button: button,
-    warning: entry.dangerous
-        ? entry.description
-        : lensMotion
-        ? 'The lens will move.'
+    warning: lensMotion && !entry.dangerous ? 'The lens will move.' : null,
+    warningFor: entry.dangerous && risk != null
+        ? (n) => risk
+              .replaceAll(
+                '{targets}',
+                n == 1 ? 'the projector' : 'every projector below',
+              )
+              .replaceAll('{option}', option ?? 'the chosen option')
         : null,
     panelGroup: entry.confirm,
   );
