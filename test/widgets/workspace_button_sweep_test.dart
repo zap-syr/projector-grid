@@ -162,12 +162,12 @@ void main() {
         'Controls, canvas',
         find.byType(ProjectorWorkspace),
       );
-      for (final tab in ['System', 'Custom', 'General']) {
+      for (final tab in ['Panel', 'General']) {
         await tester.tap(find.text(tab));
         await tester.pumpAndSettle();
         await expectAllRinged(tester, 'Controls, $tab', bar);
       }
-      await tester.tap(find.text('Custom'));
+      await tester.tap(find.text('Panel'));
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.more_vert), findsWidgets);
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));

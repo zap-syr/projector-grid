@@ -203,6 +203,7 @@ void main() {
         'lensSteps': 'never',
         'testPattern': 'twoOrMore',
         'input': 'twoOrMore',
+        'customCommands': 'twoOrMore',
         'askWhenHidden': true,
       });
       expect(
@@ -222,14 +223,13 @@ void main() {
       expect(json['askWhenHidden'], isFalse);
     });
 
-    test('custom commands are not in the web policy', () {
+    test('panel commands are in the web policy by their own web choice', () {
       final json = confirmationsJson(
-        const ConfirmationPolicy().withDesktop(
-          ConfirmGroup.customCommands,
-          ConfirmWhen.always,
-        ),
+        const ConfirmationPolicy()
+            .withDesktop(ConfirmGroup.customCommands, ConfirmWhen.always)
+            .withWeb(ConfirmGroup.customCommands, ConfirmWhen.never),
       );
-      expect(json, isNot(contains(ConfirmGroup.customCommands.name)));
+      expect(json[ConfirmGroup.customCommands.name], 'never');
       expect(json.length, ConfirmGroup.webGroups.length + 1);
     });
 

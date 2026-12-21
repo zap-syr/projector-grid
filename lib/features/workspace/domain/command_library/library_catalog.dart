@@ -1147,6 +1147,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     query: 'QVX:DKMI1',
     series: _not('rq45k rq25k rq7 req rez DZ13K HTQ20 RZ14K'),
     dangerous: true,
+    risk: 'A wrong mode drops the picture from the Digital Link input.',
     kind: ChoiceKind([
       _o('auto', 'Auto', 'VXX:DKMI1=+00001'),
       _o('digital-link', 'Digital Link', 'VXX:DKMI1=+00002'),
@@ -1176,6 +1177,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     category: LibraryCategory.lens,
     series: {..._not('rcq rz970 rz570 DZ780 DZ870'), 'RZ990'},
     dangerous: true,
+    risk: 'Overwrites the lens position stored in {option}.',
     kind: ChoiceKind(_memories('VXX:LNMI2'), sendLabel: 'Save'),
   ),
   LibraryEntry(
@@ -1217,6 +1219,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     query: 'QVX:MPSI1',
     series: _not('rz570 dz RQ13K RZ670'),
     dangerous: true,
+    risk: 'A wrong role breaks the sync of the projector array.',
     kind: ChoiceKind([
       _o('off', 'Off', 'VXX:MPSI1=+00000'),
       _o('master', 'Master', 'VXX:MPSI1=+00001'),
@@ -1231,6 +1234,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     query: 'QSL',
     series: _t('dz'),
     dangerous: true,
+    risk: 'Fewer lamps make the picture darker.',
     kind: ChoiceKind([
       _o('dual', 'Dual', 'LPM:0', _lampSetsA),
       _o('single', 'Single', 'LPM:1', _lampSetsA),
@@ -1261,6 +1265,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     category: LibraryCategory.installationAndSystem,
     query: 'QSP',
     dangerous: true,
+    risk: 'The picture flips on {targets} until it is set back.',
     kind: ChoiceKind([
       _o('front-desk', 'Front, desk', 'OIL:0'),
       _o('rear-desk', 'Rear, desk', 'OIL:1'),
@@ -1277,6 +1282,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     category: LibraryCategory.installationAndSystem,
     query: 'QSF',
     dangerous: true,
+    risk: 'The image area changes on {targets}.',
     kind: ChoiceKind([
       _o('16-10', '16:10', 'VSF:0'),
       _o('16-9', '16:9', 'VSF:1'),
@@ -1295,6 +1301,7 @@ final List<LibraryEntry> kLibraryCatalog = [
       'mz rz970 DZ21K2 RS11K RS20K RS30K RZ120 RZ12K RZ16K RZ21K RZ31K',
     ),
     dangerous: true,
+    risk: 'The picture turns on {targets} until it is set back.',
     kind: ChoiceKind([
       _o('off', 'Off', 'VXX:IROI1=+00000'),
       _o('clockwise', 'Clockwise', 'VXX:IROI1=+00001'),

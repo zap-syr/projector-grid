@@ -26,7 +26,6 @@ const _sources = [
   'lib/features/workspace/presentation/widgets/control_bar/input_card.dart',
   'lib/features/workspace/presentation/widgets/control_bar/lens_card.dart',
   'lib/features/workspace/presentation/widgets/control_bar/power_card.dart',
-  'lib/features/workspace/presentation/widgets/control_bar/system_tab.dart',
   'lib/features/workspace/presentation/widgets/control_bar/test_pattern_card.dart',
 ];
 

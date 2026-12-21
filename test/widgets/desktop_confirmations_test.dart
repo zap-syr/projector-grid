@@ -261,7 +261,7 @@ void main() {
             cmd: 'OFZ:1',
             primary: 'Run',
             act: (tester) async {
-              await openTab(tester, 'Custom');
+              await openTab(tester, 'Panel');
               final id = container.read(customCommandsProvider).single.id;
               await click(tester, find.byKey(ValueKey('run-$id')));
             },
@@ -594,7 +594,7 @@ void main() {
           ('A custom command with a very long name for a title', 'OFZ:1'),
         ],
       );
-      await openTab(tester, 'Custom');
+      await openTab(tester, 'Panel');
       final id = container.read(customCommandsProvider).single.id;
       await click(tester, find.byKey(ValueKey('run-$id')));
       expect(tester.takeException(), isNull);
@@ -1126,7 +1126,7 @@ void main() {
         commands: [('Wake', 'PON')],
         policy: _only(ConfirmGroup.customCommands, ConfirmWhen.always),
       );
-      await openTab(tester, 'Custom');
+      await openTab(tester, 'Panel');
       final id = container.read(customCommandsProvider).single.id;
       await click(tester, find.byKey(ValueKey('run-$id')));
       expect(find.text('Run "Wake"?'), findsOneWidget);
@@ -1145,7 +1145,7 @@ void main() {
       expect(sent(), ['PON']);
     });
 
-    testWidgets('lens type, OSD and the system tab never ask', (tester) async {
+    testWidgets('lens type and OSD never ask', (tester) async {
       await pumpUi(tester, count: 2, policy: _allAlways);
       await click(tester, button('On').at(1)); // OSD on
       // OSD's Off comes before the test pattern's.
@@ -1156,19 +1156,6 @@ void main() {
       expect(dialog, findsNothing);
       expect(sentIps('VXX:LNEI1=+00001'), hasLength(2));
       expect(sentIps('OOS:1'), hasLength(2));
-
-      await openTab(tester, 'System');
-      final systemSets = find.descendant(
-        of: find.byType(ControlBar),
-        matching: button('Set'),
-      );
-      final setCount = systemSets.evaluate().length;
-      expect(setCount, greaterThan(4));
-      for (var i = 0; i < setCount; i++) {
-        await click(tester, systemSets.at(i));
-        expect(dialog, findsNothing, reason: 'system Set $i');
-      }
-      expect(sent().length, greaterThan(8));
     });
   });
 

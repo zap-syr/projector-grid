@@ -1235,6 +1235,8 @@ export interface components {
             /** @description Showing a pattern and turning it off. */
             testPattern: components["schemas"]["ConfirmWhen"];
             input: components["schemas"]["ConfirmWhen"];
+            /** @description Commands sent from the app's command panel (Panel commands). */
+            customCommands?: components["schemas"]["ConfirmWhen"];
             askWhenHidden: boolean;
         };
         /** @enum {string} */

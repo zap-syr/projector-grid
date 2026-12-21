@@ -263,7 +263,8 @@ class CommandButton extends StatelessWidget {
   }
 }
 
-/// A 50 px row: label on the left, two command buttons sharing the rest.
+/// A 50 px row (or [height]): label on the left, two command buttons sharing
+/// the rest.
 class CommandRow extends StatelessWidget {
   const CommandRow({
     super.key,
@@ -271,6 +272,9 @@ class CommandRow extends StatelessWidget {
     required this.first,
     required this.second,
     this.labelWidth = 64,
+    this.labelGap = 0,
+    this.height = ControlBarMetrics.commandRowHeight,
+    this.labelBuilder = _plainLabel,
   });
 
   final String label;
@@ -278,22 +282,34 @@ class CommandRow extends StatelessWidget {
   final Widget second;
   final double labelWidth;
 
+  /// Between the label column and the first button.
+  final double labelGap;
+
+  /// The row's height: the 50 px of the Power card, or 36 for a row of a
+  /// panel card, which has no divider around it.
+  final double height;
+
+  /// How the label is drawn, given the row's label style: a panel card's
+  /// names can be any length and say the whole of them in a tooltip.
+  final Widget Function(String label, TextStyle style) labelBuilder;
+
+  static Widget _plainLabel(String label, TextStyle style) =>
+      Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: ControlBarMetrics.commandRowHeight,
+      height: height,
       child: Row(
         children: [
           SizedBox(
             width: labelWidth,
-            child: Text(
+            child: labelBuilder(
               label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppText.of(context).body
-                  .copyWith(fontWeight: FontWeight.w500),
+              AppText.of(context).body.copyWith(fontWeight: FontWeight.w500),
             ),
           ),
+          if (labelGap > 0) SizedBox(width: labelGap),
           Expanded(child: first),
           const SizedBox(width: 8),
           Expanded(child: second),

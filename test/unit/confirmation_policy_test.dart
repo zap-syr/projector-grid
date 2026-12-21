@@ -24,7 +24,7 @@ void main() {
     expect(policy.webFor(ConfirmGroup.lensSteps), ConfirmWhen.never);
     expect(policy.webFor(ConfirmGroup.testPattern), ConfirmWhen.twoOrMore);
     expect(policy.webFor(ConfirmGroup.input), ConfirmWhen.twoOrMore);
-    expect(policy.web.containsKey(ConfirmGroup.customCommands), isFalse);
+    expect(policy.webFor(ConfirmGroup.customCommands), ConfirmWhen.twoOrMore);
     expect(policy.askWhenHidden, isTrue);
   });
 
@@ -38,19 +38,19 @@ void main() {
         'Lens steps',
         'Test pattern',
         'Input',
-        'Custom commands',
+        'Panel commands',
       ],
     );
     expect(ConfirmGroup.lensSteps.hint, 'Asks once per selection');
+    expect(ConfirmGroup.customCommands.hint, 'Clicked on the Panel');
     expect(
       [for (final w in ConfirmWhen.values) w.label],
       ['Never', '2 or more', 'Always'],
     );
-    expect(
-      ConfirmGroup.webGroups,
-      isNot(contains(ConfirmGroup.customCommands)),
-    );
-    expect(ConfirmGroup.webGroups, hasLength(6));
+    // The panel's group keeps its key in saved settings.
+    expect(ConfirmGroup.customCommands.name, 'customCommands');
+    expect(ConfirmGroup.webGroups, contains(ConfirmGroup.customCommands));
+    expect(ConfirmGroup.webGroups, hasLength(7));
   });
 
   test('json round-trips every group and the hidden switch', () {

@@ -83,20 +83,7 @@ class ConfirmationsSection extends StatelessWidget {
                         spacing: _cellGap,
                         children: [
                           _choice(group, desktop: true),
-                          if (group.onWeb)
-                            _choice(group, desktop: false)
-                          else
-                            SizedBox(
-                              width: _cellWidth,
-                              child: Padding(
-                                padding: const EdgeInsets.only(left: 10),
-                                child: Text(
-                                  'Desktop only',
-                                  maxLines: 1,
-                                  style: t.caption,
-                                ),
-                              ),
-                            ),
+                          _choice(group, desktop: false),
                         ],
                       ),
                     ),

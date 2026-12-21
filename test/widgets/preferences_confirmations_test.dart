@@ -55,7 +55,7 @@ void main() {
   final choiceKeys = [
     for (final g in ConfirmGroup.values) ...[
       choiceKey(g, desktop: true),
-      if (g.onWeb) choiceKey(g, desktop: false),
+      choiceKey(g, desktop: false),
     ],
   ];
 
@@ -185,6 +185,7 @@ void main() {
       ConfirmGroup.lensSteps: 'Never',
       ConfirmGroup.testPattern: '2 or more',
       ConfirmGroup.input: '2 or more',
+      ConfirmGroup.customCommands: '2 or more',
     };
     for (final g in ConfirmGroup.values) {
       await showFully(tester, find.byKey(choiceKey(g, desktop: true)));
@@ -193,13 +194,11 @@ void main() {
         'Never',
         reason: 'desktop ${g.name}',
       );
-      if (g.onWeb) {
-        expect(
-          shownIn(tester, choiceKey(g, desktop: false)),
-          web[g],
-          reason: 'web ${g.name}',
-        );
-      }
+      expect(
+        shownIn(tester, choiceKey(g, desktop: false)),
+        web[g],
+        reason: 'web ${g.name}',
+      );
     }
     for (final line in const [
       '2 or more asks only when a command goes to more than one projector.',
@@ -305,21 +304,24 @@ void main() {
     );
   });
 
-  testWidgets('Custom commands has no web control', (tester) async {
+  testWidgets('Panel commands has a desktop and a web control with their '
+      'defaults', (tester) async {
     await openPreferences(tester);
     await openTab(tester);
 
-    await showFully(tester, find.text('Custom commands'));
-    expect(find.text('Desktop only'), findsOneWidget);
+    await showFully(tester, find.text('Panel commands'));
+    expect(find.text('Clicked on the Panel'), findsOneWidget);
+    expect(find.text('Custom commands'), findsNothing);
+    expect(find.text('Desktop only'), findsNothing);
     expect(
-      find.byKey(choiceKey(ConfirmGroup.customCommands, desktop: true)),
-      findsOneWidget,
+      shownIn(tester, choiceKey(ConfirmGroup.customCommands, desktop: true)),
+      'Never',
     );
     expect(
-      find.byKey(const ValueKey('confirm-web-customCommands')),
-      findsNothing,
+      shownIn(tester, choiceKey(ConfirmGroup.customCommands, desktop: false)),
+      '2 or more',
     );
-    expect(find.byType(SettingsDropdown<ConfirmWhen>), findsNWidgets(13));
+    expect(find.byType(SettingsDropdown<ConfirmWhen>), findsNWidgets(14));
   });
 
   testWidgets('a dropdown keeps its size when its value changes', (
@@ -417,7 +419,6 @@ void main() {
     final viewport = tester.getRect(scroll.first);
     final panel = tester.getRect(find.byType(Switch));
     expect(panel.bottom, lessThanOrEqualTo(viewport.bottom));
-    expect(find.text('Desktop only'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

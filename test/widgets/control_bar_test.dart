@@ -18,8 +18,6 @@ import 'package:projector_grid/features/workspace/presentation/widgets/common/co
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/lens_card.dart';
-import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/system_tab.dart';
-import 'package:projector_grid/features/workspace/presentation/widgets/custom_command_dialog.dart';
 
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/provider_harness.dart';
@@ -280,12 +278,12 @@ void main() {
     final tabs = find.byKey(const ValueKey('control-bar-tabs'));
     final rect = tester.getRect(tabs);
     final generalTab = tester.getRect(find.text('General'));
-    for (final label in ['System', 'Custom', 'General', 'Custom', 'System']) {
+    for (final label in ['Panel', 'General', 'Panel']) {
       await openTab(tester, label);
       expect(tester.getRect(tabs), rect, reason: label);
       expect(tester.getRect(find.text('General')), generalTab, reason: label);
     }
-    // No command count on the Custom tab: it cut the label short.
+    // No command count on the Panel tab: it would cut the label short.
     expect(find.text('1'), findsNothing);
   });
 
@@ -337,63 +335,15 @@ void main() {
     expect(sent(), ['OTS:87']);
   });
 
-  testWidgets('System options show the new labels and send the same '
-      'commands', (tester) async {
-    await pumpBar(tester);
-    await openTab(tester, 'System');
-    // A value too long for the test font's field is drawn twice: the field's
-    // own text and the ellipsis overlay.
-    expect(find.text('Front, desk'), findsWidgets);
-    expect(find.text('Default logo'), findsWidgets);
-    // Fade in and fade out start at zero, which reads Off.
-    expect(find.text('Off'), findsAtLeastNWidgets(2));
-    final systemSet = find.descendant(
-      of: find.byType(SystemTab),
-      matching: button('Set'),
-    );
-    await tapAndSettle(tester, systemSet.at(3));
-    await tapAndSettle(tester, systemSet.at(4));
-    expect(sent(), ['OIL:0', 'VXX:SEFS1=0.0']);
-    await tapAndSettle(
-      tester,
-      find.descendant(of: find.byType(SystemTab), matching: button('On')),
-    );
-    expect(sent().last, 'VXX:QPDI1=+00001');
-  });
-
-  testWidgets('a custom command runs, and its ⋮ menu edits and deletes with '
-      'a confirm', (tester) async {
+  testWidgets('a custom command of the panel runs from its Custom card', (
+    tester,
+  ) async {
     await pumpBar(tester, commands: [('Freeze', 'OFZ:1')]);
-    await openTab(tester, 'Custom');
+    await openTab(tester, 'Panel');
     final id = container.read(customCommandsProvider).single.id;
 
     await tapAndSettle(tester, find.byKey(ValueKey('run-$id')));
     expect(sent(), ['OFZ:1']);
-
-    await tapAndSettle(tester, find.byKey(ValueKey('more-$id')));
-    await tapAndSettle(tester, find.text('Edit'));
-    expect(find.byType(CustomCommandDialog), findsOneWidget);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    expect(find.byType(CustomCommandDialog), findsNothing);
-
-    await tapAndSettle(tester, find.byKey(ValueKey('more-$id')));
-    await tapAndSettle(tester, find.text('Delete'));
-    expect(find.byType(ConfirmDialog<bool>), findsOneWidget);
-    await tapAndSettle(tester, find.text('Cancel'));
-    expect(container.read(customCommandsProvider), hasLength(1));
-
-    await tapAndSettle(tester, find.byKey(ValueKey('more-$id')));
-    await tapAndSettle(tester, find.text('Delete'));
-    await tapAndSettle(
-      tester,
-      find.descendant(
-        of: find.byType(ConfirmDialog<bool>),
-        matching: find.text('Delete'),
-      ),
-    );
-    expect(container.read(customCommandsProvider), isEmpty);
-    expect(find.text('No custom commands yet'), findsOneWidget);
   });
 
   testWidgets('fits the 800x600 window: no overflow, the General tab '
@@ -405,9 +355,7 @@ void main() {
     await tester.ensureVisible(show);
     await tester.pumpAndSettle();
     expect(tester.getBottomLeft(show).dy, lessThanOrEqualTo(470));
-    for (final label in ['System', 'Custom']) {
-      await openTab(tester, label);
-      expect(tester.takeException(), isNull, reason: label);
-    }
+    await openTab(tester, 'Panel');
+    expect(tester.takeException(), isNull);
   });
 }

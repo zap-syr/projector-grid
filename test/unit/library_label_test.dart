@@ -56,11 +56,11 @@ void main() {
       expect(commandLabel('OLG:FRA'), 'OSD language: French');
     });
 
-    test('keeps the labels of the General tab and the System page', () {
+    test('keeps the labels of the General tab and names a panel pick', () {
       expect(commandLabel('PON'), 'Power On');
-      expect(commandLabel('VPM:CIN'), 'Picture Mode');
+      expect(commandLabel('VPM:CIN'), 'Picture mode: Cinema');
       expect(commandLabel('VXX:QPDI1=+00001'), 'Quad Pixel On');
-      expect(commandLabel('OBC:0'), 'Back Color');
+      expect(commandLabel('OBC:0'), 'Back color: Blue');
     });
 
     test('an unknown command is shown as it is', () {

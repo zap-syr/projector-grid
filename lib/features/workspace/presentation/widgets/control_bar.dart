@@ -1,18 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'common/dialog_parts.dart';
-import 'common/segmented_tabs.dart';
 import 'control_bar/answer_guard.dart' show dropHeldAnswerKeyRepeats;
 import 'control_bar/control_bar_parts.dart';
-import 'control_bar/custom_tab.dart';
+import 'control_bar/control_bar_tab_row.dart';
 import 'control_bar/general_tab.dart';
-import 'control_bar/system_tab.dart';
+import 'control_bar/panel_tab.dart';
 
-enum ControlBarTab { general, system, custom }
+export 'control_bar/control_bar_tab_row.dart' show ControlBarTab;
 
-/// The 344 px panel right of the canvas: General / System / Custom tabs
-/// whose commands go to the selected projectors. The cards live in
-/// `control_bar/`, one file each.
+/// The 344 px panel right of the canvas: the General and Panel tabs whose
+/// commands go to the selected projectors. The cards live in `control_bar/`,
+/// one file each.
 class ControlBar extends StatefulWidget {
   const ControlBar({super.key});
 
@@ -63,24 +62,9 @@ class _ControlBarState extends State<ControlBar> {
               ControlBarMetrics.gutter,
               0,
             ),
-            child: SegmentedTabs<ControlBarTab>(
-              key: const ValueKey('control-bar-tabs'),
+            child: ControlBarTabRow(
               selected: _tab,
               onChanged: (tab) => setState(() => _tab = tab),
-              tabs: [
-                const SegmentedTab(
-                  value: ControlBarTab.general,
-                  label: 'General',
-                ),
-                const SegmentedTab(
-                  value: ControlBarTab.system,
-                  label: 'System',
-                ),
-                const SegmentedTab(
-                  value: ControlBarTab.custom,
-                  label: 'Custom',
-                ),
-              ],
             ),
           ),
           // Every tab stays built, so picks in its dropdowns, the open Lens
@@ -88,7 +72,7 @@ class _ControlBarState extends State<ControlBar> {
           Expanded(
             child: IndexedStack(
               index: _tab.index,
-              children: const [GeneralTab(), SystemTab(), CustomTab()],
+              children: const [GeneralTab(), PanelTab()],
             ),
           ),
         ],

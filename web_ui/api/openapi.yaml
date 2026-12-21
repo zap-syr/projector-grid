@@ -476,6 +476,9 @@ components:
           $ref: '#/components/schemas/ConfirmWhen'
         input:
           $ref: '#/components/schemas/ConfirmWhen'
+        customCommands:
+          description: Commands sent from the app's command panel (Panel commands).
+          $ref: '#/components/schemas/ConfirmWhen'
         askWhenHidden:
           type: boolean
 

@@ -115,7 +115,7 @@ void main() {
           reason: label,
         );
       }
-      for (final tab in ['System', 'Custom']) {
+      for (final tab in ['Panel']) {
         await tester.tap(find.text(tab));
         await tester.pumpAndSettle();
         final buttons = find.descendant(
@@ -155,7 +155,7 @@ void main() {
 
     testWidgets('no visible text resolves to a null family', (tester) async {
       await pump(tester);
-      for (final tab in ['General', 'System', 'Custom']) {
+      for (final tab in ['General', 'Panel']) {
         await tester.tap(find.text(tab));
         await tester.pumpAndSettle();
         final bare = <String>[];

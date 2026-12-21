@@ -65,6 +65,7 @@ void main() {
             'lensSteps': 'always',
             'testPattern': 'twoOrMore',
             'input': 'twoOrMore',
+            'customCommands': 'twoOrMore',
             'askWhenHidden': false,
           },
         ]);
@@ -135,6 +136,7 @@ void main() {
           'lensSteps': 'never',
           'testPattern': 'twoOrMore',
           'input': 'twoOrMore',
+          'customCommands': 'twoOrMore',
           'askWhenHidden': true,
         });
       }
