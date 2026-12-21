@@ -23,6 +23,17 @@ const LibraryEntry kRawCommandEntry = LibraryEntry(
 
 bool isRawCommandEntry(LibraryEntry entry) => entry.id == kRawCommandEntryId;
 
+/// The small kind label of a row and of the detail's subtitle. A typed
+/// string is a `Command`: it is not one of the catalog's actions.
+String libraryKindLabel(LibraryEntry entry) {
+  if (isRawCommandEntry(entry)) return 'Command';
+  return switch (entry.kind) {
+    ChoiceKind() => 'Choice',
+    ToggleKind() => 'Toggle',
+    ActionKind() => 'Action',
+  };
+}
+
 /// Every row the dialog lists: the catalog in its order, then `Raw command`.
 /// The rail's counts are taken from this whole list and never change.
 final List<LibraryEntry> kLibraryRows = [...kLibraryCatalog, kRawCommandEntry];

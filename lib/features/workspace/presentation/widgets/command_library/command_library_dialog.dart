@@ -188,6 +188,12 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
     return KeyEventResult.handled;
   }
 
+  void _clearSearch() {
+    _query.clear();
+    _searchFocus.requestFocus();
+    setState(() {});
+  }
+
   void _onRail(LibraryCategory? category) {
     // A rail click leaves the search: `All` is what a search selects.
     _query.clear();
@@ -325,8 +331,9 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
                                     FocusTraversalOrder(
                                       order: const NumericFocusOrder(2),
                                       child: LibraryRail(
+                                        compact: compact,
                                         width: compact
-                                            ? 190
+                                            ? LibraryRail.compactWidth
                                             : LibraryRail.boardWidth,
                                         counts: libraryCategoryCounts(
                                           kLibraryRows,
@@ -361,6 +368,8 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
                                                 grouped:
                                                     _searching ||
                                                     _category == null,
+                                                searching: _searching,
+                                                onClearSearch: _clearSearch,
                                                 words: libraryQueryWords(
                                                   _query.text,
                                                 ),
@@ -504,13 +513,7 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
                     dimension: FieldSlotButton.slot,
                     child: _query.text.isEmpty
                         ? null
-                        : FieldSlotButton.clearSearch(
-                            onPressed: () {
-                              _query.clear();
-                              _searchFocus.requestFocus();
-                              setState(() {});
-                            },
-                          ),
+                        : FieldSlotButton.clearSearch(onPressed: _clearSearch),
                   ),
                 ],
               ),

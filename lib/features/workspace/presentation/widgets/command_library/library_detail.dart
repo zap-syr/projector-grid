@@ -80,7 +80,14 @@ class LibraryDetail extends StatelessWidget {
         ),
       ),
       child: entry == null
-          ? const SizedBox.shrink()
+          ? Center(
+              child: Text(
+                'Pick a command to see it here',
+                key: const ValueKey('library-detail-empty'),
+                textAlign: TextAlign.center,
+                style: AppText.of(context).description,
+              ),
+            )
           : ScrollFade(
               child: FocusClearOfFade(
                 child: SingleChildScrollView(
@@ -96,13 +103,10 @@ class LibraryDetail extends StatelessWidget {
     final t = AppText.of(context);
     final status = AppStatusColors.of(context);
     final raw = isRawCommandEntry(entry);
-    final kind = switch (entry.kind) {
-      ChoiceKind() => 'Choice',
-      ToggleKind() => 'Toggle',
-      ActionKind() => 'Action',
-    };
-    final projectLine = support.projectLine;
-    final notOn = support.notOnLine;
+    final kind = libraryKindLabel(entry);
+    // Nothing is known about a string the user types, so no project lines.
+    final projectLine = raw ? null : support.projectLine;
+    final notOn = raw ? null : support.notOnLine;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -268,7 +272,7 @@ class _ReservedHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = AppText.of(context).description;
+    final style = AppText.of(context).caption;
     return Stack(
       children: [
         Visibility(

@@ -5,6 +5,7 @@ import '../../../domain/command_library/library_entry.dart';
 import '../../../domain/library_search.dart';
 import '../../../domain/library_support.dart';
 import '../common/app_scrollbar.dart';
+import '../common/dialog_parts.dart';
 import '../common/app_switch.dart';
 import '../common/focus_clear_of_fade.dart';
 import '../common/focus_ring.dart';
@@ -83,6 +84,8 @@ class LibraryList extends StatefulWidget {
     super.key,
     required this.rows,
     required this.grouped,
+    required this.searching,
+    required this.onClearSearch,
     required this.words,
     required this.supportOf,
     required this.onPanel,
@@ -98,6 +101,10 @@ class LibraryList extends StatefulWidget {
 
   /// A search is on: the rows stand under their category's header.
   final bool grouped;
+
+  /// A search is on: an empty list offers `Clear search`.
+  final bool searching;
+  final VoidCallback onClearSearch;
 
   /// The search words to mark in names and descriptions.
   final List<String> words;
@@ -163,18 +170,18 @@ class _LibraryListState extends State<LibraryList> {
 
   @override
   Widget build(BuildContext context) {
-    final t = AppText.of(context);
     final children = <Widget>[];
-    if (widget.rows.isEmpty && widget.hiddenCount == 0) {
+    // A search that leaves nothing has its own state, with the way back; a
+    // category the switch has emptied keeps the `N hidden` line instead.
+    final noMatch =
+        widget.rows.isEmpty && (widget.hiddenCount == 0 || widget.searching);
+    if (noMatch) {
       children.add(
-        Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-            'No commands match',
-            key: const ValueKey('library-empty'),
-            textAlign: TextAlign.center,
-            style: t.description,
-          ),
+        _NoMatch(
+          searching: widget.searching,
+          hiddenCount: widget.hiddenCount,
+          onClearSearch: widget.onClearSearch,
+          onShowAll: widget.onShowAll,
         ),
       );
     } else if (widget.grouped) {
@@ -185,7 +192,7 @@ class _LibraryListState extends State<LibraryList> {
     } else {
       children.addAll(widget.rows.map(_row));
     }
-    if (widget.hiddenCount > 0) {
+    if (widget.hiddenCount > 0 && !noMatch) {
       children.add(
         _HiddenLine(count: widget.hiddenCount, onShowAll: widget.onShowAll),
       );
@@ -209,6 +216,72 @@ class _LibraryListState extends State<LibraryList> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The list when a search finds nothing: the app's empty state (icon tile,
+/// a title, a line, text buttons), with `Show all` too when the switch is
+/// what hides the matches.
+class _NoMatch extends StatelessWidget {
+  const _NoMatch({
+    required this.searching,
+    required this.hiddenCount,
+    required this.onClearSearch,
+    required this.onShowAll,
+  });
+
+  final bool searching;
+  final int hiddenCount;
+  final VoidCallback onClearSearch;
+  final VoidCallback onShowAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppText.of(context);
+    Widget button(String key, String label, VoidCallback onPressed) =>
+        RingFocus(
+          radius: RingFocus.buttonRadius,
+          child: TextButton(
+            key: ValueKey(key),
+            style: RingFocus.style(),
+            onPressed: onPressed,
+            child: Text(label),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.only(top: 56, bottom: 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const DialogIconTile(Icons.search_off, size: 48),
+          const SizedBox(height: 14),
+          Text(
+            'No commands match',
+            key: const ValueKey('library-empty'),
+            style: t.cardTitle,
+          ),
+          if (hiddenCount > 0) ...[
+            const SizedBox(height: 6),
+            Text(
+              '$hiddenCount hidden: no projector in this project supports '
+              'them',
+              textAlign: TextAlign.center,
+              style: t.description,
+            ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            alignment: WrapAlignment.center,
+            children: [
+              if (searching)
+                button('library-clear-search', 'Clear search', onClearSearch),
+              if (hiddenCount > 0)
+                button('library-show-all', 'Show all', onShowAll),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -361,12 +434,9 @@ class _LibraryRowState extends State<_LibraryRow> {
         : _hover
         ? cs.onSurface.withValues(alpha: 0.08)
         : Colors.transparent;
-    final badge = widget.support.badge;
-    final kind = switch (e.kind) {
-      ChoiceKind() => 'Choice',
-      ToggleKind() => 'Toggle',
-      ActionKind() => 'Action',
-    };
+    // Nothing is known about a string the user types: no badge for it.
+    final badge = isRawCommandEntry(e) ? null : widget.support.badge;
+    final kind = libraryKindLabel(e);
     final nameStyle = t.body.copyWith(
       fontWeight: FontWeight.w600,
       height: 20 / 14,
@@ -440,30 +510,44 @@ class _LibraryRowState extends State<_LibraryRow> {
                         // one taller and the rows keep their size.
                         SizedBox(
                           height: 20,
-                          child: Row(
-                            children: [
-                              Flexible(
-                                child: Text.rich(
+                          // One line of text: the name, the warning mark and the
+                          // kind, so when the row is narrow it is the kind
+                          // that is cut first and the name stays.
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text.rich(
+                              TextSpan(
+                                style: nameStyle,
+                                children: [
                                   _marked(e.name, nameStyle, mark),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              if (e.dangerous) ...[
-                                const SizedBox(width: 6),
-                                CustomTooltip(
-                                  message: 'Asks before sending',
-                                  child: Icon(
-                                    Icons.warning_amber_rounded,
-                                    key: ValueKey('library-danger-${e.id}'),
-                                    size: 14,
-                                    color: status.warning,
+                                  if (e.dangerous)
+                                    WidgetSpan(
+                                      alignment: PlaceholderAlignment.middle,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(left: 6),
+                                        child: CustomTooltip(
+                                          message: 'Asks before sending',
+                                          child: Icon(
+                                            Icons.warning_amber_rounded,
+                                            key: ValueKey(
+                                              'library-danger-${e.id}',
+                                            ),
+                                            size: 14,
+                                            color: status.warning,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  const WidgetSpan(child: SizedBox(width: 8)),
+                                  TextSpan(
+                                    text: kind,
+                                    style: t.caption.copyWith(height: 1),
                                   ),
-                                ),
-                              ],
-                              const SizedBox(width: 8),
-                              Text(kind, style: t.caption),
-                            ],
+                                ],
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ),
                         SizedBox(height: 18, child: secondLine),

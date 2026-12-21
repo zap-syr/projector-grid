@@ -19,11 +19,14 @@ import 'package:projector_grid/features/workspace/presentation/providers/selecti
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/command_library/command_library_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/command_library/library_detail.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/command_library/library_list.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/command_library/library_rail.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_switch.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/segmented_tabs.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_parts.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/fake_protocol_service.dart';
@@ -506,8 +509,12 @@ void main() {
       expect(buttonsEnabled(tester), isFalse);
       expect(
         textIn(byKey('library-show-as-hint')),
-        'Too many options for buttons: add it as a dropdown, then pick '
-        'fewer in the item\'s Options.',
+        'Too many options for buttons.',
+      );
+      // One caption line, even in the narrow window.
+      expect(
+        tester.getSize(byKey('library-show-as-hint')).height,
+        lessThan(18),
       );
       await tester.tap(
         buttonsTab(),
@@ -980,19 +987,21 @@ void main() {
       await open(tester);
       // Lens memory load: Buttons is on, so the detail has a stop.
       await pickEntry(tester, 'lens-memory-load', 'lens memory load');
+      // No text: the search's clear button would be a stop of its own.
+      await search(tester, '');
       await tester.tap(byKey('library-search'), kind: PointerDeviceKind.mouse);
       await tester.pump();
 
       String zone() {
         final focus = FocusManager.instance.primaryFocus!;
         if (focus.debugLabel == 'library list') return 'list';
+        if (focus.debugLabel == 'library rail') return 'rail';
         var zone = 'other';
         focus.context!.visitAncestorElements((a) {
           final key = a.widget.key;
           if (key is ValueKey<String>) {
             final v = key.value;
             if (v == 'library-search') zone = 'search';
-            if (v.startsWith('library-rail-')) zone = 'rail';
             if (v == 'library-support-switch') zone = 'switch';
             if (v == 'library-show-as') zone = 'detail';
             if (v == 'library-target-field' ||
@@ -1007,6 +1016,16 @@ void main() {
         return zone;
       }
 
+      // One Tab from the search reaches the rail, one more the switch: the
+      // rail is a single stop, not one per category.
+      final stops = <String>[zone()];
+      for (var i = 0; i < 2; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        stops.add(zone());
+      }
+      expect(stops, ['search', 'rail', 'switch']);
+
       final order = <String>[zone()];
       for (var i = 0; i < 40; i++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -1014,6 +1033,7 @@ void main() {
         final z = zone();
         if (z != order.last) order.add(z);
       }
+      order.insertAll(0, ['search', 'rail']);
       expect(order.take(6), [
         'search',
         'rail',
@@ -1351,6 +1371,228 @@ void main() {
         expect(icon.size, 16);
       },
     );
+  });
+
+  group('the rail is one Tab stop', () {
+    testWidgets('Up and Down move and select, and the ring follows', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(byKey('library-search'), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'library rail');
+
+      bool selected(String key) =>
+          tester
+              .widget<Material>(
+                find
+                    .descendant(
+                      of: byKey('library-rail-$key'),
+                      matching: find.byType(Material),
+                    )
+                    .first,
+              )
+              .color ==
+          Theme.of(tester.element(byKey('library-rail-$key')))
+              .colorScheme
+              .secondaryContainer;
+      expect(selected('all'), isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(selected('picture'), isTrue);
+      expect(row('picture-mode'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('library-row-osd-memory')),
+        findsNothing,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(selected('displayAndOsd'), isTrue);
+      expect(row('osd-memory'), findsOneWidget);
+
+      // A frame between keys, as a person types them.
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(selected('all'), isTrue);
+
+      // The last category is the end of the rail.
+      for (var i = 0; i < 14; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(selected('advanced'), isTrue);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'library rail');
+    });
+
+    testWidgets(
+      'a click on an item selects it and leaves the focus on the rail',
+      (tester) async {
+        await open(tester);
+        await click(tester, byKey('library-rail-lens'));
+        expect(FocusManager.instance.primaryFocus?.debugLabel, 'library rail');
+        expect(row('lens-memory-load'), findsOneWidget);
+      },
+    );
+  });
+
+  group('the narrow window (800 x 600)', () {
+    const narrow = Size(800, 600);
+
+    testWidgets('the rail is icons and counts, with the name in a tooltip', (
+      tester,
+    ) async {
+      await open(tester, models: _twelve, size: narrow);
+      expect(tester.getSize(find.byType(LibraryRail)).width, 64);
+      expect(
+        find.descendant(
+          of: byKey('library-rail-picture'),
+          matching: find.text('Picture'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: byKey('library-rail-picture'),
+          matching: find.text('10'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: byKey('library-rail-picture'),
+          matching: find.byType(Icon),
+        ),
+        findsOneWidget,
+      );
+
+      // The name is in the item's tooltip.
+      final tip = find.descendant(
+        of: byKey('library-rail-picture'),
+        matching: find.byType(CustomTooltip),
+      );
+      expect(tip, findsOneWidget);
+      expect(tester.widget<CustomTooltip>(tip).message, 'Picture');
+    });
+
+    testWidgets('the list keeps its room: no name is cut, nothing overflows', (
+      tester,
+    ) async {
+      await open(tester, models: _twelve, size: narrow);
+      expect(tester.getSize(find.byType(LibraryList)).width, greaterThan(340));
+      await click(tester, byKey('library-rail-installationAndSystem'));
+
+      // Every name shows whole: only the kind, after it, may be cut.
+      for (final entry in kLibraryRows.where(
+        (e) => e.category == LibraryCategory.installationAndSystem,
+      )) {
+        // What the switch hides is not in the list.
+        if (!tester.any(row(entry.id))) continue;
+        final line = find
+            .descendant(of: row(entry.id), matching: find.byType(RichText))
+            .first;
+        final span = tester.widget<RichText>(line).text as TextSpan;
+        final natural = (TextPainter(
+          text: TextSpan(text: entry.name, style: span.style),
+          textDirection: TextDirection.ltr,
+        )..layout()).width;
+        expect(
+          tester.getSize(line).width,
+          greaterThanOrEqualTo(natural - 0.5),
+          reason: entry.name,
+        );
+      }
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('Raw command', () {
+    testWidgets('has no badge, no project line, and the kind Command', (
+      tester,
+    ) async {
+      await open(tester, models: _twelve);
+      await click(tester, byKey('library-rail-advanced'));
+      expect(row(kRawCommandEntryId), findsOneWidget);
+      expect(byKey('library-badge-$kRawCommandEntryId'), findsNothing);
+      // Another Advanced entry does have its badge.
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith('library-badge-'),
+        ),
+        findsWidgets,
+      );
+      await click(tester, row(kRawCommandEntryId));
+      expect(byKey('library-detail-project'), findsNothing);
+      expect(byKey('library-detail-not-on'), findsNothing);
+      expect(textIn(byKey('library-detail-kind')), 'Advanced, Command');
+      expect(
+        find.descendant(
+          of: row(kRawCommandEntryId),
+          matching: find.byType(RichText),
+        ),
+        findsWidgets,
+      );
+    });
+  });
+
+  group('no match', () {
+    testWidgets(
+      'an empty state in the list, Clear search, and a line in the detail',
+      (tester) async {
+        await open(tester);
+        await search(tester, 'zzzz');
+        expect(byKey('library-empty'), findsOneWidget);
+        expect(byKey('library-clear-search'), findsOneWidget);
+        expect(byKey('library-show-all'), findsNothing);
+        expect(find.byIcon(Icons.search_off), findsOneWidget);
+        expect(
+          textIn(byKey('library-detail-empty')),
+          'Pick a command to see it here',
+        );
+        expect(
+          tester.widget<FilledButton>(byKey('library-add')).onPressed,
+          isNull,
+        );
+
+        await click(tester, byKey('library-clear-search'));
+        expect(byKey('library-empty'), findsNothing);
+        expect(byKey('library-detail-empty'), findsNothing);
+        expect(
+          tester.widget<TextField>(byKey('library-search')).controller!.text,
+          '',
+        );
+        expect(searchFocused(), isTrue);
+      },
+    );
+
+    testWidgets('Show all too when the switch hides every match', (
+      tester,
+    ) async {
+      await open(tester, models: ['PT-RZ970', 'PT-RZ970']);
+      await search(tester, 'lens memory');
+      expect(byKey('library-empty'), findsOneWidget);
+      expect(byKey('library-clear-search'), findsOneWidget);
+      expect(byKey('library-show-all'), findsOneWidget);
+      expect(
+        find.text('2 hidden: no projector in this project supports them'),
+        findsOneWidget,
+      );
+      // One line for it, not the list's own line as well.
+      expect(byKey('library-hidden-line'), findsNothing);
+
+      await click(tester, byKey('library-show-all'));
+      expect(byKey('library-empty'), findsNothing);
+      expect(row('lens-memory-load'), findsOneWidget);
+    });
   });
 }
 
