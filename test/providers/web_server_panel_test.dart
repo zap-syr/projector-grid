@@ -7,8 +7,9 @@ import 'package:projector_grid/core/services/web_api.dart';
 import 'package:projector_grid/core/services/web_auth.dart';
 import 'package:projector_grid/core/services/web_event_hub.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
-import 'package:projector_grid/features/workspace/domain/command_source.dart';
+import 'package:projector_grid/features/workspace/domain/log_event.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/web_server_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
@@ -180,6 +181,28 @@ void main() {
         expect(result, containsPair('ok', 2));
       },
     );
+
+    test('the event log names a web send as the panel on the desktop does', () async {
+      List<String> lines() => [
+        for (final e in c.read(eventLogProvider))
+          // The batch's own line; the per-projector lines under it read `Sent`.
+          if (e.type == LogEventType.command && e.outcome == null) e.message,
+      ];
+
+      await dispatch(_request('i-1', option: 'cinema'));
+      final fromWeb = lines();
+      await c
+          .read(workspaceProvider.notifier)
+          .sendCommandToNodes(
+            ['1', '2'],
+            'VPM:CIN',
+            source: CommandSource.controlBar,
+          );
+
+      expect(fromWeb, ['Picture mode: Cinema']);
+      // The desktop send of the same command adds the very same line.
+      expect(lines(), ['Picture mode: Cinema', 'Picture mode: Cinema']);
+    });
 
     test('a toggle sends on and off', () async {
       await dispatch(_request('i-2', option: 'on', targets: ['1']));
