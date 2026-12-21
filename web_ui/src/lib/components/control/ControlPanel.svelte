@@ -4,21 +4,24 @@
   selected. A side panel on desktop, the content of a bottom sheet on a phone.
 -->
 <script lang="ts">
-  import type { Action, Config, LensAxis } from '../../api/types';
-  import { act, projectorCount, type LensSpeed } from '../../logic/actions';
+  import type { Config, LensAxis } from '../../api/types';
+  import { act, type ControlAction, projectorCount, type LensSpeed } from '../../logic/actions';
   import { testPatternLabel } from '../../logic/cells';
   import { MAIN_PATTERNS, patternSwatch } from '../../logic/patterns';
   import { alignment } from '../../state/alignment.svelte';
+  import { commandPanel } from '../../state/commandPanel.svelte';
   import { control } from '../../state/control.svelte';
   import { details } from '../../state/details.svelte';
   import { device } from '../../state/device.svelte';
   import { lensSpeed } from '../../state/lensSpeed.svelte';
   import { selection } from '../../state/selection.svelte';
+  import { session } from '../../state/session.svelte';
   import { view } from '../../state/view.svelte';
   import Icon from '../Icon.svelte';
   import HoldButton from './HoldButton.svelte';
   import LensIcon, { type LensDirection } from './LensIcon.svelte';
   import OptionRow from './OptionRow.svelte';
+  import PanelView from './PanelView.svelte';
 
   let {
     config,
@@ -38,6 +41,14 @@
 
   /** Alignment mode: the mode owns shutters and patterns, so only the lens is left, on the focused projector. */
   const lensOnly = $derived(alignment.active);
+
+  /**
+   * The app's command panel is the operator's second tab. Not in Alignment
+   * mode (only the lens is left to drive) nor inside its screen, and never for
+   * a viewer, who cannot press anything.
+   */
+  const hasPanel = $derived(session.role === 'operator' && !embedded && !lensOnly);
+  const showPanel = $derived(hasPanel && commandPanel.tab === 'panel');
 
   /** Touch screens get the big lens block; the app's 40 px buttons need a mouse. */
   const touchLens = $derived(device.phone || device.touch);
@@ -126,7 +137,7 @@
         : 'Lock lens',
   );
 
-  const send = (a: Action) => control.request(a, codeLabel);
+  const send = (a: ControlAction) => control.request(a, codeLabel);
   const step = (axis: LensAxis, plus: boolean, s: LensSpeed) => () =>
     send(act.lensStep(axis, plus, s));
 </script>
@@ -226,23 +237,36 @@
     </header>
   {/if}
 
-  <div class="body" class:columns={columns && !lensOnly}>
-    {#if lensOnly}
-      {#if touchLens}{@render lens()}{:else}{@render deskLens()}{/if}
-    {:else if columns}
-      <div class="col">
+  {#if hasPanel}
+    <div class="seg tabs" role="group" aria-label="Control view">
+      <button aria-pressed={!showPanel} onclick={() => commandPanel.setTab('control')}
+        >Control</button
+      >
+      <button aria-pressed={showPanel} onclick={() => commandPanel.setTab('panel')}>Panel</button>
+    </div>
+  {/if}
+
+  {#if showPanel}
+    <PanelView touch={touchLens} />
+  {:else}
+    <div class="body" class:columns={columns && !lensOnly}>
+      {#if lensOnly}
+        {#if touchLens}{@render lens()}{:else}{@render deskLens()}{/if}
+      {:else if columns}
+        <div class="col">
+          {@render basics()}
+          {@render patterns()}
+        </div>
+        <div class="col">{@render lens()}</div>
+      {:else if touchLens}
         {@render basics()}
+        {@render lens()}
         {@render patterns()}
-      </div>
-      <div class="col">{@render lens()}</div>
-    {:else if touchLens}
-      {@render basics()}
-      {@render lens()}
-      {@render patterns()}
-    {:else}
-      {@render desk()}
-    {/if}
-  </div>
+      {:else}
+        {@render desk()}
+      {/if}
+    </div>
+  {/if}
 </aside>
 
 {#snippet desk()}
@@ -830,6 +854,26 @@
     height: 38px;
     font-size: 14px;
     font-weight: 550;
+  }
+
+  /* Control | Panel: under the header, at the cards' side margin, wherever the tab. */
+  .seg.tabs {
+    flex: none;
+    height: 40px;
+    margin: 0 12px 12px;
+    border: 1px solid var(--line);
+    box-shadow: none;
+  }
+
+  /* The track is 40 px with its 1 px line, the tabs 32 px inside it. */
+  .seg.tabs button {
+    height: 32px;
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  .seg.tabs button[aria-pressed='true'] {
+    font-weight: 600;
   }
 
   /* Touch lens block: 64 px arrows 10 px apart, an inert centre. */

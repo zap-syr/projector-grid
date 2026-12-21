@@ -16,6 +16,9 @@ import 'package:projector_grid/features/workspace/domain/monitoring_status.dart'
 import 'package:projector_grid/features/workspace/domain/projector_group.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/domain/web_api_dto.dart';
+import 'package:projector_grid/features/workspace/domain/web_panel_dto.dart';
+
+import '../helpers/sample_panel.dart';
 
 /// Compares [json] with `test/fixtures/api/<name>.json`, which the web tests
 /// validate against `web_ui/api/openapi.yaml`. Regenerate with
@@ -96,6 +99,10 @@ final _nodes = [
     lastSeen: DateTime.utc(2026, 10, 6, 14, 1),
   ),
 ];
+
+/// The models the panel's support counts are taken over: two RQ35K, one RZ970
+/// and one the table does not know.
+const _modelNames = ['PT-RQ35K', 'PT-RQ35K', 'PT-RZ970', 'PJ-04'];
 
 /// n2 runs warm: its intake alert colours the value and makes it a problem.
 final _alerts = [
@@ -414,6 +421,21 @@ void main() {
             failed: [_nodes[2]],
             skipped: [_nodes[3]],
           ),
+        ),
+      );
+    });
+
+    test('panel, with the support counts of the open project', () {
+      expectFixture('panel', panelJson(samplePanel, _modelNames));
+    });
+
+    test('dispatch result of a panel action', () {
+      expectFixture(
+        'dispatch-result-panel',
+        panelDispatchResultJson(
+          DispatchResult(command: 'VPM:CIN', ok: 2, skipped: [_nodes[3]]),
+          item: 'i-1',
+          label: 'Picture mode: Cinema',
         ),
       );
     });

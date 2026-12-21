@@ -36,13 +36,18 @@ class _Source implements WebApiSource {
   @override
   void roleChanged(WebSession session) => roleChanges.add(session.role);
 
-  /// Bodies [dispatch] was handed; `{"bad": …}` counts as invalid.
+  /// Bodies [dispatch] was handed; `{"bad": ...}` counts as invalid and
+  /// `{"stale": ...}` is an item the panel no longer has.
   final dispatched = <Object?>[];
   @override
   Future<Json?> dispatch(Object? body, WebSession session) async {
     dispatched.add(body);
+    if (body is Map && body.containsKey('stale')) throw const WebConflict();
     return body is Map && body.containsKey('bad') ? null : {'ok': 1};
   }
+
+  @override
+  Json panel() => {'page': 'p-1', 'pages': const <Json>[]};
 
   @override
   Json alerts() => {'now': 'T', 'alerts': const <Json>[]};
@@ -354,6 +359,47 @@ void main() {
         await unlock(token, '9876');
         source.controlAllowed = false;
         expect((await act(token, request)).statusCode, 404);
+      });
+
+      test('an item the panel no longer has: 409', () async {
+        final token = await loginToken();
+        await unlock(token, '9876');
+        final r = await act(token, {'stale': 1});
+        expect(r.statusCode, 409);
+        expect(await jsonOf(r), {'error': 'conflict'});
+      });
+    });
+
+    group('/api/panel', () {
+      Future<Response> panel(String token) => send(
+        'GET',
+        '/api/panel',
+        headers: {'authorization': 'Bearer $token'},
+      );
+
+      test('401 without a session', () async {
+        expect((await send('GET', '/api/panel')).statusCode, 401);
+      });
+
+      test('a viewer is refused like the other control routes', () async {
+        final r = await panel(await loginToken());
+        expect(r.statusCode, 403);
+        expect(await jsonOf(r), {'error': 'forbidden'});
+      });
+
+      test('an operator gets the panel', () async {
+        final token = await loginToken();
+        await unlock(token, '9876');
+        final r = await panel(token);
+        expect(r.statusCode, 200);
+        expect(await jsonOf(r), {'page': 'p-1', 'pages': isEmpty});
+      });
+
+      test('no route at all while Allow control is off', () async {
+        final token = await loginToken();
+        await unlock(token, '9876');
+        source.controlAllowed = false;
+        expect((await panel(token)).statusCode, 404);
       });
     });
 

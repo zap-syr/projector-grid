@@ -1,5 +1,5 @@
-import type { Action, LensAxis } from '../api/types';
-import { act, type LensSpeed } from './actions';
+import type { LensAxis } from '../api/types';
+import { act, type ControlAction, type LensSpeed } from './actions';
 
 /** The fields of a `KeyboardEvent` the page's shortcuts read. */
 export interface KeyInput {
@@ -200,7 +200,7 @@ function alignmentKey(e: KeyInput): KeyCommand | null {
 }
 
 /** The action a shutter or lens key sends (through the same confirmations as the buttons). */
-export function keyAction(cmd: KeyCommand): Action | null {
+export function keyAction(cmd: KeyCommand): ControlAction | null {
   if (cmd.kind === 'shutter') return act.shutter(cmd.open);
   if (cmd.kind === 'lens') return act.lensStep(cmd.axis, cmd.plus, cmd.speed);
   return null;

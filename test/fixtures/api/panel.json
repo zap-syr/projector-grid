@@ -1,0 +1,301 @@
+{
+  "page": "p-2",
+  "pages": [
+    {
+      "id": "p-1",
+      "name": "Show",
+      "cards": [
+        {
+          "id": "c-1",
+          "title": "Picture",
+          "icon": "image",
+          "collapsed": false,
+          "items": [
+            {
+              "id": "i-1",
+              "kind": "choice",
+              "label": "Picture mode",
+              "options": [
+                {
+                  "id": "dynamic",
+                  "label": "Dynamic"
+                },
+                {
+                  "id": "natural",
+                  "label": "Natural"
+                },
+                {
+                  "id": "standard",
+                  "label": "Standard"
+                },
+                {
+                  "id": "cinema",
+                  "label": "Cinema"
+                },
+                {
+                  "id": "graphic",
+                  "label": "Graphic"
+                },
+                {
+                  "id": "dicom-sim",
+                  "label": "DICOM sim."
+                },
+                {
+                  "id": "user",
+                  "label": "User"
+                },
+                {
+                  "id": "rec-709",
+                  "label": "Rec.709"
+                },
+                {
+                  "id": "digital-art",
+                  "label": "Digital art"
+                },
+                {
+                  "id": "rec-2020",
+                  "label": "Rec.2020"
+                },
+                {
+                  "id": "dci-p3",
+                  "label": "DCI-P3"
+                },
+                {
+                  "id": "black-board",
+                  "label": "Black board"
+                },
+                {
+                  "id": "white-board",
+                  "label": "White board"
+                }
+              ],
+              "show": "dropdown",
+              "pick": "cinema",
+              "sendLabel": "Set",
+              "confirm": "customCommands",
+              "dangerous": false,
+              "supported": 4,
+              "total": 4
+            },
+            {
+              "id": "i-2",
+              "kind": "toggle",
+              "label": "QPD",
+              "options": [],
+              "show": null,
+              "pick": null,
+              "sendLabel": null,
+              "confirm": "customCommands",
+              "dangerous": false,
+              "supported": 3,
+              "total": 4
+            },
+            {
+              "id": "i-3",
+              "kind": "action",
+              "label": "Status screen",
+              "options": [],
+              "show": null,
+              "pick": null,
+              "sendLabel": null,
+              "confirm": "customCommands",
+              "dangerous": false,
+              "supported": 4,
+              "total": 4
+            }
+          ]
+        },
+        {
+          "id": "c-2",
+          "title": "Lens",
+          "icon": "lens",
+          "collapsed": false,
+          "items": [
+            {
+              "id": "i-4",
+              "kind": "choice",
+              "label": "Lens memory load",
+              "options": [
+                {
+                  "id": "memory-1",
+                  "label": "Memory 1"
+                },
+                {
+                  "id": "memory-2",
+                  "label": "Memory 2"
+                }
+              ],
+              "show": "buttons",
+              "pick": null,
+              "sendLabel": "Load",
+              "confirm": "lensHome",
+              "dangerous": false,
+              "supported": 3,
+              "total": 4
+            },
+            {
+              "id": "i-5",
+              "kind": "choice",
+              "label": "Lens memory save",
+              "options": [
+                {
+                  "id": "memory-1",
+                  "label": "Memory 1"
+                },
+                {
+                  "id": "memory-2",
+                  "label": "Memory 2"
+                },
+                {
+                  "id": "memory-3",
+                  "label": "Memory 3"
+                },
+                {
+                  "id": "memory-4",
+                  "label": "Memory 4"
+                },
+                {
+                  "id": "memory-5",
+                  "label": "Memory 5"
+                },
+                {
+                  "id": "memory-6",
+                  "label": "Memory 6"
+                },
+                {
+                  "id": "memory-7",
+                  "label": "Memory 7"
+                },
+                {
+                  "id": "memory-8",
+                  "label": "Memory 8"
+                },
+                {
+                  "id": "memory-9",
+                  "label": "Memory 9"
+                },
+                {
+                  "id": "memory-10",
+                  "label": "Memory 10"
+                }
+              ],
+              "show": "dropdown",
+              "pick": "memory-9",
+              "sendLabel": "Save",
+              "confirm": "customCommands",
+              "dangerous": true,
+              "supported": 3,
+              "total": 4
+            }
+          ]
+        },
+        {
+          "id": "c-3",
+          "title": "Signal",
+          "icon": "input",
+          "collapsed": true,
+          "items": [
+            {
+              "id": "i-6",
+              "kind": "action",
+              "label": "Auto setup",
+              "options": [],
+              "show": null,
+              "pick": null,
+              "sendLabel": null,
+              "confirm": "customCommands",
+              "dangerous": false,
+              "supported": 4,
+              "total": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p-2",
+      "name": "Setup",
+      "cards": [
+        {
+          "id": "c-4",
+          "title": "Display",
+          "icon": "desktop",
+          "collapsed": false,
+          "items": [
+            {
+              "id": "i-7",
+              "kind": "choice",
+              "label": "Projection method",
+              "options": [
+                {
+                  "id": "front-desk",
+                  "label": "Front, desk"
+                },
+                {
+                  "id": "rear-desk",
+                  "label": "Rear, desk"
+                },
+                {
+                  "id": "front-ceiling",
+                  "label": "Front, ceiling"
+                },
+                {
+                  "id": "rear-ceiling",
+                  "label": "Rear, ceiling"
+                },
+                {
+                  "id": "front-auto",
+                  "label": "Front, auto"
+                },
+                {
+                  "id": "rear-auto",
+                  "label": "Rear, auto"
+                }
+              ],
+              "show": "dropdown",
+              "pick": "front-desk",
+              "sendLabel": "Set",
+              "confirm": "customCommands",
+              "dangerous": true,
+              "supported": 4,
+              "total": 4
+            },
+            {
+              "id": "i-8",
+              "kind": "raw",
+              "label": "House look",
+              "options": [],
+              "show": null,
+              "pick": null,
+              "sendLabel": null,
+              "confirm": "customCommands",
+              "dangerous": false,
+              "supported": 4,
+              "total": 4
+            },
+            {
+              "id": "i-9",
+              "kind": "unknown",
+              "label": "Newer thing",
+              "options": [],
+              "show": null,
+              "pick": null,
+              "sendLabel": null,
+              "confirm": "customCommands",
+              "dangerous": false,
+              "supported": 4,
+              "total": 4
+            }
+          ]
+        },
+        {
+          "id": "c-5",
+          "title": "Other",
+          "icon": "no-such-icon",
+          "collapsed": false,
+          "items": []
+        }
+      ]
+    }
+  ]
+}

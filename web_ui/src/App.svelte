@@ -207,7 +207,13 @@
         </aside>
       {/snippet}
       {#if device.control !== 'side' && operator && panel.sheet}
-        <Sheet label="Control" placement={device.control} onclose={() => (panel.sheet = false)}>
+        <!-- Full height, so the Control | Panel switch never changes the sheet's size. -->
+        <Sheet
+          label="Control"
+          placement={device.control}
+          fixed
+          onclose={() => (panel.sheet = false)}
+        >
           <ControlPanel
             config={config.value}
             sheet

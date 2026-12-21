@@ -43,7 +43,7 @@ components:
       properties:
         error:
           type: string
-          enum: [bad_request, invalid_pin, locked_out, unauthorized, forbidden, not_found]
+          enum: [bad_request, invalid_pin, locked_out, unauthorized, forbidden, not_found, conflict]
         retryAfter:
           type: integer
           description: Seconds until the IP may try again (`locked_out` only).
@@ -452,7 +452,8 @@ components:
         targets, not per step. `askWhenHidden` asks about a command that reaches projectors
         a search or filter hides, even for a group set to `never`. Lens type, OSD and Lens
         lock belong to no group: they ask only for hidden targets, while `askWhenHidden`
-        is on. The server never asks: `POST /api/actions` sends what it is given.
+        is on. `customCommands` is the choice for the panel (*Panel commands*). The server
+        never asks: `POST /api/actions` sends what it is given.
       required:
         - power
         - shutter
@@ -460,6 +461,7 @@ components:
         - lensSteps
         - testPattern
         - input
+        - customCommands
         - askWhenHidden
       properties:
         power:
@@ -725,7 +727,10 @@ components:
       description: |
         The fixed vocabulary the server maps to NTCONTROL (`web_actions.dart`).
         Lens `dir`: `+` = right / up / far / in. `lensLock` is the app's own
-        Lens lock and sends nothing to the projectors.
+        Lens lock and sends nothing to the projectors. `panel` runs one item of the
+        app's command panel (`GET /api/panel`): the server looks the command up in the
+        stored panel, the page never sends one. `option` is `on` / `off` for a toggle,
+        an option id for a choice, and is left out for an action or a raw item.
       oneOf:
         - type: object
           additionalProperties: false
@@ -733,6 +738,21 @@ components:
           properties:
             lensLock:
               type: boolean
+        - type: object
+          additionalProperties: false
+          required: [panel]
+          properties:
+            panel:
+              type: object
+              additionalProperties: false
+              required: [item]
+              properties:
+                item:
+                  type: string
+                  minLength: 1
+                option:
+                  type: string
+                  minLength: 1
         - type: object
           additionalProperties: false
           required: [power]
@@ -801,6 +821,134 @@ components:
             speed:
               type: string
               enum: [slow, normal, fast]
+
+    PanelOption:
+      type: object
+      additionalProperties: false
+      required: [id, label]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+
+    PanelItem:
+      type: object
+      additionalProperties: false
+      description: |
+        One row of a card. Never carries a command string, a raw item's included: the page
+        shows the `label` and sends the `id` back (`Action.panel`).
+      required:
+        - id
+        - kind
+        - label
+        - options
+        - show
+        - pick
+        - sendLabel
+        - confirm
+        - dangerous
+        - supported
+        - total
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [action, toggle, choice, raw, unknown]
+          description: |
+            `action`: one button. `toggle`: an On / Off pair. `choice`: `options`, as a
+            dropdown or as buttons. `raw`: a command of the user's own, a button with
+            the label. `unknown`: an entry a newer version made, shown inert and never sent.
+        label:
+          type: string
+          description: The item's own label, else the name of its entry.
+        options:
+          type: array
+          description: A choice's options in the order to show them; empty for any other kind.
+          items:
+            $ref: '#/components/schemas/PanelOption'
+        show:
+          type: [string, 'null']
+          enum: [dropdown, buttons, null]
+          description: How a choice is drawn; null for any other kind.
+        pick:
+          type: [string, 'null']
+          description: The option the app has picked in the dropdown, a start for the page's own.
+        sendLabel:
+          type: [string, 'null']
+          description: The word on a choice's send button (*Set*, *Load*, *Save*); null for any other kind.
+        confirm:
+          type: string
+          enum: [power, shutter, lensHome, lensSteps, testPattern, input, customCommands]
+          description: |
+            The `Confirmations` group that decides whether the page asks before sending.
+            A dangerous item asks whatever the group says.
+        dangerous:
+          type: boolean
+          description: Changes the installation; always asks, with a red button.
+        supported:
+          type: integer
+          description: |
+            How many of the open project's projectors list the item; one whose model is not
+            known counts as listing it.
+        total:
+          type: integer
+          description: The open project's projectors.
+
+    PanelCard:
+      type: object
+      additionalProperties: false
+      required: [id, title, icon, collapsed, items]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        icon:
+          type: string
+          description: A key of the app's icon set; the page draws `tune` for one it does not know.
+        collapsed:
+          type: boolean
+          description: Folded in the app. A page starts from it and keeps its own folding.
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PanelItem'
+
+    PanelPage:
+      type: object
+      additionalProperties: false
+      required: [id, name, cards]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        cards:
+          type: array
+          items:
+            $ref: '#/components/schemas/PanelCard'
+
+    Panel:
+      type: object
+      additionalProperties: false
+      description: The app's command panel, one for the whole app. A page only reads it.
+      required: [page, pages]
+      properties:
+        page:
+          type: string
+          description: The id of the page the app shows. A page starts from it and keeps its own.
+        pages:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/PanelPage'
+
+    PanelEvent:
+      type: object
+      additionalProperties: false
+      description: No data. The page fetches `GET /api/panel` again.
 
     ActionRequest:
       type: object
@@ -1021,6 +1169,8 @@ paths:
         Only exists while *Allow control* is on (404 otherwise). A viewer session gets 403.
         Lens steps to a projector whose previous step is still in flight are dropped.
         Logged in the app's Event Log with the source ("Web · <ip> · operator").
+        A `panel` action's result names the item (`command` is its id, `label` reads like
+        "Picture mode: Cinema"), never the command it sent.
       requestBody:
         required: true
         content:
@@ -1040,6 +1190,43 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Viewer session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: '*Allow control* is off.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            A `panel` action names an item or option the panel no longer has (it was edited
+            in the app). Nothing was sent; the page fetches `GET /api/panel` again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/panel:
+    get:
+      summary: The app's command panel (operator only)
+      description: |
+        Only exists while *Allow control* is on (404 otherwise). A viewer session gets 403.
+        Pages, cards and items as the app has them, with no command string anywhere. Fetched
+        again on every `panel` event.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Panel'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1316,6 +1503,7 @@ paths:
         | `alignment` | `Alignment` | after `snapshot`, and whenever Alignment mode changes (from the app or any page) |
         | `alerts` | `Alerts` | after `alignment`, and whenever an alert is raised, changes, clears or is acknowledged |
         | `confirmations` | `Confirmations` | after `alerts` (so a page that was away is current again on every reconnect), and whenever the app's confirmation choices for the page change |
+        | `panel` | `PanelEvent` | after `confirmations`, and whenever the app's panel changes (an edit, a dropdown pick, a projector that moves the support counts); an operator's page fetches `GET /api/panel` again, a viewer's has nothing to fetch |
         | `access` | `Access` | this session was unlocked / locked (in another tab too), or *Allow control* was switched |
         | `signedOut` | `SignedOutEvent` | the session ended (PIN changed, *Sign out all clients*, Web Access off); the stream then closes |
       responses:
