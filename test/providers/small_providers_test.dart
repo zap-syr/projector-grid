@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -145,11 +146,16 @@ void main() {
         ..add('One', '1')
         ..add('Two', '2');
 
+      // The commands live in the panel's Custom card: a broken item there is
+      // dropped alone.
       final file = File(
-        '${configDir().path}${Platform.pathSeparator}custom_commands.json',
+        '${configDir().path}${Platform.pathSeparator}command_panel.json',
       );
-      final text = file.readAsStringSync();
-      file.writeAsStringSync(text.replaceFirst(']', ',{"id":1}]'));
+      final json = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      final cards = (json['pages'] as List).first['cards'] as List;
+      final custom = cards.firstWhere((c) => c['title'] == 'Custom') as Map;
+      (custom['items'] as List).add({'id': 1});
+      file.writeAsStringSync(jsonEncode(json));
 
       final reloaded = container();
       expect(reloaded.read(customCommandsProvider).map((c) => c.name), [

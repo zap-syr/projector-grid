@@ -1,0 +1,135 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+import '../../../../core/services/app_config_dir.dart';
+import '../../../../core/services/app_log_file.dart';
+import '../../../../core/services/atomic_file.dart';
+import '../../domain/command_panel.dart';
+import '../../domain/command_panel_edit.dart';
+import '../../domain/custom_command.dart';
+import '../../domain/panel_migration.dart';
+
+part 'command_panel_provider.g.dart';
+
+/// The commands saved before the Panel existed. Read only, once, when the
+/// panel is first created: the file is never written or deleted again, so a
+/// downgrade still finds the commands.
+List<CustomCommand> readLegacyCustomCommands() {
+  const maxRawLogChars = 300;
+  final path = appConfigFilePath('custom_commands.json');
+  return readJsonConfigOrQuarantine(path, 'Custom commands', (json) {
+        // Parse each entry independently so one malformed command (e.g. from
+        // a partial write during a crash) doesn't discard every other
+        // previously-saved command, only that one entry is dropped.
+        final entries = json as List<dynamic>;
+        final commands = <CustomCommand>[];
+        for (var i = 0; i < entries.length; i++) {
+          final e = entries[i];
+          try {
+            commands.add(CustomCommand.fromJson(e as Map<String, dynamic>));
+          } catch (cause) {
+            // The entry vanishes from the panel, so the log keeps what the
+            // owner needs to restore it. The position is in the first line
+            // because the log collapses repeats by that line, and two
+            // entries can fail with the same text. No stack: the message says
+            // everything.
+            var raw = jsonEncode(e);
+            if (raw.length > maxRawLogChars) {
+              raw = '${raw.substring(0, maxRawLogChars)}...';
+            }
+            AppLog.error(
+              'Custom commands load',
+              'entry ${i + 1} of ${entries.length} in $path dropped '
+                  '($cause), raw JSON: $raw',
+              null,
+            );
+          }
+        }
+        return commands;
+      }) ??
+      [];
+}
+
+/// The panel: pages of cards of Library entries and raw commands, saved to
+/// `command_panel.json` after every change. Edits are the pure functions of
+/// `command_panel_edit.dart`, handed to [edit].
+@Riverpod(keepAlive: true)
+class CommandPanelNotifier extends _$CommandPanelNotifier {
+  /// How long a pick waits for the next one before it is written: a dropdown
+  /// can be stepped through with the arrow keys.
+  static const pickSaveDelay = Duration(milliseconds: 500);
+
+  static String get _filePath => appConfigFilePath('command_panel.json');
+
+  Timer? _pickTimer;
+  CommandPanel? _unsaved;
+
+  @override
+  CommandPanel build() {
+    ref.onDispose(_flushPick);
+    final saved = readJsonConfigOrQuarantine(
+      _filePath,
+      'Command panel',
+      (json) => CommandPanel.fromJson(json, source: _filePath),
+    );
+    return saved ?? _migrate();
+  }
+
+  CommandPanel _migrate() {
+    final commands = readLegacyCustomCommands();
+    final panel = buildMigratedPanel(commands);
+    _save(panel);
+    AppLog.info(
+      'Panel created from the System tab and ${commands.length} custom '
+      'commands',
+    );
+    return panel;
+  }
+
+  void _save(CommandPanel panel) {
+    _pickTimer?.cancel();
+    _pickTimer = null;
+    _unsaved = null;
+    saveConfigFileSync(_filePath, 'Command panel', panel.toJsonString());
+  }
+
+  void _flushPick() {
+    _pickTimer?.cancel();
+    _pickTimer = null;
+    final unsaved = _unsaved;
+    _unsaved = null;
+    if (unsaved != null) {
+      saveConfigFileSync(_filePath, 'Command panel', unsaved.toJsonString());
+    }
+  }
+
+  /// Applies an edit and saves.
+  void edit(CommandPanel Function(CommandPanel panel) change) {
+    final next = change(state);
+    state = next;
+    _save(next);
+  }
+
+  /// Applies an edit that can be refused (null: a raw command's name would
+  /// clash with another one). Returns whether it was applied.
+  bool editChecked(CommandPanel? Function(CommandPanel panel) change) {
+    final next = change(state);
+    if (next == null) return false;
+    state = next;
+    _save(next);
+    return true;
+  }
+
+  /// Remembers the option picked in a dropdown. The state changes at once;
+  /// the file is written after [pickSaveDelay] without another pick, or when
+  /// anything else is saved, or when the app lets go of the provider.
+  void setPick(String itemId, String? pick) {
+    final next = setItemPick(state, itemId, pick);
+    state = next;
+    _unsaved = next;
+    _pickTimer?.cancel();
+    _pickTimer = Timer(pickSaveDelay, () => _save(next));
+  }
+}
