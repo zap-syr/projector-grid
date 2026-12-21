@@ -20,6 +20,7 @@ void main() {
     String pageName = 'Show',
     String initialTitle = '',
     String initialIcon = 'tune',
+    String? suggestedFor,
     Size size = const Size(1280, 900),
   }) async {
     tester.view.physicalSize = size;
@@ -37,6 +38,7 @@ void main() {
                   pageName: pageName,
                   initialTitle: initialTitle,
                   initialIcon: initialIcon,
+                  suggestedFor: suggestedFor,
                 ),
               ),
               child: const Text('open'),
@@ -55,19 +57,21 @@ void main() {
       tester.widget<ButtonStyleButton>(createButton()).onPressed != null;
 
   group('the New Card form', () {
+    testWidgets('names the category its icon is suggested for, when given', (
+      tester,
+    ) async {
+      await pumpOpener(tester, result: [], suggestedFor: 'Picture');
+      expect(find.text('Suggested for Picture commands'), findsOneWidget);
+    });
+
     testWidgets('shows the title, the name field with the focus, the grid and '
         'the footer', (tester) async {
       await pumpOpener(tester, result: []);
       expect(find.text('New Card'), findsOneWidget);
       expect(find.text('Name'), findsOneWidget);
       expect(find.text('Icon'), findsOneWidget);
-      expect(
-        find.text(
-          'Tune for a card made in Edit mode; from the Library, the icon of '
-          "the command's category.",
-        ),
-        findsOneWidget,
-      );
+      // Made in Edit mode, nothing is suggested: no line.
+      expect(find.textContaining('Suggested for'), findsNothing);
       expect(find.text('Goes to the end of Show'), findsOneWidget);
       expect(find.text('Cancel'), findsOneWidget);
       expect(find.text('Create card'), findsOneWidget);

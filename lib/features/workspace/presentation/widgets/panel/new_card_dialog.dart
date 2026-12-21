@@ -15,18 +15,22 @@ class NewCardResult {
 
 /// Opens the New Card form: a name and an icon in one place. Returns null when
 /// it is cancelled. [pageName] is only named in the footer: the card goes to
-/// the end of that page, which the caller decides.
+/// the end of that page, which the caller decides. [suggestedFor] is the
+/// category label a suggested icon comes from (a card made from the command
+/// library); a card made in Edit mode gives none and shows no line.
 Future<NewCardResult?> showNewCardDialog(
   BuildContext context, {
   required String pageName,
   String initialTitle = '',
   String initialIcon = 'tune',
+  String? suggestedFor,
 }) => showDialog<NewCardResult>(
   context: context,
   builder: (_) => _NewCardDialog(
     pageName: pageName,
     initialTitle: initialTitle,
     initialIcon: initialIcon,
+    suggestedFor: suggestedFor,
   ),
 );
 
@@ -35,11 +39,13 @@ class _NewCardDialog extends StatefulWidget {
     required this.pageName,
     required this.initialTitle,
     required this.initialIcon,
+    required this.suggestedFor,
   });
 
   final String pageName;
   final String initialTitle;
   final String initialIcon;
+  final String? suggestedFor;
 
   @override
   State<_NewCardDialog> createState() => _NewCardDialogState();
@@ -102,9 +108,12 @@ class _NewCardDialogState extends State<_NewCardDialog> {
                     const SizedBox(height: 8),
                     LabeledField(
                       label: 'Icon',
-                      help: const FieldHelp(
-                        'Tune for a card made in Edit mode; from the Library, '
-                        "the icon of the command's category.",
+                      // No line when the card is made in Edit mode: nothing
+                      // is suggested then.
+                      help: FieldHelp(
+                        widget.suggestedFor == null
+                            ? ''
+                            : 'Suggested for ${widget.suggestedFor} commands',
                       ),
                       child: Align(
                         alignment: Alignment.centerLeft,
