@@ -1,20 +1,37 @@
-import type { Action, ConfirmWhen, Confirmations, DispatchResult, LensAxis } from '../api/types';
+import type {
+  Action,
+  ConfirmWhen,
+  Confirmations,
+  DispatchResult,
+  LensAxis,
+  PanelItem,
+} from '../api/types';
+import { panelSendText } from './panel';
 
 export type LensSpeed = 'slow' | 'normal' | 'fast';
 
+/** A press on a panel item: the server finds the command in the app's panel. */
+export type PanelAction = Extract<Action, { panel: unknown }>;
+/** Every other action: the control panel's own commands. */
+export type ControlAction = Exclude<Action, PanelAction>;
+
 export const act = {
-  power: (on: boolean): Action => ({ power: on ? 'on' : 'off' }),
-  shutter: (open: boolean): Action => ({ shutter: open ? 'open' : 'close' }),
-  testPattern: (code: string): Action => ({ testPattern: code }),
-  osd: (on: boolean): Action => ({ osd: on ? 'on' : 'off' }),
-  input: (code: string): Action => ({ input: code }),
-  lensCalibration: (code: string): Action => ({ lensCalibration: code }),
-  lensType: (code: string): Action => ({ lensType: code }),
-  lensHome: (): Action => ({ lens: 'home' }),
+  /** [option]: `on` / `off` for a toggle, an option id for a choice, none for an action or raw item. */
+  panel: (item: string, option?: string): PanelAction => ({
+    panel: option === undefined ? { item } : { item, option },
+  }),
+  power: (on: boolean): ControlAction => ({ power: on ? 'on' : 'off' }),
+  shutter: (open: boolean): ControlAction => ({ shutter: open ? 'open' : 'close' }),
+  testPattern: (code: string): ControlAction => ({ testPattern: code }),
+  osd: (on: boolean): ControlAction => ({ osd: on ? 'on' : 'off' }),
+  input: (code: string): ControlAction => ({ input: code }),
+  lensCalibration: (code: string): ControlAction => ({ lensCalibration: code }),
+  lensType: (code: string): ControlAction => ({ lensType: code }),
+  lensHome: (): ControlAction => ({ lens: 'home' }),
   /** The app's own Lens lock: nothing goes to the projectors. */
-  lensLock: (locked: boolean): Action => ({ lensLock: locked }),
+  lensLock: (locked: boolean): ControlAction => ({ lensLock: locked }),
   /** `plus` = right / up / far / in. */
-  lensStep: (axis: LensAxis, plus: boolean, speed: LensSpeed): Action => ({
+  lensStep: (axis: LensAxis, plus: boolean, speed: LensSpeed): ControlAction => ({
     lens: axis,
     dir: plus ? '+' : '-',
     speed,
@@ -36,9 +53,7 @@ export interface Confirmation {
 }
 
 /** The groups of commands the app lets the operator choose for; see `Confirmations`. */
-// `customCommands` is the app's Panel commands group: the page sends no panel
-// command yet, so no action of the page belongs to it.
-export type ConfirmGroup = Exclude<keyof Confirmations, 'askWhenHidden' | 'customCommands'>;
+export type ConfirmGroup = Exclude<keyof Confirmations, 'askWhenHidden'>;
 
 /** Until the app has said what to ask: every group asks, so nothing goes out unconfirmed. */
 export const ASK_EVERYTHING: Confirmations = {
@@ -48,6 +63,7 @@ export const ASK_EVERYTHING: Confirmations = {
   lensSteps: 'always',
   testPattern: 'always',
   input: 'always',
+  customCommands: 'always',
   askWhenHidden: true,
 };
 
@@ -69,7 +85,7 @@ export function shouldConfirm(
 }
 
 /** The group [a] belongs to, or null for what no group covers (lens type, OSD, Lens lock). */
-export function confirmGroupOf(a: Action): ConfirmGroup | null {
+export function confirmGroupOf(a: ControlAction): ConfirmGroup | null {
   if ('power' in a) return 'power';
   if ('shutter' in a) return 'shutter';
   if ('testPattern' in a) return 'testPattern';
@@ -97,6 +113,8 @@ export interface DispatchToast {
 export function dispatchToast(
   r: DispatchResult,
   lensLocked: (id: string) => boolean,
+  /** Between the label and the counts. */
+  separator = ': ',
 ): DispatchToast {
   const locked = r.skipped.filter((p) => lensLocked(p.id)).length;
   const other = r.skipped.length - locked;
@@ -105,7 +123,7 @@ export function dispatchToast(
   if (other > 0) parts.push(`${other} skipped`);
   if (locked > 0) parts.push(`${locked} lens locked`);
   return {
-    text: `${r.label}: ${parts.join(', ')}`,
+    text: `${r.label}${separator}${parts.join(', ')}`,
     ok: r.failed.length === 0 && r.skipped.length === 0,
     onlyLensLocked: r.failed.length === 0 && other === 0 && locked > 0,
   };
@@ -122,7 +140,7 @@ export function dispatchToast(
  * set of targets is the caller's business (`ControlState`).
  */
 export function confirmationFor(
-  a: Action,
+  a: ControlAction,
   count: number,
   codeLabel: (code: string) => string,
   hidden: readonly string[],
@@ -134,8 +152,35 @@ export function confirmationFor(
   return { ...describe(a, count, codeLabel), hidden };
 }
 
+/**
+ * The dialog for pressing [item] ([option] is the toggle word or option id)
+ * on [count] projectors, or null when the policy says to send. The item's
+ * group decides, as for the control panel's own commands; a dangerous item
+ * asks whatever the group says, with a red button. The question names the
+ * item and the choice: `Picture mode: Cinema on 12 projectors?`.
+ */
+export function panelConfirmationFor(
+  item: PanelItem,
+  option: string | undefined,
+  count: number,
+  hidden: readonly string[],
+  policy: Confirmations,
+): Confirmation | null {
+  const when = item.dangerous ? 'always' : policy[item.confirm];
+  if (!shouldConfirm(when, count, hidden.length, policy.askWhenHidden)) return null;
+  const { what, confirmLabel } = panelSendText(item, option);
+  const moves = item.confirm === 'lensHome' || item.confirm === 'lensSteps';
+  return {
+    question: `${what}${count > 1 ? ` on ${count} projectors` : ''}?`,
+    confirmLabel,
+    danger: item.dangerous,
+    warning: moves ? 'The lens will move.' : null,
+    hidden,
+  };
+}
+
 function describe(
-  a: Action,
+  a: ControlAction,
   count: number,
   codeLabel: (code: string) => string,
 ): Omit<Confirmation, 'hidden'> {

@@ -25,6 +25,8 @@ const schemaFor: Record<string, string> = {
   login: 'LoginResponse',
   access: 'Access',
   'dispatch-result': 'DispatchResult',
+  'dispatch-result-panel': 'DispatchResult',
+  panel: 'Panel',
   error: 'Error',
   'error-locked-out': 'Error',
   'event-snapshot': 'SnapshotEvent',
@@ -73,6 +75,9 @@ describe('fixtures match openapi.yaml', () => {
       act.lensType('VXX:LNEI1=+00001'),
       act.lensStep('shiftH', true, 'slow'),
       act.lensStep('zoom', false, 'fast'),
+      act.panel('i-1', 'cinema'),
+      act.panel('i-2', 'on'),
+      act.panel('i-3'),
     ];
     for (const action of actions) {
       for (const targets of [['a', 'b'], { group: 'g1' }, 'all']) {
@@ -81,6 +86,11 @@ describe('fixtures match openapi.yaml', () => {
     }
     expect(validate({ targets: [], action: act.power(true) })).toBe(false);
     expect(validate({ targets: 'all', action: { raw: 'VXX:RSTS1=+00001' } })).toBe(false);
+    // A press names the item; a command string is not part of it.
+    expect(validate({ targets: 'all', action: { panel: { command: 'VPM:CIN' } } })).toBe(false);
+    expect(
+      validate({ targets: 'all', action: { panel: { item: 'i-1', command: 'VPM:CIN' } } }),
+    ).toBe(false);
   });
 
   test('acknowledge requests: the page sends ids; one way at a time', () => {

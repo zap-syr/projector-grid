@@ -1,6 +1,7 @@
 import { connectEvents } from '../api/events';
 import type { Alignment, Group, Projector } from '../api/types';
 import { alerts } from './alerts.svelte';
+import { commandPanel } from './commandPanel.svelte';
 import { confirmations } from './confirmations.svelte';
 import { session } from './session.svelte';
 
@@ -39,6 +40,7 @@ class LiveState {
       alignment: (d) => (this.alignment = d),
       alerts: (d) => alerts.apply(d),
       confirmations: (d) => confirmations.fromStream(d),
+      panel: () => void commandPanel.refresh(),
       access: (d) => session.applyAccess(d),
       signedOut: () => void session.ended(),
       reconnecting: () => {

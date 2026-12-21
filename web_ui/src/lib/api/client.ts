@@ -10,6 +10,7 @@ import type {
   DispatchResult,
   Group,
   LoginResponse,
+  Panel,
   PreShowRequest,
   Projector,
   RefreshResult,
@@ -49,6 +50,8 @@ export const api = {
   act: (req: ActionRequest) => request<DispatchResult>('POST', '/api/actions', req),
   refresh: () => request<RefreshResult>('POST', '/api/refresh'),
   config: () => request<Config>('GET', '/api/config'),
+  /** The app's command panel (operators only). */
+  panel: () => request<Panel>('GET', '/api/panel'),
   projectors: () => request<Projector[]>('GET', '/api/projectors'),
   groups: () => request<Group[]>('GET', '/api/groups'),
   alignment: (op: AlignmentOp, body?: Record<string, unknown>) =>

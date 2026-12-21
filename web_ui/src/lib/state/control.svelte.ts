@@ -1,7 +1,16 @@
 import { api, ApiError } from '../api/client';
-import type { Action, DispatchResult } from '../api/types';
-import { type Confirmation, confirmationFor, dispatchToast, isLensStep } from '../logic/actions';
+import type { Action, DispatchResult, PanelItem } from '../api/types';
+import {
+  act,
+  type Confirmation,
+  type ControlAction,
+  confirmationFor,
+  dispatchToast,
+  isLensStep,
+  panelConfirmationFor,
+} from '../logic/actions';
 import { projectorLabel } from '../logic/preview';
+import { commandPanel } from './commandPanel.svelte';
 import { confirmations } from './confirmations.svelte';
 import { live } from './live.svelte';
 import { selection } from './selection.svelte';
@@ -42,7 +51,27 @@ class ControlState {
    * button knows to stop repeating once a dialog took over. [codeLabel] names
    * a pattern / input / lens code in the confirm question.
    */
-  request(action: Action, codeLabel: (code: string) => string): boolean {
+  request(action: ControlAction, codeLabel: (code: string) => string): boolean {
+    return this.#ask(action, (count, hidden) =>
+      confirmationFor(action, count, codeLabel, hidden, confirmations.value),
+    );
+  }
+
+  /**
+   * Presses a panel [item] for the selection ([option]: `on` / `off` for a
+   * toggle, an option id for a choice), asking first by the item's group, or
+   * always for a dangerous one.
+   */
+  requestPanel(item: PanelItem, option?: string): boolean {
+    return this.#ask(act.panel(item.id, option), (count, hidden) =>
+      panelConfirmationFor(item, option, count, hidden, confirmations.value),
+    );
+  }
+
+  #ask(
+    action: Action,
+    confirmationOf: (count: number, hidden: readonly string[]) => Confirmation | null,
+  ): boolean {
     // One question at a time: a held lens button keeps pressing behind it.
     if (this.pending) return false;
     const selected = selection.projectors;
@@ -53,13 +82,7 @@ class ControlState {
       return true;
     }
     const hidden = view.hiddenSelected.map((p) => p.ip);
-    const confirmation = confirmationFor(
-      action,
-      ids.length,
-      codeLabel,
-      hidden,
-      confirmations.value,
-    );
+    const confirmation = confirmationOf(ids.length, hidden);
     if (!confirmation) {
       void this.#send(action, ids);
       return true;
@@ -110,12 +133,20 @@ class ControlState {
       result = await api.act({ targets: ids, action });
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
+      if (e.status === 409) {
+        // The app changed the panel since this page drew it: nothing went
+        // out, and what is on screen is the new panel by now.
+        void commandPanel.refresh();
+        this.notify({ text: 'Not sent, the panel has changed', ok: false });
+        return;
+      }
       // 403/404: control was locked or switched off meanwhile; the access
       // event updates the page, this just explains why nothing happened.
       this.notify({ text: 'Not sent, control is locked', ok: false });
       return;
     }
-    const toast = dispatchToast(result, (id) => locked.has(id));
+    // A panel item's label already has a colon (`Picture mode: Cinema`).
+    const toast = dispatchToast(result, (id) => locked.has(id), 'panel' in action ? ' - ' : ': ');
     // A held lens button fires every few hundred ms; only a problem is worth
     // a toast, and a lens-locked projector left out isn't one: the lock
     // button already says part of the selection is locked.

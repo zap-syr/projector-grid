@@ -21,6 +21,8 @@ export interface EventHandlers {
   alignment(data: Alignment): void;
   alerts(data: Alerts): void;
   confirmations(data: Confirmations): void;
+  /** The app's panel changed: no data, fetch it again. */
+  panel(): void;
   access(data: Access): void;
   signedOut(): void;
   /** The browser is retrying on its own (network blip, app restarting). */
@@ -43,6 +45,7 @@ export function connectEvents(h: EventHandlers): () => void {
   on<Alignment>('alignment', h.alignment);
   on<Alerts>('alerts', h.alerts);
   on<Confirmations>('confirmations', h.confirmations);
+  source.addEventListener('panel', () => h.panel());
   on<Access>('access', h.access);
   source.addEventListener('signedOut', () => {
     source.close();

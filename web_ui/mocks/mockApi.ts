@@ -27,6 +27,7 @@ import type {
   Confirmations,
   ErrorItem,
   Group,
+  Panel,
   Problem,
   Projector,
   Role,
@@ -316,6 +317,8 @@ export function mockApi(): Plugin {
   let alertList = seedAlerts(projectors);
   /** The app's default web policy; `POST /api/mock/confirmations` changes it, e.g. `{"power":"never"}`. */
   let confirmations = load<Config>('config').confirmations;
+  /** The app's command panel: the golden fixture's two pages; `POST /api/mock/panel` edits it. */
+  let commandPanel = load<Panel>('panel');
   for (const p of projectors) p.status = statusOf(p, alertList);
   const alertsJson = () => ({ now: new Date().toISOString(), alerts: alertList });
   /** A projector's event, with its status worked out again like the app's. */
@@ -547,8 +550,42 @@ export function mockApi(): Plugin {
     pushProjector(p);
   }
 
+  /**
+   * A press on a panel item, like the app: the item and option must still be
+   * on the panel (else null, a 409), the command is never shown, and the
+   * projectors are reached the way any other action reaches them.
+   */
+  function pressPanel(item: string, option: string | undefined, targets: Projector[]) {
+    const found = commandPanel.pages
+      .flatMap((p) => p.cards)
+      .flatMap((c) => c.items)
+      .find((i) => i.id === item);
+    if (!found || found.kind === 'unknown') return null;
+    const choice = found.options.find((o) => o.id === option);
+    if (found.kind === 'choice' && !choice) return null;
+    const label =
+      found.kind === 'choice'
+        ? `${found.label}: ${choice?.label}`
+        : found.kind === 'toggle'
+          ? `${found.label}: ${option === 'on' ? 'On' : 'Off'}`
+          : found.label;
+    const reachable = targets.filter(
+      (p) => p.connection === 'connected' || p.connection === 'unprotected',
+    );
+    const skipped = targets.filter((p) => !reachable.includes(p));
+    return {
+      command: item,
+      label,
+      ok: reachable.length,
+      total: targets.length,
+      failed: [],
+      skipped: skipped.map((p) => ({ id: p.id, name: p.name })),
+      summary: `${label} - ${reachable.length}/${targets.length} OK`,
+    };
+  }
+
   /** Changes the mock projectors like a real command would and reports like the app. */
-  function applyAction(action: Action, targets: Projector[]) {
+  function applyAction(action: Exclude<Action, { panel: unknown }>, targets: Projector[]) {
     if ('lensLock' in action) {
       for (const p of targets) {
         p.lensLocked = action.lensLock;
@@ -691,7 +728,31 @@ export function mockApi(): Plugin {
             : Array.isArray(body.targets)
               ? projectors.filter((p) => (body.targets as string[]).includes(p.id))
               : projectors.filter((p) => p.groupId === (body.targets as { group: string }).group);
+        if ('panel' in body.action) {
+          const pressed = pressPanel(body.action.panel.item, body.action.panel.option, targets);
+          return pressed ? send(res, 200, pressed) : send(res, 409, { error: 'conflict' });
+        }
         return send(res, 200, applyAction(body.action, targets));
+      }
+      case '/api/panel':
+        if (role !== 'operator') return send(res, 403, { error: 'forbidden' });
+        return send(res, 200, commandPanel);
+      case '/api/mock/panel': {
+        // Stands in for editing the panel in the app: `{"removeItem":"i-1"}`
+        // drops an item, which makes a page that still shows it get a 409.
+        const edit = JSON.parse((await readBody(req)) || '{}') as { removeItem?: string };
+        commandPanel = {
+          ...commandPanel,
+          pages: commandPanel.pages.map((p) => ({
+            ...p,
+            cards: p.cards.map((c) => ({
+              ...c,
+              items: c.items.filter((i) => i.id !== edit.removeItem),
+            })),
+          })),
+        };
+        for (const s of streams) sse(s, 'panel', {});
+        return send(res, 200, commandPanel);
       }
       case '/api/refresh':
         if (role !== 'operator') return send(res, 403, { error: 'forbidden' });
@@ -741,6 +802,7 @@ export function mockApi(): Plugin {
         sse(res, 'alignment', alignment);
         sse(res, 'alerts', alertsJson());
         sse(res, 'confirmations', confirmations);
+        sse(res, 'panel', {});
         streams.add(res);
         req.on('close', () => streams.delete(res));
         return;

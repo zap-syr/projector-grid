@@ -3,7 +3,9 @@ import { ASK_EVERYTHING } from '../logic/actions';
 import { session } from './session.svelte';
 
 const same = (a: Confirmations, b: Confirmations): boolean =>
-  (Object.keys(a) as (keyof Confirmations)[]).every((k) => a[k] === b[k]);
+  ([...new Set([...Object.keys(a), ...Object.keys(b)])] as (keyof Confirmations)[]).every(
+    (k) => a[k] === b[k],
+  );
 
 /**
  * What the page asks about before it sends: the app's choice (Preferences,

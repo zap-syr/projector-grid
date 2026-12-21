@@ -16,6 +16,7 @@
     action = 'Set',
     swatch,
     touch = false,
+    value = $bindable(options[0]?.code ?? ''),
     onset,
   }: {
     label: string;
@@ -28,11 +29,10 @@
     swatch?: (code: string) => string | null;
     /** 44 px for a finger. */
     touch?: boolean;
+    /** The chosen option; bind it to keep the choice outside, else the row remembers it. */
+    value?: string;
     onset: (code: string) => void;
   } = $props();
-
-  // svelte-ignore state_referenced_locally
-  let value = $state(options[0]?.code ?? '');
 </script>
 
 <label class="wrap" class:touch>

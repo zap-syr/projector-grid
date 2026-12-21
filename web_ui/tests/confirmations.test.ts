@@ -6,13 +6,7 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from 'vitest';
 
 import { api } from '../src/lib/api/client';
-import type {
-  Action,
-  Config,
-  Confirmations,
-  DispatchResult,
-  Projector,
-} from '../src/lib/api/types';
+import type { Config, Confirmations, DispatchResult, Projector } from '../src/lib/api/types';
 import ConfirmDialog from '../src/lib/components/shell/ConfirmDialog.svelte';
 import {
   act,
@@ -20,6 +14,7 @@ import {
   confirmationFor,
   confirmGroupOf,
   type ConfirmGroup,
+  type ControlAction,
   shouldConfirm,
 } from '../src/lib/logic/actions';
 import { config } from '../src/lib/state/config.svelte';
@@ -61,7 +56,7 @@ const result: DispatchResult = {
 };
 
 // Every action of a group, so each group's rule is checked on all of its commands.
-const GROUP_ACTIONS: Record<ConfirmGroup, Action[]> = {
+const GROUP_ACTIONS: Record<ConfirmGroup, ControlAction[]> = {
   power: [act.power(true), act.power(false)],
   shutter: [act.shutter(true), act.shutter(false)],
   lensHome: [act.lensHome(), act.lensCalibration('VXX:LNSI0=+00001')],
@@ -108,7 +103,10 @@ describe('the rule table', () => {
     }
   });
 
-  for (const [group, actions] of Object.entries(GROUP_ACTIONS) as [ConfirmGroup, Action[]][]) {
+  for (const [group, actions] of Object.entries(GROUP_ACTIONS) as [
+    ConfirmGroup,
+    ControlAction[],
+  ][]) {
     for (const [when, expected] of Object.entries(table)) {
       test(`${group} set to ${when} asks as the table says, for every command in it`, () => {
         for (const a of actions) {
@@ -161,13 +159,13 @@ describe('the rule table', () => {
 });
 
 describe('the dialog strings', () => {
-  const ask = (a: Action, count: number) => {
+  const ask = (a: ControlAction, count: number) => {
     const c = confirmationFor(a, count, label, [], ASK_EVERYTHING);
     return c && [c.question, c.confirmLabel, c.danger, c.warning];
   };
 
   test('one projector, then many, for every command', () => {
-    const rows: [Action, string, string, string, boolean, string | null][] = [
+    const rows: [ControlAction, string, string, string, boolean, string | null][] = [
       [
         act.power(true),
         'Power on the projector?',
