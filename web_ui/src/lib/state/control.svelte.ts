@@ -9,7 +9,7 @@ import {
   isLensStep,
   panelConfirmationFor,
 } from '../logic/actions';
-import { panelPressValid } from '../logic/panel';
+import { panelItem, panelPressValid, panelToastLabel } from '../logic/panel';
 import { projectorLabel } from '../logic/preview';
 import { commandPanel } from './commandPanel.svelte';
 import { confirmations } from './confirmations.svelte';
@@ -161,7 +161,15 @@ class ControlState {
       this.notify({ text: 'Not sent, control is locked', ok: false });
       return;
     }
-    const toast = dispatchToast(result, (id) => locked.has(id));
+    // The result's label is the app's own words for the log (`QPD: On`); the
+    // toast names the press by what this page showed, like the other toasts
+    // (`QPD On: 21/21 OK`).
+    let label = result.label;
+    if ('panel' in action && commandPanel.data) {
+      const pressed = panelItem(commandPanel.data, action.panel.item);
+      if (pressed) label = panelToastLabel(pressed, action.panel.option);
+    }
+    const toast = dispatchToast({ ...result, label }, (id) => locked.has(id));
     // A held lens button fires every few hundred ms; only a problem is worth
     // a toast, and a lens-locked projector left out isn't one: the lock
     // button already says part of the selection is locked.

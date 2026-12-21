@@ -22,7 +22,13 @@ import type {
 import ControlPanel from '../src/lib/components/control/ControlPanel.svelte';
 import ConfirmDialog from '../src/lib/components/shell/ConfirmDialog.svelte';
 import { act, ASK_EVERYTHING, panelConfirmationFor } from '../src/lib/logic/actions';
-import { buttonColumns, buttonLabel, itemsText, panelPressValid } from '../src/lib/logic/panel';
+import {
+  buttonLabel,
+  buttonsPerRow,
+  itemsText,
+  panelPressValid,
+  panelToastLabel,
+} from '../src/lib/logic/panel';
 import { panelIconPath, PANEL_ICON_PATHS } from '../src/lib/logic/panelIconPaths';
 import { commandPanel } from '../src/lib/state/commandPanel.svelte';
 import { confirmations } from '../src/lib/state/confirmations.svelte';
@@ -60,7 +66,7 @@ const pj = (id: string): Projector => ({
 
 const OK: DispatchResult = {
   command: 'i-1',
-  label: 'Picture mode Cinema',
+  label: 'Picture mode: Cinema',
   ok: 1,
   total: 1,
   failed: [],
@@ -71,6 +77,9 @@ const OK: DispatchResult = {
 const policy = (over: Partial<Confirmations> = {}): Confirmations => ({ ...DEFAULTS, ...over });
 
 type Role = 'viewer' | 'operator';
+
+/** Set up what a test needs on the page after `open` has reset the stubs, before it renders. */
+let beforeRender: (() => void) | undefined;
 
 /**
  * A browser tab opening on the control panel: the tab's own choices (page,
@@ -91,9 +100,20 @@ async function open(
   commandPanel.restore();
   // A new spy each time: one test may open the page twice.
   vi.restoreAllMocks();
+  // bind:clientWidth needs one; jsdom has none (a test that measures brings its own).
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   control.toast = null;
   const panelGet = vi.spyOn(api, 'panel').mockResolvedValue(structuredClone(panel));
   const actPost = vi.spyOn(api, 'act').mockResolvedValue(OK);
+  beforeRender?.();
+  beforeRender = undefined;
   render(ConfirmDialog);
   render(ControlPanel, { config, sheet: true, onclose: () => {} });
   return { ApiError, commandPanel, control, confirmations, live, panelGet, actPost };
@@ -598,9 +618,10 @@ describe('what each kind sends', () => {
 
   test('the toast reads like the Control tab: the item and choice, then the counts', async () => {
     const t = await openPanel('p-1');
+    // The result names the press as the app's event log does; the page words its own toast.
     t.actPost.mockResolvedValue({
       ...OK,
-      label: 'Picture mode Cinema',
+      label: 'Picture mode: Cinema',
       skipped: [{ id: '9', name: 'PJ-9' }],
       total: 2,
     });
@@ -609,7 +630,7 @@ describe('what each kind sends', () => {
       expect(t.control.toast?.text).toBe('Picture mode Cinema: 1/2 OK, 1 skipped'),
     );
 
-    t.actPost.mockResolvedValue({ ...OK, label: 'QPD On', ok: 21, total: 21 });
+    t.actPost.mockResolvedValue({ ...OK, label: 'QPD: On', ok: 21, total: 21 });
     await fireEvent.click(screen.getByRole('button', { name: 'QPD On' }));
     await waitFor(() => expect(t.control.toast?.text).toBe('QPD On: 21/21 OK'));
     expect(t.control.toast?.ok).toBe(true);
@@ -619,7 +640,7 @@ describe('what each kind sends', () => {
     const t = await openPanel('p-1');
     t.actPost.mockResolvedValue({
       ...OK,
-      label: 'QPD Off',
+      label: 'QPD: Off',
       ok: 1,
       total: 3,
       failed: [{ id: '2', name: 'PJ-2' }],
@@ -845,35 +866,115 @@ describe('asking first', () => {
 });
 
 describe('the buttons row rule', () => {
-  const labels = (n: number, text: (i: number) => string) =>
-    Array.from({ length: n }, (_, i) => text(i + 1));
+  /** A fit rule where a label of [chars] characters or fewer fits when [perRow] share the row. */
+  const fitsBy =
+    (charsPerRow: Record<number, number>) =>
+    (label: string, perRow: number): boolean =>
+      label.length <= (charsPerRow[perRow] ?? 0);
+  const always = () => true;
+  const never = () => false;
 
-  test('up to 4 to a row', () => {
-    expect(buttonColumns(labels(2, (i) => `Mem ${i}`))).toBe(2);
-    expect(buttonColumns(labels(4, (i) => `Mem ${i}`))).toBe(4);
-    // Five labels of four letters would leave one alone on a second row: 3 and 2.
-    expect(buttonColumns(labels(5, (i) => `Mem${i}`))).toBe(3);
-    expect(buttonColumns(labels(7, (i) => `Mem ${i}`))).toBe(4);
-    expect(buttonColumns(labels(10, (i) => `Mem ${i}`))).toBe(4);
+  test('three labels that fit share one row', () => {
+    expect(buttonsPerRow(['Off', 'Low', 'High'], always)).toBe(3);
   });
 
-  test('5 to a row when every label is one or two characters', () => {
-    expect(buttonColumns(labels(10, (i) => String(i)))).toBe(5);
-    expect(buttonColumns(labels(5, (i) => String(i)))).toBe(5);
-    expect(buttonColumns(['1', '2', '3', '10'])).toBe(4);
-    expect(buttonColumns(labels(10, (i) => `A${i % 10}`))).toBe(5);
-    expect(buttonColumns(labels(6, (i) => `Mem${i}`))).toBe(3);
+  test('four or more labels that fit take four a row', () => {
+    const labels = Array.from({ length: 7 }, (_, i) => `Mode ${i + 1}`);
+    expect(buttonsPerRow(labels, always)).toBe(4);
   });
 
-  test('2 to a row when the longest label would not fit three', () => {
-    expect(buttonColumns(['Front projection', 'Rear projection'])).toBe(2);
-    expect(buttonColumns(['Front ceiling mount', 'Rear', 'Front desk', 'Rear desk'])).toBe(2);
+  test('Back color steps down to two when Default logo does not fit', () => {
+    const fits = fitsBy({ 4: 5, 3: 9, 2: 20 });
+    expect(buttonsPerRow(['Blue', 'Black', 'Default logo'], fits)).toBe(2);
   });
 
-  test('the page draws them that way', async () => {
-    await openPanel('p-1');
-    const grid = screen.getByRole('group', { name: 'Lens memory load' }).querySelector('.grid');
-    expect((grid as HTMLElement).style.getPropertyValue('--cols')).toBe('2');
+  test('it steps down one at a time and stops at the first that fits', () => {
+    const fits = fitsBy({ 4: 4, 3: 9, 2: 20 });
+    expect(buttonsPerRow(['Dynamic', 'Natural', 'Standard', 'Cinema', 'Graphic'], fits)).toBe(3);
+  });
+
+  test('two is the least, even for labels that fit nowhere, and one button has its own row', () => {
+    expect(buttonsPerRow(['A long label', 'Another one'], never)).toBe(2);
+    expect(buttonsPerRow(['a', 'b', 'c', 'd'], never)).toBe(2);
+    expect(buttonsPerRow(['Only'], never)).toBe(1);
+  });
+
+  test('ten one or two character labels take five a row, fewer share what they have', () => {
+    const memories = Array.from({ length: 10 }, (_, i) => buttonLabel(`Memory ${i + 1}`));
+    expect(memories).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+    expect(buttonsPerRow(memories, always)).toBe(5);
+    expect(buttonsPerRow(['1', '2', '3'], always)).toBe(3);
+    expect(buttonsPerRow(['1', '2', '3', '4', '100'], always)).toBe(4);
+  });
+
+  describe('as the page draws them', () => {
+    /** Every label is seven px a character in a 294 px block, as a stand-in for a measured font. */
+    const measured = () => {
+      beforeRender = () => {
+        vi.stubGlobal(
+          'ResizeObserver',
+          class {
+            constructor(private cb: () => void) {}
+            observe() {
+              this.cb();
+            }
+            unobserve() {}
+            disconnect() {}
+          },
+        );
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(294);
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+          font: '',
+          measureText: (t: string) => ({ width: t.length * 7 }),
+        } as unknown as CanvasRenderingContext2D);
+      };
+    };
+    const withButtons = (labels: string[]): Panel => {
+      const p = structuredClone(PANEL);
+      const load = p.pages[0]?.cards[1]?.items[0] as PanelItem;
+      load.options = labels.map((l, i) => ({ id: `o-${i}`, label: l }));
+      return p;
+    };
+    const cols = () =>
+      (
+        screen
+          .getByRole('group', { name: 'Lens memory load' })
+          .querySelector('.grid') as HTMLElement
+      ).style.getPropertyValue('--cols');
+
+    test('before the block has a width, the labels alone decide', async () => {
+      await openPanel('p-1');
+      expect(cols()).toBe('2');
+      cleanup();
+      await openPanel('p-1', 'operator', withButtons(['Off', 'Low', 'High']));
+      expect(cols()).toBe('3');
+    });
+
+    test('Back color, measured, goes two a row when Default logo does not fit three', async () => {
+      measured();
+      await openPanel('p-1', 'operator', withButtons(['Blue', 'Black', 'Default logo']));
+      expect(cols()).toBe('2');
+    });
+
+    test('short words that fit three share one row', async () => {
+      measured();
+      await openPanel('p-1', 'operator', withButtons(['Blue', 'Black', 'Green']));
+      expect(cols()).toBe('3');
+    });
+
+    test('the ten lens memories are two rows of five', async () => {
+      measured();
+      const memories = Array.from({ length: 10 }, (_, i) => `Memory ${i + 1}`);
+      await openPanel('p-1', 'operator', withButtons(memories));
+      expect(cols()).toBe('5');
+    });
+
+    test('a label that does not fit steps the row down, one at a time', async () => {
+      measured();
+      // 4 labels of 7 characters: 4 a row needs (294 - 24) / 4 = 67 px, a label takes 49 + 24 = 73.
+      await openPanel('p-1', 'operator', withButtons(['Dynamic', 'Natural', 'Cinema', 'Graphic']));
+      expect(cols()).toBe('3');
+    });
   });
 
   test('item counts read like the page list', () => {
@@ -888,6 +989,26 @@ describe('the buttons row rule', () => {
     expect(buttonLabel('Memory 3 left')).toBe('Memory 3 left');
     expect(buttonLabel('Standard')).toBe('Standard');
     expect(buttonLabel('1.0 s')).toBe('1.0 s');
+  });
+});
+
+describe('how a press is named in the toast', () => {
+  const find = (id: string) =>
+    PANEL.pages
+      .flatMap((p) => p.cards)
+      .flatMap((c) => c.items)
+      .find((i) => i.id === id) as PanelItem;
+
+  test('the item and what was chosen, with a space between', () => {
+    expect(panelToastLabel(find('i-1'), 'cinema')).toBe('Picture mode Cinema');
+    expect(panelToastLabel(find('i-2'), 'on')).toBe('QPD On');
+    expect(panelToastLabel(find('i-2'), 'off')).toBe('QPD Off');
+    expect(panelToastLabel(find('i-4'), 'memory-2')).toBe('Lens memory load Memory 2');
+  });
+
+  test('an action or a raw item is its label alone', () => {
+    expect(panelToastLabel(find('i-3'), undefined)).toBe('Status screen');
+    expect(panelToastLabel(find('i-8'), undefined)).toBe('House look');
   });
 });
 

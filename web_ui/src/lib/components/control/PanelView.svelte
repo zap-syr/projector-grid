@@ -8,19 +8,12 @@
 -->
 <script lang="ts">
   import type { PanelItem } from '../../api/types';
-  import {
-    buttonColumns,
-    buttonLabel,
-    buttonOptions,
-    itemCount,
-    itemsText,
-    TOGGLE_OFF,
-    TOGGLE_ON,
-  } from '../../logic/panel';
+  import { itemCount, itemsText, TOGGLE_OFF, TOGGLE_ON } from '../../logic/panel';
   import { commandPanel } from '../../state/commandPanel.svelte';
   import { control } from '../../state/control.svelte';
   import Icon from '../Icon.svelte';
   import OptionRow from './OptionRow.svelte';
+  import PanelButtons from './PanelButtons.svelte';
   import PanelIcon from './PanelIcon.svelte';
 
   let { touch = false }: { touch?: boolean } = $props();
@@ -108,17 +101,7 @@
 
 {#snippet choice(item: PanelItem)}
   {#if item.show === 'buttons'}
-    {@const opts = buttonOptions(item).map((o) => ({ ...o, text: buttonLabel(o.label) }))}
-    <div class="group" role="group" aria-label={item.label}>
-      <span class="cap">{item.label}</span>
-      <div class="grid" style:--cols={buttonColumns(opts.map((o) => o.text))}>
-        {#each opts as o (o.id)}
-          <button class="ob" title={o.label} aria-label={o.label} onclick={press(item, o.id)}
-            ><span>{o.text}</span></button
-          >
-        {/each}
-      </div>
-    </div>
+    <PanelButtons {item} {touch} onpress={(option) => control.requestPanel(item, option)} />
   {:else}
     <OptionRow
       panel
@@ -590,8 +573,7 @@
     white-space: nowrap;
   }
 
-  .ab:hover,
-  .ob:hover {
+  .ab:hover {
     background: var(--hover);
   }
 
@@ -607,44 +589,6 @@
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
-  }
-
-  .group {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .cap {
-    color: var(--muted);
-    font-size: 12.5px;
-    font-weight: 600;
-  }
-
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .ob {
-    height: 36px;
-    min-width: 0;
-    padding: 0 6px;
-    border: 1px solid var(--field-line);
-    border-radius: 999px;
-    background: none;
-    color: var(--text);
-    font-size: 13px;
-    font-weight: 500;
-    cursor: pointer;
-  }
-
-  .ob span {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .unknown {
@@ -670,7 +614,6 @@
   }
 
   .touch .ab,
-  .touch .ob,
   .touch .run,
   .touch .pill {
     height: 44px;

@@ -19,6 +19,13 @@ export function buttonLabel(optionLabel: string): string {
   return /^Memory (\d+)$/.exec(optionLabel)?.[1] ?? optionLabel;
 }
 
+/** The item [itemId] on any page of [panel], if it is still there. */
+export const panelItem = (panel: Panel, itemId: string): PanelItem | undefined =>
+  panel.pages
+    .flatMap((p) => p.cards)
+    .flatMap((c) => c.items)
+    .find((i) => i.id === itemId);
+
 /**
  * Whether pressing [itemId] with [option] still means something on [panel]:
  * the item is there and not one of a newer version, a choice still has the
@@ -26,28 +33,41 @@ export function buttonLabel(optionLabel: string): string {
  * confirm dialog asks this after the panel is fetched again.
  */
 export function panelPressValid(panel: Panel, itemId: string, option: string | undefined): boolean {
-  const item = panel.pages
-    .flatMap((p) => p.cards)
-    .flatMap((c) => c.items)
-    .find((i) => i.id === itemId);
+  const item = panelItem(panel, itemId);
   if (!item || item.kind === 'unknown') return false;
   if (item.kind === 'choice') return item.options.some((o) => o.id === option);
   if (item.kind === 'toggle') return option === TOGGLE_ON || option === TOGGLE_OFF;
   return option === undefined;
 }
 
+/** The most buttons in a row for labels of word length, and for numbers (1 to 10). */
+const WORDS_PER_ROW = 4;
+const SHORT_PER_ROW = 5;
+
+/** What a button's face takes besides its label: 12 px of air on each side. */
+export const BUTTON_FACE_EXTRA = 24;
+
+/** The gap between two buttons, across and down. */
+export const BUTTON_GAP = 8;
+
 /**
- * How many buttons of a row: up to 4, 5 when every label is one or two
- * characters, and 2 when the longest label would not fit three in the panel's
- * width. Rows share the buttons out evenly (7 buttons: 4 and 3, not 4 and 1).
+ * How many equal-width buttons stand in a row of [labels]: up to four, up to
+ * five when every label is one or two characters, fewer when a label does not
+ * fit its button, never fewer than two (one only for a single button). A
+ * button never stands alone in a wider row than there are buttons: three
+ * buttons share three columns, not four. [fits] says whether a label fits a
+ * button when [perRow] share the row; the caller measures it in the real font
+ * and width. The same rule as the app's.
  */
-export function buttonColumns(labels: readonly string[]): number {
-  const n = labels.length;
-  if (n === 0) return 1;
-  const longest = Math.max(...labels.map((l) => l.length));
-  const most = longest <= 2 ? 5 : longest <= 8 ? 4 : longest <= 12 ? 3 : 2;
-  const rows = Math.ceil(n / most);
-  return Math.ceil(n / rows);
+export function buttonsPerRow(
+  labels: readonly string[],
+  fits: (label: string, perRow: number) => boolean,
+): number {
+  if (labels.length <= 1) return 1;
+  const most = labels.every((l) => l.length <= 2) ? SHORT_PER_ROW : WORDS_PER_ROW;
+  let perRow = Math.min(labels.length, most);
+  while (perRow > 2 && !labels.every((l) => fits(l, perRow))) perRow--;
+  return perRow;
 }
 
 /**
@@ -65,6 +85,22 @@ export const itemCount = (page: PanelPage): number =>
 
 /** "1 item" / "3 items". */
 export const itemsText = (n: number): string => `${n} item${n === 1 ? '' : 's'}`;
+
+/**
+ * How a press is named in the toast, before the counts: `QPD On`,
+ * `Picture mode Cinema`, `House look`. The app's event log names the command
+ * in its own words; this is the page's, from the labels it shows.
+ */
+export function panelToastLabel(item: PanelItem, option: string | undefined): string {
+  switch (item.kind) {
+    case 'choice':
+      return `${item.label} ${item.options.find((o) => o.id === option)?.label ?? ''}`.trimEnd();
+    case 'toggle':
+      return `${item.label} ${option === TOGGLE_ON ? 'On' : 'Off'}`;
+    default:
+      return item.label;
+  }
+}
 
 /**
  * What one press sends, in words: `Picture mode: Cinema`, `Quad pixel drive: On`,
