@@ -120,12 +120,12 @@ class LibraryDetail extends StatelessWidget {
         const SizedBox(height: 8),
         Text(entry.description, style: t.description),
         if (entry.dangerous) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Container(
             key: const ValueKey('library-detail-danger'),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(12),
               border: Border.all(color: status.warning),
             ),
             child: Row(
@@ -158,7 +158,7 @@ class LibraryDetail extends StatelessWidget {
             if (projectLine != null)
               _Line(
                 key: const ValueKey('library-detail-project'),
-                icon: Icons.check,
+                icon: Icons.check_circle_outline,
                 color: status.success,
                 text: projectLine,
               ),

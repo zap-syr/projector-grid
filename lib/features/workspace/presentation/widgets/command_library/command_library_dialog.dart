@@ -64,6 +64,7 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
   final _query = TextEditingController();
   late final FocusNode _searchFocus;
   late final FocusNode _listFocus;
+  final _targetMenu = MenuController();
 
   /// The rail's category, null for `All`. Ignored while a search is on.
   LibraryCategory? _category;
@@ -154,6 +155,16 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
 
   KeyEventResult _onKey(KeyEvent event) {
     final key = event.logicalKey;
+    if (_targetMenu.isOpen) {
+      // The `Add to` menu (opened with the mouse, so the focus stayed here)
+      // owns the keys: Escape closes it, not the Library, and the arrows
+      // and Enter do not move or add behind it.
+      if (key == LogicalKeyboardKey.escape) {
+        if (event is KeyDownEvent) _targetMenu.close();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
     final enter =
         key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter;
@@ -411,6 +422,7 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
                           LibraryTargetField(
                             panel: panel,
                             target: target,
+                            menu: _targetMenu,
                             onTarget: (v) => setState(() => _target = v),
                             onNewCard: _newCardFromMenu,
                           ),

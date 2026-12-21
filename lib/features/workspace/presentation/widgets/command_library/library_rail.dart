@@ -45,7 +45,10 @@ class LibraryRail extends StatelessWidget {
       child: ScrollFade(
         child: FocusClearOfFade(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(8),
+            // 6 px at the sides and 10 inside an item (the board has 8 and
+            // 12): the 10 px gaps now in the item leave "Installation and
+            // system" 6 px short of its room otherwise.
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: itemGap,
@@ -105,26 +108,28 @@ class _RailItem extends StatelessWidget {
           child: InkWell(
             borderRadius: BorderRadius.circular(radius),
             onTap: onTap,
-            // The ring is the focus look.
+            // The ring is the focus look; a click leaves no ink.
             focusColor: Colors.transparent,
+            splashFactory: NoSplash.splashFactory,
+            highlightColor: Colors.transparent,
             child: SizedBox(
               height: LibraryRail.itemHeight,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Row(
+                  spacing: 10,
                   children: [
                     Icon(icon, size: 18, color: fg),
-                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                        // The same weight selected or not, so the longest
+                        // label ("Installation and system") keeps its room.
                         style: t.body.copyWith(
                           color: fg,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w500,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ),

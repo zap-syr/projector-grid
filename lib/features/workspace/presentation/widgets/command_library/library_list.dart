@@ -4,6 +4,7 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/command_library/library_entry.dart';
 import '../../../domain/library_search.dart';
 import '../../../domain/library_support.dart';
+import '../common/app_scrollbar.dart';
 import '../common/app_switch.dart';
 import '../common/focus_clear_of_fade.dart';
 import '../common/focus_ring.dart';
@@ -63,7 +64,9 @@ class LibraryListHeader extends StatelessWidget {
             switchKey: const ValueKey('library-support-switch'),
             value: onlySupported,
             onChanged: onChanged,
-            fitHeight: 24,
+            // The Material track is 52 x 32 in a 40 px box: 30 scales it to
+            // the board's 39 x 24 track.
+            fitHeight: 30,
           ),
         ],
       ),
@@ -187,8 +190,11 @@ class _LibraryListState extends State<LibraryList> {
         _HiddenLine(count: widget.hiddenCount, onShowAll: widget.onShowAll),
       );
     }
-    return Scrollbar(
+    // The thumb is there whenever the list overflows (nothing is drawn when
+    // it does not).
+    return AppScrollbar(
       controller: _scroll,
+      thumbVisibility: true,
       child: ScrollFade(
         child: FocusClearOfFade(
           child: SingleChildScrollView(
@@ -318,10 +324,20 @@ class _LibraryRowState extends State<_LibraryRow> {
     var from = 0;
     for (final (start, end) in ranges) {
       if (start > from) spans.add(TextSpan(text: text.substring(from, start)));
+      // A rounded mark, 3 px, with 1 px either side: a text background would
+      // fill the whole line height with square corners.
       spans.add(
-        TextSpan(
-          text: text.substring(start, end),
-          style: TextStyle(backgroundColor: mark),
+        WidgetSpan(
+          alignment: PlaceholderAlignment.baseline,
+          baseline: TextBaseline.alphabetic,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 1),
+            decoration: BoxDecoration(
+              color: mark,
+              borderRadius: BorderRadius.circular(3),
+            ),
+            child: Text(text.substring(start, end), style: style),
+          ),
         ),
       );
       from = end;
@@ -337,9 +353,11 @@ class _LibraryRowState extends State<_LibraryRow> {
     final status = AppStatusColors.of(context);
     final e = widget.entry;
     final radius = BorderRadius.circular(_LibraryRow.radius);
-    final mark = cs.primary.withValues(alpha: 0.22);
+    // The board's own steps per theme: a light surface needs less tint.
+    final dark = cs.brightness == Brightness.dark;
+    final mark = cs.primary.withValues(alpha: dark ? 0.22 : 0.18);
     final fill = widget.picked
-        ? cs.primary.withValues(alpha: 0.12)
+        ? cs.primary.withValues(alpha: dark ? 0.12 : 0.08)
         : _hover
         ? cs.onSurface.withValues(alpha: 0.08)
         : Colors.transparent;
@@ -356,7 +374,7 @@ class _LibraryRowState extends State<_LibraryRow> {
     final secondLine = widget.addedTo != null
         ? Row(
             children: [
-              Icon(Icons.check, size: 14, color: status.success),
+              Icon(Icons.check_circle_outline, size: 14, color: status.success),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -418,32 +436,37 @@ class _LibraryRowState extends State<_LibraryRow> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text.rich(
-                                _marked(e.name, nameStyle, mark),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            if (e.dangerous) ...[
-                              const SizedBox(width: 6),
-                              CustomTooltip(
-                                message: 'Asks before sending',
-                                child: Icon(
-                                  Icons.warning_amber_rounded,
-                                  key: ValueKey('library-danger-${e.id}'),
-                                  size: 16,
-                                  color: status.warning,
+                        // Each line has its own height, so a mark never makes
+                        // one taller and the rows keep their size.
+                        SizedBox(
+                          height: 20,
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text.rich(
+                                  _marked(e.name, nameStyle, mark),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
+                              if (e.dangerous) ...[
+                                const SizedBox(width: 6),
+                                CustomTooltip(
+                                  message: 'Asks before sending',
+                                  child: Icon(
+                                    Icons.warning_amber_rounded,
+                                    key: ValueKey('library-danger-${e.id}'),
+                                    size: 14,
+                                    color: status.warning,
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(width: 8),
+                              Text(kind, style: t.caption),
                             ],
-                            const SizedBox(width: 8),
-                            Text(kind, style: t.caption),
-                          ],
+                          ),
                         ),
-                        secondLine,
+                        SizedBox(height: 18, child: secondLine),
                       ],
                     ),
                   ),

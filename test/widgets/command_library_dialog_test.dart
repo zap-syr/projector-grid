@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_entry.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/custom_command.dart';
@@ -17,6 +18,9 @@ import 'package:projector_grid/features/workspace/presentation/providers/protoco
 import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/command_library/command_library_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/command_library/library_detail.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_switch.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/segmented_tabs.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_parts.dart';
@@ -1020,4 +1024,336 @@ void main() {
       ]);
     });
   });
+
+  group('the Add to menu from the keyboard', () {
+    FocusNode fieldFocus(WidgetTester tester) =>
+        tester.widget<InkWell>(byKey('library-target-field')).focusNode!;
+
+    String? focusLabel() => FocusManager.instance.primaryFocus?.debugLabel;
+
+    testWidgets(
+      'Enter opens it on the current row, Down stays inside, Escape closes '
+      'only the menu',
+      (tester) async {
+        await open(tester);
+        await search(tester, 'memory');
+        final picked = textIn(byKey('library-detail-name'));
+        fieldFocus(tester).requestFocus();
+        await tester.pump();
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(byKey('library-target-c-1'), findsOneWidget);
+        expect(focusLabel(), 'library target card:c-1');
+
+        // Down moves inside the menu, not through the list behind it.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+        expect(focusLabel(), 'library target card:c-2');
+        expect(textIn(byKey('library-detail-name')), picked);
+
+        // Escape closes the menu and the Library stays.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(byKey('library-target-c-1'), findsNothing);
+        expect(find.byType(CommandLibraryDialog), findsOneWidget);
+        expect(focusLabel(), 'library target');
+
+        // A second Escape, now with the menu shut, closes the Library.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(CommandLibraryDialog), findsNothing);
+      },
+    );
+
+    testWidgets('Enter on a row picks it and the focus returns to the field', (
+      tester,
+    ) async {
+      await open(tester);
+      fieldFocus(tester).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(focusLabel(), 'library target card:c-1');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(focusLabel(), 'library target card:c-2');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(byKey('library-target-c-1'), findsNothing);
+      expect(find.byType(CommandLibraryDialog), findsOneWidget);
+      expect(textIn(byKey('library-target-label')), 'Show / Lens');
+      expect(focusLabel(), 'library target');
+    });
+
+    testWidgets('opened with the mouse, the arrows and Escape stay with it', (
+      tester,
+    ) async {
+      await open(tester);
+      await search(tester, 'memory');
+      final picked = textIn(byKey('library-detail-name'));
+      await click(tester, byKey('library-target-field'));
+      expect(byKey('library-target-c-1'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(textIn(byKey('library-detail-name')), picked);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(byKey('library-target-c-1'), findsNothing);
+      expect(find.byType(CommandLibraryDialog), findsOneWidget);
+    });
+  });
+
+  group('the Add to menu looks', () {
+    testWidgets('260 px wide, 36 px rows, counts at the right', (tester) async {
+      await open(tester);
+      await click(tester, byKey('library-target-field'));
+      final row = byKey('library-target-c-1');
+      expect(tester.getSize(row).height, 36);
+      // 260 less the border and the 6 px inset on each side.
+      expect(tester.getSize(row).width, 246);
+      expect(tester.getSize(byKey('library-target-field')).width, 260);
+      // The count sits one row padding in from the row's right edge.
+      final count = find.descendant(of: row, matching: find.text('1'));
+      expect(
+        tester.getTopRight(row).dx - tester.getTopRight(count).dx,
+        closeTo(10, 0.01),
+      );
+      final countStyle = tester.widget<Text>(count).style!;
+      expect(
+        countStyle.fontSize,
+        AppText.of(tester.element(row)).caption.fontSize,
+      );
+    });
+
+    testWidgets('the current card is primary and bold, New card is quiet', (
+      tester,
+    ) async {
+      await open(tester);
+      await click(tester, byKey('library-target-field'));
+      final ctx = tester.element(byKey('library-target-c-1'));
+      final primary = Theme.of(ctx).colorScheme.primary;
+      final t = AppText.of(ctx);
+
+      Text label(String key, String text) => tester.widget<Text>(
+        find.descendant(of: byKey(key), matching: find.text(text)),
+      );
+      final current = label('library-target-c-1', 'Picture');
+      expect(current.style!.color, primary);
+      expect(current.style!.fontWeight, FontWeight.w600);
+      expect(
+        tester
+            .widget<Icon>(
+              find.descendant(
+                of: byKey('library-target-c-1'),
+                matching: find.byIcon(Icons.check),
+              ),
+            )
+            .color,
+        primary,
+      );
+      final other = label('library-target-c-2', 'Lens');
+      expect(other.style!.color, t.primary);
+      expect(other.style!.fontWeight, FontWeight.w500);
+
+      final newCard = label('library-new-card-p-1', 'New card...');
+      expect(newCard.style!.color, t.secondary);
+      expect(
+        tester
+            .widget<Icon>(
+              find.descendant(
+                of: byKey('library-new-card-p-1'),
+                matching: find.byIcon(Icons.add),
+              ),
+            )
+            .color,
+        t.secondary,
+      );
+    });
+  });
+
+  group('the list and the rail look', () {
+    testWidgets('the support switch has a 39 x 24 track', (tester) async {
+      await open(tester);
+      final track = find.descendant(
+        of: find.byType(AppSwitch),
+        matching: find.byWidgetPredicate(
+          (w) => w is SizedBox && w.width == 39 && w.height == 24,
+        ),
+      );
+      expect(track, findsOneWidget);
+    });
+
+    testWidgets('the list has the app scrollbar with its thumb showing', (
+      tester,
+    ) async {
+      await open(tester);
+      final bar = find.ancestor(
+        of: row('picture-mode'),
+        matching: find.byType(AppScrollbar),
+      );
+      expect(bar, findsOneWidget);
+      expect(tester.widget<AppScrollbar>(bar).thumbVisibility, isTrue);
+      expect(
+        find.ancestor(
+          of: row('picture-mode'),
+          matching: find.byType(Scrollbar),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets(
+      'a rail item keeps a 10 px gap before its count and its label',
+      (tester) async {
+        await open(tester);
+        await click(tester, byKey('library-rail-installationAndSystem'));
+        final item = byKey('library-rail-installationAndSystem');
+        final label = find.descendant(
+          of: item,
+          matching: find.text('Installation and system'),
+        );
+        final count = find.descendant(of: item, matching: find.text('10'));
+        expect(
+          tester.getTopLeft(count).dx - tester.getTopRight(label).dx,
+          closeTo(10, 0.01),
+        );
+        // The whole label shows, selected too.
+        final natural = (TextPainter(
+          text: TextSpan(
+            text: 'Installation and system',
+            style: tester.widget<Text>(label).style,
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout()).width;
+        expect(
+          natural,
+          lessThanOrEqualTo(tester.getSize(label).width),
+          reason: 'natural ${natural}px in ${tester.getSize(label).width}px',
+        );
+      },
+    );
+
+    testWidgets('a rail click leaves no ink', (tester) async {
+      await open(tester);
+      final ink = tester.widget<InkWell>(
+        find.descendant(
+          of: byKey('library-rail-lens'),
+          matching: find.byType(InkWell),
+        ),
+      );
+      expect(ink.splashFactory, NoSplash.splashFactory);
+      expect(ink.highlightColor, Colors.transparent);
+    });
+
+    for (final dark in [true, false]) {
+      testWidgets(
+        'the picked row and the marks tint by theme (${dark ? 'dark' : 'light'})',
+        (tester) async {
+          await open(
+            tester,
+            theme: dark ? AppTheme.darkTheme : AppTheme.lightTheme,
+          );
+          await search(tester, 'memory');
+          final primary = Theme.of(tester.element(row('osd-memory')))
+              .colorScheme
+              .primary;
+          final decoration =
+              tester.widget<Container>(row('osd-memory')).decoration!
+                  as BoxDecoration;
+          expect(
+            decoration.color,
+            primary.withValues(alpha: dark ? 0.12 : 0.08),
+          );
+
+          // A mark: 3 px corners, 1 px either side, not the whole line.
+          final marks = find.descendant(
+            of: row('osd-memory'),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Container &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration! as BoxDecoration).borderRadius ==
+                      BorderRadius.circular(3),
+            ),
+          );
+          expect(marks, findsWidgets);
+          final mark = tester.widget<Container>(marks.first);
+          expect(mark.padding, const EdgeInsets.symmetric(horizontal: 1));
+          expect(
+            (mark.decoration! as BoxDecoration).color,
+            primary.withValues(alpha: dark ? 0.22 : 0.18),
+          );
+          expect(tester.getSize(marks.first).height, lessThanOrEqualTo(20));
+        },
+      );
+    }
+
+    testWidgets('the circled checks and the 14 px warning', (tester) async {
+      await open(tester, models: _twelve);
+      await pickEntry(tester, 'projection-method', 'projection method');
+      final danger = tester.widget<Icon>(
+        byKey('library-danger-projection-method'),
+      );
+      expect(danger.size, 14);
+
+      Icon iconIn(String key) => tester.widget<Icon>(
+        find.descendant(of: byKey(key), matching: find.byType(Icon)).first,
+      );
+      expect(iconIn('library-detail-project').icon, Icons.check_circle_outline);
+      expect(iconIn('library-detail-project').size, 16);
+
+      await add(tester);
+      final added = tester.widget<Icon>(
+        find.descendant(
+          of: find
+              .ancestor(
+                of: byKey('library-added-projection-method'),
+                matching: find.byType(Row),
+              )
+              .first,
+          matching: find.byType(Icon),
+        ),
+      );
+      expect(added.icon, Icons.check_circle_outline);
+      expect(added.size, 14);
+    });
+
+    testWidgets(
+      'the danger note: 12 px corners, 10 x 12 padding, 12 px above',
+      (tester) async {
+        await open(tester);
+        await pickEntry(tester, 'projection-method', 'projection method');
+        final note = byKey('library-detail-danger');
+        final box = tester.widget<Container>(note);
+        expect(
+          box.padding,
+          const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        );
+        expect(
+          (box.decoration! as BoxDecoration).borderRadius,
+          BorderRadius.circular(12),
+        );
+        final above =
+            tester.getTopLeft(note).dy -
+            tester
+                .getBottomLeft(
+                  find.descendant(
+                    of: find.byType(LibraryDetail),
+                    matching: find.text(projectionMethodDescription()),
+                  ),
+                )
+                .dy;
+        expect(above, closeTo(12, 0.01));
+        final icon = tester.widget<Icon>(
+          find.descendant(of: note, matching: find.byType(Icon)),
+        );
+        expect(icon.size, 16);
+      },
+    );
+  });
 }
+
+/// The description of the dangerous entry the detail tests use.
+String projectionMethodDescription() =>
+    libraryEntryById('projection-method')!.description;
