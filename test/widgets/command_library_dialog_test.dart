@@ -1,0 +1,1023 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:projector_grid/core/theme/app_theme.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_entry.dart';
+import 'package:projector_grid/features/workspace/domain/command_panel.dart';
+import 'package:projector_grid/features/workspace/domain/custom_command.dart';
+import 'package:projector_grid/features/workspace/domain/library_search.dart';
+import 'package:projector_grid/features/workspace/domain/projector_series.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/command_library/command_library_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/segmented_tabs.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_parts.dart';
+
+import '../helpers/app_fonts.dart';
+import '../helpers/fake_protocol_service.dart';
+import '../helpers/provider_harness.dart';
+import '../helpers/test_config_dir.dart';
+
+/// Two pages: `Show` with Picture (one item), Lens and Custom (one raw
+/// command), `Setup` with Installation, and `Empty` with no card. The page
+/// shown is `Show`.
+const _panel = CommandPanel(
+  page: 'p-1',
+  pages: [
+    PanelPage(
+      id: 'p-1',
+      name: 'Show',
+      cards: [
+        PanelCard(
+          id: 'c-1',
+          title: 'Picture',
+          icon: 'image',
+          items: [
+            PanelItem(id: 'i-1', entry: 'picture-mode', osc: 'picture-mode'),
+          ],
+        ),
+        PanelCard(id: 'c-2', title: 'Lens', icon: 'lens'),
+        PanelCard(
+          id: 'c-3',
+          title: 'Custom',
+          icon: 'code',
+          items: [
+            PanelItem(
+              id: 'i-2',
+              raw: CustomCommand(
+                id: '100',
+                name: 'House look',
+                command: 'OSH:1',
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
+    PanelPage(
+      id: 'p-2',
+      name: 'Setup',
+      cards: [PanelCard(id: 'c-4', title: 'Installation', icon: 'settings')],
+    ),
+    PanelPage(id: 'p-3', name: 'Empty'),
+  ],
+);
+
+/// Four RZ970 and eight RZ34K.
+final _twelve = [
+  for (var i = 0; i < 4; i++) 'PT-RZ970',
+  for (var i = 0; i < 8; i++) 'PT-RZ34K',
+];
+
+void main() {
+  final configDir = useTempConfigDir();
+  setUpAll(loadAppFonts);
+
+  late FakeProtocolService fake;
+  late ProviderContainer container;
+
+  /// The tester of the running test, for the helpers that read the tree.
+  late WidgetTester current;
+
+  setUp(() => fake = FakeProtocolService());
+
+  Future<void> open(
+    WidgetTester tester, {
+    List<String> models = const [],
+    CommandPanel panel = _panel,
+    String? cardId,
+    Size size = const Size(1280, 900),
+    ThemeData? theme,
+  }) async {
+    current = tester;
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [protocolServiceProvider.overrideWithValue(fake)],
+        child: MaterialApp(
+          theme: theme ?? AppTheme.darkTheme,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showCommandLibrary(context, cardId: cardId),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    container = ProviderScope.containerOf(tester.element(find.text('Open')));
+    container.listen(workspaceProvider, (_, _) {});
+    container.listen(commandPanelProvider, (_, _) {});
+    container.read(workspaceProvider.notifier).setNodes([
+      for (var i = 0; i < models.length; i++)
+        node('${i + 1}').copyWith(name: models[i]),
+    ]);
+    container.read(selectionProvider.notifier).set({
+      for (var i = 0; i < models.length; i++) '${i + 1}',
+    });
+    container.read(commandPanelProvider.notifier).edit((_) => panel);
+    await tester.tap(find.text('Open'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+  }
+
+  CommandPanel panelNow() => container.read(commandPanelProvider);
+
+  Finder byKey(String key) => find.byKey(ValueKey(key));
+  Finder row(String id) => byKey('library-row-$id');
+
+  Future<void> search(WidgetTester tester, String text) async {
+    await tester.enterText(byKey('library-search'), text);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> click(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+    await tester.tap(finder, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+  }
+
+  /// Finds the entry by searching for its name, then picks its row.
+  Future<void> pickEntry(WidgetTester tester, String id, String query) async {
+    await search(tester, query);
+    await click(tester, row(id));
+  }
+
+  /// The text of [scope]: the Text itself when the key sits on one, else the
+  /// first Text inside it.
+  String textIn(Finder scope) {
+    final widget = current.widget(scope);
+    if (widget is Text) return widget.data!;
+    return current
+        .widget<Text>(
+          find.descendant(of: scope, matching: find.byType(Text)).first,
+        )
+        .data!;
+  }
+
+  bool searchFocused() => current
+      .widget<EditableText>(
+        find.descendant(
+          of: byKey('library-search'),
+          matching: find.byType(EditableText),
+        ),
+      )
+      .focusNode
+      .hasFocus;
+
+  String railCount(String key) => current
+      .widget<Text>(
+        find
+            .descendant(
+              of: byKey('library-rail-$key'),
+              matching: find.byType(Text),
+            )
+            .last,
+      )
+      .data!;
+
+  Map<String, String> railCounts() => {
+    for (final key in [
+      'all',
+      'picture',
+      'displayAndOsd',
+      'shutter',
+      'inputAndSignal',
+      'lens',
+      'lightOutputAndSync',
+      'installationAndSystem',
+      'audio',
+      'threeD',
+      'pictureInPicture',
+      'advanced',
+    ])
+      key: railCount(key),
+  };
+
+  Future<void> add(WidgetTester tester) => click(tester, byKey('library-add'));
+
+  Map<String, dynamic> savedFile() => jsonDecode(
+    File('${configDir().path}/command_panel.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+
+  List<String> sent() => [for (final (_, cmd) in fake.sentCommands) cmd];
+
+  group('the dialog', () {
+    testWidgets('opens 980 x 660 with the search focused and the rail whole', (
+      tester,
+    ) async {
+      await open(tester);
+      final dialog = find.byType(CommandLibraryDialog);
+      expect(find.text('Command Library'), findsOneWidget);
+      final size = tester.getSize(
+        find.descendant(of: dialog, matching: find.byType(SizedBox)).first,
+      );
+      expect(size, const Size(980, 660));
+      expect(searchFocused(), isTrue);
+      expect(find.text('Search commands'), findsOneWidget);
+      expect(railCounts(), {
+        'all': '99',
+        'picture': '10',
+        'displayAndOsd': '19',
+        'shutter': '5',
+        'inputAndSignal': '22',
+        'lens': '4',
+        'lightOutputAndSync': '3',
+        'installationAndSystem': '10',
+        'audio': '4',
+        'threeD': '6',
+        'pictureInPicture': '4',
+        'advanced': '12',
+      });
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Escape and the Close button close it', (tester) async {
+      await open(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(CommandLibraryDialog), findsNothing);
+
+      await tester.tap(find.text('Open'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      await click(tester, byKey('library-close'));
+      expect(find.byType(CommandLibraryDialog), findsNothing);
+    });
+
+    testWidgets('fits the 800 x 600 window in both themes', (tester) async {
+      for (final theme in [AppTheme.darkTheme, AppTheme.lightTheme]) {
+        await open(
+          tester,
+          models: _twelve,
+          size: const Size(800, 600),
+          theme: theme,
+        );
+        await pickEntry(tester, 'projection-method', 'projection');
+        expect(tester.takeException(), isNull);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+    });
+  });
+
+  group('search and the rail', () {
+    testWidgets('memory finds three rows grouped by category, with a count', (
+      tester,
+    ) async {
+      await open(tester);
+      await search(tester, 'memory');
+      expect(textIn(byKey('library-result-count')), '3 results');
+      for (final id in ['osd-memory', 'lens-memory-load', 'lens-memory-save']) {
+        expect(row(id), findsOneWidget);
+      }
+      // Only the rows that match, under their categories' headers.
+      expect(
+        find.byKey(const ValueKey('library-row-picture-mode')),
+        findsNothing,
+      );
+      expect(find.text('Display and OSD'), findsWidgets);
+      expect(find.text('Lens'), findsWidgets);
+    });
+
+    testWidgets('the clear button empties the search and keeps the focus', (
+      tester,
+    ) async {
+      await open(tester);
+      await search(tester, 'memory');
+      await tester.tap(
+        find.byTooltip('Clear search'),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(byKey('library-result-count'), findsNothing);
+      expect(
+        tester.widget<TextField>(byKey('library-search')).controller!.text,
+        '',
+      );
+      expect(searchFocused(), isTrue);
+    });
+
+    testWidgets('no match says so', (tester) async {
+      await open(tester);
+      await search(tester, 'zzzz');
+      expect(byKey('library-empty'), findsOneWidget);
+      expect(textIn(byKey('library-result-count')), '0 results');
+    });
+
+    testWidgets('the rail counts never change, and the rail never moves', (
+      tester,
+    ) async {
+      await open(tester, models: ['PT-RZ970', 'PT-RZ970']);
+      final before = railCounts();
+      final tops = {
+        for (final k in ['all', 'picture', 'advanced'])
+          k: tester.getTopLeft(byKey('library-rail-$k')),
+      };
+      // The switch, a search, a category and the switch off again.
+      await click(tester, byKey('library-support-switch'));
+      expect(railCounts(), before);
+      await search(tester, 'memory');
+      expect(railCounts(), before);
+      await click(tester, byKey('library-rail-lens'));
+      expect(railCounts(), before);
+      expect(
+        tester.widget<TextField>(byKey('library-search')).controller!.text,
+        '',
+      );
+      for (final e in tops.entries) {
+        expect(tester.getTopLeft(byKey('library-rail-${e.key}')), e.value);
+      }
+    });
+
+    testWidgets('a category lists only its rows; a search selects All', (
+      tester,
+    ) async {
+      await open(tester);
+      await click(tester, byKey('library-rail-lens'));
+      expect(row('lens-memory-load'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('library-row-picture-mode')),
+        findsNothing,
+      );
+      await search(tester, 'memory');
+      expect(row('osd-memory'), findsOneWidget);
+    });
+  });
+
+  group('the support switch', () {
+    testWidgets(
+      'hides what no projector of the project supports, and says so',
+      (tester) async {
+        await open(tester, models: ['PT-RZ970', 'PT-RZ970']);
+        await click(tester, byKey('library-rail-lens'));
+        // Lens memory load and save are not on the RZ970.
+        expect(row('lens-memory-load'), findsNothing);
+        expect(row('lens-memory-save'), findsNothing);
+        expect(
+          textIn(byKey('library-hidden-line')),
+          '4 hidden: no projector in this project supports them',
+        );
+        await click(tester, byKey('library-show-all'));
+        expect(row('lens-memory-load'), findsOneWidget);
+        expect(byKey('library-hidden-line'), findsNothing);
+        expect(
+          tester.widget<Switch>(byKey('library-support-switch')).value,
+          isFalse,
+        );
+      },
+    );
+
+    testWidgets('an RZ970 beside a supported model hides nothing it lists', (
+      tester,
+    ) async {
+      await open(tester, models: _twelve);
+      await click(tester, byKey('library-rail-lens'));
+      expect(row('lens-memory-load'), findsOneWidget);
+      expect(row('lens-memory-save'), findsOneWidget);
+      // Only what neither model lists is left out.
+      final lens = kLibraryRows
+          .where((e) => e.category == LibraryCategory.lens)
+          .toList();
+      final left = lens.where(
+        (e) =>
+            !entrySupportsModel(e, 'PT-RZ970') &&
+            !entrySupportsModel(e, 'PT-RZ34K'),
+      );
+      expect(row('lens-memory-load'), findsOneWidget);
+      expect(
+        byKey('library-hidden-line'),
+        left.isEmpty ? findsNothing : findsOneWidget,
+      );
+      for (final e in lens.where((e) => !left.contains(e))) {
+        expect(row(e.id), findsOneWidget, reason: e.id);
+      }
+      expect(textIn(byKey('library-badge-lens-memory-load')), '8 of 12');
+      expect(textIn(byKey('library-badge-lens-memory-save')), '8 of 12');
+    });
+
+    testWidgets('an empty project hides nothing and shows no badge', (
+      tester,
+    ) async {
+      await open(tester);
+      await click(tester, byKey('library-rail-lens'));
+      expect(row('lens-memory-load'), findsOneWidget);
+      expect(byKey('library-hidden-line'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('library-badge-lens-memory-load')),
+        findsNothing,
+      );
+      expect(byKey('library-detail-project'), findsNothing);
+    });
+
+    testWidgets('the badge reads All 12 where every projector lists it', (
+      tester,
+    ) async {
+      await open(tester, models: _twelve);
+      await search(tester, 'picture mode');
+      expect(textIn(byKey('library-badge-picture-mode')), 'All 12');
+    });
+  });
+
+  group('the detail', () {
+    testWidgets('says how the project and the panel stand', (tester) async {
+      await open(tester, models: _twelve);
+      await pickEntry(tester, 'picture-mode', 'picture mode');
+      expect(textIn(byKey('library-detail-name')), 'Picture mode');
+      expect(textIn(byKey('library-detail-kind')), 'Picture, Choice');
+      expect(
+        textIn(byKey('library-detail-project')),
+        'All 12 projectors in this project',
+      );
+      expect(byKey('library-detail-not-on'), findsNothing);
+      expect(
+        textIn(byKey('library-detail-panel')),
+        'On the panel: Show / Picture',
+      );
+      expect(byKey('library-on-panel-picture-mode'), findsOneWidget);
+      expect(byKey('library-detail-danger'), findsNothing);
+
+      await pickEntry(tester, 'lens-memory-load', 'lens memory load');
+      expect(
+        textIn(byKey('library-detail-project')),
+        '8 of 12 projectors in this project',
+      );
+      expect(
+        textIn(byKey('library-detail-not-on')),
+        'Not on RZ970 (4 projectors)',
+      );
+      expect(textIn(byKey('library-detail-panel')), 'Not on the panel yet');
+      expect(byKey('library-on-panel-lens-memory-load'), findsNothing);
+    });
+
+    testWidgets('a dangerous entry has the mark and the note', (tester) async {
+      await open(tester, models: _twelve);
+      await pickEntry(tester, 'projection-method', 'projection method');
+      expect(byKey('library-danger-projection-method'), findsOneWidget);
+      expect(
+        find.text('Always asks before sending: it changes the installation.'),
+        findsOneWidget,
+      );
+      await pickEntry(tester, 'picture-mode', 'picture mode');
+      expect(byKey('library-danger-picture-mode'), findsNothing);
+    });
+
+    testWidgets('a raw command has no panel line', (tester) async {
+      await open(tester);
+      await pickEntry(tester, kRawCommandEntryId, 'raw');
+      expect(textIn(byKey('library-detail-name')), 'Raw command');
+      expect(byKey('library-detail-panel'), findsNothing);
+      expect(byKey('library-show-as'), findsNothing);
+    });
+  });
+
+  group('Show as', () {
+    Finder buttonsTab() => find.descendant(
+      of: byKey('library-show-as'),
+      matching: find.text('Buttons'),
+    );
+
+    bool buttonsEnabled(WidgetTester tester) => tester
+        .widget<SegmentedTabs<PanelShow>>(byKey('library-show-as'))
+        .tabs
+        .last
+        .enabled;
+
+    testWidgets('Buttons is off for Picture mode, with the reserved hint', (
+      tester,
+    ) async {
+      await open(tester);
+      await pickEntry(tester, 'picture-mode', 'picture mode');
+      expect(buttonsEnabled(tester), isFalse);
+      expect(
+        textIn(byKey('library-show-as-hint')),
+        'Too many options for buttons: add it as a dropdown, then pick '
+        'fewer in the item\'s Options.',
+      );
+      await tester.tap(
+        buttonsTab(),
+        kind: PointerDeviceKind.mouse,
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(byKey('panel-choice-library-preview'), findsOneWidget);
+    });
+
+    testWidgets('Buttons is on for lens memory load and a short choice', (
+      tester,
+    ) async {
+      await open(tester);
+      for (final (id, query) in [
+        ('lens-memory-load', 'lens memory load'),
+        ('projection-method', 'projection method'),
+      ]) {
+        await pickEntry(tester, id, query);
+        expect(buttonsEnabled(tester), isTrue, reason: id);
+        expect(byKey('library-show-as-hint'), findsNothing, reason: id);
+      }
+    });
+
+    testWidgets('Back color has eight word options at two a row: no Buttons', (
+      tester,
+    ) async {
+      await open(tester);
+      await pickEntry(tester, 'back-color', 'back color');
+      expect(buttonsEnabled(tester), isFalse);
+      expect(byKey('library-show-as-hint'), findsOneWidget);
+    });
+
+    testWidgets('the preview switches between the dropdown and the buttons', (
+      tester,
+    ) async {
+      await open(tester);
+      await pickEntry(tester, 'lens-memory-load', 'lens memory load');
+      expect(byKey('panel-choice-library-preview'), findsOneWidget);
+      expect(byKey('panel-option-library-preview-memory-1'), findsNothing);
+
+      await click(tester, buttonsTab());
+      expect(byKey('panel-option-library-preview-memory-1'), findsOneWidget);
+      expect(byKey('panel-option-library-preview-memory-10'), findsOneWidget);
+      expect(byKey('panel-choice-library-preview'), findsNothing);
+
+      await click(tester, find.text('Dropdown'));
+      expect(byKey('panel-choice-library-preview'), findsOneWidget);
+    });
+
+    testWidgets('the choice goes back to Dropdown with another entry', (
+      tester,
+    ) async {
+      await open(tester);
+      await pickEntry(tester, 'lens-memory-load', 'lens memory load');
+      await click(tester, buttonsTab());
+      await pickEntry(tester, 'back-color', 'back color');
+      expect(byKey('panel-choice-library-preview'), findsOneWidget);
+    });
+
+    testWidgets('the preview keeps its place whether the hint shows or not', (
+      tester,
+    ) async {
+      await open(tester);
+      await pickEntry(tester, 'picture-mode', 'picture mode');
+      double gap() =>
+          tester.getTopLeft(byKey('library-preview')).dy -
+          tester.getTopLeft(byKey('library-show-as')).dy;
+      expect(byKey('library-show-as-hint'), findsOneWidget);
+      final withHint = gap();
+      await pickEntry(tester, 'lens-memory-load', 'lens memory load');
+      expect(byKey('library-show-as-hint'), findsNothing);
+      expect(gap(), withHint);
+    });
+
+    testWidgets('the preview card is the bar\'s 320 px with the target card', (
+      tester,
+    ) async {
+      await open(tester);
+      await pickEntry(tester, 'lens-memory-load', 'lens memory load');
+      // The card the bar draws: its width less the border and the gutters.
+      expect(
+        tester.getSize(byKey('library-preview')).width,
+        ControlBarMetrics.width - 1 - 2 * ControlBarMetrics.gutter,
+      );
+      expect(
+        find.descendant(
+          of: byKey('library-preview'),
+          matching: find.text('Picture'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the preview sends nothing and changes nothing', (
+      tester,
+    ) async {
+      await open(tester, models: _twelve);
+      await pickEntry(tester, 'lens-memory-load', 'lens memory load');
+      await click(tester, buttonsTab());
+      final before = panelNow().toJsonString();
+      await tester.tap(
+        byKey('panel-option-library-preview-memory-3'),
+        kind: PointerDeviceKind.mouse,
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      await click(tester, find.text('Dropdown'));
+      await tester.tap(
+        find.descendant(
+          of: byKey('panel-choice-library-preview'),
+          matching: find.text('Load'),
+        ),
+        kind: PointerDeviceKind.mouse,
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(sent(), isEmpty);
+      expect(find.byType(ConfirmDialog<bool>), findsNothing);
+      expect(panelNow().toJsonString(), before);
+
+      await pickEntry(tester, 'status-key', 'status screen');
+      await tester.tap(
+        byKey('panel-action-library-preview'),
+        kind: PointerDeviceKind.mouse,
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(sent(), isEmpty);
+    });
+  });
+
+  group('Add to panel', () {
+    testWidgets('adds to the shown page\'s first card and stays open', (
+      tester,
+    ) async {
+      await open(tester);
+      expect(textIn(byKey('library-target-label')), 'Show / Picture');
+      await pickEntry(tester, 'status-key', 'status screen');
+      await add(tester);
+
+      final items = panelNow().pages.first.cards.first.items;
+      expect(items.map((i) => i.entry), ['picture-mode', 'status-key']);
+      expect(items.last.osc, 'status-screen');
+      expect(find.byType(CommandLibraryDialog), findsOneWidget);
+      expect(
+        textIn(byKey('library-added-status-key')),
+        'Added to Show / Picture',
+      );
+      expect(byKey('library-on-panel-status-key'), findsOneWidget);
+      expect(
+        textIn(byKey('library-detail-panel')),
+        'On the panel: Show / Picture',
+      );
+      // Saved.
+      final file = savedFile();
+      final cards = (file['pages'] as List).first['cards'] as List;
+      expect(
+        [for (final i in cards.first['items'] as List) i['entry']],
+        ['picture-mode', 'status-key'],
+      );
+    });
+
+    testWidgets('the card the dialog was opened for is the target', (
+      tester,
+    ) async {
+      await open(tester, cardId: 'c-2');
+      expect(textIn(byKey('library-target-label')), 'Show / Lens');
+      await pickEntry(tester, 'lens-memory-load', 'lens memory load');
+      await add(tester);
+      expect(
+        panelNow().pages.first.cards[1].items.single.entry,
+        'lens-memory-load',
+      );
+    });
+
+    testWidgets('Show as is stored with the item', (tester) async {
+      await open(tester, cardId: 'c-2');
+      await pickEntry(tester, 'lens-memory-load', 'lens memory load');
+      await click(
+        tester,
+        find.descendant(
+          of: byKey('library-show-as'),
+          matching: find.text('Buttons'),
+        ),
+      );
+      await add(tester);
+      expect(
+        panelNow().pages.first.cards[1].items.single.show,
+        PanelShow.buttons,
+      );
+
+      await pickEntry(tester, 'back-color', 'back color');
+      await add(tester);
+      expect(
+        panelNow().pages.first.cards[1].items.last.show,
+        PanelShow.dropdown,
+      );
+    });
+
+    testWidgets('the Added line stays until another entry is picked', (
+      tester,
+    ) async {
+      await open(tester);
+      await pickEntry(tester, 'status-key', 'status screen');
+      await add(tester);
+      expect(byKey('library-added-status-key'), findsOneWidget);
+      await search(tester, 'screen');
+      expect(byKey('library-added-status-key'), findsOneWidget);
+      await click(tester, row('screen-marker'));
+      expect(byKey('library-added-status-key'), findsNothing);
+    });
+
+    testWidgets(
+      'the target list groups cards under their pages and checks one',
+      (tester) async {
+        await open(tester);
+        await click(tester, byKey('library-target-field'));
+        expect(find.text('Show'), findsWidgets);
+        expect(find.text('Setup'), findsWidgets);
+        expect(find.text('Empty'), findsWidgets);
+        expect(find.text('New card...'), findsNWidgets(3));
+        expect(
+          find.descendant(
+            of: byKey('library-target-c-1'),
+            matching: find.byIcon(Icons.check),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: byKey('library-target-c-2'),
+            matching: find.byIcon(Icons.check),
+          ),
+          findsNothing,
+        );
+        // The item counts.
+        expect(
+          find.descendant(
+            of: byKey('library-target-c-1'),
+            matching: find.text('1'),
+          ),
+          findsOneWidget,
+        );
+        await click(tester, byKey('library-target-c-4'));
+        expect(textIn(byKey('library-target-label')), 'Setup / Installation');
+        await pickEntry(tester, 'projection-method', 'projection method');
+        await add(tester);
+        expect(
+          panelNow().pages[1].cards.single.items.single.entry,
+          'projection-method',
+        );
+      },
+    );
+
+    testWidgets(
+      'New card... makes a card with the category icon and targets it',
+      (tester) async {
+        await open(tester);
+        await pickEntry(tester, 'lens-memory-load', 'lens memory load');
+        await click(tester, byKey('library-target-field'));
+        await click(tester, byKey('library-new-card-p-2'));
+        // The form opens named after the category, with its icon.
+        expect(find.text('New Card'), findsOneWidget);
+        expect(find.text('Goes to the end of Setup'), findsOneWidget);
+        expect(
+          tester.widget<TextField>(byKey('new-card-name')).controller!.text,
+          'Lens',
+        );
+        await click(tester, find.text('Create card'));
+
+        final card = panelNow().pages[1].cards.last;
+        expect(card.title, 'Lens');
+        expect(card.icon, 'lens');
+        expect(card.items, isEmpty);
+        expect(textIn(byKey('library-target-label')), 'Setup / Lens');
+        expect(find.byType(CommandLibraryDialog), findsOneWidget);
+
+        await add(tester);
+        expect(
+          panelNow().pages[1].cards.last.items.single.entry,
+          'lens-memory-load',
+        );
+      },
+    );
+
+    testWidgets('cancelling New card... changes nothing', (tester) async {
+      await open(tester);
+      await click(tester, byKey('library-target-field'));
+      await click(tester, byKey('library-new-card-p-2'));
+      await click(tester, find.text('Cancel'));
+      expect(panelNow().pages[1].cards, hasLength(1));
+      expect(textIn(byKey('library-target-label')), 'Show / Picture');
+    });
+
+    testWidgets('a page without a card asks for one when adding', (
+      tester,
+    ) async {
+      await open(tester, panel: _panel.copyWith(page: 'p-3'));
+      expect(textIn(byKey('library-target-label')), 'Empty / New card...');
+      await pickEntry(tester, 'projection-method', 'projection method');
+      await add(tester);
+      expect(find.text('New Card'), findsOneWidget);
+      expect(find.text('Goes to the end of Empty'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(byKey('new-card-name')).controller!.text,
+        'Installation and system',
+      );
+      await click(tester, find.text('Create card'));
+      final card = panelNow().pages[2].cards.single;
+      expect(card.icon, 'settings');
+      expect(card.items.single.entry, 'projection-method');
+      expect(
+        textIn(byKey('library-target-label')),
+        'Empty / Installation and system',
+      );
+    });
+  });
+
+  group('Raw command', () {
+    Future<void> openForm(WidgetTester tester) async {
+      await open(tester, cardId: 'c-3');
+      await pickEntry(tester, kRawCommandEntryId, 'raw command');
+      await add(tester);
+    }
+
+    ButtonStyleButton addCommand(WidgetTester tester) =>
+        tester.widget<ButtonStyleButton>(
+          find.ancestor(
+            of: find.text('Add command'),
+            matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+          ),
+        );
+
+    testWidgets('opens the form over the Library, naming where it goes', (
+      tester,
+    ) async {
+      await openForm(tester);
+      expect(find.text('Add Command'), findsOneWidget);
+      expect(textIn(byKey('custom-command-goes-to')), 'Goes to Show / Custom');
+      expect(find.byType(CommandLibraryDialog), findsOneWidget);
+    });
+
+    testWidgets('adds the raw item to that card and leaves the Library open', (
+      tester,
+    ) async {
+      await openForm(tester);
+      await tester.enterText(find.byType(TextField).at(1), 'Dim');
+      await tester.enterText(find.byType(TextField).at(2), 'VXX:LOPI2=+00500');
+      await tester.pump();
+      await click(tester, find.text('Add command'));
+
+      expect(find.text('Add Command'), findsNothing);
+      expect(find.byType(CommandLibraryDialog), findsOneWidget);
+      final items = panelNow().pages.first.cards[2].items;
+      expect(items.last.raw!.name, 'Dim');
+      expect(items.last.raw!.command, 'VXX:LOPI2=+00500');
+      expect(
+        textIn(byKey('library-added-$kRawCommandEntryId')),
+        'Added to Show / Custom',
+      );
+      expect(
+        [
+          for (final c
+              in (savedFile()['pages'] as List).first['cards'][2]['items']
+                  as List)
+            c['raw']?['name'],
+        ],
+        ['House look', 'Dim'],
+      );
+    });
+
+    testWidgets('refuses a name whose OSC address is taken', (tester) async {
+      await openForm(tester);
+      await tester.enterText(find.byType(TextField).at(1), 'house look!');
+      await tester.enterText(find.byType(TextField).at(2), 'OSH:0');
+      await tester.pump();
+      expect(
+        find.text('Another command already has this OSC address'),
+        findsOneWidget,
+      );
+      expect(addCommand(tester).onPressed, isNull);
+      expect(panelNow().rawCommands, hasLength(1));
+    });
+
+    testWidgets('a raw command added on another page counts for the slug', (
+      tester,
+    ) async {
+      final panel = _panel.copyWith(
+        pages: [
+          _panel.pages[0],
+          _panel.pages[1].copyWith(
+            cards: [
+              const PanelCard(
+                id: 'c-4',
+                title: 'Installation',
+                items: [
+                  PanelItem(
+                    id: 'i-9',
+                    raw: CustomCommand(
+                      id: '200',
+                      name: 'Dim',
+                      command: 'OSH:0',
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          _panel.pages[2],
+        ],
+      );
+      await open(tester, panel: panel, cardId: 'c-3');
+      await pickEntry(tester, kRawCommandEntryId, 'raw command');
+      await add(tester);
+      await tester.enterText(find.byType(TextField).at(1), 'DIM');
+      await tester.enterText(find.byType(TextField).at(2), 'OSH:1');
+      await tester.pump();
+      expect(addCommand(tester).onPressed, isNull);
+    });
+  });
+
+  group('the keyboard', () {
+    testWidgets('Enter adds the picked entry; a held Enter adds once', (
+      tester,
+    ) async {
+      await open(tester);
+      await search(tester, 'status screen');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(panelNow().pages.first.cards.first.items.map((i) => i.entry), [
+        'picture-mode',
+        'status-key',
+      ]);
+      expect(find.byType(CommandLibraryDialog), findsOneWidget);
+    });
+
+    testWidgets('Up and Down move through the list from the search field', (
+      tester,
+    ) async {
+      await open(tester);
+      await search(tester, 'memory');
+      // The first row is picked at first.
+      expect(textIn(byKey('library-detail-name')), 'OSD memory');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(textIn(byKey('library-detail-name')), 'Lens memory load');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(textIn(byKey('library-detail-name')), 'Lens memory save');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(textIn(byKey('library-detail-name')), 'Lens memory load');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(
+        panelNow().pages.first.cards.first.items.last.entry,
+        'lens-memory-load',
+      );
+    });
+
+    testWidgets('Tab goes search, rail, switch, list, detail, footer', (
+      tester,
+    ) async {
+      await open(tester);
+      // Lens memory load: Buttons is on, so the detail has a stop.
+      await pickEntry(tester, 'lens-memory-load', 'lens memory load');
+      await tester.tap(byKey('library-search'), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+
+      String zone() {
+        final focus = FocusManager.instance.primaryFocus!;
+        if (focus.debugLabel == 'library list') return 'list';
+        var zone = 'other';
+        focus.context!.visitAncestorElements((a) {
+          final key = a.widget.key;
+          if (key is ValueKey<String>) {
+            final v = key.value;
+            if (v == 'library-search') zone = 'search';
+            if (v.startsWith('library-rail-')) zone = 'rail';
+            if (v == 'library-support-switch') zone = 'switch';
+            if (v == 'library-show-as') zone = 'detail';
+            if (v == 'library-target-field' ||
+                v == 'library-close' ||
+                v == 'library-add') {
+              zone = 'footer';
+            }
+            if (zone != 'other') return false;
+          }
+          return true;
+        });
+        return zone;
+      }
+
+      final order = <String>[zone()];
+      for (var i = 0; i < 40; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        final z = zone();
+        if (z != order.last) order.add(z);
+      }
+      expect(order.take(6), [
+        'search',
+        'rail',
+        'switch',
+        'list',
+        'detail',
+        'footer',
+      ]);
+    });
+  });
+}

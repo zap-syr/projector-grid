@@ -1,0 +1,486 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../../../../core/theme/app_theme.dart';
+import '../../../domain/command_library/library_entry.dart';
+import '../../../domain/library_search.dart';
+import '../../../domain/library_support.dart';
+import '../common/app_switch.dart';
+import '../common/focus_clear_of_fade.dart';
+import '../common/focus_ring.dart';
+import '../common/ring_focus.dart';
+import '../common/scroll_fade.dart';
+import '../custom_tooltip.dart';
+
+/// Where an add went, for the line a row shows after `Add to panel`.
+class LibraryAdded {
+  const LibraryAdded(this.entryId, this.label);
+
+  final String entryId;
+
+  /// `Show / Lens`.
+  final String label;
+}
+
+/// The 44 px header over the list: the support switch, right aligned. It sits
+/// on what it filters and keeps its place whatever the list holds.
+class LibraryListHeader extends StatelessWidget {
+  const LibraryListHeader({
+    super.key,
+    required this.onlySupported,
+    required this.onChanged,
+  });
+
+  static const double height = 44;
+
+  final bool onlySupported;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppText.of(context);
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      height: height,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
+        ),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Flexible(
+            child: Text(
+              'Show only commands my projectors support',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.description,
+            ),
+          ),
+          const SizedBox(width: 10),
+          AppSwitch(
+            switchKey: const ValueKey('library-support-switch'),
+            value: onlySupported,
+            onChanged: onChanged,
+            fitHeight: 24,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The entry list: rows of a fixed height, under category headers while a
+/// search is on, ending in the `N hidden` line when the switch hides some.
+/// The list itself is one Tab stop (the dialog's [listFocus]); the arrow
+/// keys and Enter are the dialog's.
+class LibraryList extends StatefulWidget {
+  const LibraryList({
+    super.key,
+    required this.rows,
+    required this.grouped,
+    required this.words,
+    required this.supportOf,
+    required this.onPanel,
+    required this.pickedId,
+    required this.added,
+    required this.hiddenCount,
+    required this.listFocus,
+    required this.onPick,
+    required this.onShowAll,
+  });
+
+  final List<LibraryEntry> rows;
+
+  /// A search is on: the rows stand under their category's header.
+  final bool grouped;
+
+  /// The search words to mark in names and descriptions.
+  final List<String> words;
+  final LibrarySupport Function(LibraryEntry entry) supportOf;
+
+  /// The entry ids the panel already shows.
+  final Set<String> onPanel;
+  final String? pickedId;
+  final LibraryAdded? added;
+
+  /// How many rows the switch leaves out of this list.
+  final int hiddenCount;
+  final FocusNode listFocus;
+  final ValueChanged<LibraryEntry> onPick;
+  final VoidCallback onShowAll;
+
+  @override
+  State<LibraryList> createState() => _LibraryListState();
+}
+
+class _LibraryListState extends State<LibraryList> {
+  final _scroll = ScrollController();
+  final _rowKeys = <String, GlobalKey>{};
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(LibraryList old) {
+    super.didUpdateWidget(old);
+    final id = widget.pickedId;
+    if (id != null && id != old.pickedId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = _rowKeys[id]?.currentContext;
+        if (ctx != null && ctx.mounted) {
+          Scrollable.ensureVisible(
+            ctx,
+            duration: const Duration(milliseconds: 120),
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          );
+        }
+      });
+    }
+  }
+
+  Widget _row(LibraryEntry e) => _LibraryRow(
+    key: _rowKeys.putIfAbsent(e.id, GlobalKey.new),
+    entry: e,
+    words: widget.words,
+    support: widget.supportOf(e),
+    onPanel: widget.onPanel.contains(e.id),
+    picked: e.id == widget.pickedId,
+    addedTo: widget.added?.entryId == e.id ? widget.added!.label : null,
+    listFocus: widget.listFocus,
+    onTap: () {
+      widget.listFocus.requestFocus();
+      widget.onPick(e);
+    },
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppText.of(context);
+    final children = <Widget>[];
+    if (widget.rows.isEmpty && widget.hiddenCount == 0) {
+      children.add(
+        Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            'No commands match',
+            key: const ValueKey('library-empty'),
+            textAlign: TextAlign.center,
+            style: t.description,
+          ),
+        ),
+      );
+    } else if (widget.grouped) {
+      for (final (category, entries) in groupLibraryByCategory(widget.rows)) {
+        children.add(_GroupHeader(label: category.label));
+        children.addAll(entries.map(_row));
+      }
+    } else {
+      children.addAll(widget.rows.map(_row));
+    }
+    if (widget.hiddenCount > 0) {
+      children.add(
+        _HiddenLine(count: widget.hiddenCount, onShowAll: widget.onShowAll),
+      );
+    }
+    return Scrollbar(
+      controller: _scroll,
+      child: ScrollFade(
+        child: FocusClearOfFade(
+          child: SingleChildScrollView(
+            controller: _scroll,
+            padding: const EdgeInsets.all(8),
+            child: Focus(
+              focusNode: widget.listFocus,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GroupHeader extends StatelessWidget {
+  const _GroupHeader({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 28,
+      alignment: Alignment.bottomLeft,
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppText.of(context).label,
+      ),
+    );
+  }
+}
+
+/// `2 hidden: no projector in this project supports them` and the way back.
+class _HiddenLine extends StatelessWidget {
+  const _HiddenLine({required this.count, required this.onShowAll});
+
+  final int count;
+  final VoidCallback onShowAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppText.of(context);
+    return SizedBox(
+      height: 44,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 10),
+        child: Row(
+          children: [
+            Icon(Icons.visibility_off_outlined, size: 16, color: t.tertiary),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                '$count hidden: no projector in this project supports them',
+                key: const ValueKey('library-hidden-line'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: t.description.copyWith(color: t.tertiary),
+              ),
+            ),
+            const SizedBox(width: 6),
+            RingFocus(
+              radius: RingFocus.buttonRadius,
+              child: TextButton(
+                key: const ValueKey('library-show-all'),
+                style: RingFocus.style(),
+                onPressed: onShowAll,
+                child: const Text('Show all'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One row: name, kind, a warning mark for a dangerous entry, the second line
+/// (the description, or `Added to Show / Lens` right after an add), a green
+/// check when the panel has the entry and the badge against the project.
+class _LibraryRow extends StatefulWidget {
+  const _LibraryRow({
+    super.key,
+    required this.entry,
+    required this.words,
+    required this.support,
+    required this.onPanel,
+    required this.picked,
+    required this.addedTo,
+    required this.listFocus,
+    required this.onTap,
+  });
+
+  /// The height every row has, so a long description or a state never moves
+  /// the rows below.
+  static const double height = 58;
+  static const double radius = 8;
+
+  final LibraryEntry entry;
+  final List<String> words;
+  final LibrarySupport support;
+  final bool onPanel;
+  final bool picked;
+  final String? addedTo;
+  final FocusNode listFocus;
+  final VoidCallback onTap;
+
+  @override
+  State<_LibraryRow> createState() => _LibraryRowState();
+}
+
+class _LibraryRowState extends State<_LibraryRow> {
+  var _hover = false;
+
+  /// The name or description with the search words marked.
+  TextSpan _marked(String text, TextStyle style, Color mark) {
+    final ranges = libraryMatchRanges(text, widget.words);
+    if (ranges.isEmpty) return TextSpan(text: text, style: style);
+    final spans = <InlineSpan>[];
+    var from = 0;
+    for (final (start, end) in ranges) {
+      if (start > from) spans.add(TextSpan(text: text.substring(from, start)));
+      spans.add(
+        TextSpan(
+          text: text.substring(start, end),
+          style: TextStyle(backgroundColor: mark),
+        ),
+      );
+      from = end;
+    }
+    if (from < text.length) spans.add(TextSpan(text: text.substring(from)));
+    return TextSpan(style: style, children: spans);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = AppText.of(context);
+    final status = AppStatusColors.of(context);
+    final e = widget.entry;
+    final radius = BorderRadius.circular(_LibraryRow.radius);
+    final mark = cs.primary.withValues(alpha: 0.22);
+    final fill = widget.picked
+        ? cs.primary.withValues(alpha: 0.12)
+        : _hover
+        ? cs.onSurface.withValues(alpha: 0.08)
+        : Colors.transparent;
+    final badge = widget.support.badge;
+    final kind = switch (e.kind) {
+      ChoiceKind() => 'Choice',
+      ToggleKind() => 'Toggle',
+      ActionKind() => 'Action',
+    };
+    final nameStyle = t.body.copyWith(
+      fontWeight: FontWeight.w600,
+      height: 20 / 14,
+    );
+    final secondLine = widget.addedTo != null
+        ? Row(
+            children: [
+              Icon(Icons.check, size: 14, color: status.success),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Added to ${widget.addedTo}',
+                  key: ValueKey('library-added-${e.id}'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.description.copyWith(
+                    color: status.success,
+                    height: 18 / 12.5,
+                  ),
+                ),
+              ),
+            ],
+          )
+        : Text.rich(
+            _marked(
+              e.description,
+              t.description.copyWith(height: 18 / 12.5),
+              mark,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          );
+    return Semantics(
+      button: true,
+      selected: widget.picked,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: FocusRing(
+          // The list is one Tab stop: its ring is on the picked row.
+          focused: widget.picked && widget.listFocus.hasFocus,
+          radius: _LibraryRow.radius,
+          distance: 1,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            child: Container(
+              key: ValueKey('library-row-${e.id}'),
+              height: _LibraryRow.height,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: fill,
+                borderRadius: radius,
+                // Always 1 px, transparent when not picked: the rows keep
+                // their size.
+                border: Border.all(
+                  color: widget.picked
+                      ? cs.primary.withValues(alpha: 0.45)
+                      : Colors.transparent,
+                ),
+              ),
+              child: Row(
+                spacing: 8,
+                children: [
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text.rich(
+                                _marked(e.name, nameStyle, mark),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (e.dangerous) ...[
+                              const SizedBox(width: 6),
+                              CustomTooltip(
+                                message: 'Asks before sending',
+                                child: Icon(
+                                  Icons.warning_amber_rounded,
+                                  key: ValueKey('library-danger-${e.id}'),
+                                  size: 16,
+                                  color: status.warning,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(width: 8),
+                            Text(kind, style: t.caption),
+                          ],
+                        ),
+                        secondLine,
+                      ],
+                    ),
+                  ),
+                  if (widget.onPanel)
+                    CustomTooltip(
+                      message: 'On the panel',
+                      child: Icon(
+                        Icons.check_circle_outline,
+                        key: ValueKey('library-on-panel-${e.id}'),
+                        size: 18,
+                        color: status.success,
+                      ),
+                    ),
+                  if (badge != null)
+                    Container(
+                      key: ValueKey('library-badge-${e.id}'),
+                      height: 22,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: Text(
+                        badge,
+                        style: t.caption.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: t.secondary,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
