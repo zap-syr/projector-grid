@@ -37,8 +37,9 @@ sealed class PanelSendResolution {
   const PanelSendResolution();
 }
 
-/// The item and option name a command; [label] reads `Picture mode: Cinema`,
-/// `QPD: On` or the item's label alone.
+/// The item and option name a command; [label] reads `Picture mode Cinema`,
+/// `QPD On` or the item's label alone, so a toast that adds the counts after a
+/// colon reads like the Control tab's (`QPD On: 21/21 OK`).
 class PanelSendResolved extends PanelSendResolution {
   final String command;
   final String label;
@@ -86,8 +87,8 @@ PanelSendResolution resolvePanelSend(
           : const PanelSendMalformed();
     case ToggleKind(:final on, :final off):
       return switch (optionId) {
-        kToggleOn => PanelSendResolved(on, '$label: On'),
-        kToggleOff => PanelSendResolved(off, '$label: Off'),
+        kToggleOn => PanelSendResolved(on, '$label On'),
+        kToggleOff => PanelSendResolved(off, '$label Off'),
         _ => const PanelSendMalformed(),
       };
     case final ChoiceKind choice:
@@ -98,7 +99,7 @@ PanelSendResolution resolvePanelSend(
       ).where((o) => o.id == optionId).firstOrNull;
       return option == null
           ? const PanelSendStale()
-          : PanelSendResolved(option.command, '$label: ${option.label}');
+          : PanelSendResolved(option.command, '$label ${option.label}');
   }
 }
 

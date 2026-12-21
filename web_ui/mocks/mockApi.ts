@@ -565,9 +565,9 @@ export function mockApi(): Plugin {
     if (found.kind === 'choice' && !choice) return null;
     const label =
       found.kind === 'choice'
-        ? `${found.label}: ${choice?.label}`
+        ? `${found.label} ${choice?.label}`
         : found.kind === 'toggle'
-          ? `${found.label}: ${option === 'on' ? 'On' : 'Off'}`
+          ? `${found.label} ${option === 'on' ? 'On' : 'Off'}`
           : found.label;
     const reachable = targets.filter(
       (p) => p.connection === 'connected' || p.connection === 'unprotected',

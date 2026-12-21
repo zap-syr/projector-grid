@@ -1,6 +1,6 @@
 {
   "command": "i-1",
-  "label": "Picture mode: Cinema",
+  "label": "Picture mode Cinema",
   "ok": 2,
   "total": 3,
   "failed": [],
@@ -10,5 +10,5 @@
       "name": "PJ-04"
     }
   ],
-  "summary": "Picture mode: Cinema - 2/3 OK, 1 skipped. Skipped: PJ-04"
+  "summary": "Picture mode Cinema - 2/3 OK, 1 skipped. Skipped: PJ-04"
 }
