@@ -1,10 +1,10 @@
 import 'command_panel.dart';
 import 'custom_command.dart';
 
-/// The panel a first start builds: the cards the General tab's System page
-/// used to hold, with the picks it started on, and a `Custom` card with the
-/// user's custom commands (same ids, names, commands and order, so every OSC
-/// address and every scheduled task that names one keeps matching).
+/// The panel a first start builds: the cards the System tab used to hold,
+/// with the picks it started on, and a `Custom` card with the user's custom
+/// commands (same ids, names, commands and order, so every OSC address and
+/// every scheduled task that names one keeps matching).
 CommandPanel buildMigratedPanel(List<CustomCommand> customCommands) {
   var item = 0;
   // The OSC name comes from the entry's name, as it does for an item added
