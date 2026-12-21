@@ -859,12 +859,21 @@
   /* Control | Panel: under the header, at the cards' side margin, wherever the tab. */
   .seg.tabs {
     flex: none;
+    height: 40px;
     margin: 0 12px 12px;
+    border: 1px solid var(--line);
+    box-shadow: none;
   }
 
-  .panel:not(.touch) .seg.tabs button {
+  /* The track is 40 px with its 1 px line, the tabs 32 px inside it. */
+  .seg.tabs button {
     height: 32px;
-    font-size: 13px;
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  .seg.tabs button[aria-pressed='true'] {
+    font-weight: 600;
   }
 
   /* Touch lens block: 64 px arrows 10 px apart, an inert centre. */

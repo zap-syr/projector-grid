@@ -16,6 +16,7 @@
     action = 'Set',
     swatch,
     touch = false,
+    panel = false,
     value = $bindable(options[0]?.code ?? ''),
     onset,
   }: {
@@ -29,13 +30,18 @@
     swatch?: (code: string) => string | null;
     /** 44 px for a finger. */
     touch?: boolean;
+    /**
+     * A command panel item: the send button is one width whatever its word, so
+     * the dropdowns of a card line up, and the label is the panel's caption.
+     */
+    panel?: boolean;
     /** The chosen option; bind it to keep the choice outside, else the row remembers it. */
     value?: string;
     onset: (code: string) => void;
   } = $props();
 </script>
 
-<label class="wrap" class:touch>
+<label class="wrap" class:touch class:panel>
   {#if showLabel}
     <span class="cap">{label}</span>
   {/if}
@@ -164,5 +170,20 @@
   .touch .btn {
     padding: 0 18px;
     font-size: 14px;
+  }
+
+  .panel {
+    gap: 6px;
+  }
+
+  .panel .cap {
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .panel .btn,
+  .panel.touch .btn {
+    width: 64px;
+    padding: 0;
   }
 </style>

@@ -22,7 +22,7 @@ import type {
 import ControlPanel from '../src/lib/components/control/ControlPanel.svelte';
 import ConfirmDialog from '../src/lib/components/shell/ConfirmDialog.svelte';
 import { act, ASK_EVERYTHING, panelConfirmationFor } from '../src/lib/logic/actions';
-import { buttonColumns, itemsText } from '../src/lib/logic/panel';
+import { buttonColumns, buttonLabel, itemsText, panelPressValid } from '../src/lib/logic/panel';
 import { panelIconPath, PANEL_ICON_PATHS } from '../src/lib/logic/panelIconPaths';
 import { commandPanel } from '../src/lib/state/commandPanel.svelte';
 import { confirmations } from '../src/lib/state/confirmations.svelte';
@@ -60,7 +60,7 @@ const pj = (id: string): Projector => ({
 
 const OK: DispatchResult = {
   command: 'i-1',
-  label: 'Picture mode: Cinema',
+  label: 'Picture mode Cinema',
   ok: 1,
   total: 1,
   failed: [],
@@ -91,6 +91,7 @@ async function open(
   commandPanel.restore();
   // A new spy each time: one test may open the page twice.
   vi.restoreAllMocks();
+  control.toast = null;
   const panelGet = vi.spyOn(api, 'panel').mockResolvedValue(structuredClone(panel));
   const actPost = vi.spyOn(api, 'act').mockResolvedValue(OK);
   render(ConfirmDialog);
@@ -234,6 +235,44 @@ describe('pages', () => {
     expect(screen.getByText('Your panel is empty')).toBeTruthy();
     expect(screen.getByText('Set it up in the Projector Grid app.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Run' })).toBeNull();
+    // The app's empty-state tile sits over the title, with no buttons.
+    expect(document.querySelector('.empty .tile')).not.toBeNull();
+    expect(
+      within(document.querySelector('.empty') as HTMLElement).queryAllByRole('button'),
+    ).toEqual([]);
+  });
+
+  test('an empty page among others says so, and the panel is not called empty', async () => {
+    const some: Panel = {
+      page: 'p-2',
+      pages: [
+        { id: 'p-1', name: 'Show', cards: PANEL.pages[0]?.cards ?? [] },
+        { id: 'p-2', name: 'Spare', cards: [] },
+      ],
+    };
+    await openPanel(undefined, 'operator', some);
+    expect(screen.getByText('This page is empty')).toBeTruthy();
+    expect(screen.queryByText('Your panel is empty')).toBeNull();
+    expect(document.querySelector('.empty .tile')).not.toBeNull();
+
+    await fireEvent.change(screen.getByRole('combobox', { name: 'Page' }), {
+      target: { value: 'p-1' },
+    });
+    expect(screen.queryByText('This page is empty')).toBeNull();
+  });
+
+  test('pages with no card anywhere are an empty panel, with the dropdown still there', async () => {
+    const none: Panel = {
+      page: 'p-1',
+      pages: [
+        { id: 'p-1', name: 'Show', cards: [] },
+        { id: 'p-2', name: 'Spare', cards: [] },
+      ],
+    };
+    await openPanel(undefined, 'operator', none);
+    expect(screen.getByText('Your panel is empty')).toBeTruthy();
+    expect(screen.queryByText('This page is empty')).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Page' })).toBeTruthy();
   });
 
   test('on a touch screen the pages open as a list with their item counts', async () => {
@@ -250,6 +289,65 @@ describe('pages', () => {
     await fireEvent.click(within(list).getByRole('button', { name: /Show/ }));
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(screen.getByText('Picture')).toBeTruthy();
+  });
+
+  describe('the page list on a touch screen', () => {
+    const openList = async () => {
+      await openPanel(undefined, 'operator', PANEL, ['1'], true);
+      await fireEvent.click(screen.getByRole('button', { name: /Page:/ }));
+      expect(screen.getByRole('listbox', { name: 'Page' })).toBeTruthy();
+    };
+
+    test('a press outside closes it, and the click that follows goes nowhere', async () => {
+      await openList();
+      const behind = vi.fn();
+      document.body.addEventListener('click', behind);
+      fireEvent.pointerDown(document.body);
+      expect(screen.queryByRole('listbox')).toBeNull();
+      await fireEvent.click(document.body);
+      expect(behind).not.toHaveBeenCalled();
+      document.body.removeEventListener('click', behind);
+    });
+
+    test('a press inside it does not close it', async () => {
+      await openList();
+      fireEvent.pointerDown(screen.getByRole('listbox', { name: 'Page' }));
+      expect(screen.getByRole('listbox', { name: 'Page' })).toBeTruthy();
+      fireEvent.pointerDown(screen.getByRole('button', { name: /Page:/ }));
+      expect(screen.getByRole('listbox', { name: 'Page' })).toBeTruthy();
+    });
+
+    test('Esc closes the list and is taken, so the sheet around it stays open', async () => {
+      await openList();
+      const first = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      document.body.dispatchEvent(first);
+      flushSync();
+      expect(screen.queryByRole('listbox')).toBeNull();
+      expect(first.defaultPrevented).toBe(true);
+
+      // With the list shut, Esc is the sheet's again.
+      const second = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      document.body.dispatchEvent(second);
+      expect(second.defaultPrevented).toBe(false);
+    });
+
+    test('the chosen page has its check in a slot of its own, before the name', async () => {
+      await openList();
+      const rows = within(screen.getByRole('listbox', { name: 'Page' })).getAllByRole('button');
+      expect(rows.map((r) => r.classList.contains('sel'))).toEqual([false, true]);
+      for (const r of rows) expect(r.querySelector('.e')).not.toBeNull();
+      expect(rows[1]?.querySelector('.e svg')).not.toBeNull();
+      expect(rows[0]?.querySelector('.e svg')).toBeNull();
+      expect(rows[1]?.children[0]?.classList.contains('e')).toBe(true);
+    });
   });
 });
 
@@ -313,6 +411,44 @@ describe('cards', () => {
     const unknown = document.querySelector('svg[data-icon="no-such-icon"] path');
     expect(unknown?.getAttribute('d')).toBe(PANEL_ICON_PATHS.tune);
   });
+
+  test('lens is the ring inside corner brackets, and input is the plain input glyph', () => {
+    // Brackets are four sub-paths besides the ring: a plain circle has one.
+    expect(PANEL_ICON_PATHS.lens?.match(/[Mm]/g)?.length).toBeGreaterThan(2);
+    expect(PANEL_ICON_PATHS.lens).toContain('M5 15H3v4');
+    expect(PANEL_ICON_PATHS.input).toBe(
+      'M21 3.01H3c-1.1 0-2 .9-2 2V9h2V4.99h18v14.03H3V15H1v4.01c0 1.1.9 1.98 2 1.98h18c1.1 0 2-.88 2-1.98v-14a2 2 0 0 0-2-2zM11 16l4-4-4-4v3H1v2h10v3z',
+    );
+  });
+
+  test('a card header is 16 px icon, title, count, chevron, and its title is the tooltip', async () => {
+    await openPanel('p-1');
+    const header = screen.getByRole('button', { name: 'Signal, 1 item' });
+    expect(header.querySelector('svg[data-icon="input"]')?.getAttribute('width')).toBe('16');
+    expect(header.querySelector('.t')?.getAttribute('title')).toBe('Signal');
+  });
+
+  test('a card with no item says so quietly instead of an empty body', async () => {
+    await openPanel('p-2');
+    const other = screen.getByRole('button', { name: 'Other, 0 items' });
+    expect(other.getAttribute('aria-expanded')).toBe('true');
+    const card = other.closest('section') as HTMLElement;
+    expect(within(card).getByText('No commands')).toBeTruthy();
+    // A card with items has no such line.
+    const display = screen.getByRole('button', { name: /^Display/ }).closest('section');
+    expect(within(display as HTMLElement).queryByText('No commands')).toBeNull();
+  });
+
+  // The header's 44 px on touch is the stylesheet's `.touch .ch`; the test
+  // can only check the hook it hangs on (the 44 px itself is measured in a
+  // browser).
+  test('on a touch screen the panel is drawn in its touch form, else not', async () => {
+    await openPanel(undefined, 'operator', PANEL, ['1'], true);
+    expect(document.querySelector('.pv')?.classList.contains('touch')).toBe(true);
+    cleanup();
+    await openPanel();
+    expect(document.querySelector('.pv')?.classList.contains('touch')).toBe(false);
+  });
 });
 
 describe('what each kind sends', () => {
@@ -361,9 +497,40 @@ describe('what each kind sends', () => {
     t.confirmations.fromStream(policy({ lensHome: 'never' }));
     const group = screen.getByRole('group', { name: 'Lens memory load' });
     const buttons = within(group).getAllByRole('button');
-    expect(buttons.map((b) => b.textContent)).toEqual(['Memory 1', 'Memory 2']);
+    // The number alone: the word is the item's, and the full label stays the name and the tooltip.
+    expect(buttons.map((b) => b.textContent)).toEqual(['1', '2']);
+    expect(buttons.map((b) => b.getAttribute('title'))).toEqual(['Memory 1', 'Memory 2']);
     await fireEvent.click(screen.getByRole('button', { name: 'Memory 2' }));
     expect(sent(t)).toEqual([{ targets: ['1'], action: act.panel('i-4', 'memory-2') }]);
+  });
+
+  test('ten lens memories are the numbers 1 to 10, five to a row in two rows', async () => {
+    const ten = structuredClone(PANEL);
+    const [load, save] = ten.pages[0]?.cards[1]?.items ?? [];
+    expect(save?.options).toHaveLength(10);
+    (load as PanelItem).options = (save as PanelItem).options;
+    await openPanel('p-1', 'operator', ten);
+    const group = screen.getByRole('group', { name: 'Lens memory load' });
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(Array.from({ length: 10 }, (_, i) => String(i + 1)));
+    const grid = group.querySelector('.grid') as HTMLElement;
+    expect(grid.style.getPropertyValue('--cols')).toBe('5');
+  });
+
+  // The send button's 64 px is the stylesheet's `.panel .btn`; the test checks
+  // the dropdowns are the panel's form of the row (the Control tab's are not).
+  test('every dropdown of the panel is the panel form of the row, the Control tab is not', async () => {
+    await openPanel('p-1');
+    for (const label of ['Picture mode', 'Lens memory save']) {
+      const wrap = screen.getByRole('combobox', { name: label }).closest('.wrap');
+      expect(wrap?.classList.contains('panel'), label).toBe(true);
+    }
+    await fireEvent.click(screen.getByRole('button', { name: 'Control' }));
+    expect(document.querySelector('.wrap')).not.toBeNull();
+    expect(document.querySelector('.wrap.panel')).toBeNull();
   });
 
   test('a raw item shows its label and Run, never its command, and sends the item alone', async () => {
@@ -383,22 +550,84 @@ describe('what each kind sends', () => {
     expect(t.actPost).not.toHaveBeenCalled();
   });
 
-  test('with nothing selected every item waits and nothing is sent', async () => {
-    const t = await openPanel('p-1', 'operator', PANEL, []);
-    for (const name of ['Set', 'QPD On', 'QPD Off', 'Status screen']) {
-      expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled, name).toBe(true);
-    }
-    await fireEvent.click(screen.getByRole('button', { name: 'Status screen' }));
-    expect(t.actPost).not.toHaveBeenCalled();
+  test('long names are cut on one line, with the whole text as the tooltip', async () => {
+    const long = structuredClone(PANEL);
+    const items = long.pages[0]?.cards[0]?.items ?? [];
+    for (const item of items) item.label = `${item.label} for the balcony and the stage wing`;
+    await openPanel('p-1', 'operator', long);
+
+    const toggle = screen.getByText('QPD for the balcony and the stage wing');
+    expect(toggle.getAttribute('title')).toBe('QPD for the balcony and the stage wing');
+    // Its column is the stylesheet's `.l` (120 px, one line, ellipsis).
+    expect(toggle.className).toContain('l');
+    expect(toggle.classList.contains('wide')).toBe(false);
+
+    const action = screen.getByRole('button', {
+      name: 'Status screen for the balcony and the stage wing',
+    });
+    expect(action.getAttribute('title')).toBe('Status screen for the balcony and the stage wing');
   });
 
-  test('the toast reads like the others, without a second colon', async () => {
+  test('an item of a newer version uses the whole line for its name', async () => {
+    await openPanel('p-2');
+    const name = screen.getByText('Newer thing');
+    expect(name.getAttribute('title')).toBe('Newer thing');
+    // `.wide` lifts the 120 px column.
+    expect(name.classList.contains('wide')).toBe(true);
+  });
+
+  test('with nothing selected the items stay enabled, as the Control tab does, and send nothing', async () => {
+    const t = await openPanel('p-1', 'operator', PANEL, []);
+    for (const name of ['Set', 'QPD On', 'QPD Off', 'Status screen', 'Save', 'Memory 1']) {
+      const b = screen.getByRole('button', { name }) as HTMLButtonElement;
+      expect(b.disabled, name).toBe(false);
+      await fireEvent.click(b);
+    }
+    expect(t.actPost).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(t.control.toast).toBeNull();
+
+    // The Control tab's own buttons do the same.
+    await fireEvent.click(screen.getByRole('button', { name: 'Control' }));
+    const standby = screen.getByRole('button', { name: 'Standby' }) as HTMLButtonElement;
+    expect(standby.disabled).toBe(false);
+    await fireEvent.click(standby);
+    expect(t.actPost).not.toHaveBeenCalled();
+    expect(t.control.toast).toBeNull();
+  });
+
+  test('the toast reads like the Control tab: the item and choice, then the counts', async () => {
     const t = await openPanel('p-1');
-    t.actPost.mockResolvedValue({ ...OK, skipped: [{ id: '9', name: 'PJ-9' }], total: 2 });
+    t.actPost.mockResolvedValue({
+      ...OK,
+      label: 'Picture mode Cinema',
+      skipped: [{ id: '9', name: 'PJ-9' }],
+      total: 2,
+    });
     await fireEvent.click(screen.getByRole('button', { name: 'Set' }));
     await waitFor(() =>
-      expect(t.control.toast?.text).toBe('Picture mode: Cinema - 1/2 OK, 1 skipped'),
+      expect(t.control.toast?.text).toBe('Picture mode Cinema: 1/2 OK, 1 skipped'),
     );
+
+    t.actPost.mockResolvedValue({ ...OK, label: 'QPD On', ok: 21, total: 21 });
+    await fireEvent.click(screen.getByRole('button', { name: 'QPD On' }));
+    await waitFor(() => expect(t.control.toast?.text).toBe('QPD On: 21/21 OK'));
+    expect(t.control.toast?.ok).toBe(true);
+  });
+
+  test('a failed or lens-locked send keeps the Control tab words', async () => {
+    const t = await openPanel('p-1');
+    t.actPost.mockResolvedValue({
+      ...OK,
+      label: 'QPD Off',
+      ok: 1,
+      total: 3,
+      failed: [{ id: '2', name: 'PJ-2' }],
+      skipped: [{ id: '3', name: 'PJ-3' }],
+    });
+    await fireEvent.click(screen.getByRole('button', { name: 'QPD Off' }));
+    await waitFor(() => expect(t.control.toast?.text).toBe('QPD Off: 1/3 OK, 1 failed, 1 skipped'));
+    expect(t.control.toast?.ok).toBe(false);
   });
 });
 
@@ -412,6 +641,79 @@ describe('the panel changed under the page', () => {
     await waitFor(() => expect(t.control.toast?.text).toBe('Not sent, the panel has changed'));
     expect(t.control.toast?.ok).toBe(false);
     await waitFor(() => expect(t.panelGet).toHaveBeenCalledTimes(2));
+  });
+
+  describe('a confirm dialog that is open when the panel is fetched again', () => {
+    const askTwo = async (page: string, name: string) => {
+      const t = await openPanel(page, 'operator', PANEL, ['1', '2']);
+      t.confirmations.fromStream(policy({ customCommands: 'always', lensHome: 'always' }));
+      await fireEvent.click(screen.getByRole('button', { name }));
+      expect(screen.getByRole('alertdialog')).toBeTruthy();
+      return t;
+    };
+    const fetchWith = async (t: Awaited<ReturnType<typeof open>>, edit: (p: Panel) => void) => {
+      const next = structuredClone(PANEL);
+      edit(next);
+      t.panelGet.mockResolvedValue(next);
+      await t.commandPanel.refresh();
+      flushSync();
+    };
+    const allItems = (p: Panel) => p.pages.flatMap((pg) => pg.cards).flatMap((c) => c.items);
+
+    test('closes, and says so, when its item is gone', async () => {
+      const t = await askTwo('p-1', 'Status screen');
+      await fetchWith(t, (p) => {
+        for (const c of p.pages.flatMap((pg) => pg.cards)) {
+          c.items = c.items.filter((i) => i.id !== 'i-3');
+        }
+      });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(t.control.pending).toBeNull();
+      expect(t.control.toast).toEqual({ text: 'Not sent, the panel has changed', ok: false });
+      expect(t.actPost).not.toHaveBeenCalled();
+    });
+
+    test('closes when the option it asks about is gone', async () => {
+      const t = await askTwo('p-1', 'Memory 2');
+      await fetchWith(t, (p) => {
+        const item = allItems(p).find((i) => i.id === 'i-4') as PanelItem;
+        item.options = item.options.filter((o) => o.id !== 'memory-2');
+      });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(t.control.toast?.text).toBe('Not sent, the panel has changed');
+    });
+
+    test('closes when the item became one this version cannot send', async () => {
+      const t = await askTwo('p-1', 'Status screen');
+      await fetchWith(t, (p) => {
+        (allItems(p).find((i) => i.id === 'i-3') as PanelItem).kind = 'unknown';
+      });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(t.control.toast?.text).toBe('Not sent, the panel has changed');
+    });
+
+    test('stays open, with no toast, when the item and option are still there', async () => {
+      const t = await askTwo('p-1', 'Memory 2');
+      await fetchWith(t, (p) => {
+        (allItems(p).find((i) => i.id === 'i-1') as PanelItem).label = 'Picture';
+      });
+      expect(screen.getByRole('alertdialog')).toBeTruthy();
+      expect(t.control.toast).toBeNull();
+      t.control.confirm();
+      await waitFor(() => expect(t.actPost).toHaveBeenCalledTimes(1));
+    });
+
+    test('a dialog for a Control tab command is left alone', async () => {
+      const t = await open('operator', PANEL, ['1', '2']);
+      t.confirmations.fromStream(policy({ power: 'always' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Standby' }));
+      expect(screen.getByRole('alertdialog')).toBeTruthy();
+      await fireEvent.click(screen.getByRole('button', { name: 'Panel' }));
+      await waitFor(() => expect(t.commandPanel.data).not.toBeNull());
+      await t.commandPanel.refresh();
+      expect(screen.getByRole('alertdialog')).toBeTruthy();
+      expect(t.control.toast).toBeNull();
+    });
   });
 
   test('the panel event fetches it again for an operator', async () => {
@@ -470,6 +772,15 @@ describe('asking first', () => {
     t.confirmations.fromStream(policy({ customCommands: 'always' }));
     await fireEvent.click(screen.getByRole('button', { name: 'Status screen' }));
     expect(question()).toBe('Status screen on 2 projectors?');
+    // An action has no word of its own to confirm with.
+    expect(within(dialog()).getByRole('button', { name: 'Send' })).toBeTruthy();
+  });
+
+  test('a raw item confirms with Run', async () => {
+    const t = await openPanel('p-2', 'operator', PANEL, ['1', '2']);
+    t.confirmations.fromStream(policy({ customCommands: 'always' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    expect(within(dialog()).getByRole('button', { name: 'Run' })).toBeTruthy();
   });
 
   test('an item of a group of its own asks by that group', async () => {
@@ -568,5 +879,92 @@ describe('the buttons row rule', () => {
   test('item counts read like the page list', () => {
     expect(itemsText(1)).toBe('1 item');
     expect(itemsText(11)).toBe('11 items');
+  });
+
+  test('a lens memory reads as its number on a button, and nothing else is shortened', () => {
+    expect(buttonLabel('Memory 3')).toBe('3');
+    expect(buttonLabel('Memory 10')).toBe('10');
+    expect(buttonLabel('Memory')).toBe('Memory');
+    expect(buttonLabel('Memory 3 left')).toBe('Memory 3 left');
+    expect(buttonLabel('Standard')).toBe('Standard');
+    expect(buttonLabel('1.0 s')).toBe('1.0 s');
+  });
+});
+
+describe('does a press still mean something on this panel', () => {
+  const find = (id: string) =>
+    PANEL.pages
+      .flatMap((p) => p.cards)
+      .flatMap((c) => c.items)
+      .find((i) => i.id === id) as PanelItem;
+
+  test('a choice needs its option, a toggle its word, the rest nothing', () => {
+    expect(panelPressValid(PANEL, 'i-1', 'cinema')).toBe(true);
+    expect(panelPressValid(PANEL, 'i-1', 'gone')).toBe(false);
+    expect(panelPressValid(PANEL, 'i-2', 'on')).toBe(true);
+    expect(panelPressValid(PANEL, 'i-2', 'off')).toBe(true);
+    expect(panelPressValid(PANEL, 'i-2', undefined)).toBe(false);
+    expect(panelPressValid(PANEL, 'i-3', undefined)).toBe(true);
+    expect(panelPressValid(PANEL, 'i-8', undefined)).toBe(true);
+  });
+
+  test('an item that is gone, or is one this version cannot send, does not', () => {
+    expect(find('i-9').kind).toBe('unknown');
+    expect(panelPressValid(PANEL, 'i-9', undefined)).toBe(false);
+    expect(panelPressValid(PANEL, 'i-404', undefined)).toBe(false);
+  });
+});
+
+// The sizes (40 px track, 14 px tabs at 500 and 600, 18 px chevron, 12.5 px
+// captions over a 6 px gap) are the stylesheet's and are measured in a
+// browser: jsdom does not load a component's styles.
+describe('the page field and the item captions', () => {
+  test('the page field draws its chevron at 18 px', async () => {
+    await openPanel('p-1');
+    const pill = document.querySelector('.pill') as HTMLElement;
+    expect(pill.querySelector('svg')?.getAttribute('width')).toBe('18');
+  });
+
+  test('the switch marks the tab in use', async () => {
+    await open();
+    const track = screen.getByRole('group', { name: 'Control view' });
+    const [control, panel] = within(track).getAllByRole('button');
+    expect(control?.getAttribute('aria-pressed')).toBe('true');
+    expect(panel?.getAttribute('aria-pressed')).toBe('false');
+    await fireEvent.click(panel as HTMLElement);
+    expect(control?.getAttribute('aria-pressed')).toBe('false');
+    expect(panel?.getAttribute('aria-pressed')).toBe('true');
+  });
+});
+
+describe('the soft fades at the list edges', () => {
+  const sizes = (scrollHeight: number, clientHeight: number) => {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(scrollHeight);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(clientHeight);
+  };
+
+  test('a list that fits has none', async () => {
+    await openPanel('p-1');
+    expect(document.querySelector('.fade')).toBeNull();
+  });
+
+  test('a long list shows the bottom one, then both once scrolled, then only the top', async () => {
+    const t = await open();
+    sizes(900, 400);
+    await fireEvent.click(screen.getByRole('button', { name: 'Panel' }));
+    await waitFor(() => expect(t.commandPanel.data).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('.fade-bottom')).not.toBeNull());
+    expect(document.querySelector('.fade-top')).toBeNull();
+
+    const list = document.querySelector('.pv .scroll') as HTMLElement;
+    list.scrollTop = 120;
+    await fireEvent.scroll(list);
+    expect(document.querySelector('.fade-top')).not.toBeNull();
+    expect(document.querySelector('.fade-bottom')).not.toBeNull();
+
+    list.scrollTop = 500;
+    await fireEvent.scroll(list);
+    expect(document.querySelector('.fade-top')).not.toBeNull();
+    expect(document.querySelector('.fade-bottom')).toBeNull();
   });
 });

@@ -10,6 +10,7 @@
   import type { PanelItem } from '../../api/types';
   import {
     buttonColumns,
+    buttonLabel,
     buttonOptions,
     itemCount,
     itemsText,
@@ -18,7 +19,6 @@
   } from '../../logic/panel';
   import { commandPanel } from '../../state/commandPanel.svelte';
   import { control } from '../../state/control.svelte';
-  import { selection } from '../../state/selection.svelte';
   import Icon from '../Icon.svelte';
   import OptionRow from './OptionRow.svelte';
   import PanelIcon from './PanelIcon.svelte';
@@ -27,9 +27,10 @@
 
   const panel = $derived(commandPanel.data);
   const page = $derived(commandPanel.page);
-  /** Nothing is selected: every item waits, as the Control tab's buttons do. */
-  const idle = $derived(selection.projectors.length === 0);
+  /** No card on any page: the panel itself is empty, not just this page. */
+  const bare = $derived(!panel || panel.pages.every((p) => p.cards.length === 0));
   let menuOpen = $state(false);
+  let pick = $state<HTMLElement>();
 
   // Fetched again whenever the tab opens: events reach only operators, so
   // this one may be showing a panel from before it was unlocked.
@@ -37,6 +38,8 @@
     void commandPanel.refresh();
   });
 
+  // Nothing is disabled with no selection: a press then sends nothing, as on
+  // the Control tab.
   const press = (item: PanelItem, option?: string) => () => {
     control.requestPanel(item, option);
   };
@@ -45,44 +48,84 @@
     commandPanel.selectPage(id);
     menuOpen = false;
   };
+
+  // The open page list takes Esc before the sheet around it does (this runs
+  // in the capture phase, ahead of the sheet's own key handler).
+  const onKeydown = (e: KeyboardEvent) => {
+    if (!menuOpen || e.key !== 'Escape') return;
+    e.preventDefault();
+    menuOpen = false;
+  };
+
+  // A press outside the list closes it, and only that: the click that
+  // follows is not for the sheet's backdrop or whatever lies beneath.
+  const onPointerdown = (e: PointerEvent) => {
+    if (!menuOpen || (e.target instanceof Node && pick?.contains(e.target))) return;
+    menuOpen = false;
+    const swallow = (c: Event) => {
+      c.stopPropagation();
+      c.preventDefault();
+    };
+    window.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 400);
+  };
+
+  // Soft fades at the list's edges say that more is out of sight. They are
+  // overlays, not a mask, so a classic scrollbar keeps its full contrast.
+  let scroller = $state<HTMLElement>();
+  let fadeTop = $state(false);
+  let fadeBottom = $state(false);
+  /** Width of the list's own scrollbar (0 for overlay ones): the fades stop short of it. */
+  let scrollbar = $state(0);
+  const measure = () => {
+    if (!scroller) return;
+    scrollbar = scroller.offsetWidth - scroller.clientWidth;
+    fadeTop = scroller.scrollTop > 0;
+    fadeBottom = scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1;
+  };
+  $effect(() => {
+    // What can change the list's height: the page, folding, a new panel.
+    void panel;
+    void page?.cards.map((c) => commandPanel.collapsed(c));
+    if (scroller) measure();
+  });
 </script>
+
+<svelte:window
+  onkeydowncapture={onKeydown}
+  onpointerdowncapture={onPointerdown}
+  onresize={measure}
+/>
 
 {#snippet toggle(item: PanelItem)}
   <div class="row">
-    <span class="l">{item.label}</span>
+    <span class="l" title={item.label}>{item.label}</span>
     <!-- The pair's buttons say which item they are for to a screen reader. -->
-    <button class="ab" aria-label="{item.label} On" disabled={idle} onclick={press(item, TOGGLE_ON)}
-      >On</button
-    >
-    <button
-      class="ab"
-      aria-label="{item.label} Off"
-      disabled={idle}
-      onclick={press(item, TOGGLE_OFF)}>Off</button
-    >
+    <button class="ab" aria-label="{item.label} On" onclick={press(item, TOGGLE_ON)}>On</button>
+    <button class="ab" aria-label="{item.label} Off" onclick={press(item, TOGGLE_OFF)}>Off</button>
   </div>
 {/snippet}
 
 {#snippet choice(item: PanelItem)}
   {#if item.show === 'buttons'}
-    {@const opts = buttonOptions(item)}
+    {@const opts = buttonOptions(item).map((o) => ({ ...o, text: buttonLabel(o.label) }))}
     <div class="group" role="group" aria-label={item.label}>
       <span class="cap">{item.label}</span>
-      <div class="grid" style:--cols={buttonColumns(opts.map((o) => o.label))}>
+      <div class="grid" style:--cols={buttonColumns(opts.map((o) => o.text))}>
         {#each opts as o (o.id)}
-          <button class="ob" disabled={idle} title={o.label} onclick={press(item, o.id)}
-            ><span>{o.label}</span></button
+          <button class="ob" title={o.label} aria-label={o.label} onclick={press(item, o.id)}
+            ><span>{o.text}</span></button
           >
         {/each}
       </div>
     </div>
   {:else}
     <OptionRow
+      panel
       label={item.label}
       showLabel
       options={item.options.map((o) => ({ code: o.id, label: o.label }))}
       action={item.sendLabel ?? 'Set'}
-      disabled={idle}
       {touch}
       bind:value={() => commandPanel.picked(item), (v) => commandPanel.setPick(item, v)}
       onset={(id) => control.requestPanel(item, id)}
@@ -97,22 +140,31 @@
     {@render choice(item)}
   {:else if item.kind === 'raw'}
     <div class="row">
-      <span class="l wide">{item.label}</span>
-      <button class="run" disabled={idle} onclick={press(item)}>Run</button>
+      <span class="l wide" title={item.label}>{item.label}</span>
+      <button class="run" onclick={press(item)}>Run</button>
     </div>
   {:else if item.kind === 'unknown'}
     <div class="unknown">
-      <span class="l">{item.label}</span>
+      <span class="l wide" title={item.label}>{item.label}</span>
       <small>Not available in this version</small>
     </div>
   {:else}
-    <button class="ab full" disabled={idle} onclick={press(item)}>{item.label}</button>
+    <button class="ab full" title={item.label} onclick={press(item)}>{item.label}</button>
   {/if}
+{/snippet}
+
+{#snippet emptyTile()}
+  <span class="tile" aria-hidden="true">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+      <rect x="4" y="4" width="16" height="6" rx="2" />
+      <rect x="4" y="14" width="16" height="6" rx="2" />
+    </svg>
+  </span>
 {/snippet}
 
 <div class="pv" class:touch>
   {#if panel && page && panel.pages.length >= 2}
-    <div class="pick">
+    <div class="pick" bind:this={pick}>
       {#if touch}
         <button
           class="pill"
@@ -126,11 +178,14 @@
         {#if menuOpen}
           <ul class="menu" role="listbox" aria-label="Page">
             {#each panel.pages as p (p.id)}
-              <li role="option" aria-selected={p.id === page.id}>
-                <button onclick={() => pickPage(p.id)}>
+              {@const here = p.id === page.id}
+              <li role="option" aria-selected={here}>
+                <button class="mi" class:sel={here} onclick={() => pickPage(p.id)}>
+                  <span class="e"
+                    >{#if here}<Icon name="checkmark" size={18} />{/if}</span
+                  >
                   <span class="n">{p.name}</span>
                   <small>{itemsText(itemCount(p))}</small>
-                  {#if p.id === page.id}<Icon name="checkmark" size={18} />{/if}
                 </button>
               </li>
             {/each}
@@ -148,43 +203,55 @@
               <option value={p.id}>{p.name}</option>
             {/each}
           </select>
-          <Icon name="chevron" size={16} />
+          <Icon name="chevron" size={18} />
         </label>
       {/if}
     </div>
   {/if}
 
-  <div class="scroll">
-    {#if panel && (!page || page.cards.length === 0)}
-      <div class="empty">
-        <strong>Your panel is empty</strong>
-        <span>Set it up in the Projector Grid app.</span>
-      </div>
-    {:else if page}
-      {#each page.cards as card (card.id)}
-        {@const folded = commandPanel.collapsed(card)}
-        <section class="card" class:folded>
-          <button
-            class="ch"
-            aria-expanded={!folded}
-            aria-label="{card.title}, {itemsText(card.items.length)}"
-            onclick={() => commandPanel.toggleCard(card)}
-          >
-            <PanelIcon name={card.icon} />
-            <span class="t">{card.title}</span>
-            {#if folded}<small>{itemsText(card.items.length)}</small>{/if}
-            <span class="chev" class:up={!folded}><Icon name="chevron" size={18} /></span>
-          </button>
-          {#if !folded}
-            <div class="items">
-              {#each card.items as item (item.id)}
-                {@render entry(item)}
-              {/each}
-            </div>
-          {/if}
-        </section>
-      {/each}
-    {/if}
+  <div class="sc">
+    <div class="scroll" bind:this={scroller} onscroll={measure}>
+      {#if panel && bare}
+        <div class="empty">
+          {@render emptyTile()}
+          <strong>Your panel is empty</strong>
+          <span>Set it up in the Projector Grid app.</span>
+        </div>
+      {:else if panel && (!page || page.cards.length === 0)}
+        <div class="empty">
+          {@render emptyTile()}
+          <strong>This page is empty</strong>
+        </div>
+      {:else if page}
+        {#each page.cards as card (card.id)}
+          {@const folded = commandPanel.collapsed(card)}
+          <section class="card" class:folded>
+            <button
+              class="ch"
+              aria-expanded={!folded}
+              aria-label="{card.title}, {itemsText(card.items.length)}"
+              onclick={() => commandPanel.toggleCard(card)}
+            >
+              <PanelIcon name={card.icon} size={16} />
+              <span class="t" title={card.title}>{card.title}</span>
+              {#if folded}<small>{itemsText(card.items.length)}</small>{/if}
+              <span class="chev" class:up={!folded}><Icon name="chevron" size={18} /></span>
+            </button>
+            {#if !folded}
+              <div class="items">
+                {#each card.items as item (item.id)}
+                  {@render entry(item)}
+                {:else}
+                  <p class="none">No commands</p>
+                {/each}
+              </div>
+            {/if}
+          </section>
+        {/each}
+      {/if}
+    </div>
+    {#if fadeTop}<span class="fade fade-top" style:right="{scrollbar}px"></span>{/if}
+    {#if fadeBottom}<span class="fade fade-bottom" style:right="{scrollbar}px"></span>{/if}
   </div>
 </div>
 
@@ -263,15 +330,15 @@
     right: 12px;
     top: calc(100% - 6px);
     margin: 0;
-    padding: 4px;
+    padding: 6px;
     list-style: none;
     border: 1px solid var(--line-strong);
-    border-radius: 14px;
-    background: var(--card);
-    box-shadow: 0 8px 24px color-mix(in srgb, #000 28%, transparent);
+    border-radius: 12px;
+    background: var(--menu);
+    box-shadow: 0 8px 24px color-mix(in srgb, #000 50%, transparent);
   }
 
-  .menu button {
+  .mi {
     width: 100%;
     height: 44px;
     display: flex;
@@ -279,19 +346,34 @@
     gap: 10px;
     padding: 0 12px;
     border: 0;
-    border-radius: 10px;
+    border-radius: 8px;
     background: none;
     color: var(--text);
+    font: inherit;
     font-size: 15px;
+    font-weight: 500;
     text-align: left;
     cursor: pointer;
   }
 
-  .menu button:hover {
+  .mi:hover {
     background: var(--hover);
   }
 
-  .menu .n {
+  .mi.sel {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  /* The check's slot is always there, so the names line up whether or not one is chosen. */
+  .mi .e {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    display: flex;
+  }
+
+  .mi .n {
     flex: 1;
     min-width: 0;
     overflow: hidden;
@@ -299,17 +381,24 @@
     white-space: nowrap;
   }
 
-  .menu small {
-    color: var(--muted);
-    font-size: 12.5px;
+  .mi small {
+    flex: none;
+    color: var(--faint);
+    font-size: 11.5px;
+    font-weight: 500;
   }
 
-  .menu :global(svg) {
-    color: var(--accent);
+  .sc {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
 
   .scroll {
     flex: 1;
+    min-height: 0;
     overflow: auto;
     display: flex;
     flex-direction: column;
@@ -317,12 +406,29 @@
     padding: 2px 12px 12px;
   }
 
+  .fade {
+    position: absolute;
+    left: 0;
+    height: 32px;
+    pointer-events: none;
+  }
+
+  .fade-top {
+    top: 0;
+    background: linear-gradient(to bottom, var(--surface), transparent);
+  }
+
+  .fade-bottom {
+    bottom: 0;
+    background: linear-gradient(to top, var(--surface), transparent);
+  }
+
   .empty {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 4px;
-    padding: 36px 16px;
+    padding: 48px 16px;
     color: var(--muted);
     font-size: 13.5px;
     text-align: center;
@@ -332,6 +438,25 @@
     color: var(--text);
     font-size: 15px;
     font-weight: 600;
+  }
+
+  /* The app's empty-state tile: 48 px, the card colour, the accent glyph. */
+  .tile {
+    width: 48px;
+    height: 48px;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 14px;
+    background: var(--soft);
+    color: var(--accent);
+  }
+
+  .tile svg {
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   .card {
@@ -346,17 +471,20 @@
     padding-bottom: 4px;
   }
 
-  /* The whole header folds the card. */
+  /* The whole header folds the card. Its hover fill and its focus ring are
+     one shape: 4 px in from the card's edge, corners 8. */
   .ch {
-    width: 100%;
+    width: calc(100% + 16px);
     height: 40px;
+    margin: 0 -8px;
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 0;
+    padding: 0 8px;
     border: 0;
+    border-radius: 8px;
     background: none;
-    color: var(--muted);
+    color: var(--text);
     font: inherit;
     font-size: 12.5px;
     font-weight: 600;
@@ -364,9 +492,18 @@
     cursor: pointer;
   }
 
+  .ch:hover,
+  .ch:active {
+    background: var(--hover);
+  }
+
+  .ch:focus-visible {
+    outline-offset: -2px;
+  }
+
   .ch > :global(svg) {
     flex: none;
-    color: var(--accent);
+    color: var(--muted);
   }
 
   .ch .t {
@@ -380,7 +517,7 @@
   .ch small {
     flex: none;
     color: var(--faint);
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 500;
   }
 
@@ -401,19 +538,29 @@
     padding-top: 2px;
   }
 
+  .none {
+    margin: 0;
+    color: var(--faint);
+    font-size: 12px;
+  }
+
   .row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     min-height: 40px;
   }
 
+  /* An item's name: one line, cut with an ellipsis (its full text is the tooltip). */
   .l {
     flex: none;
-    width: 88px;
+    width: 120px;
     min-width: 0;
+    overflow: hidden;
     color: var(--muted);
     font-size: 13.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .l.wide {
@@ -443,22 +590,16 @@
     white-space: nowrap;
   }
 
-  .ab:hover:not(:disabled),
-  .ob:hover:not(:disabled) {
+  .ab:hover,
+  .ob:hover {
     background: var(--hover);
-  }
-
-  .ab:disabled,
-  .ob:disabled,
-  .run:disabled {
-    opacity: 0.45;
-    cursor: default;
   }
 
   .run {
     flex: none;
+    width: 64px;
     height: 36px;
-    padding: 0 16px;
+    padding: 0;
     border: 0;
     border-radius: 999px;
     background: var(--pc);
@@ -471,19 +612,19 @@
   .group {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
   }
 
   .cap {
     color: var(--muted);
-    font-size: 12px;
-    font-weight: 550;
+    font-size: 12.5px;
+    font-weight: 600;
   }
 
   .grid {
     display: grid;
     grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
-    gap: 6px;
+    gap: 8px;
   }
 
   .ob {
@@ -515,9 +656,17 @@
     opacity: 0.7;
   }
 
+  .unknown .l {
+    flex: none;
+  }
+
   .unknown small {
     color: var(--faint);
     font-size: 12px;
+  }
+
+  .touch .ch {
+    height: 44px;
   }
 
   .touch .ab,
