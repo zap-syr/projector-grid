@@ -36,7 +36,7 @@ class _Source implements WebApiSource {
   @override
   void roleChanged(WebSession session) => roleChanges.add(session.role);
 
-  /// Bodies [dispatch] was handed; `{"bad": …}` counts as invalid and
+  /// Bodies [dispatch] was handed; `{"bad": ...}` counts as invalid and
   /// `{"stale": ...}` is an item the panel no longer has.
   final dispatched = <Object?>[];
   @override
