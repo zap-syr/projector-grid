@@ -9,7 +9,9 @@ enum ConfirmGroup {
   lensSteps('Lens steps', 'Asks once per selection'),
   testPattern('Test pattern', 'Show a pattern'),
   input('Input', 'Switch input'),
-  customCommands('Custom commands', 'Clicked in the app');
+  // The key stays `customCommands`: saved settings and the web page know the
+  // group by it.
+  customCommands('Panel commands', 'Clicked on the Panel');
 
   const ConfirmGroup(this.label, this.hint);
 
@@ -18,14 +20,9 @@ enum ConfirmGroup {
   /// The short note under the label in Preferences.
   final String hint;
 
-  /// The web page has no custom commands, so it has no choice for them.
-  bool get onWeb => this != customCommands;
-
-  /// The groups the web page has a choice for.
-  static final List<ConfirmGroup> webGroups = [
-    for (final g in values)
-      if (g.onWeb) g,
-  ];
+  /// The groups the web page has a choice for: every one, the panel's
+  /// included.
+  static final List<ConfirmGroup> webGroups = values;
 }
 
 /// When a group of commands asks before it sends.
@@ -62,6 +59,7 @@ class ConfirmationPolicy {
     ConfirmGroup.lensSteps: ConfirmWhen.never,
     ConfirmGroup.testPattern: ConfirmWhen.twoOrMore,
     ConfirmGroup.input: ConfirmWhen.twoOrMore,
+    ConfirmGroup.customCommands: ConfirmWhen.twoOrMore,
   };
 
   /// The groups that differ from [defaultDesktop]; read through [desktopFor],
@@ -85,18 +83,14 @@ class ConfirmationPolicy {
   ConfirmWhen desktopFor(ConfirmGroup group) =>
       desktop[group] ?? defaultDesktop[group]!;
 
-  /// [group] must be on the web page ([ConfirmGroup.onWeb]). A group the map
-  /// leaves out reads as its default.
+  /// A group the map leaves out reads as its default.
   ConfirmWhen webFor(ConfirmGroup group) => web[group] ?? defaultWeb[group]!;
 
   ConfirmationPolicy withDesktop(ConfirmGroup group, ConfirmWhen when) =>
       copyWith(desktop: {...desktop, group: when});
 
-  /// [group] must be on the web page ([ConfirmGroup.onWeb]).
-  ConfirmationPolicy withWeb(ConfirmGroup group, ConfirmWhen when) {
-    assert(group.onWeb, '${group.name} has no web choice');
-    return copyWith(web: {...web, group: when});
-  }
+  ConfirmationPolicy withWeb(ConfirmGroup group, ConfirmWhen when) =>
+      copyWith(web: {...web, group: when});
 
   ConfirmationPolicy copyWith({
     Map<ConfirmGroup, ConfirmWhen>? desktop,

@@ -1,3 +1,5 @@
+import 'command_library/library_confirm.dart';
+import 'command_library/library_entry.dart';
 import 'control_options.dart';
 import 'confirmation_policy.dart';
 import 'lens_commands.dart';
@@ -16,6 +18,15 @@ enum ConfirmKind {
   patternOff,
   input,
   custom,
+
+  /// A Library item sent from the panel.
+  panel,
+
+  /// A panel item that moves the lens (a lens memory load).
+  panelLens,
+
+  /// A panel item that changes the installation: it always asks.
+  panelDangerous,
 }
 
 /// The words of one confirmation: a title for one projector and one for
@@ -27,9 +38,14 @@ class ConfirmWording {
     required this.many,
     required this.button,
     this.warning,
+    this.panelGroup,
   });
 
   final ConfirmKind kind;
+
+  /// The group a panel item asks by: the command's own where it has one,
+  /// else the panel's. Null for every other wording, whose kind says it.
+  final ConfirmGroup? panelGroup;
 
   /// The question for one projector.
   final String single;
@@ -46,21 +62,64 @@ class ConfirmWording {
   /// Only standby and closing the shutter are red: they take the picture
   /// away.
   bool get destructive =>
-      kind == ConfirmKind.standby || kind == ConfirmKind.shutterClose;
+      kind == ConfirmKind.standby ||
+      kind == ConfirmKind.shutterClose ||
+      alwaysAsks;
+
+  /// A command that changes the installation asks whatever the Preferences
+  /// say.
+  bool get alwaysAsks => kind == ConfirmKind.panelDangerous;
 
   /// The Preferences choice that decides whether this asks.
-  ConfirmGroup get group => switch (kind) {
-    ConfirmKind.powerOn || ConfirmKind.standby => ConfirmGroup.power,
-    ConfirmKind.shutterOpen || ConfirmKind.shutterClose => ConfirmGroup.shutter,
-    ConfirmKind.lensHome || ConfirmKind.calibration => ConfirmGroup.lensHome,
-    ConfirmKind.lensStep => ConfirmGroup.lensSteps,
-    ConfirmKind.patternShow ||
-    ConfirmKind.patternOff => ConfirmGroup.testPattern,
-    ConfirmKind.input => ConfirmGroup.input,
-    ConfirmKind.custom => ConfirmGroup.customCommands,
-  };
+  ConfirmGroup get group =>
+      panelGroup ??
+      switch (kind) {
+        ConfirmKind.powerOn || ConfirmKind.standby => ConfirmGroup.power,
+        ConfirmKind.shutterOpen ||
+        ConfirmKind.shutterClose => ConfirmGroup.shutter,
+        ConfirmKind.lensHome ||
+        ConfirmKind.calibration => ConfirmGroup.lensHome,
+        ConfirmKind.lensStep => ConfirmGroup.lensSteps,
+        ConfirmKind.patternShow ||
+        ConfirmKind.patternOff => ConfirmGroup.testPattern,
+        ConfirmKind.input => ConfirmGroup.input,
+        ConfirmKind.custom ||
+        ConfirmKind.panel ||
+        ConfirmKind.panelLens ||
+        ConfirmKind.panelDangerous => ConfirmGroup.customCommands,
+      };
 
   String title(int count) => count == 1 ? single : many(count);
+}
+
+/// The question for sending a Library item from the panel. [what] is what
+/// the send does as the card reads it (`Projection method: Rear, ceiling`),
+/// [button] the item's own send label (`Set`, `Save`). The item asks by the
+/// group of its command where there is one (a lens memory load asks as the
+/// lens home does), else as a panel command; a dangerous entry asks always,
+/// with its description as the line under the title.
+ConfirmWording panelEntryWording({
+  required LibraryEntry entry,
+  required String what,
+  required String button,
+}) {
+  final lensMotion = isLensMotionCommand(entry.commands.first);
+  return ConfirmWording(
+    kind: entry.dangerous
+        ? ConfirmKind.panelDangerous
+        : lensMotion
+        ? ConfirmKind.panelLens
+        : ConfirmKind.panel,
+    single: '$what?',
+    many: (n) => '$what on $n projectors?',
+    button: button,
+    warning: entry.dangerous
+        ? entry.description
+        : lensMotion
+        ? 'The lens will move.'
+        : null,
+    panelGroup: entry.confirm,
+  );
 }
 
 /// The wording for sending [cmd] from the control bar or a shortcut, or null

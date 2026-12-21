@@ -22,12 +22,17 @@ import 'answer_guard.dart';
 /// command being run: it is asked about as a custom command whatever its text
 /// is. The command goes to the projectors the question named, even if the
 /// selection changed while it was open. Without a selection nothing happens.
+///
+/// [panelWording] is the question of a panel item (`panelEntryWording`): it
+/// words the question by the item and asks by the item's group; one that
+/// [ConfirmWording.alwaysAsks] asks whatever the choice for its group says.
 Future<void> sendWithConfirmation(
   BuildContext context,
   WidgetRef ref,
   String cmd, {
   required CommandSource source,
   String? customName,
+  ConfirmWording? panelWording,
 }) async {
   final workspace = ref.read(workspaceProvider.notifier);
   final selected = ref.read(selectionProvider);
@@ -39,7 +44,8 @@ Future<void> sendWithConfirmation(
   final ids = [for (final n in nodes) n.id];
   Future<void> send() => workspace.sendCommandToNodes(ids, cmd, source: source);
 
-  final wording = confirmWordingFor(cmd, customName: customName);
+  final wording =
+      panelWording ?? confirmWordingFor(cmd, customName: customName);
   if (wording == null) return send();
 
   // A question is open: a held key repeats into it, and those repeats are
@@ -55,12 +61,14 @@ Future<void> sendWithConfirmation(
 
   final policy = ref.read(appSettingsProvider).confirmations;
   // The desktop has no search or filter that hides a selected projector.
-  var ask = shouldConfirm(
-    policy.desktopFor(group),
-    count: nodes.length,
-    hidden: 0,
-    askWhenHidden: policy.askWhenHidden,
-  );
+  var ask =
+      wording.alwaysAsks ||
+      shouldConfirm(
+        policy.desktopFor(group),
+        count: nodes.length,
+        hidden: 0,
+        askWhenHidden: policy.askWhenHidden,
+      );
   // A lens step asks once per set of targets, then runs freely until the
   // set changes.
   // The address is part of the key: the same id at a new address is another
@@ -162,9 +170,11 @@ IconData _icon(ConfirmKind kind) => switch (kind) {
   ConfirmKind.shutterClose => Icons.visibility_off_outlined,
   ConfirmKind.lensHome ||
   ConfirmKind.calibration ||
-  ConfirmKind.lensStep => Icons.adjust,
+  ConfirmKind.lensStep ||
+  ConfirmKind.panelLens => Icons.adjust,
+  ConfirmKind.panelDangerous => Icons.warning_amber_rounded,
   ConfirmKind.patternShow => Icons.grid_on,
   ConfirmKind.patternOff => Icons.grid_off,
   ConfirmKind.input => Icons.input,
-  ConfirmKind.custom => Icons.play_arrow,
+  ConfirmKind.custom || ConfirmKind.panel => Icons.play_arrow,
 };

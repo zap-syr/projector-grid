@@ -1,0 +1,87 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../../../../core/theme/app_theme.dart';
+import '../../../domain/command_library/library_entry.dart';
+import '../../../domain/panel_button_layout.dart';
+import 'control_bar_parts.dart';
+
+/// The options of a Choice item shown as buttons: equal-width outlined
+/// buttons in rows (`panelButtonsPerRow` picks how many), the last row left
+/// aligned at the same width. Each button sends its own option.
+class PanelChoiceButtons extends StatelessWidget {
+  const PanelChoiceButtons({
+    super.key,
+    required this.itemId,
+    required this.options,
+    required this.onSend,
+  });
+
+  final String itemId;
+  final List<LibraryOption> options;
+  final ValueChanged<LibraryOption> onSend;
+
+  /// Between two buttons, across and down: the On / Off pair's gap.
+  static const double gap = 8;
+
+  /// What a button's face takes besides its label: the 10 px padding on each
+  /// side and the 1 px outline.
+  static const double _faceExtra = 22;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style
+        .merge(AppText.of(context).body.copyWith(fontWeight: FontWeight.w500));
+    final scaler = MediaQuery.textScalerOf(context);
+    final labels = [for (final o in options) panelButtonLabel(o.label)];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        double widthOf(String label) {
+          final p = TextPainter(
+            text: TextSpan(text: label, style: style),
+            maxLines: 1,
+            textDirection: Directionality.of(context),
+            textScaler: scaler,
+          )..layout();
+          final w = p.width;
+          p.dispose();
+          return w;
+        }
+
+        final perRow = panelButtonsPerRow(
+          labels,
+          (label, perRow) =>
+              widthOf(label) + _faceExtra <=
+              (constraints.maxWidth - gap * (perRow - 1)) / perRow,
+        );
+        final rows = <List<int>>[
+          for (var i = 0; i < options.length; i += perRow)
+            [for (var j = i; j < i + perRow && j < options.length; j++) j],
+        ];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: gap,
+          children: [
+            for (final row in rows)
+              Row(
+                spacing: gap,
+                children: [
+                  for (var c = 0; c < perRow; c++)
+                    Expanded(
+                      child: c < row.length
+                          ? CommandButton(
+                              key: ValueKey(
+                                'panel-option-$itemId-${options[row[c]].id}',
+                              ),
+                              label: labels[row[c]],
+                              onPressed: () => onSend(options[row[c]]),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                ],
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
