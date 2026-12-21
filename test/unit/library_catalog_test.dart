@@ -1,0 +1,384 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_confirm.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_entry.dart';
+import 'package:projector_grid/features/workspace/domain/confirmation_policy.dart';
+import 'package:projector_grid/features/workspace/domain/projector_series.dart';
+
+/// How many of the 40 command lists each entry is in; entries with no series
+/// are in all 40. A change here is a change of what a model is offered.
+const _tables = <String, int>{
+  // Picture
+  'picture-mode': 40,
+  'default-picture-mode': 12,
+  'gamma': 37,
+  'dynamic-contrast': 38,
+  'daylight-view': 40,
+  'noise-reduction': 40,
+  'digital-cinema-reality': 40,
+  'color-space': 23,
+  'frame-response': 39,
+  'quad-pixel-drive': 10,
+  // Advanced
+  'dynamic-gamma': 37,
+  'color-correction-6axis': 19,
+  'gradation-smoother': 12,
+  'film-detection': 17,
+  'frame-creation': 11,
+  'frame-lock': 13,
+  'smooth-pixel-drive': 3,
+  'uniformity-correction': 39,
+  'uniformity-mode': 17,
+  'convergence-correction': 10,
+  'digital-zoom-mode': 40,
+  // Display and OSD
+  'freeze': 40,
+  'back-color': 40,
+  'startup-logo': 40,
+  'warning-message': 40,
+  'aspect': 40,
+  'status-key': 40,
+  'screen-marker': 12,
+  'custom-masking': 39,
+  'input-guide': 40,
+  'osd-position': 40,
+  'osd-design': 40,
+  'osd-memory': 40,
+  'osd-rotation': 37,
+  'osd-size': 5,
+  'menu-mode': 27,
+  'osd-language': 40,
+  'closed-caption': 7,
+  'waveform-monitor': 39,
+  'large-screen-correction': 12,
+  // Shutter
+  'shutter-fade-in': 40,
+  'shutter-fade-out': 40,
+  'shutter-startup': 40,
+  'shutter-shutoff': 22,
+  'shutter-sync': 32,
+  // Input and Signal
+  'backup-input': 38,
+  'backup-auto-switch': 38,
+  'no-signal-shutoff': 39,
+  'no-signal-lights-out': 34,
+  'no-signal-secondary-input': 20,
+  'startup-input': 40,
+  // Only the lists that read the level with the general key; the others
+  // write it per input and are not offered this entry.
+  'hdmi-signal-level': 20,
+  'dvi-signal-level': 20,
+  'displayport-signal-level': 7,
+  'digital-link-signal-level': 29,
+  'sdi-signal-level': 23,
+  'hdmi-equalizer': 16,
+  'hdmi-auto-color-space': 13,
+  'hdmi-auto-gamma': 13,
+  'rgb-input-setting': 15,
+  'tv-system': 16,
+  'color-format': 40,
+  'auto-signal': 27,
+  'auto-setup': 27,
+  'auto-setup-position': 27,
+  'auto-setup-signal-level': 26,
+  'digital-link-mode': 27,
+  // Lens
+  'lens-memory-load': 29,
+  'lens-memory-save': 29,
+  'active-focus-optimizer': 19,
+  'lens-end-focus': 11,
+  // Light output and sync
+  'contrast-sync': 33,
+  'mps-mode': 32,
+  'lamp-select': 4,
+  // Audio
+  'audio-mute': 2,
+  'audio-in-shutter': 2,
+  'audio-in-standby': 2,
+  'audio-input-hdmi1': 2,
+  // 3D
+  '3d-input-format': 14,
+  '3d-lr-swap': 14,
+  '3d-system': 14,
+  '3d-sync-mode': 14,
+  '3d-test-mode': 14,
+  '3d-safety-message': 14,
+  // P in P
+  'pip-mode': 15,
+  'pip-type': 15,
+  'pip-main-source': 15,
+  'pip-sub-source': 15,
+  // Installation and system
+  'projection-method': 40,
+  'screen-setting': 40,
+  'image-rotation': 14,
+  'schedule': 40,
+  'quick-startup': 16,
+  'quick-startup-period': 16,
+  'indicator-mode': 12,
+  'eco-ambient-light': 2,
+  'eco-auto-power-save': 1,
+  'eco-signal-detection': 1,
+};
+
+/// Commands of the remote keys, which are not Library entries.
+const _remoteKeys = [
+  'OMN',
+  'OBK',
+  'OEN',
+  'OCU',
+  'OCD',
+  'OCL',
+  'OCR',
+  'OST',
+  'FC1',
+  'VS1',
+  'IPT',
+  'DLK',
+  'OSL',
+  'ONK',
+  'OEC',
+  'OSA',
+  'OFC',
+];
+
+void main() {
+  group('the catalog', () {
+    test('has 98 entries', () {
+      expect(kLibraryCatalog, hasLength(98));
+    });
+
+    test('has the entries of each category', () {
+      final counts = <LibraryCategory, int>{};
+      for (final e in kLibraryCatalog) {
+        counts[e.category] = (counts[e.category] ?? 0) + 1;
+      }
+      expect(counts, {
+        LibraryCategory.picture: 10,
+        LibraryCategory.advanced: 11,
+        LibraryCategory.displayAndOsd: 19,
+        LibraryCategory.shutter: 5,
+        LibraryCategory.inputAndSignal: 22,
+        LibraryCategory.lens: 4,
+        LibraryCategory.lightOutputAndSync: 3,
+        LibraryCategory.audio: 4,
+        LibraryCategory.threeD: 6,
+        LibraryCategory.pictureInPicture: 4,
+        LibraryCategory.installationAndSystem: 10,
+      });
+    });
+
+    test('lists the categories in the order of the rail', () {
+      expect(
+        [for (final c in LibraryCategory.values) c.label],
+        [
+          'Picture',
+          'Display and OSD',
+          'Shutter',
+          'Input and Signal',
+          'Lens',
+          'Light output and sync',
+          'Installation and system',
+          'Audio',
+          '3D',
+          'P in P',
+          'Advanced',
+        ],
+      );
+    });
+
+    test('entry ids are unique, kebab-case', () {
+      final ids = [for (final e in kLibraryCatalog) e.id];
+      expect(ids.toSet(), hasLength(ids.length));
+      for (final id in ids) {
+        expect(id, matches(RegExp(r'^[a-z0-9]+(-[a-z0-9]+)*$')));
+      }
+    });
+
+    test('option ids are unique within an entry', () {
+      for (final e in kLibraryCatalog) {
+        final kind = e.kind;
+        if (kind is! ChoiceKind) continue;
+        final ids = [for (final o in kind.options) o.id];
+        expect(ids.toSet(), hasLength(ids.length), reason: e.id);
+        for (final id in ids) {
+          expect(
+            id,
+            matches(RegExp(r'^[a-z0-9]+(-[a-z0-9]+)*$')),
+            reason: e.id,
+          );
+        }
+      }
+    });
+
+    test('every entry has a name, a sentence and commands that send', () {
+      for (final e in kLibraryCatalog) {
+        expect(e.name.trim(), isNotEmpty, reason: e.id);
+        expect(e.description.trim(), isNotEmpty, reason: e.id);
+        expect(e.commands, isNotEmpty, reason: e.id);
+        for (final c in e.commands) {
+          expect(c.trim(), isNotEmpty, reason: e.id);
+          expect(c, isNot(contains(' ')), reason: '${e.id}: $c');
+        }
+        final kind = e.kind;
+        if (kind is ChoiceKind) {
+          expect(kind.options, isNotEmpty, reason: e.id);
+          for (final o in kind.options) {
+            expect(o.label.trim(), isNotEmpty, reason: '${e.id} ${o.id}');
+          }
+        }
+      }
+    });
+
+    test('has only action, toggle and choice kinds', () {
+      for (final e in kLibraryCatalog) {
+        expect(
+          e.kind is ActionKind || e.kind is ToggleKind || e.kind is ChoiceKind,
+          isTrue,
+          reason: e.id,
+        );
+      }
+    });
+
+    test('marks the commands that change the installation as dangerous', () {
+      expect(
+        {
+          for (final e in kLibraryCatalog)
+            if (e.dangerous) e.id,
+        },
+        {
+          'digital-link-mode',
+          'lens-memory-save',
+          'mps-mode',
+          'lamp-select',
+          'projection-method',
+          'screen-setting',
+          'image-rotation',
+        },
+      );
+    });
+
+    test('has no remote key', () {
+      for (final e in kLibraryCatalog) {
+        for (final c in e.commands) {
+          final key = c.split(RegExp(r'[:=]')).first;
+          expect(_remoteKeys, isNot(contains(key)), reason: '${e.id}: $c');
+        }
+      }
+    });
+
+    test(
+      'every command of the catalog is sent by one entry only, per option',
+      () {
+        // Two options of one entry may share a command when they are for
+        // different series; two entries never send the same command.
+        final owner = <String, String>{};
+        for (final e in kLibraryCatalog) {
+          for (final c in e.commands.toSet()) {
+            final other = owner[c];
+            expect(
+              other,
+              anyOf(isNull, e.id),
+              reason: '$c in $other and ${e.id}',
+            );
+            owner[c] = e.id;
+          }
+        }
+      },
+    );
+
+    test('lens memory load and save have the ten memories', () {
+      for (final (id, key, label) in [
+        ('lens-memory-load', 'VXX:LNMI1', 'Load'),
+        ('lens-memory-save', 'VXX:LNMI2', 'Save'),
+      ]) {
+        final kind = libraryEntryById(id)!.kind as ChoiceKind;
+        expect(kind.sendLabel, label);
+        expect(kind.options, hasLength(10));
+        for (var n = 1; n <= 10; n++) {
+          final o = kind.options[n - 1];
+          expect(o.id, 'memory-$n');
+          expect(o.label, 'Memory $n');
+          expect(o.command, '$key=+0000${n - 1}');
+        }
+      }
+    });
+
+    test('the other choices send with Set', () {
+      for (final e in kLibraryCatalog) {
+        final kind = e.kind;
+        if (kind is ChoiceKind && !e.id.startsWith('lens-memory')) {
+          expect(kind.sendLabel, 'Set', reason: e.id);
+        }
+      }
+    });
+
+    test('a lens memory load asks like the lens home does', () {
+      expect(
+        libraryEntryById('lens-memory-load')!.confirm,
+        ConfirmGroup.lensHome,
+      );
+      expect(
+        libraryEntryById('lens-memory-save')!.confirm,
+        ConfirmGroup.customCommands,
+      );
+      expect(
+        libraryEntryById('picture-mode')!.confirm,
+        ConfirmGroup.customCommands,
+      );
+    });
+
+    test('carries the options the General tab shows today', () {
+      String label(String id, String optionId) =>
+          (libraryEntryById(id)!.kind as ChoiceKind)
+              .optionById(optionId)!
+              .label;
+      expect(label('picture-mode', 'dicom-sim'), 'DICOM sim.');
+      expect(label('projection-method', 'front-desk'), 'Front, desk');
+      expect(label('shutter-fade-in', 'off'), 'Off');
+      expect(label('shutter-fade-in', '0-5s'), '0.5 s');
+      expect(label('startup-logo', 'default-logo'), 'Default logo');
+    });
+
+    test('every entry is in as many command lists as its row says', () {
+      expect(_tables.keys.toSet(), {for (final e in kLibraryCatalog) e.id});
+      for (final e in kLibraryCatalog) {
+        final count = e.series.isEmpty
+            ? kTableSeries.length
+            : e.series.intersection(kTableSeries).length;
+        expect(count, _tables[e.id], reason: e.id);
+      }
+    });
+
+    test('an option is offered only where its entry is', () {
+      for (final e in kLibraryCatalog) {
+        final kind = e.kind;
+        if (kind is! ChoiceKind || e.series.isEmpty) continue;
+        for (final o in kind.options) {
+          if (o.series == null) continue;
+          expect(
+            o.series!.difference(e.series),
+            isEmpty,
+            reason: '${e.id} ${o.id}',
+          );
+        }
+      }
+    });
+
+    test('an option with a series list is in at least one list', () {
+      for (final e in kLibraryCatalog) {
+        final kind = e.kind;
+        if (kind is! ChoiceKind) continue;
+        for (final o in kind.options) {
+          if (o.series == null) continue;
+          expect(o.series, isNotEmpty, reason: '${e.id} ${o.id}');
+        }
+      }
+    });
+
+    test('libraryEntryById finds an entry and not an unknown id', () {
+      expect(libraryEntryById('gamma')!.name, 'Gamma');
+      expect(libraryEntryById('no-such-entry'), isNull);
+    });
+  });
+}

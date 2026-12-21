@@ -1,3 +1,4 @@
+import 'command_library/library_label.dart';
 import 'command_source.dart';
 
 export 'command_source.dart';
@@ -166,5 +167,5 @@ String commandLabel(String cmd) {
   if (cmd.startsWith('MLO:')) return 'Startup Logo';
   if (cmd.startsWith('OIL:')) return 'Projection Method';
   if (cmd.startsWith('VXX:LNEI')) return 'Lens Type';
-  return cmd;
+  return libraryCommandLabel(cmd) ?? cmd;
 }
