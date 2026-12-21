@@ -1,6 +1,6 @@
 import type { Panel, PanelItem, PanelOption, PanelPage } from '../api/types';
 
-/** A choice drawn as buttons shows at most this many, as the app does. */
+/** A choice is drawn as buttons only up to this many options, as the app does. */
 export const MAX_BUTTONS = 10;
 
 /** What a toggle's two buttons send; the server reads the same words. */
@@ -8,8 +8,16 @@ export const TOGGLE_ON = 'on';
 export const TOGGLE_OFF = 'off';
 
 /** The options a choice item shows as buttons, in the order the app stored them. */
-export const buttonOptions = (item: PanelItem): readonly PanelOption[] =>
-  item.options.slice(0, MAX_BUTTONS);
+export const buttonOptions = (item: PanelItem): readonly PanelOption[] => item.options;
+
+/**
+ * Whether a choice item is drawn as buttons. The app sends `dropdown` for a
+ * choice stored as buttons with more than ten options; a page that gets
+ * `buttons` for more than that (an older app) draws the dropdown too, instead
+ * of dropping the options past ten.
+ */
+export const showsAsButtons = (item: PanelItem): boolean =>
+  item.show === 'buttons' && item.options.length <= MAX_BUTTONS;
 
 /**
  * What a button reads: the number alone for `Memory 3`, so the ten lens

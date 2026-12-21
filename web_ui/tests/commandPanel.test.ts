@@ -24,10 +24,13 @@ import ConfirmDialog from '../src/lib/components/shell/ConfirmDialog.svelte';
 import { act, ASK_EVERYTHING, panelConfirmationFor } from '../src/lib/logic/actions';
 import {
   buttonLabel,
+  buttonOptions,
   buttonsPerRow,
   itemsText,
+  MAX_BUTTONS,
   panelPressValid,
   panelToastLabel,
+  showsAsButtons,
 } from '../src/lib/logic/panel';
 import { panelIconPath, PANEL_ICON_PATHS } from '../src/lib/logic/panelIconPaths';
 import { commandPanel } from '../src/lib/state/commandPanel.svelte';
@@ -540,6 +543,23 @@ describe('what each kind sends', () => {
     expect(grid.style.getPropertyValue('--cols')).toBe('5');
   });
 
+  test('buttons with eleven options draw the dropdown with all eleven, not ten buttons', async () => {
+    const many = structuredClone(PANEL);
+    const [load, save] = many.pages[0]?.cards[1]?.items ?? [];
+    const options = [
+      ...((save as PanelItem).options ?? []),
+      { id: 'memory-11', label: 'Memory 11' },
+    ];
+    expect(options).toHaveLength(11);
+    // An older app sends the stored `buttons` with every option.
+    (load as PanelItem).options = options;
+    (load as PanelItem).show = 'buttons';
+    await openPanel('p-1', 'operator', many);
+    expect(screen.queryByRole('group', { name: 'Lens memory load' })).toBeNull();
+    const select = screen.getByRole('combobox', { name: 'Lens memory load' });
+    expect(within(select).getAllByRole('option')).toHaveLength(11);
+  });
+
   // The send button's 64 px is the stylesheet's `.panel .btn`; the test checks
   // the dropdowns are the panel's form of the row (the Control tab's are not).
   test('every dropdown of the panel is the panel form of the row, the Control tab is not', async () => {
@@ -862,6 +882,32 @@ describe('asking first', () => {
     expect(
       panelConfirmationFor(item, undefined, 1, [], { ...DEFAULTS, customCommands: 'always' }),
     ).not.toBeNull();
+  });
+});
+
+describe('when a choice is drawn as buttons', () => {
+  const choice = (show: 'buttons' | 'dropdown', count: number): PanelItem =>
+    ({
+      id: 'i',
+      kind: 'choice',
+      label: 'Choice',
+      show,
+      options: Array.from({ length: count }, (_, i) => ({ id: `o${i}`, label: `Option ${i}` })),
+    }) as unknown as PanelItem;
+
+  test('up to ten options, only when stored as buttons', () => {
+    expect(MAX_BUTTONS).toBe(10);
+    expect(showsAsButtons(choice('buttons', 1))).toBe(true);
+    expect(showsAsButtons(choice('buttons', 10))).toBe(true);
+    expect(showsAsButtons(choice('dropdown', 4))).toBe(false);
+  });
+
+  test('more than ten options are a dropdown', () => {
+    expect(showsAsButtons(choice('buttons', 11))).toBe(false);
+  });
+
+  test('no option is dropped', () => {
+    expect(buttonOptions(choice('buttons', 11))).toHaveLength(11);
   });
 });
 

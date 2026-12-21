@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_entry.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/panel_send.dart';
@@ -92,6 +93,79 @@ void main() {
 
     test('a choice with no option', () {
       expect(resolve('i-1'), isA<PanelSendMalformed>());
+    });
+  });
+
+  group('effectivePanelShow', () {
+    // Twelve options.
+    final kind = libraryEntryById('shutter-fade-in')!.kind as ChoiceKind;
+    const buttons = PanelItem(
+      id: 'i-1',
+      entry: 'shutter-fade-in',
+      show: PanelShow.buttons,
+    );
+
+    test('buttons stored for ten options or fewer stay buttons', () {
+      final ten = [for (final o in kind.options.take(10)) o.id];
+      expect(
+        effectivePanelShow(buttons.copyWith(options: ten), kind),
+        PanelShow.buttons,
+      );
+      expect(
+        effectivePanelShow(buttons.copyWith(options: ['off']), kind),
+        PanelShow.buttons,
+      );
+    });
+
+    test('buttons stored with no subset for twelve options are a dropdown', () {
+      expect(kind.options, hasLength(12));
+      expect(effectivePanelShow(buttons, kind), PanelShow.dropdown);
+    });
+
+    test('a stored subset of eleven is a dropdown too', () {
+      final eleven = [for (final o in kind.options.take(11)) o.id];
+      expect(
+        effectivePanelShow(buttons.copyWith(options: eleven), kind),
+        PanelShow.dropdown,
+      );
+    });
+
+    test('a subset whose ids are all gone counts every option', () {
+      expect(
+        effectivePanelShow(buttons.copyWith(options: ['gone']), kind),
+        PanelShow.dropdown,
+      );
+    });
+
+    test('a dropdown stays a dropdown', () {
+      expect(
+        effectivePanelShow(buttons.copyWith(show: PanelShow.dropdown), kind),
+        PanelShow.dropdown,
+      );
+    });
+
+    test('shownOptions of a twelve option item stored as buttons are all '
+        'twelve', () {
+      expect(shownOptions(buttons, kind), hasLength(12));
+    });
+
+    test('an option past the tenth can be sent from the dropdown', () {
+      final panel = CommandPanel(
+        page: 'p-1',
+        pages: [
+          PanelPage(
+            id: 'p-1',
+            name: 'Panel',
+            cards: [
+              PanelCard(id: 'c-1', title: 'T', items: [buttons]),
+            ],
+          ),
+        ],
+      );
+      final last = kind.options.last;
+      final r = resolvePanelSend(panel, 'i-1', last.id);
+      expect(r, isA<PanelSendResolved>());
+      expect((r as PanelSendResolved).command, last.command);
     });
   });
 

@@ -6,7 +6,7 @@ import '../../../domain/command_library/library_entry.dart';
 import '../../../domain/command_panel.dart';
 import '../../../domain/command_source.dart';
 import '../../../domain/confirm_wording.dart';
-import '../../../domain/panel_button_layout.dart';
+import '../../../domain/panel_send.dart';
 import '../../providers/command_panel_provider.dart';
 import '../common/app_dropdown.dart';
 import '../common/dialog_parts.dart';
@@ -44,14 +44,16 @@ class PanelItemView extends ConsumerWidget {
         onOn: () => _send(context, ref, entry, on, what: '$name: On'),
         onOff: () => _send(context, ref, entry, off, what: '$name: Off'),
       ),
-      final ChoiceKind kind when item.show == PanelShow.buttons => LabeledField(
-        label: name,
-        child: PanelChoiceButtons(
-          itemId: item.id,
-          options: _buttonOptions(item, kind),
-          onSend: (o) => _sendOption(context, ref, entry, name, o),
+      final ChoiceKind kind
+          when effectivePanelShow(item, kind) == PanelShow.buttons =>
+        LabeledField(
+          label: name,
+          child: PanelChoiceButtons(
+            itemId: item.id,
+            options: buttonOptionsOf(item, kind),
+            onSend: (o) => _sendOption(context, ref, entry, name, o),
+          ),
         ),
-      ),
       final ChoiceKind kind => _ChoiceDropdownRow(
         item: item,
         name: name,
@@ -59,21 +61,6 @@ class PanelItemView extends ConsumerWidget {
         onSend: (o) => _sendOption(context, ref, entry, name, o),
       ),
     };
-  }
-
-  /// The options that get a button: the ones the item stores, else all, and
-  /// never more than [kMaxPanelButtons].
-  static List<LibraryOption> _buttonOptions(PanelItem item, ChoiceKind kind) {
-    final stored = item.options;
-    final chosen = stored == null
-        ? kind.options
-        : [
-            for (final o in kind.options)
-              if (stored.contains(o.id)) o,
-          ];
-    return (chosen.isEmpty ? kind.options : chosen)
-        .take(kMaxPanelButtons)
-        .toList();
   }
 
   Future<void> _sendOption(

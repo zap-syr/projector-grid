@@ -762,6 +762,51 @@ void main() {
       );
     });
 
+    testWidgets('buttons stored for twelve options draw the dropdown with all '
+        'twelve, and the last one sends', (tester) async {
+      await pumpBar(
+        tester,
+        panel: _panel([
+          _entry('i-1', 'shutter-fade-in', show: PanelShow.buttons),
+        ]),
+      );
+      expect(find.byType(PanelChoiceButtons), findsNothing);
+      expect(find.byKey(const ValueKey('panel-choice-i-1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('panel-option-i-1-off')), findsNothing);
+      await pick(tester, 'i-1', '10.0 s');
+      await click(tester, setButton('i-1'));
+      expect(sent(), ['VXX:SEFS1=10.0']);
+    });
+
+    testWidgets('a stored subset of ten still draws as buttons', (
+      tester,
+    ) async {
+      await pumpBar(
+        tester,
+        panel: _panel([
+          _entry(
+            'i-1',
+            'shutter-fade-in',
+            show: PanelShow.buttons,
+            options: [
+              'off',
+              '0-5s',
+              '1-0s',
+              '1-5s',
+              '2-0s',
+              '2-5s',
+              '3-0s',
+              '3-5s',
+              '4-0s',
+              '5-0s',
+            ],
+          ),
+        ]),
+      );
+      expect(find.byType(PanelChoiceButtons), findsOneWidget);
+      expect(find.byKey(const ValueKey('panel-option-i-1-5-0s')), findsOne);
+    });
+
     testWidgets('a short last row stays on the left at the same width', (
       tester,
     ) async {
