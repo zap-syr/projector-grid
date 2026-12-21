@@ -90,8 +90,8 @@ void main() {
       final q = deleteCardQuestion(
         const PanelCard(id: 'c-1', title: 'Look', items: [entry, entry]),
       )!;
-      expect(q.title, 'Delete card?');
-      expect(q.subtitle, '"Look" and its 2 commands will be deleted.');
+      expect(q.title, 'Delete "Look"?');
+      expect(q.subtitle, '2 commands will be deleted.');
       expect(q.addresses, isEmpty);
     });
 
@@ -120,7 +120,7 @@ void main() {
           ],
         ),
       )!;
-      expect(q.title, 'Delete page?');
+      expect(q.title, 'Delete "A"?');
       expect(q.addresses, ['/pgrid/all/custom/house-look']);
     });
 
@@ -144,6 +144,7 @@ void main() {
 
     test('removing a raw item always asks', () {
       final q = removeRawQuestion(raw);
+      expect(q.title, 'Remove "House look"?');
       expect(q.addresses, ['/pgrid/all/custom/house-look']);
     });
   });

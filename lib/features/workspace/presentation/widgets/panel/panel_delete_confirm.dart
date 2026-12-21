@@ -22,18 +22,18 @@ Future<bool> confirmPanelDelete(
     subtitle: question.subtitle,
     confirmLabel: confirmLabel,
     changes: [
-      for (final a in addresses.take(_listedAddresses))
-        ConfirmChange(
+      // One lead line, then an address a row, each cut to one line.
+      if (addresses.isNotEmpty)
+        const ConfirmChange(
           icon: Icons.sensors_off_outlined,
-          lead: a,
-          rest: 'stops answering',
-          monoLead: true,
+          lead: 'These OSC addresses stop answering',
         ),
+      for (final a in addresses.take(_listedAddresses))
+        ConfirmChange(icon: null, lead: a, monoLead: true, oneLine: true),
       if (addresses.length > _listedAddresses)
         ConfirmChange(
-          icon: Icons.sensors_off_outlined,
-          lead: '${addresses.length - _listedAddresses} more addresses',
-          rest: 'stop answering',
+          icon: null,
+          lead: 'and ${addresses.length - _listedAddresses} more',
         ),
     ],
   );

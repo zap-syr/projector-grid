@@ -17,12 +17,18 @@ class ConfirmChange {
     required this.lead,
     this.rest = '',
     this.monoLead = false,
+    this.oneLine = false,
   });
 
-  final IconData icon;
+  /// Null leaves the icon's place empty: a row that belongs to the one above.
+  final IconData? icon;
   final String lead;
   final String rest;
   final bool monoLead;
+
+  /// The row stays one line: cut with an ellipsis, the whole text in a
+  /// tooltip when it is cut (an address).
+  final bool oneLine;
 }
 
 enum ConfirmActionKind { text, filled, destructive }
@@ -599,6 +605,43 @@ class _LockedTag extends StatelessWidget {
   }
 }
 
+/// A change row kept to one line: cut with an ellipsis, with the whole text in
+/// a tooltip only when it is cut.
+class _OneLineChange extends StatelessWidget {
+  const _OneLineChange({required this.text, required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: style),
+          maxLines: 1,
+          textDirection: Directionality.of(context),
+        )..layout();
+        final cut = painter.width > constraints.maxWidth;
+        painter.dispose();
+        return CustomTooltip(
+          message: text,
+          enabled: cut,
+          monoMessage: true,
+          insideDialog: true,
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            softWrap: false,
+            style: style,
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _ChangesBox extends StatelessWidget {
   const _ChangesBox({required this.changes});
 
@@ -616,37 +659,43 @@ class _ChangesBox extends StatelessWidget {
         children: [
           Text('What changes', style: t.label),
           for (final c in changes) ...[
-            const SizedBox(height: 10),
+            SizedBox(height: c.oneLine ? 6 : 10),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
-                  child: Icon(c.icon, size: 16, color: t.secondary),
+                  child: c.icon == null
+                      ? const SizedBox(width: 16, height: 16)
+                      : Icon(c.icon, size: 16, color: t.secondary),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text.rich(
-                    TextSpan(
-                      style: t.body,
-                      children: [
-                        TextSpan(
-                          text: c.lead,
-                          style: c.monoLead
-                              ? t.mono
-                              : const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        // A rest that starts with a comma follows the lead
-                        // directly.
-                        if (c.rest.isNotEmpty)
+                  child: c.oneLine
+                      ? _OneLineChange(text: c.lead, style: t.mono)
+                      : Text.rich(
                           TextSpan(
-                            text: c.rest.startsWith(',')
-                                ? c.rest
-                                : ' ${c.rest}',
+                            style: t.body,
+                            children: [
+                              TextSpan(
+                                text: c.lead,
+                                style: c.monoLead
+                                    ? t.mono
+                                    : const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                              ),
+                              // A rest that starts with a comma follows the lead
+                              // directly.
+                              if (c.rest.isNotEmpty)
+                                TextSpan(
+                                  text: c.rest.startsWith(',')
+                                      ? c.rest
+                                      : ' ${c.rest}',
+                                ),
+                            ],
                           ),
-                      ],
-                    ),
-                  ),
+                        ),
                 ),
               ],
             ),

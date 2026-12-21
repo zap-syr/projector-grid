@@ -86,10 +86,8 @@ List<String> _addressesOf(Iterable<PanelItem> items) => [
 PanelDeleteQuestion? deleteCardQuestion(PanelCard card) {
   if (card.items.isEmpty) return null;
   return PanelDeleteQuestion(
-    title: 'Delete card?',
-    subtitle:
-        '"${card.title}" and its ${_commands(card.items.length)} will be '
-        'deleted.',
+    title: 'Delete "${card.title}"?',
+    subtitle: '${_commands(card.items.length)} will be deleted.',
     addresses: _addressesOf(card.items),
   );
 }
@@ -102,10 +100,10 @@ PanelDeleteQuestion? deletePageQuestion(PanelPage page) {
       ? '1 card'
       : '${page.cards.length} cards';
   return PanelDeleteQuestion(
-    title: 'Delete page?',
+    title: 'Delete "${page.name}"?',
     subtitle:
-        '"${page.name}" and its $cards with ${_commands(items.length)} will '
-        'be deleted. ${_cardTitles(page.cards)}',
+        '$cards with ${_commands(items.length)} will be deleted. '
+        '${_cardTitles(page.cards)}',
     addresses: _addressesOf(items),
   );
 }
@@ -127,8 +125,8 @@ String _cardTitles(List<PanelCard> cards) {
 
 /// Removing a raw command asks, because its OSC address stops answering.
 PanelDeleteQuestion removeRawQuestion(PanelItem raw) => PanelDeleteQuestion(
-  title: 'Remove command?',
-  subtitle: '"${raw.raw!.name}" will be removed from the panel.',
+  title: 'Remove "${raw.raw!.name}"?',
+  subtitle: 'The command will be removed from the panel.',
   addresses: [rawOscAddress(raw.raw!)],
 );
 

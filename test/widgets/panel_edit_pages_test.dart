@@ -101,7 +101,7 @@ void main() {
       await h.pump(tester);
       await h.menu(tester, 'panel-menu', 'delete-page');
       expect(find.byType(ConfirmDialog<bool>), findsOneWidget);
-      expect(find.text('Delete page?'), findsOneWidget);
+      expect(find.text('Delete "Show"?'), findsOneWidget);
       // The raw command's OSC address is named.
       expect(
         find.textContaining('/pgrid/all/custom/house-look', findRichText: true),

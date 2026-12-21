@@ -95,7 +95,8 @@ void main() {
       await editing(tester);
       await h.menu(tester, 'panel-card-menu-c-1', 'delete');
       expect(find.byType(ConfirmDialog<bool>), findsOneWidget);
-      expect(find.text('Delete card?'), findsOneWidget);
+      expect(find.text('Delete "Picture"?'), findsOneWidget);
+      expect(find.text('3 commands will be deleted.'), findsOneWidget);
       // Cancel keeps it.
       await h.tap(tester, find.text('Cancel'));
       expect(cardIds(), contains('c-1'));
@@ -125,9 +126,20 @@ void main() {
         find.textContaining('/pgrid/all/custom/house-look', findRichText: true),
         findsOneWidget,
       );
+      // One lead line, the address on a row of its own.
+      expect(find.text('These OSC addresses stop answering'), findsOneWidget);
+      expect(find.textContaining('stops answering'), findsNothing);
       expect(
-        find.textContaining('stops answering', findRichText: true),
-        findsOneWidget,
+        tester
+            .getSize(
+              find.textContaining(
+                '/pgrid/all/custom/house-look',
+                findRichText: true,
+              ),
+            )
+            .height,
+        lessThan(24),
+        reason: 'one line',
       );
     });
   });

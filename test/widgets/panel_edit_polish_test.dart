@@ -2,7 +2,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
+import 'package:projector_grid/features/workspace/domain/custom_command.dart';
 import 'package:projector_grid/features/workspace/domain/panel_icons.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
@@ -446,6 +448,53 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+  });
+
+  group('the delete questions', () {
+    testWidgets('a long OSC address stays on one line and is cut', (
+      tester,
+    ) async {
+      await h.pump(
+        tester,
+        panel: const CommandPanel(
+          page: 'p-1',
+          pages: [
+            PanelPage(
+              id: 'p-1',
+              name: 'Show',
+              cards: [
+                PanelCard(
+                  id: 'c-1',
+                  title: 'Long',
+                  items: [
+                    PanelItem(
+                      id: 'i-1',
+                      raw: CustomCommand(
+                        id: '1',
+                        name:
+                            'A very long name for a command that is sent to '
+                            'every projector in the rig at once',
+                        command: 'VXX:LOPI2=+00500',
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      await h.edit(tester);
+      await h.menu(tester, 'panel-card-menu-c-1', 'delete');
+      final address = find.byWidgetPredicate(
+        (w) =>
+            w is Text &&
+            (w.data ?? '').startsWith('/pgrid/all/custom/a-very-long'),
+      );
+      expect(address, findsOneWidget);
+      expect(tester.getSize(address).height, lessThan(24));
+      expect(tester.widget<Text>(address).overflow, TextOverflow.ellipsis);
     });
   });
 
