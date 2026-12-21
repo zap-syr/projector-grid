@@ -19,8 +19,9 @@ doesn't have them.
 ### Agent skills
 
 - **In this repo** (`.claude/skills/`): `projector-grid-visual-rules` (the UI rules; they win over
-  `flutter-desktop-ui`) and `flutter-windows-gui-check` (drives the running Windows app; manual
-  only, run it with `/flutter-windows-gui-check`).
+  `flutter-desktop-ui`) and `flutter-windows-gui-check` (a live check of the running Windows app
+  against the projector simulator, through the notes repo's `tools/gui/pg_gui.ps1`; only when
+  the owner has said the desktop is free).
 - **From the owner's private `my-skills` marketplace**, enabled in the owner's
   `.claude/settings.local.json`: `flutter-desktop-arch` and `flutter-desktop-ui` (plugin
   `flutter`), `panasonic-ntcontrol` (plugin `projectors`). A fork doesn't have them. Without
