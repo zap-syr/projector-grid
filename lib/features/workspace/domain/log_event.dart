@@ -159,13 +159,10 @@ String commandLabel(String cmd) {
   if (cmd.startsWith('VXX:LNSI5')) return 'Zoom Adjust';
   if (cmd.startsWith('IIS:')) return 'Input: ${cmd.substring(4)}';
   if (cmd.startsWith('OTS:')) return 'Test Pattern';
-  if (cmd.startsWith('VPM:')) return 'Picture Mode';
-  if (cmd.startsWith('VXX:SEFS1')) return 'Shutter Fade In';
-  if (cmd.startsWith('VXX:SEFS2')) return 'Shutter Fade Out';
+  // The panel's own commands (picture mode, back color, shutter fade, ...)
+  // take their label from the Library, so the log names the pick
+  // (`Picture mode: Cinema`); PMDI is the OSC-only picture mode code.
   if (cmd.startsWith('VXX:PMDI')) return 'Picture Mode';
-  if (cmd.startsWith('OBC:')) return 'Back Color';
-  if (cmd.startsWith('MLO:')) return 'Startup Logo';
-  if (cmd.startsWith('OIL:')) return 'Projection Method';
   if (cmd.startsWith('VXX:LNEI')) return 'Lens Type';
   return libraryCommandLabel(cmd) ?? cmd;
 }

@@ -40,14 +40,20 @@ void main() {
       'VXX:LNSI5=+00001': 'Zoom Adjust',
       'IIS:XYZ': 'Input: XYZ',
       'OTS:22': 'Test Pattern',
-      'VPM:DYN': 'Picture Mode',
       'VXX:PMDI0=+00003': 'Picture Mode',
-      'VXX:SEFS1=1.0': 'Shutter Fade In',
-      'VXX:SEFS2=0.5': 'Shutter Fade Out',
-      'OBC:1': 'Back Color',
-      'MLO:0': 'Startup Logo',
-      'OIL:2': 'Projection Method',
       'VXX:LNEI1=+00001': 'Lens Type',
+    };
+    expected.forEach((cmd, label) => expect(commandLabel(cmd), label));
+  });
+
+  test('a panel send is logged with its entry and pick', () {
+    const expected = {
+      'VPM:CIN': 'Picture mode: Cinema',
+      'VXX:SEFS1=1.0': 'Shutter fade in: 1.0 s',
+      'VXX:SEFS2=0.5': 'Shutter fade out: 0.5 s',
+      'OBC:1': 'Back color: Black',
+      'MLO:0': 'Startup logo: Off',
+      'OIL:2': 'Projection method: Front, ceiling',
     };
     expected.forEach((cmd, label) => expect(commandLabel(cmd), label));
   });
