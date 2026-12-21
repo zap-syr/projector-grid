@@ -11,6 +11,7 @@ import '../common/focus_clear_of_fade.dart';
 import '../common/focus_ring.dart';
 import '../common/ring_focus.dart';
 import '../common/scroll_fade.dart';
+import 'library_scroll.dart';
 import '../custom_tooltip.dart';
 
 /// Where an add went, for the line a row shows after `Add to panel`.
@@ -142,13 +143,7 @@ class _LibraryListState extends State<LibraryList> {
     if (id != null && id != old.pickedId) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final ctx = _rowKeys[id]?.currentContext;
-        if (ctx != null && ctx.mounted) {
-          Scrollable.ensureVisible(
-            ctx,
-            duration: const Duration(milliseconds: 120),
-            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-          );
-        }
+        if (ctx != null && ctx.mounted) revealClearOfFade(ctx, _scroll);
       });
     }
   }
@@ -209,6 +204,9 @@ class _LibraryListState extends State<LibraryList> {
             padding: const EdgeInsets.all(8),
             child: Focus(
               focusNode: widget.listFocus,
+              // No rows, no stop: the Tab would land on an empty list. The
+              // buttons inside (Show all, Clear search) keep their own.
+              skipTraversal: widget.rows.isEmpty,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: children,
@@ -477,7 +475,9 @@ class _LibraryRowState extends State<_LibraryRow> {
         onExit: (_) => setState(() => _hover = false),
         child: FocusRing(
           // The list is one Tab stop: its ring is on the picked row.
-          focused: widget.picked && widget.listFocus.hasFocus,
+          // Only while the list itself has the focus: not with a button of
+          // the list (Show all, Clear search) focused, which has its own ring.
+          focused: widget.picked && widget.listFocus.hasPrimaryFocus,
           radius: _LibraryRow.radius,
           distance: 1,
           child: GestureDetector(

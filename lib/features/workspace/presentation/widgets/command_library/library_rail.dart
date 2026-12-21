@@ -4,11 +4,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/command_library/library_entry.dart';
 import '../../../domain/panel_icons.dart';
+import '../common/app_scrollbar.dart';
 import '../common/dialog_parts.dart';
 import '../common/focus_clear_of_fade.dart';
 import '../common/focus_ring.dart';
 import '../common/scroll_fade.dart';
 import '../custom_tooltip.dart';
+import 'library_scroll.dart';
 import '../panel/panel_icon_data.dart';
 
 /// The category rail: `All` and the categories in rail order, each with how
@@ -55,11 +57,17 @@ class _LibraryRailState extends State<LibraryRail> {
   static const _all = <LibraryCategory?>[null, ...LibraryCategory.values];
 
   final _focus = FocusNode(debugLabel: 'library rail');
+  final _scroll = ScrollController();
   var _hasFocus = false;
+
+  /// What the items take: the padding, twelve 35 px items and the gaps.
+  static const double _contentHeight =
+      16 + 12 * LibraryRail.itemHeight + 11 * LibraryRail.itemGap;
 
   @override
   void dispose() {
     _focus.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -88,37 +96,51 @@ class _LibraryRailState extends State<LibraryRail> {
       child: Container(
         width: widget.width,
         color: DialogSurfaces.of(context).card,
-        child: ScrollFade(
-          child: FocusClearOfFade(
-            child: SingleChildScrollView(
-              // 6 px at the sides and 10 inside an item (the board has 8 and
-              // 12): the 10 px gaps now in the item leave "Installation and
-              // system" 6 px short of its room otherwise.
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: LibraryRail.itemGap,
-                children: [
-                  for (final c in _all)
-                    _RailItem(
-                      key: ValueKey('library-rail-${c?.name ?? 'all'}'),
-                      label: c?.label ?? 'All',
-                      icon: c == null
-                          ? Icons.grid_view
-                          : panelIconData(defaultIconFor(c)),
-                      count: widget.counts[c] ?? 0,
-                      selected: widget.selected == c,
-                      ringed: _hasFocus,
-                      compact: widget.compact,
-                      onTap: () {
-                        _focus.requestFocus();
-                        widget.onSelect(c);
-                      },
+        child: LayoutBuilder(
+          builder: (context, box) {
+            // A short window cuts the rail: the thumb shows, and the items
+            // leave room for it.
+            final overflows = _contentHeight > box.maxHeight;
+            return AppScrollbar(
+              controller: _scroll,
+              thumbVisibility: true,
+              child: ScrollFade(
+                child: FocusClearOfFade(
+                  child: SingleChildScrollView(
+                    controller: _scroll,
+                    // 6 px at the sides and 10 inside an item (the board has 8
+                    // and 12): the 10 px gaps now in the item leave
+                    // "Installation and system" 6 px short of its room
+                    // otherwise.
+                    padding: EdgeInsets.fromLTRB(6, 8, overflows ? 12 : 6, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: LibraryRail.itemGap,
+                      children: [
+                        for (final c in _all)
+                          _RailItem(
+                            key: ValueKey('library-rail-${c?.name ?? 'all'}'),
+                            label: c?.label ?? 'All',
+                            icon: c == null
+                                ? Icons.grid_view
+                                : panelIconData(defaultIconFor(c)),
+                            count: widget.counts[c] ?? 0,
+                            selected: widget.selected == c,
+                            ringed: _hasFocus,
+                            compact: widget.compact,
+                            scroll: _scroll,
+                            onTap: () {
+                              _focus.requestFocus();
+                              widget.onSelect(c);
+                            },
+                          ),
+                      ],
                     ),
-                ],
+                  ),
+                ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
@@ -134,9 +156,13 @@ class _RailItem extends StatefulWidget {
     required this.selected,
     required this.ringed,
     required this.compact,
+    required this.scroll,
     required this.onTap,
   });
 
+  /// The rail's scroll controller, to bring a selected item clear of the
+  /// fades.
+  final ScrollController scroll;
   final String label;
   final IconData icon;
   final int count;
@@ -158,13 +184,7 @@ class _RailItemState extends State<_RailItem> {
     // An arrow key can select past the visible part of a short rail.
     if (widget.selected && !old.selected) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          Scrollable.ensureVisible(
-            context,
-            duration: const Duration(milliseconds: 120),
-            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-          );
-        }
+        if (mounted) revealClearOfFade(context, widget.scroll);
       });
     }
   }

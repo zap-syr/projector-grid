@@ -24,6 +24,8 @@ import 'package:projector_grid/features/workspace/presentation/widgets/command_l
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_switch.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/scroll_fade.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/segmented_tabs.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
@@ -1130,8 +1132,17 @@ void main() {
       await click(tester, byKey('library-target-field'));
       final row = byKey('library-target-c-1');
       expect(tester.getSize(row).height, 36);
-      // 260 less the border and the 6 px inset on each side.
-      expect(tester.getSize(row).width, 246);
+      // 260 less the 6 px inset on each side.
+      expect(tester.getSize(row).width, 248);
+      // The menu itself is as wide as the field, to the pixel.
+      final widths = find
+          .ancestor(of: row, matching: find.byType(Material))
+          .evaluate()
+          .map(
+            (e) => tester.getSize(find.byElementPredicate((x) => x == e)).width,
+          )
+          .toList();
+      expect(widths, contains(260));
       expect(tester.getSize(byKey('library-target-field')).width, 260);
       // The count sits one row padding in from the row's right edge.
       final count = find.descendant(of: row, matching: find.text('1'));
@@ -1594,7 +1605,249 @@ void main() {
       expect(row('lens-memory-load'), findsOneWidget);
     });
   });
+
+  group('a button inside the list', () {
+    /// Gives the button keyed [key] the focus, as a Tab would.
+    Future<void> focusButton(WidgetTester tester, String key) async {
+      final inner = find
+          .descendant(of: byKey(key), matching: find.byType(Text))
+          .first;
+      Focus.of(tester.element(inner)).requestFocus();
+      // One frame for the focus to move, one for the rings to follow.
+      await tester.pump();
+      await tester.pump();
+    }
+
+    int itemCount() => [
+      for (final page in panelNow().pages)
+        for (final card in page.cards) card.items.length,
+    ].fold(0, (a, b) => a + b);
+
+    final anyRow = find.byWidgetPredicate(
+      (w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('library-row-'),
+    );
+    final ringOn = find.byWidgetPredicate((w) => w is FocusRing && w.focused);
+
+    testWidgets('Enter on Show all turns the switch off and adds nothing', (
+      tester,
+    ) async {
+      await open(tester, models: ['PT-RZ970', 'PT-RZ970']);
+      await click(tester, byKey('library-rail-lens'));
+      expect(byKey('library-hidden-line'), findsOneWidget);
+      expect(row('lens-memory-load'), findsNothing);
+      final before = itemCount();
+
+      await focusButton(tester, 'library-show-all');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(byKey('library-hidden-line'), findsNothing);
+      expect(row('lens-memory-load'), findsOneWidget);
+      expect(itemCount(), before);
+    });
+
+    testWidgets('Enter on Clear search clears the search', (tester) async {
+      await open(tester);
+      await search(tester, 'zzzz');
+      expect(byKey('library-empty'), findsOneWidget);
+      await focusButton(tester, 'library-clear-search');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(byKey('library-empty'), findsNothing);
+      expect(
+        tester.widget<TextField>(byKey('library-search')).controller!.text,
+        '',
+      );
+      expect(itemCount(), 2);
+    });
+
+    testWidgets('the picked row keeps no ring and the arrows do nothing', (
+      tester,
+    ) async {
+      await open(tester, models: ['PT-RZ970', 'PT-RZ970']);
+      await click(tester, byKey('library-rail-picture'));
+      expect(byKey('library-hidden-line'), findsOneWidget);
+      expect(anyRow, findsWidgets);
+
+      // The list itself focused (a click on a row), then a key: its ring is
+      // on the picked row.
+      await click(tester, anyRow.first);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      final picked = textIn(byKey('library-detail-name'));
+      expect(
+        find.ancestor(of: anyRow, matching: ringOn),
+        findsOneWidget,
+        reason: 'one ring on the picked row',
+      );
+
+      await focusButton(tester, 'library-show-all');
+      expect(find.ancestor(of: anyRow, matching: ringOn), findsNothing);
+      expect(
+        find.ancestor(of: byKey('library-show-all'), matching: ringOn),
+        findsOneWidget,
+        reason: 'the button has the one ring',
+      );
+      // The arrow may move the focus, but never the pick.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(textIn(byKey('library-detail-name')), picked);
+    });
+
+    testWidgets('no rows, no Tab stop on the list', (tester) async {
+      await open(tester);
+      await search(tester, 'zzzz');
+      final stops = <String?>[];
+      for (var i = 0; i < 12; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        stops.add(FocusManager.instance.primaryFocus?.debugLabel);
+      }
+      expect(stops, isNot(contains('library list')));
+      // The empty state's own button is still reached.
+      final clear = tester.widget<TextButton>(byKey('library-clear-search'));
+      expect(clear.onPressed, isNotNull);
+    });
+  });
+
+  group('the Add to menu width', () {
+    testWidgets('the menu is as wide as the 260 px field', (tester) async {
+      await open(tester);
+      await click(tester, byKey('library-target-field'));
+      final menu = find
+          .ancestor(
+            of: byKey('library-target-c-1'),
+            matching: find.byType(Material),
+          )
+          .evaluate()
+          .map((e) => (e.renderObject! as RenderBox).size.width);
+      expect(menu, contains(260));
+    });
+  });
+
+  group('the picked row stays clear of the fade (800 x 600)', () {
+    const narrow = Size(800, 600);
+
+    testWidgets('arrowing down the list keeps the row and its ring whole', (
+      tester,
+    ) async {
+      await open(tester, size: narrow);
+      final list = find.byType(LibraryList);
+      final scrollable = find.descendant(
+        of: list,
+        matching: find.byType(Scrollable),
+      );
+      final fade = ScrollFade.defaultExtent;
+      for (var i = 0; i < 30; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        final name = textIn(byKey('library-detail-name'));
+        final picked = find.ancestor(
+          of: find.descendant(
+            of: list,
+            matching: find.textContaining(name, findRichText: true),
+          ),
+          matching: anyRowFinder(),
+        );
+        final bottom = tester.getBottomLeft(picked.first).dy;
+        expect(
+          bottom,
+          lessThanOrEqualTo(tester.getBottomLeft(list).dy - fade + 0.5),
+          reason: 'step $i: $name',
+        );
+      }
+      // And back up: the top is clear of the top fade unless the list is at
+      // its start.
+      for (var i = 0; i < 15; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        final name = textIn(byKey('library-detail-name'));
+        final picked = find.ancestor(
+          of: find.descendant(
+            of: list,
+            matching: find.textContaining(name, findRichText: true),
+          ),
+          matching: anyRowFinder(),
+        );
+        final atStart =
+            tester.state<ScrollableState>(scrollable.first).position.pixels ==
+            0;
+        if (!atStart) {
+          expect(
+            tester.getTopLeft(picked.first).dy,
+            greaterThanOrEqualTo(tester.getTopLeft(list).dy + fade - 0.5),
+            reason: 'step up $i: $name',
+          );
+        }
+      }
+    });
+
+    testWidgets('the rail has a thumb and keeps the selected item clear', (
+      tester,
+    ) async {
+      await open(tester, size: narrow);
+      final rail = find.byType(LibraryRail);
+      final bar = find.descendant(
+        of: rail,
+        matching: find.byType(AppScrollbar),
+      );
+      expect(bar, findsOneWidget);
+      expect(tester.widget<AppScrollbar>(bar).thumbVisibility, isTrue);
+      final scrollable = find.descendant(
+        of: rail,
+        matching: find.byType(Scrollable),
+      );
+      expect(
+        tester
+            .state<ScrollableState>(scrollable.first)
+            .position
+            .maxScrollExtent,
+        greaterThan(0),
+        reason: 'the rail is cut at this height',
+      );
+
+      await tester.tap(byKey('library-search'), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'library rail');
+      for (var i = 0; i < 9; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      final item = byKey('library-rail-threeD');
+      expect(
+        tester.getBottomLeft(item).dy,
+        lessThanOrEqualTo(
+          tester.getBottomLeft(rail).dy - ScrollFade.defaultExtent + 0.5,
+        ),
+      );
+    });
+
+    testWidgets('a tall window needs no scrolling in the rail', (tester) async {
+      await open(tester);
+      final scrollable = find.descendant(
+        of: find.byType(LibraryRail),
+        matching: find.byType(Scrollable),
+      );
+      expect(
+        tester
+            .state<ScrollableState>(scrollable.first)
+            .position
+            .maxScrollExtent,
+        0,
+      );
+    });
+  });
 }
+
+Finder anyRowFinder() => find.byWidgetPredicate(
+  (w) =>
+      w.key is ValueKey<String> &&
+      (w.key! as ValueKey<String>).value.startsWith('library-row-'),
+);
 
 /// The description of the dangerous entry the detail tests use.
 String projectionMethodDescription() =>

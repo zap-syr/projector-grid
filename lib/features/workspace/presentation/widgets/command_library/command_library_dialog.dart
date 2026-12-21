@@ -86,13 +86,18 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
   @override
   void initState() {
     super.initState();
+    // The keys are the node's own only while it has the primary focus: a
+    // button inside the list (Show all, Clear search) gets its Enter and its
+    // arrows, which would otherwise bubble up to here.
     _searchFocus = FocusNode(
       debugLabel: 'library search',
-      onKeyEvent: (_, event) => _onKey(event),
+      onKeyEvent: (node, event) =>
+          node.hasPrimaryFocus ? _onKey(event) : KeyEventResult.ignored,
     );
     _listFocus = FocusNode(
       debugLabel: 'library list',
-      onKeyEvent: (_, event) => _onKey(event),
+      onKeyEvent: (node, event) =>
+          node.hasPrimaryFocus ? _onKey(event) : KeyEventResult.ignored,
     )..addListener(_onListFocus);
     _target = defaultLibraryTarget(
       ref.read(commandPanelProvider),

@@ -32,8 +32,9 @@ class LibraryTargetField extends StatefulWidget {
   /// A menu row, as high as a dropdown's.
   static const double rowHeight = 36;
 
-  /// What the menu keeps clear round its rows: the border and the inset.
-  static const double _menuInset = 1 + 6;
+  /// What the menu keeps clear round its rows: the inset (the border is drawn
+  /// inside the menu's width).
+  static const double _menuInset = 6;
   static const double _rowPadding = 10;
 
   /// The room a row's content has in the menu.
