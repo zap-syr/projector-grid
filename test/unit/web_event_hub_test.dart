@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/web_event_hub.dart';
 
+import '../helpers/poll.dart';
+
 void main() {
   test('encodes an SSE event', () {
     expect(
@@ -106,22 +108,15 @@ void main() {
         .map(utf8.decode)
         .listen(received.add, onDone: () => done = true);
 
-    // Poll instead of a fixed wait: a slow CI runner takes longer.
-    Future<void> waitFor(bool Function() ok) async {
-      final end = DateTime.now().add(const Duration(seconds: 5));
-      while (!ok() && DateTime.now().isBefore(end)) {
-        await Future<void>.delayed(const Duration(milliseconds: 5));
-      }
-    }
-
-    await waitFor(
+    await pollUntil(
       () => received.contains(': ping\n\n') && touched.contains('t'),
+      reason: 'the heartbeat ping and the touch',
     );
     expect(received, contains(': ping\n\n'));
     expect(touched, contains('t'));
 
     alive = false;
-    await waitFor(() => done);
+    await pollUntil(() => done, reason: 'the stream to close');
     expect(done, isTrue);
     expect(hub.clientCount, 0);
   });
