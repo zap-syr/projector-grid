@@ -26,6 +26,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/common/co
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_tab_row.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_choice_buttons.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/panel/panel_icon_data.dart';
 
 import '../helpers/app_fonts.dart';
@@ -718,6 +719,47 @@ void main() {
           reason: '$i',
         );
       }
+    });
+
+    testWidgets('the card content width constant is what the group gets', (
+      tester,
+    ) async {
+      await pumpBar(
+        tester,
+        panel: _panel([
+          _entry('i-1', 'lens-memory-load', show: PanelShow.buttons),
+        ]),
+      );
+      final group = find.descendant(
+        of: item('i-1'),
+        matching: find.byType(PanelChoiceButtons),
+      );
+      expect(tester.getSize(group).width, ControlBarMetrics.cardContentWidth);
+    });
+
+    testWidgets('the measuring function agrees with what is drawn', (
+      tester,
+    ) async {
+      await pumpBar(
+        tester,
+        panel: _panel([
+          _entry(
+            'i-1',
+            'back-color',
+            show: PanelShow.buttons,
+            options: ['blue', 'black', 'default-logo'],
+          ),
+        ]),
+      );
+      final context = tester.element(item('i-1'));
+      expect(
+        measuredPanelButtonsPerRow(context, [
+          'Blue',
+          'Black',
+          'Default logo',
+        ], ControlBarMetrics.cardContentWidth),
+        2,
+      );
     });
 
     testWidgets('a short last row stays on the left at the same width', (

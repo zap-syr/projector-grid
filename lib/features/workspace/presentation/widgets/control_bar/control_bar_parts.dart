@@ -34,6 +34,12 @@ abstract final class ControlBarMetrics {
 
   /// Between two settings (label + dropdown) inside one card.
   static const double settingGap = 12;
+
+  /// The width a card's content gets on the bar: the bar less its 1 px
+  /// border, the two gutters, and each side's padding and 1 px card border.
+  /// A Choice shown as buttons is laid out against it.
+  static const double cardContentWidth =
+      width - 1 - 2 * gutter - 2 * (cardPadding + DialogCard.borderInset);
 }
 
 /// Every command goes to the selected projectors. The buttons stay enabled
