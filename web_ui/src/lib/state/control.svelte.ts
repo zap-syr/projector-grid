@@ -1,5 +1,5 @@
 import { api, ApiError } from '../api/client';
-import type { Action, DispatchResult, PanelItem } from '../api/types';
+import type { Action, DispatchResult, Panel, PanelItem } from '../api/types';
 import {
   act,
   type Confirmation,
@@ -9,6 +9,7 @@ import {
   isLensStep,
   panelConfirmationFor,
 } from '../logic/actions';
+import { panelPressValid } from '../logic/panel';
 import { projectorLabel } from '../logic/preview';
 import { commandPanel } from './commandPanel.svelte';
 import { confirmations } from './confirmations.svelte';
@@ -24,6 +25,8 @@ interface Pending {
   /** Model and address of the one projector the dialog is about; null for several. */
   projector: string | null;
 }
+
+const PANEL_CHANGED = 'Not sent, the panel has changed';
 
 /** The same set of targets, whatever order they were picked in. */
 const setKey = (ids: readonly string[]): string => JSON.stringify([...ids].sort());
@@ -121,6 +124,19 @@ class ControlState {
     this.pending = null;
   }
 
+  /**
+   * The panel was fetched again: a dialog open for an item or option it no
+   * longer has would send what the app has taken away, so it closes, with the
+   * words a refused press gets.
+   */
+  panelFetched(panel: Panel): void {
+    const a = this.pending?.action;
+    if (!a || !('panel' in a)) return;
+    if (panelPressValid(panel, a.panel.item, a.panel.option)) return;
+    this.pending = null;
+    this.notify({ text: PANEL_CHANGED, ok: false });
+  }
+
   async #send(action: Action, ids: string[]): Promise<void> {
     // Read before the await: the lock may change while the request is out.
     // From [ids], not the selection: it can change while a confirm is open.
@@ -137,7 +153,7 @@ class ControlState {
         // The app changed the panel since this page drew it: nothing went
         // out, and what is on screen is the new panel by now.
         void commandPanel.refresh();
-        this.notify({ text: 'Not sent, the panel has changed', ok: false });
+        this.notify({ text: PANEL_CHANGED, ok: false });
         return;
       }
       // 403/404: control was locked or switched off meanwhile; the access
@@ -145,8 +161,7 @@ class ControlState {
       this.notify({ text: 'Not sent, control is locked', ok: false });
       return;
     }
-    // A panel item's label already has a colon (`Picture mode: Cinema`).
-    const toast = dispatchToast(result, (id) => locked.has(id), 'panel' in action ? ' - ' : ': ');
+    const toast = dispatchToast(result, (id) => locked.has(id));
     // A held lens button fires every few hundred ms; only a problem is worth
     // a toast, and a lens-locked projector left out isn't one: the lock
     // button already says part of the selection is locked.
@@ -163,3 +178,4 @@ class ControlState {
 
 export const control = new ControlState();
 session.onSignedOut(() => control.reset());
+commandPanel.onFetched((panel) => control.panelFetched(panel));

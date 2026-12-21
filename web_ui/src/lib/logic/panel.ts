@@ -12,6 +12,31 @@ export const buttonOptions = (item: PanelItem): readonly PanelOption[] =>
   item.options.slice(0, MAX_BUTTONS);
 
 /**
+ * What a button reads: the number alone for `Memory 3`, so the ten lens
+ * memories fit in two rows of five; the option's own label otherwise.
+ */
+export function buttonLabel(optionLabel: string): string {
+  return /^Memory (\d+)$/.exec(optionLabel)?.[1] ?? optionLabel;
+}
+
+/**
+ * Whether pressing [itemId] with [option] still means something on [panel]:
+ * the item is there and not one of a newer version, a choice still has the
+ * option, and a toggle, action or raw item is given what it takes. The open
+ * confirm dialog asks this after the panel is fetched again.
+ */
+export function panelPressValid(panel: Panel, itemId: string, option: string | undefined): boolean {
+  const item = panel.pages
+    .flatMap((p) => p.cards)
+    .flatMap((c) => c.items)
+    .find((i) => i.id === itemId);
+  if (!item || item.kind === 'unknown') return false;
+  if (item.kind === 'choice') return item.options.some((o) => o.id === option);
+  if (item.kind === 'toggle') return option === TOGGLE_ON || option === TOGGLE_OFF;
+  return option === undefined;
+}
+
+/**
  * How many buttons of a row: up to 4, 5 when every label is one or two
  * characters, and 2 when the longest label would not fit three in the panel's
  * width. Rows share the buttons out evenly (7 buttons: 4 and 3, not 4 and 1).

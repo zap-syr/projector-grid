@@ -107,14 +107,13 @@ export interface DispatchToast {
 }
 
 /**
- * `Lens Shift H: 1/6 OK, 5 lens locked`, `Shutter Close: 3/4 OK, 1 skipped`.
+ * `Lens Shift H: 1/6 OK, 5 lens locked`, `Shutter Close: 3/4 OK, 1 skipped`,
+ * and for a panel item `QPD On: 21/21 OK`.
  * [lensLocked] tells a skip for Lens lock from one for offline or a wrong login.
  */
 export function dispatchToast(
   r: DispatchResult,
   lensLocked: (id: string) => boolean,
-  /** Between the label and the counts. */
-  separator = ': ',
 ): DispatchToast {
   const locked = r.skipped.filter((p) => lensLocked(p.id)).length;
   const other = r.skipped.length - locked;
@@ -123,7 +122,7 @@ export function dispatchToast(
   if (other > 0) parts.push(`${other} skipped`);
   if (locked > 0) parts.push(`${locked} lens locked`);
   return {
-    text: `${r.label}${separator}${parts.join(', ')}`,
+    text: `${r.label}: ${parts.join(', ')}`,
     ok: r.failed.length === 0 && r.skipped.length === 0,
     onlyLensLocked: r.failed.length === 0 && other === 0 && locked > 0,
   };

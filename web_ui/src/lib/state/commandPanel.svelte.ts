@@ -47,6 +47,7 @@ class CommandPanelState {
   #picks = $state<Record<string, string>>({});
   #loading: Promise<void> | null = null;
   #again = false;
+  #fetchedHooks: ((panel: Panel) => void)[] = [];
 
   constructor() {
     this.restore();
@@ -117,6 +118,14 @@ class CommandPanelState {
     return this.#loading;
   }
 
+  /**
+   * [hook] runs with every panel fetched. Registered by the state that acts on
+   * the panel (`control`): it imports this module, not the other way round.
+   */
+  onFetched(hook: (panel: Panel) => void): void {
+    this.#fetchedHooks.push(hook);
+  }
+
   /** Signed out: the panel belongs to that sign-in. The tab's own choices stay. */
   reset(): void {
     this.data = null;
@@ -125,7 +134,9 @@ class CommandPanelState {
 
   async #fetch(): Promise<void> {
     try {
-      this.data = await api.panel();
+      const panel = await api.panel();
+      this.data = panel;
+      for (const hook of this.#fetchedHooks) hook(panel);
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
       // 403/404: control was locked or switched off meanwhile; the access
