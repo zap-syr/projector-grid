@@ -152,9 +152,15 @@ class _PanelInlineFieldState extends State<PanelInlineField> {
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: (_, event) {
-          if (event is KeyDownEvent &&
-              event.logicalKey == LogicalKeyboardKey.escape) {
+          if (event is! KeyDownEvent) return KeyEventResult.ignored;
+          if (event.logicalKey == LogicalKeyboardKey.escape) {
             _cancel();
+            return KeyEventResult.handled;
+          }
+          // Enter keeps what was typed: leaving the field commits it.
+          if (event.logicalKey == LogicalKeyboardKey.enter ||
+              event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+            _node.unfocus();
             return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;

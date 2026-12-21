@@ -2,7 +2,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_dropdown.dart';
-import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_tab_row.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_item_view.dart';
 

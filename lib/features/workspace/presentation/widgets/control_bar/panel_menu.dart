@@ -230,11 +230,12 @@ class _PanelMenuState extends State<PanelMenu> {
       alignmentOffset: AppTheme.submenuOffset,
       style: _rowStyle,
       menuChildren: _children(row.submenu!),
+      // The menu's own arrow ends the row, as in the top menu bar; the
+      // label gives it its 32 px so the row is as wide as the others.
       child: _MenuRowContent(
         icon: row.icon,
         label: row.label,
-        submenu: true,
-        contentWidth: widget.contentWidth,
+        contentWidth: widget.contentWidth - _submenuArrowWidth,
       ),
     ),
   );
@@ -267,6 +268,9 @@ class _PanelMenuState extends State<PanelMenu> {
     );
   }
 }
+
+/// What a submenu button's own arrow takes at the end of its row.
+const double _submenuArrowWidth = 32;
 
 /// The style of a row: the theme's compact density and the padded tap target
 /// would each change the 36 px row.

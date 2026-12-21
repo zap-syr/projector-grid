@@ -98,6 +98,8 @@ class PanelOptionsForm extends ConsumerWidget {
         ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 216),
           child: SingleChildScrollView(
+            // The popover's own scroll view owns the primary controller.
+            primary: false,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

@@ -1,0 +1,254 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_entry.dart';
+import 'package:projector_grid/features/workspace/domain/command_panel.dart';
+import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/segmented_tabs.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_choice_buttons.dart';
+
+import '../helpers/app_fonts.dart';
+import '../helpers/panel_edit_harness.dart';
+import '../helpers/test_config_dir.dart';
+
+void main() {
+  final configDir = useTempConfigDir();
+  setUpAll(loadAppFonts);
+  late PanelEditHarness h;
+  setUp(() => h = PanelEditHarness(configDir));
+
+  Finder key(String k) => find.byKey(ValueKey(k));
+
+  const panel = CommandPanel(
+    page: 'p-1',
+    pages: [
+      PanelPage(
+        id: 'p-1',
+        name: 'Show',
+        cards: [
+          PanelCard(
+            id: 'c-1',
+            title: 'Choices',
+            items: [
+              // Ten options of one number each.
+              PanelItem(id: 'i-1', entry: 'lens-memory-load'),
+              // Twelve.
+              PanelItem(id: 'i-2', entry: 'shutter-fade-in'),
+              // Nine long labels.
+              PanelItem(id: 'i-3', entry: 'osd-position'),
+              PanelItem(id: 'i-4', entry: 'quad-pixel-drive'),
+            ],
+          ),
+        ],
+      ),
+    ],
+  );
+
+  Future<void> openOptions(WidgetTester tester, String id) async {
+    await h.menu(tester, 'panel-item-menu-$id', 'options');
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> start(WidgetTester tester) async {
+    await h.pump(tester, panel: panel);
+    await h.edit(tester);
+  }
+
+  /// The Buttons segment of the open Options popover.
+  bool buttonsOffered(WidgetTester tester, String id) => tester
+      .widget<SegmentedTabs<PanelShow>>(key('panel-options-show-$id'))
+      .tabs
+      .firstWhere((t) => t.value == PanelShow.buttons)
+      .enabled;
+
+  String hint(WidgetTester tester, String id) =>
+      tester.widget<Text>(key('panel-options-hint-$id')).data!;
+
+  Future<void> untick(
+    WidgetTester tester,
+    String id,
+    Iterable<String> opts,
+  ) async {
+    for (final o in opts) {
+      await h.tap(tester, key('panel-options-tick-$id-$o'));
+    }
+  }
+
+  List<String> optionIds(String entry) => [
+    for (final o in (libraryEntryById(entry)!.kind as ChoiceKind).options) o.id,
+  ];
+
+  PanelItem item(String id) => [
+    for (final c in h.panel.currentPage.cards)
+      for (final i in c.items)
+        if (i.id == id) i,
+  ].single;
+
+  testWidgets('the popover shows the choices as they are stored', (
+    tester,
+  ) async {
+    await start(tester);
+    await openOptions(tester, 'i-1');
+    expect(find.text('Show as'), findsOneWidget);
+    expect(find.text('Dropdown'), findsOneWidget);
+    expect(find.text('Buttons'), findsOneWidget);
+    for (final o in optionIds('lens-memory-load')) {
+      expect(key('panel-options-tick-i-1-$o'), findsOneWidget, reason: o);
+    }
+    expect(h.sent(), isEmpty);
+  });
+
+  testWidgets('Options is for Choice items only', (tester) async {
+    await start(tester);
+    await h.tap(tester, key('panel-item-menu-i-4'));
+    expect(
+      tester
+          .widget<MenuItemButton>(
+            find.descendant(
+              of: key('panel-item-menu-i-4-options'),
+              matching: find.byType(MenuItemButton),
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
+  });
+
+  testWidgets('Buttons are offered for lens memory 1 to 10 and saved', (
+    tester,
+  ) async {
+    await start(tester);
+    await openOptions(tester, 'i-1');
+    expect(buttonsOffered(tester, 'i-1'), isTrue);
+    expect(hint(tester, 'i-1'), isEmpty);
+
+    await h.tap(tester, find.text('Buttons'));
+    expect(item('i-1').show, PanelShow.buttons);
+    expect(h.saved()['pages'][0]['cards'][0]['items'][0]['show'], 'buttons');
+
+    await h.tap(tester, find.text('Dropdown'));
+    expect(item('i-1').show, PanelShow.dropdown);
+  });
+
+  testWidgets('eleven ticked options turn Buttons off and say why', (
+    tester,
+  ) async {
+    await start(tester);
+    await openOptions(tester, 'i-2');
+    // Twelve options: too many already.
+    expect(buttonsOffered(tester, 'i-2'), isFalse);
+    expect(hint(tester, 'i-2'), 'Buttons hold at most 10 options.');
+    // A click on the off segment changes nothing.
+    await h.tapInert(tester, find.text('Buttons'));
+    expect(item('i-2').show, PanelShow.dropdown);
+    await untick(tester, 'i-2', optionIds('shutter-fade-in').take(1));
+    expect(buttonsOffered(tester, 'i-2'), isFalse, reason: 'eleven ticked');
+    expect(hint(tester, 'i-2'), 'Buttons hold at most 10 options.');
+
+    await untick(tester, 'i-2', optionIds('shutter-fade-in').skip(1).take(1));
+    expect(buttonsOffered(tester, 'i-2'), isTrue, reason: 'ten ticked');
+    expect(hint(tester, 'i-2'), isEmpty);
+    expect(item('i-2').options, hasLength(10));
+    expect(
+      h.saved()['pages'][0]['cards'][0]['items'][1]['options'],
+      hasLength(10),
+    );
+  });
+
+  testWidgets('seven long labels turn Buttons off, six turn it on', (
+    tester,
+  ) async {
+    await start(tester);
+    await openOptions(tester, 'i-3');
+    final all = optionIds('osd-position');
+    expect(all.length, 9);
+    // Nine, then eight, then seven ticked.
+    await untick(tester, 'i-3', all.take(2));
+    expect(buttonsOffered(tester, 'i-3'), isFalse, reason: 'seven');
+    expect(
+      hint(tester, 'i-3'),
+      'These options fit only 2 per row: pick 6 or fewer for buttons.',
+    );
+    await untick(tester, 'i-3', all.skip(2).take(1));
+    expect(buttonsOffered(tester, 'i-3'), isTrue, reason: 'six');
+    expect(hint(tester, 'i-3'), isEmpty);
+  });
+
+  testWidgets('the hint line holds its place whether it speaks or not', (
+    tester,
+  ) async {
+    await start(tester);
+    await openOptions(tester, 'i-2');
+    final withHint = tester.getRect(key('panel-options-hint-i-2'));
+    final form = tester.getSize(find.byType(SegmentedTabs<PanelShow>));
+    await untick(tester, 'i-2', optionIds('shutter-fade-in').take(2));
+    expect(hint(tester, 'i-2'), isEmpty);
+    expect(tester.getRect(key('panel-options-hint-i-2')), withHint);
+    expect(tester.getSize(find.byType(SegmentedTabs<PanelShow>)), form);
+  });
+
+  testWidgets('the last ticked option cannot be unticked', (tester) async {
+    await start(tester);
+    await openOptions(tester, 'i-3');
+    final all = optionIds('osd-position');
+    await untick(tester, 'i-3', all.skip(1));
+    expect(item('i-3').options, [all.first]);
+    await h.tap(tester, key('panel-options-tick-i-3-${all.first}'));
+    expect(item('i-3').options, [all.first]);
+  });
+
+  testWidgets('ticking every option again stores no subset', (tester) async {
+    await start(tester);
+    await openOptions(tester, 'i-1');
+    final all = optionIds('lens-memory-load');
+    await untick(tester, 'i-1', all.take(2));
+    expect(item('i-1').options, hasLength(8));
+    await untick(tester, 'i-1', all.take(2));
+    expect(item('i-1').options, isNull);
+  });
+
+  testWidgets('a ticked subset stored as Buttons draws only those buttons', (
+    tester,
+  ) async {
+    await start(tester);
+    await openOptions(tester, 'i-1');
+    await h.tap(tester, find.text('Buttons'));
+    await untick(tester, 'i-1', optionIds('lens-memory-load').skip(3));
+    // Close the popover; the card shows three buttons now.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(PanelChoiceButtons), findsOneWidget);
+    expect(
+      tester
+          .widget<PanelChoiceButtons>(find.byType(PanelChoiceButtons))
+          .options,
+      hasLength(3),
+    );
+    expect(h.sent(), isEmpty);
+  });
+
+  testWidgets('unticking an option under stored Buttons that no longer fit '
+      'falls back to the dropdown', (tester) async {
+    await start(tester);
+    h.container
+        .read(commandPanelProvider.notifier)
+        .edit(
+          (p) => setItemOptions(
+            setItemShow(p, 'i-3', PanelShow.buttons),
+            'i-3',
+            optionIds('osd-position').take(6).toList(),
+          ),
+        );
+    await tester.pumpAndSettle();
+    await openOptions(tester, 'i-3');
+    expect(item('i-3').show, PanelShow.buttons);
+    // A seventh option does not fit.
+    await h.tap(
+      tester,
+      key('panel-options-tick-i-3-${optionIds('osd-position')[6]}'),
+    );
+    expect(item('i-3').show, PanelShow.dropdown);
+  });
+}
