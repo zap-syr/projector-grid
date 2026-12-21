@@ -55,8 +55,9 @@ const result: DispatchResult = {
   summary: '',
 };
 
-// Every action of a group, so each group's rule is checked on all of its commands.
-const GROUP_ACTIONS: Record<ConfirmGroup, ControlAction[]> = {
+// Every action of a group, so each group's rule is checked on all of its commands. The panel
+// group has none here: its items are checked with the panel (commandPanel.test.ts).
+const GROUP_ACTIONS: Record<Exclude<ConfirmGroup, 'customCommands'>, ControlAction[]> = {
   power: [act.power(true), act.power(false)],
   shutter: [act.shutter(true), act.shutter(false)],
   lensHome: [act.lensHome(), act.lensCalibration('VXX:LNSI0=+00001')],
