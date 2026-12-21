@@ -133,6 +133,7 @@ class _PanelMenuState extends State<PanelMenu> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onMenuKey);
     _guard.detach();
     _ownButton.dispose();
     for (final n in _rows.values) {
@@ -180,8 +181,47 @@ class _PanelMenuState extends State<PanelMenu> {
     _menu.open();
   }
 
+  /// Whether the focus is on a row of the menu (or a submenu's), as opposed
+  /// to nowhere or on the button behind it, as a mouse click leaves it.
+  bool get _focusInRows => _rows.values.any((n) => n.hasFocus);
+
+  /// While the menu is open and no row has the focus (it was opened with the
+  /// mouse), the arrows go into the menu, on the first row or the last, and
+  /// Escape closes only the menu. Taken before the focus tree sees them, or
+  /// the arrow would move the focus to a control behind the menu and the
+  /// Escape would reach the bar and end Edit mode as well. With a row focused
+  /// the menu's own handling stays.
+  bool _onMenuKey(KeyEvent event) {
+    if (event is! KeyDownEvent || !_menu.isOpen || _focusInRows) return false;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      _openedByKey = true; // the focus goes back to the button on close
+      _menu.close();
+      return true;
+    }
+    final down = key == LogicalKeyboardKey.arrowDown;
+    if (!down && key != LogicalKeyboardKey.arrowUp) return false;
+    final rows = [
+      for (final e in widget.entries)
+        if (e is PanelMenuRow && (e.onPressed != null || e.submenu != null)) e,
+    ];
+    if (rows.isEmpty) return false;
+    // The focus goes back to the button when a key closes the menu now.
+    _openedByKey = true;
+    final row = _row(down ? rows.first.id : rows.last.id);
+    // After the key is through: a focus moved while the button holds it
+    // would close the menu (the anchor closes when its button loses the focus
+    // to a place outside the menu's scope for a moment).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _menu.isOpen) row.requestFocus();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+    return true;
+  }
+
   void _onOpen() {
     setState(() => _open = true);
+    HardwareKeyboard.instance.addHandler(_onMenuKey);
     if (!_openedByKey) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_menu.isOpen) return;
@@ -191,6 +231,7 @@ class _PanelMenuState extends State<PanelMenu> {
   }
 
   void _onClose() {
+    HardwareKeyboard.instance.removeHandler(_onMenuKey);
     final byKey = _openedByKey;
     _openedByKey = false;
     if (mounted) setState(() => _open = false);

@@ -16,6 +16,7 @@ import '../network_setup/press_lock.dart';
 import '../custom_tooltip.dart';
 import '../dialog_title_bar.dart';
 import 'panel_delete_confirm.dart';
+import 'panel_icon_data.dart';
 
 /// Opens the small name form of New Page and Rename Page. Returns the trimmed
 /// name, or null when it is cancelled.
@@ -77,7 +78,7 @@ class _PageNameDialogState extends State<_PageNameDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            DialogTitleBar(icon: Icons.layers_outlined, title: widget.title),
+            DialogTitleBar(icon: kPanelPageIcon, title: widget.title),
             Flexible(
               child: DialogScrollBody(
                 padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
@@ -175,10 +176,7 @@ class _ManagePagesDialogState extends ConsumerState<_ManagePagesDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const DialogTitleBar(
-              icon: Icons.layers_outlined,
-              title: 'Manage Pages',
-            ),
+            const DialogTitleBar(icon: kPanelPageIcon, title: 'Manage Pages'),
             Flexible(
               child: DialogScrollBody(
                 padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
@@ -440,19 +438,15 @@ class _PageRowState extends State<_PageRow> {
                     }
                     return KeyEventResult.ignored;
                   },
-                  child: SizedBox(
-                    height: PanelInlineField.height,
+                  child: PanelFieldBox(
+                    focusNode: _focus,
                     child: TextField(
                       key: ValueKey('manage-page-name-${page.id}'),
                       controller: _name,
                       focusNode: _focus,
                       style: plainFieldStyle,
-                      expands: true,
-                      maxLines: null,
-                      minLines: null,
-                      keyboardType: TextInputType.text,
-                      textAlignVertical: TextAlignVertical.center,
-                      decoration: panelFieldDecoration(context),
+                      maxLines: 1,
+                      decoration: panelFieldTextDecoration,
                       onSubmitted: (v) => _endRename(v.trim(), byKey: true),
                     ),
                   ),

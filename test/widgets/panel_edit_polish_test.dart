@@ -9,6 +9,9 @@ import 'package:projector_grid/features/workspace/domain/panel_icons.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dashed_border.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/dialog_title_bar.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/panel/panel_icon_data.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_inline_field.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_options_form.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_popover.dart';
 
@@ -392,14 +395,19 @@ void main() {
     ) async {
       await open(tester);
       await h.tap(tester, key('manage-page-edit-p-2'));
-      final field = tester.getRect(key('manage-page-name-p-2'));
-      expect(field.height, 32);
       final text = tester.getRect(
         find.descendant(
           of: key('manage-page-name-p-2'),
           matching: find.byType(EditableText),
         ),
       );
+      final field = tester.getRect(
+        find.ancestor(
+          of: key('manage-page-name-p-2'),
+          matching: find.byType(PanelFieldBox),
+        ),
+      );
+      expect(field.height, 32);
       expect(text.center.dy, closeTo(field.center.dy, 1.5));
     });
 
@@ -508,6 +516,182 @@ void main() {
         controller.selection,
         const TextSelection(baseOffset: 0, extentOffset: 4),
       );
+    });
+
+    testWidgets('a page is drawn as two sheets in the menu, the list and the '
+        'name form', (tester) async {
+      await h.pump(tester);
+      IconData iconOf(Finder row) => tester
+          .widget<Icon>(
+            find.descendant(of: row, matching: find.byType(Icon)).first,
+          )
+          .icon!;
+      await h.tap(tester, key('panel-menu'));
+      expect(iconOf(key('panel-menu-manage-pages')), kPanelPageIcon);
+      await h.tap(tester, key('panel-menu-manage-pages'));
+      expect(
+        find.descendant(
+          of: find.byType(DialogTitleBar),
+          matching: find.byIcon(kPanelPageIcon),
+        ),
+        findsOneWidget,
+        reason: 'Manage Pages',
+      );
+      expect(kPanelPageIcon, isNot(Icons.layers_outlined));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await h.menu(tester, 'panel-menu', 'rename-page');
+      expect(
+        find.descendant(
+          of: find.byType(DialogTitleBar),
+          matching: find.byIcon(kPanelPageIcon),
+        ),
+        findsOneWidget,
+        reason: 'Rename Page',
+      );
+    });
+  });
+
+  group('a long name', () {
+    // Spaces let the old multi-line field wrap it.
+    final long = '${List.filled(12, 'word').join(' ')} and more words here';
+
+    void expectOneLine(WidgetTester tester, String fieldKey) {
+      final editable = find.descendant(
+        of: key(fieldKey),
+        matching: find.byType(EditableText),
+      );
+      // The text field may sit inside the box or hold it: find the box either
+      // way.
+      final inside = find.descendant(
+        of: key(fieldKey),
+        matching: find.byType(PanelFieldBox),
+      );
+      final field = tester.getRect(
+        inside.evaluate().isNotEmpty
+            ? inside
+            : find.ancestor(of: editable, matching: find.byType(PanelFieldBox)),
+      );
+      expect(long.length, greaterThanOrEqualTo(60));
+      expect(field.height, 32, reason: 'the box stays 32 px');
+      expect(tester.widget<EditableText>(editable).maxLines, 1);
+      final text = tester.getRect(editable);
+      expect(text.height, lessThanOrEqualTo(32));
+      expect(text.center.dy, closeTo(field.center.dy, 1.5));
+    }
+
+    testWidgets('stays one line in a card title', (tester) async {
+      await editing(tester);
+      await h.tap(tester, key('panel-card-title-c-1'));
+      await tester.enterText(key('panel-card-title-c-1'), long);
+      await tester.pump();
+      expectOneLine(tester, 'panel-card-title-c-1');
+    });
+
+    testWidgets('stays one line in an item rename', (tester) async {
+      await editing(tester);
+      await h.menu(tester, 'panel-item-menu-i-4', 'rename');
+      await tester.enterText(key('panel-rename-i-4'), long);
+      await tester.pump();
+      expectOneLine(tester, 'panel-rename-i-4');
+    });
+
+    testWidgets('stays one line in a Manage Pages row', (tester) async {
+      await h.pump(tester);
+      await h.menu(tester, 'panel-menu', 'manage-pages');
+      await h.tap(tester, key('manage-page-edit-p-2'));
+      await tester.enterText(key('manage-page-name-p-2'), long);
+      await tester.pump();
+      expectOneLine(tester, 'manage-page-name-p-2');
+    });
+  });
+
+  group('Escape in Edit mode', () {
+    bool stillEditing() => key('panel-card-handle-c-1').evaluate().isNotEmpty;
+
+    testWidgets('on the page switcher ends Edit mode and focuses the Edit '
+        'button', (tester) async {
+      await editing(tester);
+      for (var i = 0; i < 8 && !focusIn('panel-page-switcher'); i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(focusIn('panel-page-switcher'), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(stillEditing(), isFalse);
+      expect(focusIn('panel-edit'), isTrue);
+    });
+
+    testWidgets('outside Edit mode the page switcher keeps its own Escape', (
+      tester,
+    ) async {
+      await h.pump(tester);
+      for (var i = 0; i < 8 && !focusIn('panel-page-switcher'); i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(focusIn('panel-page-switcher'), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(focusIn('panel-page-switcher'), isFalse);
+    });
+
+    testWidgets('from inside a card puts the focus on the Edit button', (
+      tester,
+    ) async {
+      await editing(tester);
+      await h.tap(tester, key('panel-card-title-c-1'));
+      // The first Escape leaves the name, the second ends Edit mode.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(stillEditing(), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(stillEditing(), isFalse);
+      expect(focusIn('panel-edit'), isTrue);
+    });
+  });
+
+  group('a menu opened with the mouse', () {
+    bool stillEditing() => key('panel-card-handle-c-1').evaluate().isNotEmpty;
+
+    testWidgets('takes the arrows into its rows, and Escape closes only it', (
+      tester,
+    ) async {
+      await editing(tester);
+      await h.tap(tester, key('panel-item-menu-i-4'));
+      expect(key('panel-item-menu-i-4-rename'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(focusIn('panel-item-menu-i-4-rename'), isTrue, reason: 'Down');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(key('panel-item-menu-i-4-rename'), findsNothing);
+      expect(stillEditing(), isTrue, reason: 'Edit mode stays');
+      expect(focusIn('panel-item-menu-i-4'), isTrue);
+      // The next Escape is the bar's.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(stillEditing(), isFalse);
+    });
+
+    testWidgets('Up goes to the last row', (tester) async {
+      await editing(tester);
+      await h.tap(tester, key('panel-item-menu-i-4'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      expect(focusIn('panel-item-menu-i-4-remove'), isTrue);
+    });
+
+    testWidgets('Escape with nothing focused closes it and stays in Edit '
+        'mode', (tester) async {
+      await editing(tester);
+      await h.tap(tester, key('panel-item-menu-i-4'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(key('panel-item-menu-i-4-rename'), findsNothing);
+      expect(stillEditing(), isTrue);
     });
   });
 }

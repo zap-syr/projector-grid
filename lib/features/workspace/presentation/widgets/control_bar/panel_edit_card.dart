@@ -167,7 +167,7 @@ class _PanelEditCardState extends ConsumerState<PanelEditCard> {
                               for (final p in otherPages)
                                 PanelMenuRow(
                                   id: 'move-${p.id}',
-                                  icon: Icons.layers_outlined,
+                                  icon: kPanelPageIcon,
                                   label: p.name,
                                   onPressed: () => notifier.edit(
                                     (x) => moveCard(

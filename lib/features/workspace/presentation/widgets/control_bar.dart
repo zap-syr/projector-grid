@@ -49,13 +49,33 @@ class _ControlBarState extends State<ControlBar> {
     // among the screen's groups.
     return FocusTraversalGroup(
       policy: WidgetOrderTraversalPolicy(),
-      child: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        onKeyEvent: _onKey,
-        child: _bar(context),
+      child: Actions(
+        // The page switcher takes Escape ahead of the focus tree and looks
+        // for a dismiss action above it: in Edit mode that is this one, so
+        // Escape there ends Edit mode like anywhere else in the bar.
+        actions: {
+          DismissIntent: _EndEditAction(
+            isEditing: () => _editing,
+            end: _endEditing,
+          ),
+        },
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: _onKey,
+          child: _bar(context),
+        ),
       ),
     );
+  }
+
+  /// Ends Edit mode as Done does: the focus goes to the Edit panel button,
+  /// not to whatever the closing cards leave it on.
+  void _endEditing() {
+    setState(() => _editing = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _editButton.requestFocus();
+    });
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
@@ -64,7 +84,7 @@ class _ControlBarState extends State<ControlBar> {
     if (_editing &&
         event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape) {
-      setState(() => _editing = false);
+      _endEditing();
       return KeyEventResult.handled;
     }
     return dropHeldAnswerKeyRepeats(node, event);
@@ -124,4 +144,19 @@ class _ControlBarState extends State<ControlBar> {
       ),
     );
   }
+}
+
+/// Dismiss, for the page switcher's Escape: it ends Edit mode, and is off
+/// (so the switcher keeps its own way) when there is none to end.
+class _EndEditAction extends Action<DismissIntent> {
+  _EndEditAction({required this.isEditing, required this.end});
+
+  final bool Function() isEditing;
+  final VoidCallback end;
+
+  @override
+  bool isEnabled(DismissIntent intent) => isEditing();
+
+  @override
+  void invoke(DismissIntent intent) => end();
 }

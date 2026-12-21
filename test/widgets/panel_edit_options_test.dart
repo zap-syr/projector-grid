@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_entry.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
@@ -270,6 +271,78 @@ void main() {
     await untick(tester, 'i-3', all.take(3));
     expect(item('i-3').options, isNull);
     expect(item('i-3').show, PanelShow.dropdown);
+  });
+
+  testWidgets('a tick that adds a row of buttons does not move the popover', (
+    tester,
+  ) async {
+    await start(tester);
+    h.container
+        .read(commandPanelProvider.notifier)
+        .edit(
+          (p) => setItemOptions(
+            setItemShow(p, 'i-3', PanelShow.buttons),
+            'i-3',
+            optionIds('osd-position').take(2).toList(),
+          ),
+        );
+    await tester.pumpAndSettle();
+    final itemBefore = tester.getRect(key('panel-item-i-3'));
+    await openOptions(tester, 'i-3');
+    final formBefore = tester.getRect(find.byType(PanelOptionsForm));
+    // Two long labels fill one row of two: the third starts another.
+    await h.tap(
+      tester,
+      key('panel-options-tick-i-3-${optionIds('osd-position')[2]}'),
+    );
+    expect(
+      tester.getRect(key('panel-item-i-3')).height,
+      greaterThan(itemBefore.height),
+      reason: 'the item grew',
+    );
+    expect(tester.getRect(find.byType(PanelOptionsForm)), formBefore);
+  });
+
+  testWidgets('a tick that cannot be used wears the disabled colours', (
+    tester,
+  ) async {
+    await start(tester);
+    h.container
+        .read(commandPanelProvider.notifier)
+        .edit(
+          (p) => setItemOptions(
+            setItemShow(p, 'i-3', PanelShow.buttons),
+            'i-3',
+            optionIds('osd-position').take(6).toList(),
+          ),
+        );
+    await tester.pumpAndSettle();
+    await openOptions(tester, 'i-3');
+    final off = key('panel-options-tick-i-3-${optionIds('osd-position')[6]}');
+    final on = key('panel-options-tick-i-3-${optionIds('osd-position')[0]}');
+    final t = AppText.of(tester.element(off));
+    Color? labelColor(Finder row) => tester
+        .widget<Text>(
+          find.descendant(of: row, matching: find.byType(Text)).first,
+        )
+        .style
+        ?.color;
+    Color? boxEdge(Finder row, Set<WidgetState> states) =>
+        (Theme.of(
+                  tester.element(
+                    find.descendant(of: row, matching: find.byType(Checkbox)),
+                  ),
+                ).checkboxTheme.side
+                as WidgetStateProperty<BorderSide?>?)
+            ?.resolve(states)
+            ?.color;
+    expect(labelColor(off), t.disabled);
+    expect(labelColor(on), isNot(t.disabled));
+    expect(boxEdge(off, {WidgetState.disabled}), t.disabled);
+    final box = tester.widget<Checkbox>(
+      find.descendant(of: off, matching: find.byType(Checkbox)),
+    );
+    expect(box.onChanged, isNull, reason: 'no click, no focus');
   });
 
   testWidgets('the hint is one caption line', (tester) async {

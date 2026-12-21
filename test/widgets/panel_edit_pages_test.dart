@@ -176,12 +176,15 @@ void main() {
     testWidgets('rename in place: check keeps, close restores', (tester) async {
       await open(tester);
       await h.tap(tester, key('manage-page-edit-p-2'));
+      // Past the double click window of the button that was just pressed.
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.enterText(key('manage-page-name-p-2'), 'Back');
       await h.tap(tester, key('manage-page-save-p-2'));
       expect(pageNames(), ['Show', 'Back']);
       expect(savedPageNames(), ['Show', 'Back']);
 
       await h.tap(tester, key('manage-page-edit-p-2'));
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.enterText(key('manage-page-name-p-2'), 'Nope');
       await h.tap(tester, key('manage-page-cancel-p-2'));
       expect(pageNames(), ['Show', 'Back']);

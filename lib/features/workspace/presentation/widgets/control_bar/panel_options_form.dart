@@ -218,24 +218,45 @@ class _TickRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
+    final enabled = onChanged != null;
     return InkWell(
       // No ink: the row's hover is the checkbox's own.
       splashFactory: NoSplash.splashFactory,
       // The checkbox is the row's keyboard stop.
       canRequestFocus: false,
-      onTap: onChanged == null ? null : () => onChanged!(!ticked),
+      onTap: enabled ? () => onChanged!(!ticked) : null,
       child: SizedBox(
         height: PanelOptionsForm.rowHeight,
         child: Row(
           children: [
-            AppCheckbox(value: ticked, onChanged: onChanged),
+            // A tick that cannot be used wears the disabled colours, box and
+            // label alike, and takes no focus or click.
+            Theme(
+              data: Theme.of(context).copyWith(
+                checkboxTheme: CheckboxThemeData(
+                  side: WidgetStateBorderSide.resolveWith(
+                    (states) => states.contains(WidgetState.disabled)
+                        ? BorderSide(color: t.disabled, width: 2)
+                        : null,
+                  ),
+                  fillColor: WidgetStateProperty.resolveWith(
+                    (states) => states.contains(WidgetState.disabled)
+                        ? (states.contains(WidgetState.selected)
+                              ? t.disabled
+                              : Colors.transparent)
+                        : null,
+                  ),
+                ),
+              ),
+              child: AppCheckbox(value: ticked, onChanged: onChanged),
+            ),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: t.body,
+                style: enabled ? t.body : t.body.copyWith(color: t.disabled),
               ),
             ),
           ],

@@ -201,47 +201,61 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
             ),
           ),
           const SizedBox(width: 4),
-          Expanded(
-            // The Options popover hangs from the item's menu button, right
-            // aligned like the menus, and is kept inside the window's margin.
-            child: PanelPopover(
-              controller: _options,
-              targetKey: _moreKey,
-              restoreFocus: _more,
-              focusFirst: true,
-              width: PanelOptionsForm.width,
-              height: PanelOptionsForm.heightFor(
-                switch (item.libraryEntry?.kind) {
-                  ChoiceKind(:final options) => options.length,
-                  _ => 0,
-                },
-              ),
-              placement: (more) => Offset(
-                more.right - PanelOptionsForm.width - 2 * PanelPopover.padding,
-                more.bottom + 4,
-              ),
-              content: PanelOptionsForm(itemId: item.id),
-              builder: (context, _) => control,
-            ),
-          ),
+          Expanded(child: control),
           const SizedBox(width: 4),
-          Padding(
-            padding: EdgeInsets.only(top: lowered + 2),
-            child: KeyedSubtree(
-              key: _moreKey,
-              child: PanelMenu(
-                buttonFocusNode: _more,
-                keyPrefix: 'panel-item-menu-${item.id}',
-                firstFocusId: raw != null ? 'edit' : 'rename',
-                contentWidth: 164,
-                entries: entries,
-                buttonBuilder: (context, state) => PanelMoreButton(
-                  key: state.key,
-                  tooltip: 'Command menu',
-                  state: state,
+          Stack(
+            children: [
+              Padding(
+                padding: EdgeInsets.only(top: lowered + 2),
+                child: KeyedSubtree(
+                  key: _moreKey,
+                  child: PanelMenu(
+                    buttonFocusNode: _more,
+                    keyPrefix: 'panel-item-menu-${item.id}',
+                    firstFocusId: raw != null ? 'edit' : 'rename',
+                    contentWidth: 164,
+                    entries: entries,
+                    buttonBuilder: (context, state) => PanelMoreButton(
+                      key: state.key,
+                      tooltip: 'Command menu',
+                      state: state,
+                    ),
+                  ),
                 ),
               ),
-            ),
+              // The Options popover hangs from an anchor laid over the item's
+              // menu button, not from the item's control: the button stays
+              // where it is when a tick adds a row of buttons to the item, so
+              // the popover does too. It is right aligned like the menus and
+              // kept inside the window's margin.
+              Positioned(
+                top: lowered + 2,
+                left: 0,
+                width: 32,
+                height: 32,
+                child: PanelPopover(
+                  controller: _options,
+                  restoreFocus: _more,
+                  focusFirst: true,
+                  width: PanelOptionsForm.width,
+                  height: PanelOptionsForm.heightFor(
+                    switch (item.libraryEntry?.kind) {
+                      ChoiceKind(:final options) => options.length,
+                      _ => 0,
+                    },
+                  ),
+                  placement: (more) => Offset(
+                    more.right -
+                        PanelOptionsForm.width -
+                        2 * PanelPopover.padding,
+                    more.bottom + 4,
+                  ),
+                  content: PanelOptionsForm(itemId: item.id),
+                  builder: (context, _) =>
+                      const IgnorePointer(child: SizedBox.expand()),
+                ),
+              ),
+            ],
           ),
         ],
       ),

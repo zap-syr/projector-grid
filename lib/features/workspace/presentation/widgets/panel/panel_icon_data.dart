@@ -30,8 +30,8 @@ const Map<String, IconData> kPanelIconData = {
   'music': Icons.music_note_outlined,
   'light': Icons.lightbulb_outline,
   'bolt': Icons.bolt_outlined,
-  // A ring around a disc: `focus` is a ring inside corner brackets.
-  'lens': Icons.trip_origin,
+  // A ring around a smaller one: `focus` is a ring inside corner brackets.
+  'lens': Icons.adjust_outlined,
   'visible': Icons.visibility_outlined,
   'visibility_off': Icons.visibility_off_outlined,
   'flip': Icons.flip,
@@ -69,6 +69,11 @@ const Map<String, IconData> kLegacyPanelIconData = {
   'pip': Icons.picture_in_picture_alt_outlined,
   'sensors': Icons.sensors_outlined,
 };
+
+/// A page of the panel, wherever one is named: the panel menu's Manage Pages,
+/// a page in the Move to Page list, the page dialogs' title bars. Two stacked
+/// sheets, which the layers glyph of the icon picker is not.
+const IconData kPanelPageIcon = Icons.filter_none_outlined;
 
 /// The glyph for [key]; a key this version does not know reads as `tune`.
 IconData panelIconData(String key) {

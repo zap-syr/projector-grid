@@ -176,41 +176,102 @@ class _PanelInlineFieldState extends State<PanelInlineField> {
           }
           return KeyEventResult.ignored;
         },
-        // The field fills its whole 32 px, so the text sits on the middle of
-        // the box and not at the top of it.
-        child: TextField(
-          controller: _controller,
+        // One line that scrolls sideways when the name is long.
+        child: PanelFieldBox(
           focusNode: _node,
-          style: widget.style,
-          expands: true,
-          maxLines: null,
-          minLines: null,
-          keyboardType: TextInputType.text,
-          textAlignVertical: TextAlignVertical.center,
-          decoration: panelFieldDecoration(context),
-          // Enter keeps the text and leaves: the focus loss does the commit.
-          onSubmitted: (_) => _node.unfocus(),
+          child: TextField(
+            controller: _controller,
+            focusNode: _node,
+            style: widget.style,
+            maxLines: 1,
+            decoration: panelFieldTextDecoration,
+            // Enter keeps the text and leaves: the focus loss does the
+            // commit.
+            onSubmitted: (_) => _node.unfocus(),
+          ),
         ),
       ),
     );
   }
 }
 
-/// The 32 px, radius 8 field of Edit mode: a card title, an item's name, a
-/// page's name in Manage Pages.
-InputDecoration panelFieldDecoration(BuildContext context) {
-  final cs = Theme.of(context).colorScheme;
-  OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
-    borderRadius: BorderRadius.circular(PanelInlineField.radius),
-    borderSide: BorderSide(color: color, width: width),
-  );
-  return InputDecoration(
-    isDense: true,
-    filled: true,
-    fillColor: DialogSurfaces.of(context).field,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-    enabledBorder: border(dialogFieldNeutralBorder(cs), 1),
-    focusedBorder: border(cs.primary, 2),
-    border: border(dialogFieldNeutralBorder(cs), 1),
-  );
+/// The text field inside a [PanelFieldBox]: no border, fill or padding of its
+/// own, so the box alone sets the field's 32 px and the text sits on the
+/// middle of it.
+const InputDecoration panelFieldTextDecoration = InputDecoration(
+  isCollapsed: true,
+  border: InputBorder.none,
+  contentPadding: EdgeInsets.zero,
+);
+
+/// The 32 px, radius 8 box of the name fields of Edit mode (a card title, an
+/// item's name, a page's name in Manage Pages): the field fill, a 1 px outline
+/// that becomes a 2 px primary one while [focusNode] has the focus, and its
+/// text field centred in it. The outline is painted over the box, so the
+/// text does not move when it thickens.
+class PanelFieldBox extends StatefulWidget {
+  const PanelFieldBox({
+    super.key,
+    required this.focusNode,
+    required this.child,
+  });
+
+  final FocusNode focusNode;
+
+  /// A one-line text field decorated with [panelFieldTextDecoration].
+  final Widget child;
+
+  @override
+  State<PanelFieldBox> createState() => _PanelFieldBoxState();
+}
+
+class _PanelFieldBoxState extends State<PanelFieldBox> {
+  @override
+  void initState() {
+    super.initState();
+    widget.focusNode.addListener(_changed);
+  }
+
+  @override
+  void didUpdateWidget(PanelFieldBox old) {
+    super.didUpdateWidget(old);
+    if (old.focusNode != widget.focusNode) {
+      old.focusNode.removeListener(_changed);
+      widget.focusNode.addListener(_changed);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.focusNode.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final focused = widget.focusNode.hasFocus;
+    final radius = BorderRadius.circular(PanelInlineField.radius);
+    return Container(
+      height: PanelInlineField.height,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      alignment: Alignment.centerLeft,
+      decoration: BoxDecoration(
+        color: DialogSurfaces.of(context).field,
+        borderRadius: radius,
+      ),
+      foregroundDecoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(
+          color: focused ? cs.primary : dialogFieldNeutralBorder(cs),
+          width: focused ? 2 : 1,
+        ),
+      ),
+      child: widget.child,
+    );
+  }
 }

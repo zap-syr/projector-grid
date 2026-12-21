@@ -10,6 +10,7 @@ import '../common/ring_focus.dart';
 import '../common/segmented_tabs.dart';
 import '../custom_tooltip.dart';
 import '../panel/page_dialogs.dart';
+import '../panel/panel_icon_data.dart';
 import '../panel/panel_delete_confirm.dart';
 import 'control_bar_parts.dart';
 import 'panel_menu.dart';
@@ -279,7 +280,7 @@ class _PanelMenu extends ConsumerWidget {
         ),
         PanelMenuRow(
           id: 'manage-pages',
-          icon: Icons.layers_outlined,
+          icon: kPanelPageIcon,
           label: 'Manage Pages...',
           onPressed: managePages,
         ),

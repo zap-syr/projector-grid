@@ -444,10 +444,12 @@ describe('cards', () => {
     expect(unknown?.getAttribute('d')).toBe(PANEL_ICON_PATHS.tune);
   });
 
-  test('lens is a ring around a disc, apart from focus, and input is the plain input glyph', () => {
-    // Focus is a ring inside four corner brackets: more sub-paths than the lens ring.
-    expect(PANEL_ICON_PATHS.focus?.match(/[Mm]/g)?.length).toBeGreaterThan(2);
-    expect(PANEL_ICON_PATHS.lens?.match(/[Mm]/g)).toHaveLength(2);
+  test('lens is a thin ring around a small one, apart from focus, and input is the plain input glyph', () => {
+    // Lens is two sub-paths for the ring and one for the inner circle; focus is a ring
+    // inside four corner brackets, which takes more.
+    expect(PANEL_ICON_PATHS.lens?.match(/[Mm]/g)).toHaveLength(3);
+    expect(PANEL_ICON_PATHS.focus?.match(/[Mm]/g)?.length).toBeGreaterThan(3);
+    expect(PANEL_ICON_PATHS.lens).not.toBe(PANEL_ICON_PATHS.focus);
     expect(PANEL_ICON_PATHS.input).toBe(
       'M21 3.01H3c-1.1 0-2 .9-2 2V9h2V4.99h18v14.03H3V15H1v4.01c0 1.1.9 1.98 2 1.98h18c1.1 0 2-.88 2-1.98v-14a2 2 0 0 0-2-2zM11 16l4-4-4-4v3H1v2h10v3z',
     );
