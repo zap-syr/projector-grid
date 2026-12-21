@@ -398,18 +398,20 @@ void main() {
               expect(cycleStart, greaterThanOrEqualTo(0), reason: 'a cycle');
               final cycle = stops.sublist(cycleStart);
               final cycleRegions = regions.sublist(cycleStart);
-              expect(cycleRegions.where((r) => r == 'tabs').length, 2);
+              // The selected tab is not a stop, so one of the two is.
+              expect(cycleRegions.where((r) => r == 'tabs').length, 1);
               expect(cycleRegions.where((r) => r == 'zoom').length, 2);
               expect(
                 cycleRegions.where((r) => r == 'bar').length,
                 greaterThan(35),
                 reason: 'every bar stop, once',
               );
-              // The tab strip leads straight into the first card, and the bar
-              // is one unbroken run: build order, not geometry.
+              // The tab strip leads straight into the panel menu button (the
+              // pencil is disabled) and the first card, and the bar is one
+              // unbroken run: build order, not geometry.
               final tabsAt = cycleRegions.indexOf('tabs');
               final barAt = cycleRegions.indexOf('bar');
-              expect(barAt, tabsAt + 2);
+              expect(barAt, tabsAt + 1);
               final barRun = cycleRegions
                   .sublist(barAt)
                   .takeWhile((r) => r == 'bar');

@@ -1,0 +1,141 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_entry.dart';
+import 'package:projector_grid/features/workspace/domain/confirm_wording.dart';
+import 'package:projector_grid/features/workspace/domain/confirmation_policy.dart';
+import 'package:projector_grid/features/workspace/domain/panel_button_layout.dart';
+
+/// A fit rule where a label of [chars] characters or fewer fits when [perRow]
+/// share the row, like a measured width would.
+bool Function(String, int) _fitsBy(Map<int, int> charsPerRow) =>
+    (label, perRow) => label.length <= (charsPerRow[perRow] ?? 0);
+
+void main() {
+  group('panelButtonLabel', () {
+    test('a lens memory reads as its number', () {
+      expect(panelButtonLabel('Memory 1'), '1');
+      expect(panelButtonLabel('Memory 10'), '10');
+    });
+
+    test('any other label is kept', () {
+      expect(panelButtonLabel('Blue'), 'Blue');
+      expect(panelButtonLabel('Memory'), 'Memory');
+      expect(panelButtonLabel('Memory 3 of 5'), 'Memory 3 of 5');
+    });
+  });
+
+  group('panelButtonsPerRow', () {
+    test('three labels that fit share one row', () {
+      expect(panelButtonsPerRow(['Off', 'Low', 'High'], (_, _) => true), 3);
+    });
+
+    test('four or more labels that fit take four a row', () {
+      final labels = [for (var i = 1; i <= 7; i++) 'Mode $i'];
+      expect(panelButtonsPerRow(labels, (_, _) => true), 4);
+    });
+
+    test('Back color steps down to two when Default logo does not fit', () {
+      final fits = _fitsBy({4: 5, 3: 9, 2: 20});
+      expect(panelButtonsPerRow(['Blue', 'Black', 'Default logo'], fits), 2);
+    });
+
+    test('it steps down one at a time and stops at the first that fits', () {
+      final fits = _fitsBy({4: 4, 3: 9, 2: 20});
+      expect(
+        panelButtonsPerRow([
+          'Dynamic',
+          'Natural',
+          'Standard',
+          'Cinema',
+          'Graphic',
+        ], fits),
+        3,
+      );
+    });
+
+    test('two is the least, even for labels that fit nowhere', () {
+      expect(
+        panelButtonsPerRow(['A long label', 'Another one'], (_, _) => false),
+        2,
+      );
+      expect(panelButtonsPerRow(['a', 'b', 'c', 'd'], (_, _) => false), 2);
+    });
+
+    test('a single button takes its own row', () {
+      expect(panelButtonsPerRow(['Only'], (_, _) => false), 1);
+    });
+
+    test('ten one or two character labels take five a row', () {
+      final labels = [
+        for (var i = 1; i <= 10; i++) panelButtonLabel('Memory $i'),
+      ];
+      expect(labels, ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+      expect(panelButtonsPerRow(labels, (_, _) => true), 5);
+    });
+
+    test('fewer short labels than five share the row between them', () {
+      expect(panelButtonsPerRow(['1', '2', '3'], (_, _) => true), 3);
+    });
+
+    test('one three character label keeps the row at four', () {
+      expect(
+        panelButtonsPerRow(['1', '2', '3', '4', '100'], (_, _) => true),
+        4,
+      );
+    });
+  });
+
+  group('the Library entries the panel shows as buttons', () {
+    test('lens memory load has ten options and a Load button', () {
+      final e = libraryEntryById('lens-memory-load')!;
+      final kind = e.kind as ChoiceKind;
+      expect(kind.options, hasLength(kMaxPanelButtons));
+      expect(kind.sendLabel, 'Load');
+    });
+  });
+
+  group('panelEntryWording', () {
+    test('an ordinary entry asks by the entry group and names the pick', () {
+      final e = libraryEntryById('picture-mode')!;
+      final w = panelEntryWording(
+        entry: e,
+        what: 'Picture mode: Cinema',
+        button: 'Set',
+      );
+      expect(w.kind, ConfirmKind.panel);
+      expect(w.alwaysAsks, isFalse);
+      expect(w.group, ConfirmGroup.customCommands);
+      expect(w.single, 'Picture mode: Cinema?');
+      expect(w.many(3), 'Picture mode: Cinema on 3 projectors?');
+      expect(w.button, 'Set');
+      expect(w.warning, isNull);
+    });
+
+    test('a dangerous entry always asks, in red, with its description', () {
+      final e = libraryEntryById('projection-method')!;
+      final w = panelEntryWording(
+        entry: e,
+        what: 'Projection method: Rear, desk',
+        button: 'Set',
+      );
+      expect(w.kind, ConfirmKind.panelDangerous);
+      expect(w.alwaysAsks, isTrue);
+      expect(w.destructive, isTrue);
+      expect(w.warning, e.description);
+    });
+
+    test('a lens memory load warns that the lens moves and asks by the lens '
+        'group', () {
+      final e = libraryEntryById('lens-memory-load')!;
+      final w = panelEntryWording(
+        entry: e,
+        what: 'Lens memory load: Memory 2',
+        button: 'Load',
+      );
+      expect(w.kind, ConfirmKind.panelLens);
+      expect(w.group, ConfirmGroup.lensHome);
+      expect(w.warning, 'The lens will move.');
+      expect(w.button, 'Load');
+    });
+  });
+}
