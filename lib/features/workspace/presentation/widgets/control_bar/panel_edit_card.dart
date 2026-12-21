@@ -8,6 +8,7 @@ import '../../../domain/panel_edit_rules.dart';
 import '../../../domain/panel_icons.dart';
 import '../../providers/command_panel_provider.dart';
 import '../common/dialog_parts.dart';
+import '../command_library/command_library_dialog.dart';
 import '../common/focus_clear_of_fade.dart';
 import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
@@ -256,12 +257,12 @@ class _PanelEditCardState extends ConsumerState<PanelEditCard> {
                             ],
                           ),
                         ),
-                      // The command library comes with its own change.
                       PanelDashedButton(
                         key: ValueKey('panel-add-command-${card.id}'),
                         label: 'Add command',
                         icon: Icons.add,
-                        onPressed: null,
+                        onPressed: () =>
+                            showCommandLibrary(context, cardId: card.id),
                       ),
                     ],
                   ),

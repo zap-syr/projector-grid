@@ -1083,9 +1083,7 @@ void main() {
   });
 
   group('the empty panel', () {
-    testWidgets('says so, the library button is off and New card works', (
-      tester,
-    ) async {
+    testWidgets('says so, and both its buttons are on', (tester) async {
       await pumpBar(
         tester,
         panel: const CommandPanel(
@@ -1099,8 +1097,8 @@ void main() {
         final button = find.byKey(ValueKey(key));
         expect(button, findsOneWidget, reason: key);
         expect(
-          tester.widget<CommandButton>(button).onPressed == null,
-          key == 'panel-empty-open-library',
+          tester.widget<CommandButton>(button).onPressed,
+          isNotNull,
           reason: key,
         );
         expect(tester.getSize(button), const Size(236, 40), reason: key);

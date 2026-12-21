@@ -5,6 +5,7 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/command_panel.dart';
 import '../../../domain/command_panel_edit.dart';
 import '../../providers/command_panel_provider.dart';
+import '../command_library/command_library_dialog.dart';
 import '../common/app_dropdown.dart';
 import '../common/dialog_parts.dart';
 import 'control_bar_parts.dart';
@@ -222,15 +223,15 @@ class _EmptyPanel extends StatelessWidget {
               style: t.description.copyWith(height: 18 / 12.5),
             ),
             const SizedBox(height: 20),
-            const SizedBox(
+            SizedBox(
               width: buttonWidth,
               child: CommandButton(
-                key: ValueKey('panel-empty-open-library'),
+                key: const ValueKey('panel-empty-open-library'),
                 label: 'Open command library',
                 icon: Icons.dashboard_customize_outlined,
                 tonal: true,
                 height: buttonHeight,
-                onPressed: null,
+                onPressed: () => showCommandLibrary(context),
               ),
             ),
             const SizedBox(height: 10),

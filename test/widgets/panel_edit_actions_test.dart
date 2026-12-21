@@ -319,14 +319,14 @@ void main() {
       expect(key('panel-empty'), findsNothing);
     });
 
-    testWidgets('Add command is there at the end of every open card, off', (
+    testWidgets('Add command is there at the end of every open card', (
       tester,
     ) async {
       await editing(tester);
       for (final id in ['c-1', 'c-2', 'c-5']) {
         final add = key('panel-add-command-$id');
         expect(add, findsOneWidget, reason: id);
-        expect(tester.widget<PanelDashedButton>(add).onPressed, isNull);
+        expect(tester.widget<PanelDashedButton>(add).onPressed, isNotNull);
         expect(tester.getSize(add).height, 36);
       }
       await h.tap(tester, key('panel-chevron-c-1'));

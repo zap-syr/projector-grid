@@ -214,6 +214,8 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
       initialIcon: entry == null
           ? kDefaultPanelIcon
           : defaultIconFor(entry.category),
+      // The icon comes from the category, so the form says so.
+      suggestedFor: entry?.category.label,
     );
     if (result == null || !mounted) return null;
     final id = nextPanelId(ref.read(commandPanelProvider), 'c');
