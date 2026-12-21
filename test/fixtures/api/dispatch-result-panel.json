@@ -1,0 +1,14 @@
+{
+  "command": "i-1",
+  "label": "Picture mode: Cinema",
+  "ok": 2,
+  "total": 3,
+  "failed": [],
+  "skipped": [
+    {
+      "id": "n4",
+      "name": "PJ-04"
+    }
+  ],
+  "summary": "Picture mode: Cinema - 2/3 OK, 1 skipped. Skipped: PJ-04"
+}

@@ -13,14 +13,17 @@ import '../../../../core/services/web_event_hub.dart';
 import '../../../../core/services/web_server_service.dart';
 import '../../../../core/services/web_static_handler.dart';
 import '../../domain/log_event.dart';
+import '../../domain/panel_send.dart';
 import '../../domain/projector_node.dart';
 import '../../domain/web_actions.dart';
 import '../../domain/web_alignment.dart';
 import '../../domain/web_api_dto.dart';
 import '../../domain/web_clients.dart';
+import '../../domain/web_panel_dto.dart';
 import 'alerts_provider.dart';
 import 'alignment_provider.dart';
 import 'app_settings_provider.dart';
+import 'command_panel_provider.dart';
 import 'event_log_provider.dart';
 import 'monitoring_status_provider.dart';
 import 'monitoring_view_provider.dart';
@@ -65,6 +68,10 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
   List<Json> _sentProjectors = const [];
   List<Json> _sentGroups = const [];
 
+  /// The panel as the pages last learnt it changed: a projector added or
+  /// renamed moves the support counts without touching the panel.
+  Json _sentPanel = const {};
+
   @override
   bool build() {
     ref.onDispose(() {
@@ -75,8 +82,11 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
     });
     ref.listen(workspaceProvider, (_, nodes) {
       _pushGroups();
+      _pushPanelCounts();
       _previews.refresh();
     });
+    // Every edit, and a dropdown pick the app remembers.
+    ref.listen(commandPanelProvider, (_, _) => _pushPanel());
     // Projectors go out from here, not from the workspace listener: that one
     // can run before this provider sees the change, so a just-added node
     // would have no status yet. It rebuilds on every workspace change, and
@@ -256,6 +266,22 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
     }
   }
 
+  void _pushPanel() {
+    if (_hub.clientCount == 0) return;
+    _sentPanel = panel();
+    _hub.broadcast((name: WebEvents.panel, data: const <String, Object?>{}));
+  }
+
+  // The panel itself is unchanged, so only a changed count is worth a refetch;
+  // every poll tick lands here.
+  void _pushPanelCounts() {
+    if (_hub.clientCount == 0) return;
+    final next = panel();
+    if (samePanelJson(_sentPanel, next)) return;
+    _sentPanel = next;
+    _hub.broadcast((name: WebEvents.panel, data: const <String, Object?>{}));
+  }
+
   // ── WebApiSource ─────────────────────────────────────────────────────────
 
   @override
@@ -308,6 +334,7 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
   List<WebEvent> snapshotEvents() {
     _sentProjectors = projectors();
     _sentGroups = groups();
+    _sentPanel = panel();
     return [
       (
         name: WebEvents.snapshot,
@@ -325,8 +352,15 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
         name: WebEvents.confirmations,
         data: confirmationsJson(ref.read(appSettingsProvider).confirmations),
       ),
+      // Same for the panel: a page that was away fetches it again.
+      (name: WebEvents.panel, data: const <String, Object?>{}),
     ];
   }
+
+  @override
+  Json panel() => panelJson(ref.read(commandPanelProvider), [
+    for (final n in ref.read(workspaceProvider)) n.name,
+  ]);
 
   @override
   Json alerts() => alertsJson(
@@ -508,6 +542,25 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
     final source = CommandSource.web(ip: session.ip, role: session.role.name);
     final action = request.action;
     switch (action) {
+      case WebPanelAction(:final item, :final option):
+        final resolved = resolvePanelSend(
+          ref.read(commandPanelProvider),
+          item,
+          option,
+        );
+        switch (resolved) {
+          case PanelSendMalformed():
+            return null;
+          case PanelSendStale():
+            throw const WebConflict();
+          case PanelSendResolved(:final command, :final label):
+            // The same funnel as every other action, so a lens memory load
+            // skips a locked lens like the lens buttons do.
+            final result = await ref
+                .read(workspaceProvider.notifier)
+                .sendCommandToNodes(ids, command, source: source);
+            return panelDispatchResultJson(result, item: item, label: label);
+        }
       case WebLensLockAction(:final locked):
         final known = {for (final n in nodes) n.id};
         final targets = ids.where(known.contains).toList();

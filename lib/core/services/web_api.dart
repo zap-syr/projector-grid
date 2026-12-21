@@ -42,6 +42,13 @@ Json errorJson(String error, {int? retryAfter}) => {
   'retryAfter': ?retryAfter,
 };
 
+/// Thrown by a [WebApiSource] write when the page acted on something that is
+/// no longer there (a panel item the app has since removed): 409, and the
+/// page fetches the data again.
+class WebConflict implements Exception {
+  const WebConflict();
+}
+
 /// What the API serves; implemented over the providers by
 /// `web_server_provider.dart`, so no app logic lives in the server.
 abstract interface class WebApiSource {
@@ -63,8 +70,12 @@ abstract interface class WebApiSource {
   void roleChanged(WebSession session);
 
   /// `POST /api/actions` from an operator: [body] is the decoded JSON. Null
-  /// when it isn't a valid action request, else the dispatch summary.
+  /// when it isn't a valid action request, else the dispatch summary. Throws
+  /// [WebConflict] for a panel item or option the app no longer has.
   Future<Json?> dispatch(Object? body, WebSession session);
+
+  /// The app's command panel without any command string (`GET /api/panel`).
+  Json panel();
 
   /// The active alerts with the app's clock (`GET /api/alerts`).
   Json alerts();
@@ -135,6 +146,7 @@ class WebApi {
             '/api/alignment',
             _authed((_, _) => _json(200, source.alignment())),
           )
+          ..get('/api/panel', _authed((_, s) => _operatorGet(s, source.panel)))
           ..post(
             '/api/alignment/<op>',
             (Request r, String op) =>
@@ -272,9 +284,20 @@ class WebApi {
         allowEmpty: true,
       );
 
+  /// What only the operator's control panel reads: the same refusals as
+  /// [_operatorPost], 404 while *Allow control* is off and 403 for a viewer.
+  Response _operatorGet(WebSession session, Json Function() read) {
+    if (!_controlAllowed) return _json(404, errorJson('not_found'));
+    if (session.role != WebRole.operator) {
+      return _json(403, errorJson('forbidden'));
+    }
+    return _json(200, read());
+  }
+
   /// The guards every control route shares: no route while *Allow control*
   /// is off, 403 for a viewer, 400 for a body that isn't JSON or that
-  /// [handle] rejects (null). [allowEmpty] lets a body-less op through as null.
+  /// [handle] rejects (null), 409 when [handle] throws [WebConflict].
+  /// [allowEmpty] lets a body-less op through as null.
   Future<Response> _operatorPost(
     Request request,
     WebSession session,
@@ -292,7 +315,12 @@ class WebApi {
     } on FormatException {
       return _json(400, errorJson('bad_request'));
     }
-    final result = await handle(body);
+    final Json? result;
+    try {
+      result = await handle(body);
+    } on WebConflict {
+      return _json(409, errorJson('conflict'));
+    }
     return result == null
         ? _json(400, errorJson('bad_request'))
         : _json(200, result);

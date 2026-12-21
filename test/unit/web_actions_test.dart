@@ -81,6 +81,52 @@ void main() {
     });
   });
 
+  group('parseWebAction: panel', () {
+    WebPanelAction? panel(Object? json) => switch (parseWebAction(json)) {
+      final WebPanelAction a => a,
+      _ => null,
+    };
+
+    test('an item, with or without an option', () {
+      final choice = panel({
+        'panel': {'item': 'i-1', 'option': 'cinema'},
+      });
+      expect((choice!.item, choice.option), ('i-1', 'cinema'));
+      final action = panel({
+        'panel': {'item': 'i-3'},
+      });
+      expect((action!.item, action.option), ('i-3', null));
+    });
+
+    test('a command string is no part of the vocabulary', () {
+      for (final bad in <Object?>[
+        {'panel': 'i-1'},
+        {'panel': <String, Object?>{}},
+        {
+          'panel': {'item': ''},
+        },
+        {
+          'panel': {'item': 'i-1', 'option': ''},
+        },
+        {
+          'panel': {'item': 'i-1', 'option': 1},
+        },
+        {
+          'panel': {'item': 1},
+        },
+        {
+          'panel': {'item': 'i-1', 'command': 'VPM:CIN'},
+        },
+        {
+          'panel': {'item': 'i-1'},
+          'power': 'on',
+        },
+      ]) {
+        expect(parseWebAction(bad), isNull, reason: '$bad');
+      }
+    });
+  });
+
   group('parseWebActionRequest', () {
     const power = {'power': 'on'};
 

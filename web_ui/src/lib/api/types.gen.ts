@@ -247,6 +247,8 @@ export interface paths {
          * @description Only exists while *Allow control* is on (404 otherwise). A viewer session gets 403.
          *     Lens steps to a projector whose previous step is still in flight are dropped.
          *     Logged in the app's Event Log with the source ("Web · <ip> · operator").
+         *     A `panel` action's result names the item (`command` is its id, `label` reads like
+         *     "Picture mode: Cinema"), never the command it sent.
          */
         post: {
             parameters: {
@@ -298,8 +300,80 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                /**
+                 * @description A `panel` action names an item or option the panel no longer has (it was edited
+                 *     in the app). Nothing was sent; the page fetches `GET /api/panel` again.
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/panel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The app's command panel (operator only)
+         * @description Only exists while *Allow control* is on (404 otherwise). A viewer session gets 403.
+         *     Pages, cards and items as the app has them, with no command string anywhere. Fetched
+         *     again on every `panel` event.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Panel"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description Viewer session. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description *Allow control* is off. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -817,6 +891,7 @@ export interface paths {
          *     | `alignment` | `Alignment` | after `snapshot`, and whenever Alignment mode changes (from the app or any page) |
          *     | `alerts` | `Alerts` | after `alignment`, and whenever an alert is raised, changes, clears or is acknowledged |
          *     | `confirmations` | `Confirmations` | after `alerts` (so a page that was away is current again on every reconnect), and whenever the app's confirmation choices for the page change |
+         *     | `panel` | `PanelEvent` | after `confirmations`, and whenever the app's panel changes (an edit, a dropdown pick, a projector that moves the support counts); an operator's page fetches `GET /api/panel` again, a viewer's has nothing to fetch |
          *     | `access` | `Access` | this session was unlocked / locked (in another tab too), or *Allow control* was switched |
          *     | `signedOut` | `SignedOutEvent` | the session ended (PIN changed, *Sign out all clients*, Web Access off); the stream then closes |
          */
@@ -1040,7 +1115,7 @@ export interface components {
         Role: "viewer" | "operator";
         Error: {
             /** @enum {string} */
-            error: "bad_request" | "invalid_pin" | "locked_out" | "unauthorized" | "forbidden" | "not_found";
+            error: "bad_request" | "invalid_pin" | "locked_out" | "unauthorized" | "forbidden" | "not_found" | "conflict";
             /** @description Seconds until the IP may try again (`locked_out` only). */
             retryAfter?: number;
         };
@@ -1224,7 +1299,8 @@ export interface components {
          *     targets, not per step. `askWhenHidden` asks about a command that reaches projectors
          *     a search or filter hides, even for a group set to `never`. Lens type, OSD and Lens
          *     lock belong to no group: they ask only for hidden targets, while `askWhenHidden`
-         *     is on. The server never asks: `POST /api/actions` sends what it is given.
+         *     is on. `customCommands` is the choice for the panel (*Panel commands*). The server
+         *     never asks: `POST /api/actions` sends what it is given.
          */
         Confirmations: {
             power: components["schemas"]["ConfirmWhen"];
@@ -1236,7 +1312,7 @@ export interface components {
             testPattern: components["schemas"]["ConfirmWhen"];
             input: components["schemas"]["ConfirmWhen"];
             /** @description Commands sent from the app's command panel (Panel commands). */
-            customCommands?: components["schemas"]["ConfirmWhen"];
+            customCommands: components["schemas"]["ConfirmWhen"];
             askWhenHidden: boolean;
         };
         /** @enum {string} */
@@ -1354,10 +1430,18 @@ export interface components {
         /**
          * @description The fixed vocabulary the server maps to NTCONTROL (`web_actions.dart`).
          *     Lens `dir`: `+` = right / up / far / in. `lensLock` is the app's own
-         *     Lens lock and sends nothing to the projectors.
+         *     Lens lock and sends nothing to the projectors. `panel` runs one item of the
+         *     app's command panel (`GET /api/panel`): the server looks the command up in the
+         *     stored panel, the page never sends one. `option` is `on` / `off` for a toggle,
+         *     an option id for a choice, and is left out for an action or a raw item.
          */
         Action: {
             lensLock: boolean;
+        } | {
+            panel: {
+                item: string;
+                option?: string;
+            };
         } | {
             /** @enum {string} */
             power: "on" | "off";
@@ -1389,6 +1473,74 @@ export interface components {
             /** @enum {string} */
             speed: "slow" | "normal" | "fast";
         };
+        PanelOption: {
+            id: string;
+            label: string;
+        };
+        /**
+         * @description One row of a card. Never carries a command string, a raw item's included: the page
+         *     shows the `label` and sends the `id` back (`Action.panel`).
+         */
+        PanelItem: {
+            id: string;
+            /**
+             * @description `action`: one button. `toggle`: an On / Off pair. `choice`: `options`, as a
+             *     dropdown or as buttons. `raw`: a command of the user's own, a button with
+             *     the label. `unknown`: an entry a newer version made, shown inert and never sent.
+             * @enum {string}
+             */
+            kind: "action" | "toggle" | "choice" | "raw" | "unknown";
+            /** @description The item's own label, else the name of its entry. */
+            label: string;
+            /** @description A choice's options in the order to show them; empty for any other kind. */
+            options: components["schemas"]["PanelOption"][];
+            /**
+             * @description How a choice is drawn; null for any other kind.
+             * @enum {string|null}
+             */
+            show: "dropdown" | "buttons" | null;
+            /** @description The option the app has picked in the dropdown, a start for the page's own. */
+            pick: string | null;
+            /** @description The word on a choice's send button (*Set*, *Load*, *Save*); null for any other kind. */
+            sendLabel: string | null;
+            /**
+             * @description The `Confirmations` group that decides whether the page asks before sending.
+             *     A dangerous item asks whatever the group says.
+             * @enum {string}
+             */
+            confirm: "power" | "shutter" | "lensHome" | "lensSteps" | "testPattern" | "input" | "customCommands";
+            /** @description Changes the installation; always asks, with a red button. */
+            dangerous: boolean;
+            /**
+             * @description How many of the open project's projectors list the item; one whose model is not
+             *     known counts as listing it.
+             */
+            supported: number;
+            /** @description The open project's projectors. */
+            total: number;
+        };
+        PanelCard: {
+            id: string;
+            title: string;
+            /** @description A key of the app's icon set; the page draws `tune` for one it does not know. */
+            icon: string;
+            /** @description Folded in the app. A page starts from it and keeps its own folding. */
+            collapsed: boolean;
+            items: components["schemas"]["PanelItem"][];
+        };
+        PanelPage: {
+            id: string;
+            name: string;
+            cards: components["schemas"]["PanelCard"][];
+        };
+        /** @description The app's command panel, one for the whole app. A page only reads it. */
+        Panel: {
+            /** @description The id of the page the app shows. A page starts from it and keeps its own. */
+            page: string;
+            pages: components["schemas"]["PanelPage"][];
+        };
+        /** @description No data. The page fetches `GET /api/panel` again. */
+        PanelEvent: Record<string, never>;
         ActionRequest: {
             targets: components["schemas"]["Targets"];
             action: components["schemas"]["Action"];

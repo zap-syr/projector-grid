@@ -38,6 +38,10 @@ abstract final class WebEvents {
   static const alignment = 'alignment';
   static const alerts = 'alerts';
   static const confirmations = 'confirmations';
+
+  /// The panel changed: no data, the page fetches `GET /api/panel` again
+  /// (a viewer's page gets the event too and has nothing to fetch).
+  static const panel = 'panel';
   static const signedOut = 'signedOut';
 }
 
@@ -387,3 +391,5 @@ bool sameGroupsJson(List<Json> a, List<Json> b) =>
     Iterable.generate(a.length).every((i) => _sameJson(a[i], b[i]));
 
 bool sameConfirmationsJson(Json a, Json b) => _sameJson(a, b);
+
+bool samePanelJson(Json a, Json b) => _sameJson(a, b);

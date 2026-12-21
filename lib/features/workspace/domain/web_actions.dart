@@ -47,6 +47,18 @@ class WebLensLockAction extends WebAction {
   const WebLensLockAction(this.locked);
 }
 
+/// `{"panel": {"item": id, "option": id}}`: one item of the app's panel, as
+/// it was when the page drew it. The command comes from the stored panel
+/// (`panel_send.dart`), never from the page.
+class WebPanelAction extends WebAction {
+  final String item;
+
+  /// `on` / `off` for a Toggle, an option id for a Choice, null otherwise.
+  final String? option;
+
+  const WebPanelAction(this.item, this.option);
+}
+
 typedef WebActionRequest = ({WebTargets targets, WebAction action});
 
 /// `{"targets": …, "action": …}`; null when anything is off.
@@ -77,6 +89,19 @@ const _lensAxes = {
   'zoom': LensAxis.zoom,
 };
 
+WebPanelAction? _parsePanelAction(Object? json) {
+  if (json is! Map || json.keys.any((k) => k != 'item' && k != 'option')) {
+    return null;
+  }
+  final item = json['item'];
+  final option = json['option'];
+  if (item is! String || item.isEmpty) return null;
+  if (json.containsKey('option') && (option is! String || option.isEmpty)) {
+    return null;
+  }
+  return WebPanelAction(item, option as String?);
+}
+
 /// One action object → its NTCONTROL command; null for anything outside
 /// the vocabulary.
 WebAction? parseWebAction(Object? json) {
@@ -89,6 +114,9 @@ WebAction? parseWebAction(Object? json) {
   if (json.length == 1 && json.containsKey('lensLock')) {
     final locked = json['lensLock'];
     return locked is bool ? WebLensLockAction(locked) : null;
+  }
+  if (json.length == 1 && json.containsKey('panel')) {
+    return _parsePanelAction(json['panel']);
   }
   if (json.length == 1 && power != null) {
     return switch (power) {
