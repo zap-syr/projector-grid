@@ -242,6 +242,9 @@ class _IconTileButton extends ConsumerStatefulWidget {
 class _IconTileButtonState extends ConsumerState<_IconTileButton> {
   final _menu = MenuController();
 
+  /// While the picker is open the tile's tooltip would lie over it.
+  var _open = false;
+
   static const double size = 30;
 
   /// The popover's gap to the tile.
@@ -254,6 +257,10 @@ class _IconTileButtonState extends ConsumerState<_IconTileButton> {
     final card = widget.card;
     return PanelPopover(
       controller: _menu,
+      onOpen: () => setState(() => _open = true),
+      onClose: () {
+        if (mounted) setState(() => _open = false);
+      },
       width: PanelIconGrid.width,
       // Left of the tile, over the canvas, its top at the tile's top.
       alignmentOffset: const Offset(
@@ -285,6 +292,7 @@ class _IconTileButtonState extends ConsumerState<_IconTileButton> {
       ),
       builder: (context, controller) => CustomTooltip(
         message: 'Card icon',
+        enabled: !_open,
         child: RingFocus(
           radius: 9,
           child: InkWell(

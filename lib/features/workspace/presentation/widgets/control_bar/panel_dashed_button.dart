@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../../core/theme/app_theme.dart';
 import '../common/dashed_border.dart';
 import '../common/ring_focus.dart';
 
@@ -42,7 +43,8 @@ class PanelDashedButton extends StatelessWidget {
                 minimumSize: Size.fromHeight(height),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 visualDensity: VisualDensity.standard,
-                textStyle: const TextStyle(fontWeight: FontWeight.w600),
+                textStyle: AppText.of(context).body
+                    .copyWith(fontWeight: FontWeight.w600),
               ),
             ),
             onPressed: onPressed,
