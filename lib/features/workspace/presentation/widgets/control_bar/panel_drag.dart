@@ -101,8 +101,14 @@ class _PanelDragHandleState<T extends Object>
   }
 }
 
+/// How strong the source of a drag is drawn while it is carried: in place, the
+/// same rect, so the list shows it once on the pointer and a ghost where it
+/// stands.
+const double kDragSourceOpacity = 0.4;
+
 /// What the pointer carries while a card or an item is dragged: its name on a
-/// raised pill, a little off the pointer so the drop line stays visible.
+/// raised pill in the menu surface, a little off the pointer so the drop line
+/// stays visible.
 class _Feedback extends StatelessWidget {
   const _Feedback({required this.label});
 
@@ -118,7 +124,8 @@ class _Feedback extends StatelessWidget {
         color: cs.surfaceContainerHigh,
         elevation: 4,
         shadowColor: cs.shadow,
-        borderRadius: BorderRadius.circular(10),
+        // A pill: the radius is half the height, whatever the label.
+        shape: const StadiumBorder(),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 240),
           child: Padding(

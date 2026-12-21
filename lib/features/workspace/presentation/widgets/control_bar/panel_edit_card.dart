@@ -41,6 +41,9 @@ class _PanelEditCardState extends ConsumerState<PanelEditCard> {
   final _title = FocusNode(debugLabel: 'card title');
   final _more = FocusNode(debugLabel: 'card menu button');
 
+  /// While the card's handle carries it: drawn dimmed where it stands.
+  var _dragging = false;
+
   @override
   void dispose() {
     _title.dispose();
@@ -73,193 +76,199 @@ class _PanelEditCardState extends ConsumerState<PanelEditCard> {
         .id;
     final otherPages = pageMoveTargets(panel, pageId);
 
-    return DialogCard(
-      key: ValueKey('panel-card-${card.id}'),
-      padding: const EdgeInsets.all(ControlBarMetrics.cardPadding),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            height: PanelEditCard.headerHeight,
-            child: Row(
-              children: [
-                PanelDragHandle<PanelCardDrag>(
-                  key: ValueKey('panel-card-handle-${card.id}'),
-                  data: PanelCardDrag(card.id, card.title),
-                  label: card.title,
-                  height: PanelEditCard.headerHeight,
-                ),
-                const SizedBox(width: 4),
-                _IconTileButton(card: card),
-                const SizedBox(width: 10),
-                // The 32 px field and buttons overflow the 30 px row by a
-                // pixel on each side, so the card is no taller than outside
-                // Edit mode.
-                Expanded(
-                  child: OverflowBox(
-                    maxHeight: PanelInlineField.height,
-                    child: PanelInlineField(
-                      key: ValueKey('panel-card-title-${card.id}'),
-                      text: card.title,
-                      style: t.cardTitle,
-                      focusNode: _title,
-                      onKeyClosed: _more.requestFocus,
-                      onCommit: (name) =>
-                          notifier.edit((p) => renameCard(p, card.id, name)),
-                    ),
+    return Opacity(
+      opacity: _dragging ? kDragSourceOpacity : 1,
+      child: DialogCard(
+        key: ValueKey('panel-card-${card.id}'),
+        padding: const EdgeInsets.all(ControlBarMetrics.cardPadding),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: PanelEditCard.headerHeight,
+              child: Row(
+                children: [
+                  PanelDragHandle<PanelCardDrag>(
+                    key: ValueKey('panel-card-handle-${card.id}'),
+                    data: PanelCardDrag(card.id, card.title),
+                    label: card.title,
+                    height: PanelEditCard.headerHeight,
+                    onDraggingChanged: (on) {
+                      if (mounted) setState(() => _dragging = on);
+                    },
                   ),
-                ),
-                if (card.collapsed) ...[
+                  const SizedBox(width: 4),
+                  _IconTileButton(card: card),
                   const SizedBox(width: 10),
-                  Text(
-                    card.items.length == 1
-                        ? '1 item'
-                        : '${card.items.length} items',
-                    key: ValueKey('panel-card-count-${card.id}'),
-                    style: t.caption,
-                  ),
-                ],
-                const SizedBox(width: 4),
-                SizedBox(
-                  width: PanelCardView.chevronSize,
-                  child: OverflowBox(
-                    maxHeight: PanelCardView.chevronSize,
-                    child: PanelFoldButton(
-                      key: ValueKey('panel-chevron-${card.id}'),
-                      folded: card.collapsed,
-                      onPressed: () => notifier.edit(
-                        (p) => setCardCollapsed(p, card.id, !card.collapsed),
+                  // The 32 px field and buttons overflow the 30 px row by a
+                  // pixel on each side, so the card is no taller than outside
+                  // Edit mode.
+                  Expanded(
+                    child: OverflowBox(
+                      maxHeight: PanelInlineField.height,
+                      child: PanelInlineField(
+                        key: ValueKey('panel-card-title-${card.id}'),
+                        text: card.title,
+                        style: t.cardTitle,
+                        focusNode: _title,
+                        onKeyClosed: _more.requestFocus,
+                        onCommit: (name) =>
+                            notifier.edit((p) => renameCard(p, card.id, name)),
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 4),
-                SizedBox(
-                  width: PanelMoreButton.size,
-                  child: OverflowBox(
-                    maxHeight: PanelMoreButton.size,
-                    child: PanelMenu(
-                      buttonFocusNode: _more,
-                      keyPrefix: 'panel-card-menu-${card.id}',
-                      firstFocusId: 'rename',
-                      contentWidth: 164,
-                      entries: [
-                        PanelMenuRow(
-                          id: 'rename',
-                          icon: Icons.edit_outlined,
-                          label: 'Rename',
-                          onPressed: () => _title.requestFocus(),
-                        ),
-                        PanelMenuRow(
-                          id: 'move',
-                          icon: Icons.drive_file_move_outlined,
-                          label: 'Move to Page',
-                          submenu: [
-                            for (final p in otherPages)
-                              PanelMenuRow(
-                                id: 'move-${p.id}',
-                                icon: Icons.layers_outlined,
-                                label: p.name,
-                                onPressed: () => notifier.edit(
-                                  (x) => moveCard(
-                                    x,
-                                    card.id,
-                                    p.id,
-                                    p.cards.length,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                        const PanelMenuDivider(),
-                        PanelMenuRow(
-                          id: 'delete',
-                          icon: Icons.delete_outline,
-                          label: 'Delete Card',
-                          destructive: true,
-                          onPressed: _delete,
-                        ),
-                      ],
-                      buttonBuilder: (context, state) => PanelMoreButton(
-                        key: state.key,
-                        tooltip: 'Card menu',
-                        state: state,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (!card.collapsed) ...[
-            const SizedBox(height: ControlBarMetrics.headerGap),
-            PanelDropZone<PanelItemDrag>(
-              gap: ControlBarMetrics.settingGap,
-              ids: [for (final i in card.items) i.id],
-              idOf: (d) => d.itemId,
-              onDrop: (d, index) =>
-                  notifier.edit((p) => moveItem(p, d.itemId, card.id, index)),
-              builder: (context, keyFor, highlight) => DecoratedBox(
-                key: ValueKey('panel-card-drop-${card.id}'),
-                position: DecorationPosition.foreground,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
-                  border: highlight
-                      ? Border.all(
-                          color: Theme.of(context).colorScheme.primary,
-                          width: 2,
-                        )
-                      : null,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (card.items.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(
-                          bottom: ControlBarMetrics.settingGap,
-                        ),
-                        child: Text(
-                          'No commands',
-                          key: ValueKey('panel-card-empty-${card.id}'),
-                          style: t.description,
-                        ),
-                      )
-                    else
-                      Padding(
-                        padding: const EdgeInsets.only(
-                          bottom: ControlBarMetrics.settingGap,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          spacing: ControlBarMetrics.settingGap,
-                          children: [
-                            for (final item in card.items)
-                              KeyedSubtree(
-                                key: keyFor(item.id),
-                                child: PanelEditItem(
-                                  key: ValueKey('panel-item-${item.id}'),
-                                  item: item,
-                                  cardId: card.id,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    // The command library comes with its own change.
-                    PanelDashedButton(
-                      key: ValueKey('panel-add-command-${card.id}'),
-                      label: 'Add command',
-                      icon: Icons.add,
-                      onPressed: null,
+                  if (card.collapsed) ...[
+                    const SizedBox(width: 10),
+                    Text(
+                      card.items.length == 1
+                          ? '1 item'
+                          : '${card.items.length} items',
+                      key: ValueKey('panel-card-count-${card.id}'),
+                      style: t.caption,
                     ),
                   ],
-                ),
+                  const SizedBox(width: 4),
+                  SizedBox(
+                    width: PanelCardView.chevronSize,
+                    child: OverflowBox(
+                      maxHeight: PanelCardView.chevronSize,
+                      child: PanelFoldButton(
+                        key: ValueKey('panel-chevron-${card.id}'),
+                        folded: card.collapsed,
+                        onPressed: () => notifier.edit(
+                          (p) => setCardCollapsed(p, card.id, !card.collapsed),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  SizedBox(
+                    width: PanelMoreButton.size,
+                    child: OverflowBox(
+                      maxHeight: PanelMoreButton.size,
+                      child: PanelMenu(
+                        buttonFocusNode: _more,
+                        keyPrefix: 'panel-card-menu-${card.id}',
+                        firstFocusId: 'rename',
+                        contentWidth: 164,
+                        entries: [
+                          PanelMenuRow(
+                            id: 'rename',
+                            icon: Icons.edit_outlined,
+                            label: 'Rename',
+                            onPressed: () => _title.requestFocus(),
+                          ),
+                          PanelMenuRow(
+                            id: 'move',
+                            icon: Icons.drive_file_move_outlined,
+                            label: 'Move to Page',
+                            submenu: [
+                              for (final p in otherPages)
+                                PanelMenuRow(
+                                  id: 'move-${p.id}',
+                                  icon: Icons.layers_outlined,
+                                  label: p.name,
+                                  onPressed: () => notifier.edit(
+                                    (x) => moveCard(
+                                      x,
+                                      card.id,
+                                      p.id,
+                                      p.cards.length,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const PanelMenuDivider(),
+                          PanelMenuRow(
+                            id: 'delete',
+                            icon: Icons.delete_outline,
+                            label: 'Delete Card',
+                            destructive: true,
+                            onPressed: _delete,
+                          ),
+                        ],
+                        buttonBuilder: (context, state) => PanelMoreButton(
+                          key: state.key,
+                          tooltip: 'Card menu',
+                          state: state,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
+            if (!card.collapsed) ...[
+              const SizedBox(height: ControlBarMetrics.headerGap),
+              PanelDropZone<PanelItemDrag>(
+                gap: ControlBarMetrics.settingGap,
+                ids: [for (final i in card.items) i.id],
+                idOf: (d) => d.itemId,
+                onDrop: (d, index) =>
+                    notifier.edit((p) => moveItem(p, d.itemId, card.id, index)),
+                builder: (context, keyFor, highlight) => DecoratedBox(
+                  key: ValueKey('panel-card-drop-${card.id}'),
+                  position: DecorationPosition.foreground,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(8),
+                    border: highlight
+                        ? Border.all(
+                            color: Theme.of(context).colorScheme.primary,
+                            width: 2,
+                          )
+                        : null,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (card.items.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            bottom: ControlBarMetrics.settingGap,
+                          ),
+                          child: Text(
+                            'No commands',
+                            key: ValueKey('panel-card-empty-${card.id}'),
+                            style: t.description,
+                          ),
+                        )
+                      else
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            bottom: ControlBarMetrics.settingGap,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: ControlBarMetrics.settingGap,
+                            children: [
+                              for (final item in card.items)
+                                KeyedSubtree(
+                                  key: keyFor(item.id),
+                                  child: PanelEditItem(
+                                    key: ValueKey('panel-item-${item.id}'),
+                                    item: item,
+                                    cardId: card.id,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      // The command library comes with its own change.
+                      PanelDashedButton(
+                        key: ValueKey('panel-add-command-${card.id}'),
+                        label: 'Add command',
+                        icon: Icons.add,
+                        onPressed: null,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

@@ -43,6 +43,9 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
   final _moreKey = GlobalKey();
   var _renaming = false;
 
+  /// While the item's handle carries it: drawn dimmed where it stands.
+  var _dragging = false;
+
   @override
   void dispose() {
     _more.dispose();
@@ -180,62 +183,68 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
       ),
     ];
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: EdgeInsets.only(top: lowered),
-          child: PanelDragHandle<PanelItemDrag>(
-            key: ValueKey('panel-item-handle-${item.id}'),
-            data: PanelItemDrag(item.id, _name),
-            label: _name,
-            height: ControlBarMetrics.commandButtonHeight,
-          ),
-        ),
-        const SizedBox(width: 4),
-        Expanded(
-          // The Options popover hangs from the item's menu button, right
-          // aligned like the menus, and is kept inside the window's margin.
-          child: PanelPopover(
-            controller: _options,
-            targetKey: _moreKey,
-            restoreFocus: _more,
-            focusFirst: true,
-            width: PanelOptionsForm.width,
-            height: PanelOptionsForm.heightFor(
-              switch (item.libraryEntry?.kind) {
-                ChoiceKind(:final options) => options.length,
-                _ => 0,
+    return Opacity(
+      opacity: _dragging ? kDragSourceOpacity : 1,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(top: lowered),
+            child: PanelDragHandle<PanelItemDrag>(
+              key: ValueKey('panel-item-handle-${item.id}'),
+              data: PanelItemDrag(item.id, _name),
+              label: _name,
+              height: ControlBarMetrics.commandButtonHeight,
+              onDraggingChanged: (on) {
+                if (mounted) setState(() => _dragging = on);
               },
             ),
-            placement: (more) => Offset(
-              more.right - PanelOptionsForm.width - 2 * PanelPopover.padding,
-              more.bottom + 4,
-            ),
-            content: PanelOptionsForm(itemId: item.id),
-            builder: (context, _) => control,
           ),
-        ),
-        const SizedBox(width: 4),
-        Padding(
-          padding: EdgeInsets.only(top: lowered + 2),
-          child: KeyedSubtree(
-            key: _moreKey,
-            child: PanelMenu(
-              buttonFocusNode: _more,
-              keyPrefix: 'panel-item-menu-${item.id}',
-              firstFocusId: raw != null ? 'edit' : 'rename',
-              contentWidth: 164,
-              entries: entries,
-              buttonBuilder: (context, state) => PanelMoreButton(
-                key: state.key,
-                tooltip: 'Command menu',
-                state: state,
+          const SizedBox(width: 4),
+          Expanded(
+            // The Options popover hangs from the item's menu button, right
+            // aligned like the menus, and is kept inside the window's margin.
+            child: PanelPopover(
+              controller: _options,
+              targetKey: _moreKey,
+              restoreFocus: _more,
+              focusFirst: true,
+              width: PanelOptionsForm.width,
+              height: PanelOptionsForm.heightFor(
+                switch (item.libraryEntry?.kind) {
+                  ChoiceKind(:final options) => options.length,
+                  _ => 0,
+                },
+              ),
+              placement: (more) => Offset(
+                more.right - PanelOptionsForm.width - 2 * PanelPopover.padding,
+                more.bottom + 4,
+              ),
+              content: PanelOptionsForm(itemId: item.id),
+              builder: (context, _) => control,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Padding(
+            padding: EdgeInsets.only(top: lowered + 2),
+            child: KeyedSubtree(
+              key: _moreKey,
+              child: PanelMenu(
+                buttonFocusNode: _more,
+                keyPrefix: 'panel-item-menu-${item.id}',
+                firstFocusId: raw != null ? 'edit' : 'rename',
+                contentWidth: 164,
+                entries: entries,
+                buttonBuilder: (context, state) => PanelMoreButton(
+                  key: state.key,
+                  tooltip: 'Command menu',
+                  state: state,
+                ),
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

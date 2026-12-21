@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -129,6 +130,71 @@ void main() {
       await h.drag(tester, key('panel-item-handle-i-1'), key('panel-item-i-5'));
       expect(h.sent(), isEmpty);
       expect(key('panel-item-handle-i-1'), findsOneWidget);
+    });
+  });
+
+  group('while a card or an item is carried', () {
+    // The card's key sits on the card, inside its Opacity; the item's key sits
+    // on the item, which holds its Opacity.
+    double opacityOf(WidgetTester tester, Finder of, {bool inside = false}) {
+      final opacity = inside
+          ? find.descendant(of: of, matching: find.byType(Opacity)).first
+          : find.ancestor(of: of, matching: find.byType(Opacity)).first;
+      return tester.widget<Opacity>(opacity).opacity;
+    }
+
+    Future<TestGesture> pick(WidgetTester tester, Finder handle) async {
+      final gesture = await tester.startGesture(
+        tester.getCenter(handle),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.moveBy(const Offset(0, 40));
+      await tester.pump(const Duration(milliseconds: 50));
+      return gesture;
+    }
+
+    testWidgets('the card stays in place at 40 percent and comes back', (
+      tester,
+    ) async {
+      await editing(tester);
+      final before = tester.getRect(key('panel-card-c-2'));
+      final gesture = await pick(tester, key('panel-card-handle-c-2'));
+      expect(opacityOf(tester, key('panel-card-c-2')), 0.4);
+      expect(tester.getRect(key('panel-card-c-2')), before);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(opacityOf(tester, key('panel-card-c-2')), 1);
+    });
+
+    testWidgets('the item stays in place at 40 percent and comes back', (
+      tester,
+    ) async {
+      await editing(tester);
+      final before = tester.getRect(key('panel-item-i-1'));
+      final gesture = await pick(tester, key('panel-item-handle-i-1'));
+      expect(opacityOf(tester, key('panel-item-i-1'), inside: true), 0.4);
+      expect(tester.getRect(key('panel-item-i-1')), before);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(opacityOf(tester, key('panel-item-i-1'), inside: true), 1);
+    });
+
+    testWidgets('the carried label is a pill in the menu surface', (
+      tester,
+    ) async {
+      await editing(tester);
+      final gesture = await pick(tester, key('panel-card-handle-c-2'));
+      final pill = find
+          .ancestor(of: find.text('Utility'), matching: find.byType(Material))
+          .evaluate()
+          .map((e) => e.widget as Material)
+          .firstWhere((m) => m.elevation == 4);
+      expect(pill.shape, isA<StadiumBorder>());
+      final cs = Theme.of(tester.element(key('panel-card-c-2'))).colorScheme;
+      expect(pill.color, cs.surfaceContainerHigh);
+      await gesture.up();
+      await tester.pumpAndSettle();
     });
   });
 }
