@@ -222,7 +222,10 @@ void main() {
             find
                 .descendant(
                   of: key('panel-item-$id'),
-                  matching: find.byType(Opacity),
+                  // The inert control, not the item's own drag dimming.
+                  matching: find.byWidgetPredicate(
+                    (w) => w is Opacity && w.opacity == 0.72,
+                  ),
                 )
                 .first,
           );

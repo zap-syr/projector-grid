@@ -1550,10 +1550,7 @@ void main() {
       expect(pressed, greaterThan(0));
     });
 
-    testWidgets('the Lens and Input cards take the General tab glyphs', (
-      tester,
-    ) async {
-      expect(panelIconData('lens'), Icons.center_focus_weak);
+    testWidgets('the Input card takes the General tab glyph', (tester) async {
       expect(panelIconData('input'), Icons.input);
     });
   });

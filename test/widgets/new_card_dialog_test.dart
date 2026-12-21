@@ -262,13 +262,13 @@ void main() {
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
-      expect(picked, ['light']);
+      expect(picked, ['palette']);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pump();
-      // One row down from `light` is the seventh icon.
-      expect(picked, ['light', kPanelIcons[7].key]);
+      // One row down from `palette` is the eighth icon.
+      expect(picked, ['palette', kPanelIcons[7].key]);
       // The first cell has no neighbour to its left: nothing moves.
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pump();
@@ -278,7 +278,7 @@ void main() {
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
-      // Up goes back to `light`, left to `image`, and a second left stays.
+      // Up goes back to `palette`, left to `image`, and a second left stays.
       expect(picked.last, 'image');
     });
 
@@ -290,7 +290,7 @@ void main() {
         tester.getCenter(find.byKey(const ValueKey('panel-icon-focus'))),
       );
       await tester.pump(const Duration(milliseconds: 700));
-      expect(find.text('Focus'), findsOneWidget);
+      expect(find.text('Center focus'), findsOneWidget);
       await gesture.removePointer();
     });
   });

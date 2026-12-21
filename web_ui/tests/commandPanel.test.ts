@@ -421,12 +421,21 @@ describe('cards', () => {
   });
 
   test('every card icon key the app can store has a glyph, and an unknown key reads as tune', async () => {
-    const keys = `image light shutter blend geometry palette lens input tune star desktop
-      visibility_off code settings power brightness contrast color text language audio mute video
-      movie slideshow aspect crop zoom focus grid flip rotate sync link timer schedule lock build
-      bolt eco view_3d pip cable cast sensors sun theater home`.split(/\s+/);
+    // The picker's 48 keys, in its order (`kPanelIcons`).
+    const keys = `image palette brightness contrast blur filter tune blend grid crop aspect focus
+      movie theater comedy festival stadium slideshow video star flag bookmark label music light
+      bolt lens visible visibility_off flip timer schedule power settings build rotate input
+      cable cast desktop lan wifi sync link audio mic home code`.split(/\s+/);
     expect(keys).toHaveLength(48);
     for (const key of keys) expect(PANEL_ICON_PATHS[key], key).toMatch(/^[Mm]/);
+    // Every glyph is its own drawing.
+    expect(new Set(keys.map((k) => PANEL_ICON_PATHS[k])).size).toBe(48);
+    // Keys an older version stored keep drawing: on their own or as the key they became.
+    const legacy = 'shutter text language mute zoom lock eco view_3d pip sensors'.split(' ');
+    for (const key of legacy) expect(PANEL_ICON_PATHS[key], key).toMatch(/^[Mm]/);
+    expect(panelIconPath('geometry')).toBe(PANEL_ICON_PATHS.grid);
+    expect(panelIconPath('color')).toBe(PANEL_ICON_PATHS.palette);
+    expect(panelIconPath('sun')).toBe(PANEL_ICON_PATHS.brightness);
     expect(panelIconPath('no-such-icon')).toBe(PANEL_ICON_PATHS.tune);
     expect(panelIconPath('constructor')).toBe(PANEL_ICON_PATHS.tune);
 
@@ -435,10 +444,10 @@ describe('cards', () => {
     expect(unknown?.getAttribute('d')).toBe(PANEL_ICON_PATHS.tune);
   });
 
-  test('lens is the ring inside corner brackets, and input is the plain input glyph', () => {
-    // Brackets are four sub-paths besides the ring: a plain circle has one.
-    expect(PANEL_ICON_PATHS.lens?.match(/[Mm]/g)?.length).toBeGreaterThan(2);
-    expect(PANEL_ICON_PATHS.lens).toContain('M5 15H3v4');
+  test('lens is a ring around a disc, apart from focus, and input is the plain input glyph', () => {
+    // Focus is a ring inside four corner brackets: more sub-paths than the lens ring.
+    expect(PANEL_ICON_PATHS.focus?.match(/[Mm]/g)?.length).toBeGreaterThan(2);
+    expect(PANEL_ICON_PATHS.lens?.match(/[Mm]/g)).toHaveLength(2);
     expect(PANEL_ICON_PATHS.input).toBe(
       'M21 3.01H3c-1.1 0-2 .9-2 2V9h2V4.99h18v14.03H3V15H1v4.01c0 1.1.9 1.98 2 1.98h18c1.1 0 2-.88 2-1.98v-14a2 2 0 0 0-2-2zM11 16l4-4-4-4v3H1v2h10v3z',
     );
