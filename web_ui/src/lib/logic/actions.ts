@@ -36,7 +36,9 @@ export interface Confirmation {
 }
 
 /** The groups of commands the app lets the operator choose for; see `Confirmations`. */
-export type ConfirmGroup = Exclude<keyof Confirmations, 'askWhenHidden'>;
+// `customCommands` is the app's Panel commands group: the page sends no panel
+// command yet, so no action of the page belongs to it.
+export type ConfirmGroup = Exclude<keyof Confirmations, 'askWhenHidden' | 'customCommands'>;
 
 /** Until the app has said what to ask: every group asks, so nothing goes out unconfirmed. */
 export const ASK_EVERYTHING: Confirmations = {
