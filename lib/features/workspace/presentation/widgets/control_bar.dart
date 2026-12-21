@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'common/dialog_parts.dart';
@@ -26,6 +27,16 @@ class _ControlBarState extends State<ControlBar> {
   /// Edit mode of the Panel tab: this session only, never saved.
   bool _editing = false;
 
+  /// The Edit panel / Done button. Starting Edit mode puts the focus on it, so
+  /// a click that started it leaves Escape a key to end it with.
+  final _editButton = FocusNode(debugLabel: 'edit panel button');
+
+  @override
+  void dispose() {
+    _editButton.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     // The focus goes back to a button here once its question is answered; a
@@ -41,10 +52,22 @@ class _ControlBarState extends State<ControlBar> {
       child: Focus(
         canRequestFocus: false,
         skipTraversal: true,
-        onKeyEvent: dropHeldAnswerKeyRepeats,
+        onKeyEvent: _onKey,
         child: _bar(context),
       ),
     );
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    // Escape that nothing nearer used (a name being edited, an open menu or
+    // popover take theirs first) ends Edit mode, as Done does.
+    if (_editing &&
+        event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      setState(() => _editing = false);
+      return KeyEventResult.handled;
+    }
+    return dropHeldAnswerKeyRepeats(node, event);
   }
 
   Widget _bar(BuildContext context) {
@@ -68,14 +91,22 @@ class _ControlBarState extends State<ControlBar> {
             ),
             child: ControlBarTabRow(
               selected: _tab,
-              onChanged: (tab) => setState(() => _tab = tab),
-              editing: _editing,
-              onEditingChanged: (editing) => setState(() {
-                _editing = editing;
-                // The pencil on General opens the Panel: that is what there
-                // is to edit.
-                if (editing) _tab = ControlBarTab.panel;
+              onChanged: (tab) => setState(() {
+                _tab = tab;
+                // Edit mode belongs to the Panel tab: leaving it ends it.
+                if (tab == ControlBarTab.general) _editing = false;
               }),
+              editing: _editing,
+              editFocusNode: _editButton,
+              onEditingChanged: (editing) {
+                setState(() {
+                  _editing = editing;
+                  // The pencil on General opens the Panel: that is what there
+                  // is to edit.
+                  if (editing) _tab = ControlBarTab.panel;
+                });
+                if (editing) _editButton.requestFocus();
+              },
             ),
           ),
           // Every tab stays built, so picks in its dropdowns, the open Lens

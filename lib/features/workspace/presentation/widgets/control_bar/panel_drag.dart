@@ -83,7 +83,7 @@ class _PanelDragHandleState<T extends Object>
     final grip = SizedBox(
       width: PanelDragHandle.width,
       height: widget.height,
-      child: Icon(Icons.drag_indicator, size: 18, color: t.tertiary),
+      child: Icon(Icons.drag_indicator, size: 16, color: t.tertiary),
     );
     return MouseRegion(
       cursor: SystemMouseCursors.grab,

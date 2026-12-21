@@ -19,6 +19,7 @@ class PanelInlineField extends StatefulWidget {
     this.selectOnFocus = true,
     this.allowEmpty = false,
     this.onClosed,
+    this.onKeyClosed,
   });
 
   /// The name as it is stored; the field follows it while it is not being
@@ -44,6 +45,11 @@ class PanelInlineField extends StatefulWidget {
 
   /// Called when the field is left, kept or not.
   final VoidCallback? onClosed;
+
+  /// Called after Enter or Escape ended the edit (not after a click
+  /// elsewhere, which puts the focus where it went): the caller puts the
+  /// focus back on a control.
+  final VoidCallback? onKeyClosed;
 
   /// The field's height: a card header's row is 30 px, so it is a little
   /// taller than the tile beside it, as the board draws it.
@@ -137,15 +143,19 @@ class _PanelInlineFieldState extends State<PanelInlineField> {
     _node.unfocus();
     _cancelling = false;
     widget.onClosed?.call();
+    _keyClosed();
+  }
+
+  /// A key ended the edit: the focus goes to the control the caller names,
+  /// not to nothing.
+  void _keyClosed() {
+    final done = widget.onKeyClosed;
+    if (done == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => done());
   }
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
-      borderRadius: BorderRadius.circular(PanelInlineField.radius),
-      borderSide: BorderSide(color: color, width: width),
-    );
     return SizedBox(
       height: PanelInlineField.height,
       child: Focus(
@@ -161,29 +171,46 @@ class _PanelInlineFieldState extends State<PanelInlineField> {
           if (event.logicalKey == LogicalKeyboardKey.enter ||
               event.logicalKey == LogicalKeyboardKey.numpadEnter) {
             _node.unfocus();
+            _keyClosed();
             return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;
         },
+        // The field fills its whole 32 px, so the text sits on the middle of
+        // the box and not at the top of it.
         child: TextField(
           controller: _controller,
           focusNode: _node,
           style: widget.style,
-          maxLines: 1,
+          expands: true,
+          maxLines: null,
+          minLines: null,
+          keyboardType: TextInputType.text,
           textAlignVertical: TextAlignVertical.center,
-          decoration: InputDecoration(
-            isDense: true,
-            filled: true,
-            fillColor: DialogSurfaces.of(context).field,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-            enabledBorder: border(dialogFieldNeutralBorder(cs), 1),
-            focusedBorder: border(cs.primary, 2),
-            border: border(dialogFieldNeutralBorder(cs), 1),
-          ),
+          decoration: panelFieldDecoration(context),
           // Enter keeps the text and leaves: the focus loss does the commit.
           onSubmitted: (_) => _node.unfocus(),
         ),
       ),
     );
   }
+}
+
+/// The 32 px, radius 8 field of Edit mode: a card title, an item's name, a
+/// page's name in Manage Pages.
+InputDecoration panelFieldDecoration(BuildContext context) {
+  final cs = Theme.of(context).colorScheme;
+  OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(PanelInlineField.radius),
+    borderSide: BorderSide(color: color, width: width),
+  );
+  return InputDecoration(
+    isDense: true,
+    filled: true,
+    fillColor: DialogSurfaces.of(context).field,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+    enabledBorder: border(dialogFieldNeutralBorder(cs), 1),
+    focusedBorder: border(cs.primary, 2),
+    border: border(dialogFieldNeutralBorder(cs), 1),
+  );
 }

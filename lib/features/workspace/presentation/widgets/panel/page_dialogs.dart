@@ -7,10 +7,12 @@ import '../../../domain/command_panel.dart';
 import '../../../domain/command_panel_edit.dart';
 import '../../../domain/panel_edit_rules.dart';
 import '../../providers/command_panel_provider.dart';
-import '../common/dashed_border.dart';
 import '../common/dialog_parts.dart';
 import '../common/ring_focus.dart';
+import '../control_bar/panel_dashed_button.dart';
 import '../control_bar/panel_drag.dart';
+import '../control_bar/panel_inline_field.dart';
+import '../network_setup/press_lock.dart';
 import '../custom_tooltip.dart';
 import '../dialog_title_bar.dart';
 import 'panel_delete_confirm.dart';
@@ -44,9 +46,14 @@ class _PageNameDialog extends StatefulWidget {
 }
 
 class _PageNameDialogState extends State<_PageNameDialog> {
-  late final TextEditingController _name = TextEditingController(
-    text: widget.initial,
-  );
+  // The whole name is selected as the form opens (Rename Page), so typing
+  // replaces it.
+  late final TextEditingController _name =
+      TextEditingController(text: widget.initial)
+        ..selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: widget.initial.length,
+        );
 
   @override
   void dispose() {
@@ -180,7 +187,7 @@ class _ManagePagesDialogState extends ConsumerState<_ManagePagesDialog> {
                   children: [
                     DialogCard(
                       key: const ValueKey('manage-pages-list'),
-                      padding: EdgeInsets.zero,
+                      padding: const EdgeInsets.all(6),
                       child: PanelDropZone<PanelPageDrag>(
                         gap: 0,
                         ids: [for (final p in panel.pages) p.id],
@@ -202,7 +209,9 @@ class _ManagePagesDialogState extends ConsumerState<_ManagePagesDialog> {
                                     if (i > 0)
                                       Divider(
                                         height: 1,
-                                        color: cs.outlineVariant,
+                                        color: cs.outlineVariant.withValues(
+                                          alpha: 0.6,
+                                        ),
                                       ),
                                     _PageRow(
                                       key: ValueKey(
@@ -245,7 +254,13 @@ class _ManagePagesDialogState extends ConsumerState<_ManagePagesDialog> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    _NewPageRow(onPressed: _addPage),
+                    PanelDashedButton(
+                      key: const ValueKey('manage-page-new'),
+                      label: 'New page',
+                      icon: Icons.add,
+                      height: 40,
+                      onPressed: _addPage,
+                    ),
                     const SizedBox(height: 10),
                     Text(
                       'Drag the handles to reorder. A page that holds cards '
@@ -308,6 +323,9 @@ class _PageRow extends StatefulWidget {
 
   static const double height = 52;
 
+  /// The row's own air inside the list card.
+  static const EdgeInsets padding = EdgeInsets.only(left: 2, right: 4);
+
   @override
   State<_PageRow> createState() => _PageRowState();
 }
@@ -317,6 +335,12 @@ class _PageRowState extends State<_PageRow> {
     text: widget.page.name,
   );
   final _focus = FocusNode(debugLabel: 'manage pages name');
+  final _renameButton = FocusNode(debugLabel: 'manage pages rename');
+
+  // Rename and Save sit on the same spot, as do Delete and Cancel: the second
+  // click of a double click on one must not press the other.
+  final _press = PressLock();
+  var _ended = false;
 
   @override
   void initState() {
@@ -328,6 +352,7 @@ class _PageRowState extends State<_PageRow> {
   void didUpdateWidget(_PageRow old) {
     super.didUpdateWidget(old);
     if (widget.renaming && !old.renaming) {
+      _ended = false;
       _name.text = widget.page.name;
       _focusName();
     }
@@ -346,15 +371,42 @@ class _PageRowState extends State<_PageRow> {
 
   @override
   void dispose() {
+    _press.dispose();
     _name.dispose();
     _focus.dispose();
+    _renameButton.dispose();
     super.dispose();
+  }
+
+  /// A click on one of the row's round buttons, unless it is the second click
+  /// of a double click on the button that was there a moment ago.
+  void _click(VoidCallback action) {
+    if (_press.locked) return;
+    action();
+  }
+
+  void _startRename() {
+    _press.lock();
+    widget.onRenameStart();
+  }
+
+  /// Ends the rename with [name] (null cancels). A key that ended it puts the
+  /// focus on the row's Rename button, which the row shows again.
+  void _endRename(String? name, {bool byKey = false}) {
+    // Enter reaches here as a key and as the field's submit: once.
+    if (_ended) return;
+    _ended = true;
+    _press.lock();
+    widget.onRenameEnd(name);
+    if (!byKey) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _renameButton.requestFocus();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
-    final cs = Theme.of(context).colorScheme;
     final page = widget.page;
     final handle = PanelDragHandle<PanelPageDrag>(
       key: ValueKey('manage-page-handle-${page.id}'),
@@ -363,120 +415,133 @@ class _PageRowState extends State<_PageRow> {
       height: _PageRow.height,
     );
     if (widget.renaming) {
-      return SizedBox(
-        height: _PageRow.height,
-        child: Row(
-          children: [
-            handle,
-            Expanded(
-              child: Focus(
-                canRequestFocus: false,
-                skipTraversal: true,
-                onKeyEvent: (_, e) {
-                  if (e is KeyDownEvent &&
-                      e.logicalKey == LogicalKeyboardKey.escape) {
-                    widget.onRenameEnd(null);
-                    return KeyEventResult.handled;
-                  }
-                  return KeyEventResult.ignored;
-                },
-                child: SizedBox(
-                  height: 32,
-                  child: TextField(
-                    key: ValueKey('manage-page-name-${page.id}'),
-                    controller: _name,
-                    focusNode: _focus,
-                    style: plainFieldStyle,
-                    decoration: dialogFieldDecoration(context).copyWith(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                      ),
+      return Padding(
+        padding: _PageRow.padding,
+        child: SizedBox(
+          height: _PageRow.height,
+          child: Row(
+            spacing: 6,
+            children: [
+              handle,
+              Expanded(
+                child: Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onKeyEvent: (_, e) {
+                    if (e is! KeyDownEvent) return KeyEventResult.ignored;
+                    if (e.logicalKey == LogicalKeyboardKey.escape) {
+                      _endRename(null, byKey: true);
+                      return KeyEventResult.handled;
+                    }
+                    if (e.logicalKey == LogicalKeyboardKey.enter ||
+                        e.logicalKey == LogicalKeyboardKey.numpadEnter) {
+                      _endRename(_name.text.trim(), byKey: true);
+                      return KeyEventResult.handled;
+                    }
+                    return KeyEventResult.ignored;
+                  },
+                  child: SizedBox(
+                    height: PanelInlineField.height,
+                    child: TextField(
+                      key: ValueKey('manage-page-name-${page.id}'),
+                      controller: _name,
+                      focusNode: _focus,
+                      style: plainFieldStyle,
+                      expands: true,
+                      maxLines: null,
+                      minLines: null,
+                      keyboardType: TextInputType.text,
+                      textAlignVertical: TextAlignVertical.center,
+                      decoration: panelFieldDecoration(context),
+                      onSubmitted: (v) => _endRename(v.trim(), byKey: true),
                     ),
-                    onSubmitted: (v) => widget.onRenameEnd(v.trim()),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 4),
-            _IconAction(
-              key: ValueKey('manage-page-save-${page.id}'),
-              icon: Icons.check,
-              tooltip: 'Save name',
-              onPressed: () => widget.onRenameEnd(_name.text.trim()),
-            ),
-            _IconAction(
-              key: ValueKey('manage-page-cancel-${page.id}'),
-              icon: Icons.close,
-              tooltip: 'Cancel',
-              onPressed: () => widget.onRenameEnd(null),
-            ),
-            const SizedBox(width: 8),
-          ],
+              _IconAction(
+                key: ValueKey('manage-page-save-${page.id}'),
+                icon: Icons.check,
+                tooltip: 'Save name',
+                color: t.primary,
+                onPressed: () => _click(() => _endRename(_name.text.trim())),
+              ),
+              _IconAction(
+                key: ValueKey('manage-page-cancel-${page.id}'),
+                icon: Icons.close,
+                tooltip: 'Cancel',
+                onPressed: () => _click(() => _endRename(null)),
+              ),
+            ],
+          ),
         ),
       );
     }
-    return SizedBox(
-      height: _PageRow.height,
-      child: Row(
-        children: [
-          handle,
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        page.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.body.copyWith(fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    if (widget.shown) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        key: ValueKey('manage-page-shown-${page.id}'),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 1,
-                        ),
-                        decoration: BoxDecoration(
-                          color: cs.primaryContainer,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
+    return Padding(
+      padding: _PageRow.padding,
+      child: SizedBox(
+        height: _PageRow.height,
+        child: Row(
+          spacing: 6,
+          children: [
+            handle,
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
                         child: Text(
-                          'Shown',
-                          style: t.caption.copyWith(
-                            color: cs.onPrimaryContainer,
-                            fontWeight: FontWeight.w600,
+                          page.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.body.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      if (widget.shown) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          key: ValueKey('manage-page-shown-${page.id}'),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: DialogSurfaces.of(context).soft,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            'Shown',
+                            style: t.caption.copyWith(
+                              color: t.secondary,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
-                ),
-                Text(pageCountsText(page), style: t.caption),
-              ],
+                  ),
+                  Text(pageCountsText(page), style: t.caption),
+                ],
+              ),
             ),
-          ),
-          _IconAction(
-            key: ValueKey('manage-page-edit-${page.id}'),
-            icon: Icons.edit_outlined,
-            tooltip: 'Rename',
-            onPressed: widget.onRenameStart,
-          ),
-          _IconAction(
-            key: ValueKey('manage-page-delete-${page.id}'),
-            icon: Icons.delete_outline,
-            tooltip: 'Delete',
-            destructive: true,
-            onPressed: widget.onlyPage ? null : widget.onDelete,
-          ),
-          const SizedBox(width: 8),
-        ],
+            _IconAction(
+              key: ValueKey('manage-page-edit-${page.id}'),
+              focusNode: _renameButton,
+              icon: Icons.edit_outlined,
+              tooltip: 'Rename',
+              onPressed: () => _click(_startRename),
+            ),
+            _IconAction(
+              key: ValueKey('manage-page-delete-${page.id}'),
+              icon: Icons.delete_outline,
+              tooltip: 'Delete',
+              destructive: true,
+              onPressed: widget.onlyPage ? null : () => _click(widget.onDelete),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -489,6 +554,8 @@ class _IconAction extends StatelessWidget {
     required this.tooltip,
     required this.onPressed,
     this.destructive = false,
+    this.color,
+    this.focusNode,
   });
 
   final IconData icon;
@@ -496,16 +563,24 @@ class _IconAction extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool destructive;
 
+  /// The icon's colour when it is not the usual secondary one (Save).
+  final Color? color;
+  final FocusNode? focusNode;
+
+  /// The round button's size.
+  static const double size = 36;
+
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
     return CustomTooltip(
       message: tooltip,
       child: SizedBox.square(
-        dimension: 32,
+        dimension: size,
         child: RingFocus(
-          radius: 16,
+          radius: size / 2,
           child: IconButton(
+            focusNode: focusNode,
             iconSize: 18,
             padding: EdgeInsets.zero,
             style: RingFocus.style(
@@ -514,48 +589,12 @@ class _IconAction extends StatelessWidget {
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 foregroundColor: destructive
                     ? Theme.of(context).colorScheme.error
-                    : t.secondary,
+                    : color ?? t.secondary,
                 disabledForegroundColor: t.disabled,
               ),
             ),
             icon: Icon(icon),
             onPressed: onPressed,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The dashed row at the end of the list that adds a page.
-class _NewPageRow extends StatelessWidget {
-  const _NewPageRow({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return DashedBorder(
-      color: cs.outline,
-      radius: 10,
-      child: SizedBox(
-        height: 40,
-        child: RingFocus(
-          radius: 10,
-          child: TextButton.icon(
-            key: const ValueKey('manage-page-new'),
-            style: RingFocus.style(
-              TextButton.styleFrom(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                minimumSize: const Size.fromHeight(40),
-              ),
-            ),
-            onPressed: onPressed,
-            icon: const Icon(Icons.add, size: 18),
-            label: const Text('New page'),
           ),
         ),
       ),

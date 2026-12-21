@@ -30,8 +30,8 @@ class PanelEditCard extends ConsumerStatefulWidget {
 
   final PanelCard card;
 
-  /// The header row: the title field is a little taller than the 30 px tile.
-  static const double headerHeight = 32;
+  /// The header row: the tile's 30 px, as outside Edit mode.
+  static const double headerHeight = 30;
 
   @override
   ConsumerState<PanelEditCard> createState() => _PanelEditCardState();
@@ -39,10 +39,12 @@ class PanelEditCard extends ConsumerStatefulWidget {
 
 class _PanelEditCardState extends ConsumerState<PanelEditCard> {
   final _title = FocusNode(debugLabel: 'card title');
+  final _more = FocusNode(debugLabel: 'card menu button');
 
   @override
   void dispose() {
     _title.dispose();
+    _more.dispose();
     super.dispose();
   }
 
@@ -86,69 +88,105 @@ class _PanelEditCardState extends ConsumerState<PanelEditCard> {
                   key: ValueKey('panel-card-handle-${card.id}'),
                   data: PanelCardDrag(card.id, card.title),
                   label: card.title,
-                  height: 30,
+                  height: PanelEditCard.headerHeight,
                 ),
+                const SizedBox(width: 4),
                 _IconTileButton(card: card),
-                const SizedBox(width: 6),
+                const SizedBox(width: 10),
+                // The 32 px field and buttons overflow the 30 px row by a
+                // pixel on each side, so the card is no taller than outside
+                // Edit mode.
                 Expanded(
-                  child: PanelInlineField(
-                    key: ValueKey('panel-card-title-${card.id}'),
-                    text: card.title,
-                    style: t.cardTitle,
-                    focusNode: _title,
-                    onCommit: (name) =>
-                        notifier.edit((p) => renameCard(p, card.id, name)),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                PanelFoldButton(
-                  key: ValueKey('panel-chevron-${card.id}'),
-                  folded: card.collapsed,
-                  onPressed: () => notifier.edit(
-                    (p) => setCardCollapsed(p, card.id, !card.collapsed),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                PanelMenu(
-                  keyPrefix: 'panel-card-menu-${card.id}',
-                  firstFocusId: 'rename',
-                  contentWidth: 164,
-                  entries: [
-                    PanelMenuRow(
-                      id: 'rename',
-                      icon: Icons.edit_outlined,
-                      label: 'Rename',
-                      onPressed: () => _title.requestFocus(),
+                  child: OverflowBox(
+                    maxHeight: PanelInlineField.height,
+                    child: PanelInlineField(
+                      key: ValueKey('panel-card-title-${card.id}'),
+                      text: card.title,
+                      style: t.cardTitle,
+                      focusNode: _title,
+                      onKeyClosed: _more.requestFocus,
+                      onCommit: (name) =>
+                          notifier.edit((p) => renameCard(p, card.id, name)),
                     ),
-                    PanelMenuRow(
-                      id: 'move',
-                      icon: Icons.drive_file_move_outlined,
-                      label: 'Move to Page',
-                      submenu: [
-                        for (final p in otherPages)
-                          PanelMenuRow(
-                            id: 'move-${p.id}',
-                            icon: Icons.layers_outlined,
-                            label: p.name,
-                            onPressed: () => notifier.edit(
-                              (x) => moveCard(x, card.id, p.id, p.cards.length),
-                            ),
-                          ),
+                  ),
+                ),
+                if (card.collapsed) ...[
+                  const SizedBox(width: 10),
+                  Text(
+                    card.items.length == 1
+                        ? '1 item'
+                        : '${card.items.length} items',
+                    key: ValueKey('panel-card-count-${card.id}'),
+                    style: t.caption,
+                  ),
+                ],
+                const SizedBox(width: 4),
+                SizedBox(
+                  width: PanelCardView.chevronSize,
+                  child: OverflowBox(
+                    maxHeight: PanelCardView.chevronSize,
+                    child: PanelFoldButton(
+                      key: ValueKey('panel-chevron-${card.id}'),
+                      folded: card.collapsed,
+                      onPressed: () => notifier.edit(
+                        (p) => setCardCollapsed(p, card.id, !card.collapsed),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                SizedBox(
+                  width: PanelMoreButton.size,
+                  child: OverflowBox(
+                    maxHeight: PanelMoreButton.size,
+                    child: PanelMenu(
+                      buttonFocusNode: _more,
+                      keyPrefix: 'panel-card-menu-${card.id}',
+                      firstFocusId: 'rename',
+                      contentWidth: 164,
+                      entries: [
+                        PanelMenuRow(
+                          id: 'rename',
+                          icon: Icons.edit_outlined,
+                          label: 'Rename',
+                          onPressed: () => _title.requestFocus(),
+                        ),
+                        PanelMenuRow(
+                          id: 'move',
+                          icon: Icons.drive_file_move_outlined,
+                          label: 'Move to Page',
+                          submenu: [
+                            for (final p in otherPages)
+                              PanelMenuRow(
+                                id: 'move-${p.id}',
+                                icon: Icons.layers_outlined,
+                                label: p.name,
+                                onPressed: () => notifier.edit(
+                                  (x) => moveCard(
+                                    x,
+                                    card.id,
+                                    p.id,
+                                    p.cards.length,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const PanelMenuDivider(),
+                        PanelMenuRow(
+                          id: 'delete',
+                          icon: Icons.delete_outline,
+                          label: 'Delete Card',
+                          destructive: true,
+                          onPressed: _delete,
+                        ),
                       ],
+                      buttonBuilder: (context, state) => PanelMoreButton(
+                        key: state.key,
+                        tooltip: 'Card menu',
+                        state: state,
+                      ),
                     ),
-                    const PanelMenuDivider(),
-                    PanelMenuRow(
-                      id: 'delete',
-                      icon: Icons.delete_outline,
-                      label: 'Delete Card',
-                      destructive: true,
-                      onPressed: _delete,
-                    ),
-                  ],
-                  buttonBuilder: (context, state) => PanelMoreButton(
-                    key: state.key,
-                    tooltip: 'Card menu',
-                    state: state,
                   ),
                 ),
               ],
@@ -241,6 +279,7 @@ class _IconTileButton extends ConsumerStatefulWidget {
 
 class _IconTileButtonState extends ConsumerState<_IconTileButton> {
   final _menu = MenuController();
+  final _tile = FocusNode(debugLabel: 'card icon button');
 
   /// While the picker is open the tile's tooltip would lie over it.
   var _open = false;
@@ -250,6 +289,16 @@ class _IconTileButtonState extends ConsumerState<_IconTileButton> {
   /// The popover's gap to the tile.
   static const double gap = 8;
 
+  /// The picker's form: the title line, the gap and the grid.
+  static final double formHeight =
+      20 + 8 + PanelIconGrid.heightFor(kPanelIcons.length);
+
+  @override
+  void dispose() {
+    _tile.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -257,15 +306,17 @@ class _IconTileButtonState extends ConsumerState<_IconTileButton> {
     final card = widget.card;
     return PanelPopover(
       controller: _menu,
+      restoreFocus: _tile,
       onOpen: () => setState(() => _open = true),
       onClose: () {
         if (mounted) setState(() => _open = false);
       },
       width: PanelIconGrid.width,
-      // Left of the tile, over the canvas, its top at the tile's top.
-      alignmentOffset: const Offset(
-        -(PanelIconGrid.width + 2 * PanelPopover.padding + gap),
-        -size - 8,
+      height: formHeight,
+      // Left of the tile, over the canvas, its top a little above the tile's.
+      placement: (tile) => Offset(
+        tile.left - gap - PanelIconGrid.width - 2 * PanelPopover.padding,
+        tile.top - 8,
       ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -286,6 +337,9 @@ class _IconTileButtonState extends ConsumerState<_IconTileButton> {
                   .read(commandPanelProvider.notifier)
                   .edit((p) => setCardIcon(p, card.id, key));
               _menu.close();
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _tile.requestFocus();
+              });
             },
           ),
         ],
@@ -297,6 +351,7 @@ class _IconTileButtonState extends ConsumerState<_IconTileButton> {
           radius: 9,
           child: InkWell(
             key: ValueKey('panel-card-icon-${card.id}'),
+            focusNode: _tile,
             borderRadius: BorderRadius.circular(9),
             splashFactory: NoSplash.splashFactory,
             onTap: () =>
@@ -305,7 +360,12 @@ class _IconTileButtonState extends ConsumerState<_IconTileButton> {
               position: DecorationPosition.foreground,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(9),
-                border: Border.all(color: cs.outlineVariant),
+                // The outline of the panel's outlined buttons; a 2 px primary
+                // ring while the picker is open.
+                border: Border.all(
+                  color: _open ? cs.primary : dialogFieldNeutralBorder(cs),
+                  width: _open ? 2 : 1,
+                ),
               ),
               child: DialogIconTile(panelIconData(card.icon), size: size),
             ),

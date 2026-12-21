@@ -37,7 +37,17 @@ class PanelEditItem extends ConsumerStatefulWidget {
 
 class _PanelEditItemState extends ConsumerState<PanelEditItem> {
   final _options = MenuController();
+  final _more = FocusNode(debugLabel: 'item menu button');
+
+  /// The item's menu button: the Options popover opens beside it.
+  final _moreKey = GlobalKey();
   var _renaming = false;
+
+  @override
+  void dispose() {
+    _more.dispose();
+    super.dispose();
+  }
 
   PanelItem get item => widget.item;
 
@@ -112,6 +122,7 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
                 style: t.body.copyWith(fontWeight: FontWeight.w600),
                 autofocus: true,
                 allowEmpty: true,
+                onKeyClosed: _more.requestFocus,
                 onCommit: (name) => ref
                     .read(commandPanelProvider.notifier)
                     .edit((p) => renameItem(p, item.id, name)),
@@ -183,11 +194,24 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
         ),
         const SizedBox(width: 4),
         Expanded(
-          // The Options popover opens from the item itself.
+          // The Options popover hangs from the item's menu button, right
+          // aligned like the menus, and is kept inside the window's margin.
           child: PanelPopover(
             controller: _options,
+            targetKey: _moreKey,
+            restoreFocus: _more,
+            focusFirst: true,
             width: PanelOptionsForm.width,
-            alignmentOffset: const Offset(0, 4),
+            height: PanelOptionsForm.heightFor(
+              switch (item.libraryEntry?.kind) {
+                ChoiceKind(:final options) => options.length,
+                _ => 0,
+              },
+            ),
+            placement: (more) => Offset(
+              more.right - PanelOptionsForm.width - 2 * PanelPopover.padding,
+              more.bottom + 4,
+            ),
             content: PanelOptionsForm(itemId: item.id),
             builder: (context, _) => control,
           ),
@@ -195,15 +219,19 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
         const SizedBox(width: 4),
         Padding(
           padding: EdgeInsets.only(top: lowered + 2),
-          child: PanelMenu(
-            keyPrefix: 'panel-item-menu-${item.id}',
-            firstFocusId: raw != null ? 'edit' : 'rename',
-            contentWidth: 164,
-            entries: entries,
-            buttonBuilder: (context, state) => PanelMoreButton(
-              key: state.key,
-              tooltip: 'Command menu',
-              state: state,
+          child: KeyedSubtree(
+            key: _moreKey,
+            child: PanelMenu(
+              buttonFocusNode: _more,
+              keyPrefix: 'panel-item-menu-${item.id}',
+              firstFocusId: raw != null ? 'edit' : 'rename',
+              contentWidth: 164,
+              entries: entries,
+              buttonBuilder: (context, state) => PanelMoreButton(
+                key: state.key,
+                tooltip: 'Command menu',
+                state: state,
+              ),
             ),
           ),
         ),

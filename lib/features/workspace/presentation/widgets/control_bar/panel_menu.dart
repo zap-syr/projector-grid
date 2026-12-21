@@ -83,6 +83,7 @@ class PanelMenu extends StatefulWidget {
     this.firstFocusId,
     this.contentWidth = 220,
     this.buttonSize = 32,
+    this.buttonFocusNode,
   });
 
   /// The key of the button; each row is `<keyPrefix>-<row id>`.
@@ -100,6 +101,10 @@ class PanelMenu extends StatefulWidget {
   final double contentWidth;
   final double buttonSize;
 
+  /// The button's focus node when the caller needs to put the focus back on
+  /// it (after a rename or a popover); the menu makes its own otherwise.
+  final FocusNode? buttonFocusNode;
+
   /// The height of a row.
   static const double rowHeight = 36;
 
@@ -109,7 +114,8 @@ class PanelMenu extends StatefulWidget {
 
 class _PanelMenuState extends State<PanelMenu> {
   final _menu = MenuController();
-  final _button = FocusNode(debugLabel: 'panel menu button');
+  final _ownButton = FocusNode(debugLabel: 'panel menu button');
+  FocusNode get _button => widget.buttonFocusNode ?? _ownButton;
   final _guard = ActivationKeyGuard();
   final Map<String, FocusNode> _rows = {};
   var _open = false;
@@ -128,7 +134,7 @@ class _PanelMenuState extends State<PanelMenu> {
   @override
   void dispose() {
     _guard.detach();
-    _button.dispose();
+    _ownButton.dispose();
     for (final n in _rows.values) {
       n.dispose();
     }
@@ -230,8 +236,16 @@ class _PanelMenuState extends State<PanelMenu> {
       alignmentOffset: AppTheme.submenuOffset,
       style: _rowStyle,
       menuChildren: _children(row.submenu!),
-      // The menu's own arrow ends the row, as in the top menu bar; the
-      // label gives it its 32 px so the row is as wide as the others.
+      // A 16 px chevron in the secondary colour ends the row in place of the
+      // menu's filled triangle; the label gives it its room so the row is as
+      // wide as the others.
+      submenuIcon: WidgetStatePropertyAll(
+        Icon(
+          Icons.chevron_right,
+          size: 16,
+          color: AppText.of(context).secondary,
+        ),
+      ),
       child: _MenuRowContent(
         icon: row.icon,
         label: row.label,

@@ -124,6 +124,24 @@ void main() {
       expect(q.addresses, ['/pgrid/all/custom/house-look']);
     });
 
+    test('a page names the cards it takes with it, four at most', () {
+      PanelCard card(String n) => PanelCard(id: n, title: n, items: [entry]);
+      String subtitle(List<PanelCard> cards) =>
+          deletePageQuestion(PanelPage(id: 'p', name: 'A', cards: cards))!
+              .subtitle;
+      expect(subtitle([card('One')]), endsWith('Cards: "One".'));
+      expect(
+        subtitle([card('One'), card('Two'), card('Three')]),
+        endsWith('Cards: "One", "Two" and "Three".'),
+      );
+      expect(
+        subtitle([
+          for (final n in ['a', 'b', 'c', 'd', 'e', 'f']) card(n),
+        ]),
+        endsWith('Cards: "a", "b", "c", "d" and 2 more.'),
+      );
+    });
+
     test('removing a raw item always asks', () {
       final q = removeRawQuestion(raw);
       expect(q.addresses, ['/pgrid/all/custom/house-look']);

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,6 +12,8 @@ import '../../../domain/panel_edit_rules.dart';
 import '../../../domain/panel_send.dart';
 import '../../providers/command_panel_provider.dart';
 import '../common/app_checkbox.dart';
+import '../common/app_scrollbar.dart';
+import '../common/scroll_fade.dart';
 import '../common/segmented_tabs.dart';
 import 'control_bar_parts.dart';
 import 'panel_choice_buttons.dart';
@@ -31,6 +35,24 @@ class PanelOptionsForm extends ConsumerWidget {
 
   /// The reserved height of the hint line (two lines of the caption role).
   static const double hintHeight = 34;
+
+  /// A tick row's height, and how tall the list of them gets before it
+  /// scrolls.
+  static const double rowHeight = 32;
+  static const double listMaxHeight = 216;
+
+  /// The form's height for [optionCount] options: the strip, the list and the
+  /// reserved hint, for the popover's window margin.
+  static double heightFor(int optionCount) =>
+      20 +
+      6 +
+      32 +
+      12 +
+      20 +
+      4 +
+      math.min(listMaxHeight, optionCount * rowHeight) +
+      8 +
+      hintHeight;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -95,28 +117,20 @@ class PanelOptionsForm extends ConsumerWidget {
         const SizedBox(height: 12),
         Text('Options with a button', style: t.label),
         const SizedBox(height: 4),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 216),
-          child: SingleChildScrollView(
-            // The popover's own scroll view owns the primary controller.
-            primary: false,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final o in kind.options)
-                  _TickRow(
-                    key: ValueKey('panel-options-tick-$itemId-${o.id}'),
-                    label: o.label,
-                    ticked: tickedIds.contains(o.id),
-                    // The last ticked option stays: a card with no button
-                    // for a command would hold nothing to press.
-                    onChanged: tickedIds.contains(o.id) && tickedIds.length == 1
-                        ? null
-                        : (on) => tick(o.id, on),
-                  ),
-              ],
-            ),
-          ),
+        _TickList(
+          children: [
+            for (final o in kind.options)
+              _TickRow(
+                key: ValueKey('panel-options-tick-$itemId-${o.id}'),
+                label: o.label,
+                ticked: tickedIds.contains(o.id),
+                // The last ticked option stays: a card with no button
+                // for a command would hold nothing to press.
+                onChanged: tickedIds.contains(o.id) && tickedIds.length == 1
+                    ? null
+                    : (on) => tick(o.id, on),
+              ),
+          ],
         ),
         const SizedBox(height: 8),
         SizedBox(
@@ -128,6 +142,54 @@ class PanelOptionsForm extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// The ticks in a list of at most [PanelOptionsForm.listMaxHeight]; past it
+/// the list scrolls under a visible thumb, so a cut-off row says there is more.
+class _TickList extends StatefulWidget {
+  const _TickList({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  State<_TickList> createState() => _TickListState();
+}
+
+class _TickListState extends State<_TickList> {
+  final _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final overflows =
+        widget.children.length * PanelOptionsForm.rowHeight >
+        PanelOptionsForm.listMaxHeight;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(
+        maxHeight: PanelOptionsForm.listMaxHeight,
+      ),
+      child: AppScrollbar(
+        controller: _controller,
+        thumbVisibility: overflows,
+        child: ScrollFade(
+          child: SingleChildScrollView(
+            controller: _controller,
+            // The thumb has its own lane, clear of the labels.
+            padding: EdgeInsets.only(right: overflows ? 12 : 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: widget.children,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -150,9 +212,11 @@ class _TickRow extends StatelessWidget {
     return InkWell(
       // No ink: the row's hover is the checkbox's own.
       splashFactory: NoSplash.splashFactory,
+      // The checkbox is the row's keyboard stop.
+      canRequestFocus: false,
       onTap: onChanged == null ? null : () => onChanged!(!ticked),
       child: SizedBox(
-        height: 32,
+        height: PanelOptionsForm.rowHeight,
         child: Row(
           children: [
             AppCheckbox(value: ticked, onChanged: onChanged),

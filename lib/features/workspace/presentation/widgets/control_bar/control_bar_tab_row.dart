@@ -28,6 +28,7 @@ class ControlBarTabRow extends ConsumerWidget {
     required this.onChanged,
     required this.editing,
     required this.onEditingChanged,
+    this.editFocusNode,
   });
 
   final ControlBarTab selected;
@@ -36,6 +37,9 @@ class ControlBarTabRow extends ConsumerWidget {
   /// Edit mode of the panel.
   final bool editing;
   final ValueChanged<bool> onEditingChanged;
+
+  /// The Edit panel / Done button's focus node.
+  final FocusNode? editFocusNode;
 
   /// Between the strip and the pencil.
   static const double tabsGap = 8;
@@ -72,6 +76,7 @@ class ControlBarTabRow extends ConsumerWidget {
             icon: editing ? Icons.check : Icons.edit_outlined,
             tooltip: editing ? 'Done' : 'Edit panel',
             filled: editing,
+            focusNode: editFocusNode,
             onPressed: () => onEditingChanged(!editing),
           ),
           const SizedBox(width: buttonGap),
@@ -145,6 +150,9 @@ class PanelRoundButton extends StatelessWidget {
     return CustomTooltip(
       message: tooltip,
       enabled: showTooltip,
+      // A click changes what the button is (Edit panel turns into Done): the
+      // old name would hang over the new button until the pointer leaves.
+      hideOnPress: true,
       child: SizedBox.square(
         dimension: size,
         child: RingFocus(

@@ -33,65 +33,76 @@ class PanelTab extends ConsumerWidget {
       notifier.edit((p) => addCard(p, page.id, made.title, icon: made.icon));
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // The bar walks its focus in build order, and a dropdown or a
-        // button group (built under a LayoutBuilder) attaches its stops after
-        // everything else. A group of its own for the page row and for each
-        // card keeps the order the eye reads: the row, then card by card, the
-        // controls of a card in reading order.
-        if (panel.pages.length > 1)
-          FocusTraversalGroup(child: _PageSwitcher(panel: panel)),
-        Expanded(
-          child: page.cards.isEmpty
-              ? _EmptyPanel(
-                  title: panel.pages.every((p) => p.cards.isEmpty)
-                      ? 'Your panel is empty'
-                      : 'This page is empty',
-                  onNewCard: newCard,
-                )
-              : ControlBarScroll(
-                  children: editing
-                      ? [
-                          PanelDropZone<PanelCardDrag>(
-                            gap: ControlBarMetrics.cardGap,
-                            ids: [for (final c in page.cards) c.id],
-                            idOf: (d) => d.cardId,
-                            onDrop: (d, index) => notifier.edit(
-                              (p) => moveCard(p, d.cardId, page.id, index),
-                            ),
-                            builder: (context, keyFor, _) => Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              spacing: ControlBarMetrics.cardGap,
-                              children: [
-                                for (final card in page.cards)
-                                  KeyedSubtree(
-                                    key: keyFor(card.id),
-                                    child: FocusTraversalGroup(
-                                      child: PanelCardView(card: card),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          PanelDashedButton(
-                            key: const ValueKey('panel-new-card'),
-                            label: 'New card',
-                            icon: Icons.add_box_outlined,
-                            height: 40,
-                            onPressed: newCard,
-                          ),
-                        ]
-                      : [
-                          for (final card in page.cards)
-                            FocusTraversalGroup(
-                              child: PanelCardView(card: card),
-                            ),
-                        ],
-                ),
-        ),
-      ],
+    // The bar walks its focus in build order, and a dropdown or a button group
+    // (built under a LayoutBuilder) attaches its stops after everything else:
+    // the page switcher would come last. So the tab states the order: the page
+    // row, then the cards. A group of its own for the row and for each card
+    // keeps the order the eye reads: the row, then card by card, the controls
+    // of a card in reading order.
+    return FocusTraversalGroup(
+      policy: OrderedTraversalPolicy(secondary: WidgetOrderTraversalPolicy()),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (panel.pages.length > 1)
+            FocusTraversalOrder(
+              order: const NumericFocusOrder(0),
+              child: FocusTraversalGroup(child: _PageSwitcher(panel: panel)),
+            ),
+          Expanded(
+            child: FocusTraversalOrder(
+              order: const NumericFocusOrder(1),
+              child: page.cards.isEmpty
+                  ? _EmptyPanel(
+                      title: panel.pages.every((p) => p.cards.isEmpty)
+                          ? 'Your panel is empty'
+                          : 'This page is empty',
+                      onNewCard: newCard,
+                    )
+                  : ControlBarScroll(
+                      children: editing
+                          ? [
+                              PanelDropZone<PanelCardDrag>(
+                                gap: ControlBarMetrics.cardGap,
+                                ids: [for (final c in page.cards) c.id],
+                                idOf: (d) => d.cardId,
+                                onDrop: (d, index) => notifier.edit(
+                                  (p) => moveCard(p, d.cardId, page.id, index),
+                                ),
+                                builder: (context, keyFor, _) => Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  spacing: ControlBarMetrics.cardGap,
+                                  children: [
+                                    for (final card in page.cards)
+                                      KeyedSubtree(
+                                        key: keyFor(card.id),
+                                        child: FocusTraversalGroup(
+                                          child: PanelCardView(card: card),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              PanelDashedButton(
+                                key: const ValueKey('panel-new-card'),
+                                label: 'New card',
+                                icon: Icons.add_box_outlined,
+                                height: 40,
+                                onPressed: newCard,
+                              ),
+                            ]
+                          : [
+                              for (final card in page.cards)
+                                FocusTraversalGroup(
+                                  child: PanelCardView(card: card),
+                                ),
+                            ],
+                    ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

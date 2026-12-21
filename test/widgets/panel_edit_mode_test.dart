@@ -85,13 +85,55 @@ void main() {
       expect(places(), normal, reason: 'General, Edit mode left');
     });
 
-    testWidgets('Escape outside a field does not leave Edit mode', (
+    testWidgets('Done, Escape and the General tab each end Edit mode', (
+      tester,
+    ) async {
+      await h.pump(tester);
+      Future<void> inEdit() async {
+        await h.edit(tester);
+        expect(key('panel-card-handle-c-1'), findsOneWidget);
+      }
+
+      await inEdit();
+      await h.edit(tester);
+      expect(key('panel-card-handle-c-1'), findsNothing, reason: 'Done');
+
+      await inEdit();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(key('panel-card-handle-c-1'), findsNothing, reason: 'Escape');
+
+      await inEdit();
+      await h.tap(tester, find.text('General'));
+      await h.tap(tester, find.text('Panel'));
+      expect(
+        key('panel-card-handle-c-1'),
+        findsNothing,
+        reason: 'the General tab',
+      );
+    });
+
+    testWidgets('Escape in a name field only puts the name back', (
       tester,
     ) async {
       await h.pump(tester);
       await h.edit(tester);
+      await h.tap(tester, key('panel-card-title-c-1'));
+      await tester.enterText(key('panel-card-title-c-1'), 'Changed');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
+      expect(key('panel-card-handle-c-1'), findsOneWidget);
+      expect(h.panel.pages.first.cards.first.title, 'Picture');
+    });
+
+    testWidgets('Escape in an open menu only closes the menu', (tester) async {
+      await h.pump(tester);
+      await h.edit(tester);
+      await h.tap(tester, key('panel-card-menu-c-1'));
+      expect(key('panel-card-menu-c-1-rename'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(key('panel-card-menu-c-1-rename'), findsNothing);
       expect(key('panel-card-handle-c-1'), findsOneWidget);
     });
   });

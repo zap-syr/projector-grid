@@ -14,6 +14,7 @@ import 'confirm_send.dart';
 import 'control_bar_parts.dart';
 import 'panel_choice_buttons.dart';
 import 'panel_cut_text.dart';
+import 'panel_edit_scope.dart';
 
 /// One item of a card as it looks outside Edit mode: an Action is a tonal
 /// button, a Toggle an On / Off pair, a Choice a dropdown with its send
@@ -128,11 +129,15 @@ class _ToggleRow extends StatelessWidget {
   static const double labelWidth = 128;
   static const double labelGap = 8;
 
+  /// In Edit mode the handle and the menu button take 64 px from the row, so
+  /// the label gives 32 of its own back and On / Off stay wide enough.
+  static const double editLabelWidth = 96;
+
   @override
   Widget build(BuildContext context) {
     return CommandRow(
       label: name,
-      labelWidth: labelWidth,
+      labelWidth: PanelEditScope.of(context) ? editLabelWidth : labelWidth,
       labelGap: labelGap,
       height: ControlBarMetrics.commandButtonHeight,
       labelBuilder: (label, style) => PanelCutText(label, style: style),

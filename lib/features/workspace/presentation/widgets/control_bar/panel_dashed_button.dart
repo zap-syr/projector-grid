@@ -14,19 +14,22 @@ class PanelDashedButton extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     this.height = 36,
-    this.radius = 10,
+    this.radius,
   });
 
   final String label;
   final IconData icon;
   final VoidCallback? onPressed;
   final double height;
-  final double radius;
+
+  /// The corner radius; a full pill (half the height) unless given.
+  final double? radius;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final enabled = onPressed != null;
+    final radius = this.radius ?? height / 2;
     return DashedBorder(
       color: enabled ? cs.outline : cs.onSurface.withValues(alpha: 0.12),
       radius: radius,

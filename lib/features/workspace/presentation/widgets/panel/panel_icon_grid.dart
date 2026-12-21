@@ -37,6 +37,12 @@ class PanelIconGrid extends StatefulWidget {
   /// The grid's width: six cells and five gaps.
   static const double width = columns * cell + (columns - 1) * gap;
 
+  /// The grid's height for [count] icons.
+  static double heightFor(int count) {
+    final rows = (count / columns).ceil();
+    return rows * cell + (rows - 1) * gap;
+  }
+
   @override
   State<PanelIconGrid> createState() => _PanelIconGridState();
 }
@@ -144,6 +150,8 @@ class _IconCell extends StatelessWidget {
     final t = AppText.of(context);
     return CustomTooltip(
       message: icon.tooltip,
+      // Beside the cell: above it the bubble would lie over the row above.
+      placement: TooltipPlacement.right,
       child: SizedBox.square(
         dimension: PanelIconGrid.cell,
         child: RingFocus(

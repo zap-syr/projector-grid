@@ -105,9 +105,24 @@ PanelDeleteQuestion? deletePageQuestion(PanelPage page) {
     title: 'Delete page?',
     subtitle:
         '"${page.name}" and its $cards with ${_commands(items.length)} will '
-        'be deleted.',
+        'be deleted. ${_cardTitles(page.cards)}',
     addresses: _addressesOf(items),
   );
+}
+
+/// How many card titles a delete question names before it says `and N more`.
+const int kNamedCardTitles = 4;
+
+/// The cards a page delete takes with it, by title, as a sentence.
+String _cardTitles(List<PanelCard> cards) {
+  final named = [for (final c in cards.take(kNamedCardTitles)) '"${c.title}"'];
+  final more = cards.length - named.length;
+  final list = more > 0
+      ? '${named.join(', ')} and $more more'
+      : named.length > 1
+      ? '${named.sublist(0, named.length - 1).join(', ')} and ${named.last}'
+      : named.single;
+  return 'Cards: $list.';
 }
 
 /// Removing a raw command asks, because its OSC address stops answering.

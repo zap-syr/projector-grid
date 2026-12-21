@@ -58,6 +58,10 @@ void main() {
         ),
       );
       expect(arrows, findsOneWidget);
+      // A 16 px chevron, not the menu's filled triangle.
+      final arrow = tester.widget<Icon>(arrows);
+      expect(arrow.icon, Icons.chevron_right);
+      expect(arrow.size, 16);
       // 164 of content, the row's 10 px padding each side and the menu's 6.
       final row = tester.getSize(key('panel-item-menu-i-1-rename')).width;
       expect(row, 164 + 2 * 10, reason: 'the menu is 196 wide');
