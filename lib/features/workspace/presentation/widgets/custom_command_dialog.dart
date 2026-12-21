@@ -2,16 +2,32 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../domain/command_panel_edit.dart';
 import '../../domain/custom_command.dart';
+import '../../domain/raw_command_id.dart';
+import '../providers/command_panel_provider.dart';
 import '../providers/custom_commands_provider.dart';
 import 'common/dialog_parts.dart';
 import 'common/scroll_fade.dart';
 import 'dialog_title_bar.dart';
 
+/// Where an added command goes: a card of the panel. Without one a command
+/// goes to the `Custom` card.
+class CustomCommandTarget {
+  const CustomCommandTarget({required this.pageId, required this.cardId});
+
+  final String pageId;
+  final String cardId;
+}
+
 class CustomCommandDialog extends ConsumerStatefulWidget {
   final CustomCommand? existing; // null = add mode
 
-  const CustomCommandDialog({super.key, this.existing});
+  /// Add mode only: the card the command goes to. The footer names it, and
+  /// the dialog closes with `true` once the command is added.
+  final CustomCommandTarget? target;
+
+  const CustomCommandDialog({super.key, this.existing, this.target});
 
   @override
   ConsumerState<CustomCommandDialog> createState() =>
@@ -57,7 +73,33 @@ class _CustomCommandDialogState extends ConsumerState<CustomCommandDialog> {
       _cmdCtrl.text.trim().isNotEmpty &&
       _takenBy == null;
 
+  /// `Show / Custom`: where [CustomCommandDialog.target] sends the command.
+  String? get _targetLabel {
+    final target = widget.target;
+    if (target == null) return null;
+    final panel = ref.read(commandPanelProvider);
+    final page = panel.pages.firstWhere((p) => p.id == target.pageId);
+    final card = page.cards.firstWhere((c) => c.id == target.cardId);
+    return '${page.name} / ${card.title}';
+  }
+
   void _submit() {
+    final target = widget.target;
+    if (target != null && widget.existing == null) {
+      final added = ref
+          .read(commandPanelProvider.notifier)
+          .editChecked(
+            (p) => addRawItem(
+              p,
+              target.cardId,
+              _nameCtrl.text,
+              _cmdCtrl.text,
+              rawId: newRawCommandId(p),
+            ),
+          );
+      if (added && mounted) Navigator.of(context).pop(true);
+      return;
+    }
     final notifier = ref.read(customCommandsProvider.notifier);
     final ok = widget.existing == null
         ? notifier.add(_nameCtrl.text, _cmdCtrl.text)
@@ -145,7 +187,14 @@ class _CustomCommandDialogState extends ConsumerState<CustomCommandDialog> {
               // working after a rename.
               message: isEdit
                   ? const Text('Renaming changes the OSC address')
-                  : null,
+                  : _targetLabel == null
+                  ? null
+                  : Text(
+                      'Goes to $_targetLabel',
+                      key: const ValueKey('custom-command-goes-to'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
               actionLabel: isEdit ? 'Save' : 'Add command',
               actionIcon: isEdit ? null : Icons.add,
               onAction: _isValid ? _submit : null,
