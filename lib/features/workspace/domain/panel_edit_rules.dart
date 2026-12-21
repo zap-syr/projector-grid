@@ -25,13 +25,35 @@ PanelButtonsHint panelButtonsHint(int count, int perRow) {
       : PanelButtonsHint.tooWide;
 }
 
-/// The reserved line under the Options form, `null` while Buttons is offered.
+/// The reserved line under the Options form, `null` while nothing is in the
+/// way of Buttons. One short line at the form's width.
 String? panelButtonsHintText(PanelButtonsHint hint) => switch (hint) {
   PanelButtonsHint.none => null,
-  PanelButtonsHint.tooMany => 'Buttons hold at most $kMaxPanelButtons options.',
-  PanelButtonsHint.tooWide =>
-    'These options fit only 2 per row: pick 6 or fewer for buttons.',
+  PanelButtonsHint.tooMany => 'At most $kMaxPanelButtons buttons.',
+  PanelButtonsHint.tooWide => 'Fits 2 per row: pick 6 or fewer.',
 };
+
+/// What the Options form tells about Buttons, given how the item is shown.
+///
+/// Shown as Buttons, the ticks that would break the rule are off and the hint
+/// says why ([PanelButtonsHint.none] while every tick is free): [wouldBreak]
+/// is what ticking each unticked option would do. Shown as a Dropdown, the
+/// hint says why Buttons is not offered for the ticked options ([ticked]).
+PanelButtonsHint panelOptionsHint({
+  required bool buttonsShown,
+  required PanelButtonsHint ticked,
+  required Iterable<PanelButtonsHint> wouldBreak,
+}) {
+  if (!buttonsShown) return ticked;
+  final broken = [
+    for (final h in wouldBreak)
+      if (h != PanelButtonsHint.none) h,
+  ];
+  if (broken.isEmpty) return PanelButtonsHint.none;
+  return broken.contains(PanelButtonsHint.tooMany)
+      ? PanelButtonsHint.tooMany
+      : broken.first;
+}
 
 /// The stored button subset after [optionId] is ticked or unticked: the
 /// option ids in the entry's own order, or null when every option is ticked

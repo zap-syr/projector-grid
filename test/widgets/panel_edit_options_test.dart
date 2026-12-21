@@ -8,6 +8,7 @@ import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/segmented_tabs.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_choice_buttons.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_options_form.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/panel_edit_harness.dart';
@@ -139,13 +140,13 @@ void main() {
     await openOptions(tester, 'i-2');
     // Twelve options: too many already.
     expect(buttonsOffered(tester, 'i-2'), isFalse);
-    expect(hint(tester, 'i-2'), 'Buttons hold at most 10 options.');
+    expect(hint(tester, 'i-2'), 'At most 10 buttons.');
     // A click on the off segment changes nothing.
     await h.tapInert(tester, find.text('Buttons'));
     expect(item('i-2').show, PanelShow.dropdown);
     await untick(tester, 'i-2', optionIds('shutter-fade-in').take(1));
     expect(buttonsOffered(tester, 'i-2'), isFalse, reason: 'eleven ticked');
-    expect(hint(tester, 'i-2'), 'Buttons hold at most 10 options.');
+    expect(hint(tester, 'i-2'), 'At most 10 buttons.');
 
     await untick(tester, 'i-2', optionIds('shutter-fade-in').skip(1).take(1));
     expect(buttonsOffered(tester, 'i-2'), isTrue, reason: 'ten ticked');
@@ -167,10 +168,7 @@ void main() {
     // Nine, then eight, then seven ticked.
     await untick(tester, 'i-3', all.take(2));
     expect(buttonsOffered(tester, 'i-3'), isFalse, reason: 'seven');
-    expect(
-      hint(tester, 'i-3'),
-      'These options fit only 2 per row: pick 6 or fewer for buttons.',
-    );
+    expect(hint(tester, 'i-3'), 'Fits 2 per row: pick 6 or fewer.');
     await untick(tester, 'i-3', all.skip(2).take(1));
     expect(buttonsOffered(tester, 'i-3'), isTrue, reason: 'six');
     expect(hint(tester, 'i-3'), isEmpty);
@@ -229,8 +227,8 @@ void main() {
     expect(h.sent(), isEmpty);
   });
 
-  testWidgets('unticking an option under stored Buttons that no longer fit '
-      'falls back to the dropdown', (tester) async {
+  testWidgets('shown as Buttons, a tick that would break the rule is off and '
+      'the hint says why; the item stays Buttons', (tester) async {
     await start(tester);
     h.container
         .read(commandPanelProvider.notifier)
@@ -244,11 +242,43 @@ void main() {
     await tester.pumpAndSettle();
     await openOptions(tester, 'i-3');
     expect(item('i-3').show, PanelShow.buttons);
-    // A seventh option does not fit.
+    // Seven long labels do not fit two to a row: the seventh tick is off.
+    final seventh = key(
+      'panel-options-tick-i-3-${optionIds('osd-position')[6]}',
+    );
+    expect(hint(tester, 'i-3'), 'Fits 2 per row: pick 6 or fewer.');
+    await h.tapInert(tester, seventh);
+    expect(item('i-3').options, hasLength(6));
+    expect(item('i-3').show, PanelShow.buttons);
+    // Unticking is free, and the ticks come back with room.
     await h.tap(
       tester,
-      key('panel-options-tick-i-3-${optionIds('osd-position')[6]}'),
+      key('panel-options-tick-i-3-${optionIds('osd-position')[0]}'),
     );
+    expect(item('i-3').options, hasLength(5));
+    expect(item('i-3').show, PanelShow.buttons);
+    expect(hint(tester, 'i-3'), isEmpty);
+  });
+
+  testWidgets('shown as a Dropdown, every option can be ticked', (
+    tester,
+  ) async {
+    await start(tester);
+    await openOptions(tester, 'i-3');
+    final all = optionIds('osd-position');
+    await untick(tester, 'i-3', all.take(3));
+    await untick(tester, 'i-3', all.take(3));
+    expect(item('i-3').options, isNull);
     expect(item('i-3').show, PanelShow.dropdown);
+  });
+
+  testWidgets('the hint is one caption line', (tester) async {
+    await start(tester);
+    await openOptions(tester, 'i-3');
+    final box = tester.getSize(key('panel-options-hint-i-3'));
+    expect(box.height, PanelOptionsForm.hintHeight);
+    await untick(tester, 'i-3', optionIds('osd-position').take(2));
+    expect(hint(tester, 'i-3'), isNotEmpty);
+    expect(tester.getSize(key('panel-options-hint-i-3')).height, 16);
   });
 }

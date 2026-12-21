@@ -23,8 +23,9 @@ import 'panel_choice_buttons.dart';
 ///
 /// Buttons are offered only while the ticked options make a short block at
 /// the card's width; otherwise that segment is off and a line under the form
-/// says why. The line's two rows are always reserved, so ticking an option
-/// never moves the form.
+/// says why. While the item is shown as Buttons, a tick that would break that
+/// is off instead, with the same line. The line is always reserved (one caption
+/// line), so ticking an option never moves the form.
 class PanelOptionsForm extends ConsumerWidget {
   const PanelOptionsForm({super.key, required this.itemId});
 
@@ -33,8 +34,8 @@ class PanelOptionsForm extends ConsumerWidget {
   /// The popover's form width.
   static const double width = 260;
 
-  /// The reserved height of the hint line (two lines of the caption role).
-  static const double hintHeight = 34;
+  /// The reserved height of the hint line (one line of the caption role).
+  static const double hintHeight = 16;
 
   /// A tick row's height, and how tall the list of them gets before it
   /// scrolls.
@@ -66,31 +67,36 @@ class PanelOptionsForm extends ConsumerWidget {
     final perRow = measuredPanelButtonsPerRow(context, [
       for (final o in ticked) panelButtonLabel(o.label),
     ], ControlBarMetrics.cardContentWidth);
-    final hint = panelButtonsHint(ticked.length, perRow);
-    final offered = hint == PanelButtonsHint.none;
+    final tickedHint = panelButtonsHint(ticked.length, perRow);
+    final offered = tickedHint == PanelButtonsHint.none;
     final shown = effectivePanelShow(item, kind);
     final notifier = ref.read(commandPanelProvider.notifier);
 
+    // What ticking [o] would do to Buttons: a tick that breaks the rule is off
+    // while the item is shown as Buttons (the item is never switched to a
+    // Dropdown by a tick; that stays the user's own choice).
+    final wouldBreak = <String, PanelButtonsHint>{
+      if (shown == PanelShow.buttons)
+        for (final o in kind.options)
+          if (!tickedIds.contains(o.id))
+            o.id: panelButtonsHint(
+              tickedIds.length + 1,
+              measuredPanelButtonsPerRow(context, [
+                for (final x in kind.options)
+                  if (tickedIds.contains(x.id) || x.id == o.id)
+                    panelButtonLabel(x.label),
+              ], ControlBarMetrics.cardContentWidth),
+            ),
+    };
+    final hint = panelOptionsHint(
+      buttonsShown: shown == PanelShow.buttons,
+      ticked: tickedHint,
+      wouldBreak: wouldBreak.values,
+    );
+
     void tick(String optionId, bool on) {
       final subset = tickButtonOption(item, kind, optionId, on);
-      final chosen = [
-        for (final o in kind.options)
-          if (subset == null || subset.contains(o.id)) o,
-      ];
-      final fits = panelButtonsOffered(
-        chosen.length,
-        measuredPanelButtonsPerRow(context, [
-          for (final o in chosen) panelButtonLabel(o.label),
-        ], ControlBarMetrics.cardContentWidth),
-      );
-      notifier.edit((p) {
-        var next = setItemOptions(p, itemId, subset);
-        // Buttons that no longer fit go back to the dropdown by themselves.
-        if (item.show == PanelShow.buttons && !fits) {
-          next = setItemShow(next, itemId, PanelShow.dropdown);
-        }
-        return next;
-      });
+      notifier.edit((p) => setItemOptions(p, itemId, subset));
     }
 
     return Column(
@@ -126,7 +132,10 @@ class PanelOptionsForm extends ConsumerWidget {
                 ticked: tickedIds.contains(o.id),
                 // The last ticked option stays: a card with no button
                 // for a command would hold nothing to press.
-                onChanged: tickedIds.contains(o.id) && tickedIds.length == 1
+                onChanged:
+                    (tickedIds.contains(o.id) && tickedIds.length == 1) ||
+                        (wouldBreak[o.id] ?? PanelButtonsHint.none) !=
+                            PanelButtonsHint.none
                     ? null
                     : (on) => tick(o.id, on),
               ),

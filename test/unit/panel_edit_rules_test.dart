@@ -31,11 +31,37 @@ void main() {
       expect(panelButtonsHintText(PanelButtonsHint.none), isNull);
       expect(
         panelButtonsHintText(PanelButtonsHint.tooMany),
-        'Buttons hold at most 10 options.',
+        'At most 10 buttons.',
       );
       expect(
         panelButtonsHintText(PanelButtonsHint.tooWide),
-        'These options fit only 2 per row: pick 6 or fewer for buttons.',
+        'Fits 2 per row: pick 6 or fewer.',
+      );
+    });
+
+    test('shown as Buttons, the hint speaks for the ticks that are off', () {
+      PanelButtonsHint hint(List<PanelButtonsHint> would) => panelOptionsHint(
+        buttonsShown: true,
+        ticked: PanelButtonsHint.none,
+        wouldBreak: would,
+      );
+      expect(hint([]), PanelButtonsHint.none);
+      expect(hint([PanelButtonsHint.none]), PanelButtonsHint.none);
+      expect(hint([PanelButtonsHint.tooWide]), PanelButtonsHint.tooWide);
+      expect(
+        hint([PanelButtonsHint.tooWide, PanelButtonsHint.tooMany]),
+        PanelButtonsHint.tooMany,
+      );
+    });
+
+    test('shown as a Dropdown, the hint is about the ticked options', () {
+      expect(
+        panelOptionsHint(
+          buttonsShown: false,
+          ticked: PanelButtonsHint.tooWide,
+          wouldBreak: const [],
+        ),
+        PanelButtonsHint.tooWide,
       );
     });
   });
