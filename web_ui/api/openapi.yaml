@@ -1170,7 +1170,7 @@ paths:
         Lens steps to a projector whose previous step is still in flight are dropped.
         Logged in the app's Event Log with the source ("Web · <ip> · operator").
         A `panel` action's result names the item (`command` is its id, `label` reads like
-        "Picture mode Cinema", "QPD On"), never the command it sent.
+        "Picture mode: Cinema"), never the command it sent.
       requestBody:
         required: true
         content:

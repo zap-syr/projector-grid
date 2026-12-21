@@ -435,7 +435,7 @@ void main() {
         panelDispatchResultJson(
           DispatchResult(command: 'VPM:CIN', ok: 2, skipped: [_nodes[3]]),
           item: 'i-1',
-          label: 'Picture mode Cinema',
+          label: 'Picture mode: Cinema',
         ),
       );
     });

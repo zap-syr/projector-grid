@@ -176,7 +176,7 @@ void main() {
           ('10.0.0.1', 'VPM:CIN'),
           ('10.0.0.2', 'VPM:CIN'),
         ]);
-        expect(result, containsPair('label', 'Picture mode Cinema'));
+        expect(result, containsPair('label', 'Picture mode: Cinema'));
         expect(result, containsPair('ok', 2));
       },
     );

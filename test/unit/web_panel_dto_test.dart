@@ -231,11 +231,11 @@ void main() {
       final result = panelDispatchResultJson(
         DispatchResult(command: 'VPM:CIN', ok: 1, failed: [node('1')]),
         item: 'i-1',
-        label: 'Picture mode Cinema',
+        label: 'Picture mode: Cinema',
       );
       expect(
         result['summary'],
-        'Picture mode Cinema - 1/2 OK, 1 failed. Failed: Proj 1',
+        'Picture mode: Cinema - 1/2 OK, 1 failed. Failed: Proj 1',
       );
     });
   });

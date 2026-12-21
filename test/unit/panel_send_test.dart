@@ -17,13 +17,17 @@ void main() {
 
   group('what each kind sends', () {
     test('a dropdown choice: the option the page names', () {
-      expectSends(resolve('i-1', 'cinema'), 'VPM:CIN', 'Picture mode Cinema');
-      expectSends(resolve('i-1', 'dynamic'), 'VPM:DYN', 'Picture mode Dynamic');
+      expectSends(resolve('i-1', 'cinema'), 'VPM:CIN', 'Picture mode: Cinema');
+      expectSends(
+        resolve('i-1', 'dynamic'),
+        'VPM:DYN',
+        'Picture mode: Dynamic',
+      );
     });
 
     test('a toggle: on and off', () {
-      expectSends(resolve('i-2', 'on'), 'VXX:QPDI1=+00001', 'QPD On');
-      expectSends(resolve('i-2', 'off'), 'VXX:QPDI1=+00000', 'QPD Off');
+      expectSends(resolve('i-2', 'on'), 'VXX:QPDI1=+00001', 'QPD: On');
+      expectSends(resolve('i-2', 'off'), 'VXX:QPDI1=+00000', 'QPD: Off');
     });
 
     test('an action: its command, with its label', () {
@@ -35,7 +39,7 @@ void main() {
       expectSends(
         resolve('i-4', 'memory-2'),
         'VXX:LNMI1=+00001',
-        'Lens memory load Memory 2',
+        'Lens memory load: Memory 2',
       );
       // Memory 3 exists on the entry but has no button: a page that sends it
       // is showing an older panel.
@@ -46,12 +50,12 @@ void main() {
       expectSends(
         resolve('i-5', 'memory-9'),
         'VXX:LNMI2=+00008',
-        'Lens memory save Memory 9',
+        'Lens memory save: Memory 9',
       );
       expectSends(
         resolve('i-7', 'rear-ceiling'),
         'OIL:3',
-        'Projection method Rear, ceiling',
+        'Projection method: Rear, ceiling',
       );
     });
 
