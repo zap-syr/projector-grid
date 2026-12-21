@@ -40,59 +40,116 @@ class PanelCardView extends ConsumerWidget {
         children: [
           // The whole row folds; the chevron is the row's keyboard stop and
           // takes its own click first.
-          MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: GestureDetector(
-              key: ValueKey('panel-fold-${card.id}'),
-              behavior: HitTestBehavior.opaque,
-              onTap: toggle,
-              child: SizedBox(
-                height: 30,
-                child: Row(
-                  children: [
-                    DialogIconTile(panelIconData(card.icon), size: 30),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: PanelCutText(card.title, style: t.cardTitle),
+          _FoldHeader(
+            key: ValueKey('panel-fold-${card.id}'),
+            tintKey: ValueKey('panel-header-tint-${card.id}'),
+            onTap: toggle,
+            child: Row(
+              children: [
+                DialogIconTile(panelIconData(card.icon), size: 30),
+                const SizedBox(width: 10),
+                Expanded(child: PanelCutText(card.title, style: t.cardTitle)),
+                if (card.collapsed) ...[
+                  Text(
+                    count == 1 ? '1 item' : '$count items',
+                    style: t.caption,
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                SizedBox(
+                  width: chevronSize,
+                  child: OverflowBox(
+                    maxHeight: chevronSize,
+                    child: _FoldButton(
+                      key: ValueKey('panel-chevron-${card.id}'),
+                      folded: card.collapsed,
+                      onPressed: toggle,
                     ),
-                    if (card.collapsed) ...[
-                      Text(
-                        count == 1 ? '1 item' : '$count items',
-                        style: t.caption,
-                      ),
-                      const SizedBox(width: 6),
-                    ],
-                    SizedBox(
-                      width: chevronSize,
-                      child: OverflowBox(
-                        maxHeight: chevronSize,
-                        child: _FoldButton(
-                          key: ValueKey('panel-chevron-${card.id}'),
-                          folded: card.collapsed,
-                          onPressed: toggle,
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
           if (!card.collapsed) ...[
             const SizedBox(height: ControlBarMetrics.headerGap),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: ControlBarMetrics.settingGap,
-              children: [
-                for (final item in card.items)
-                  PanelItemView(
-                    key: ValueKey('panel-item-${item.id}'),
-                    item: item,
-                  ),
-              ],
-            ),
+            if (card.items.isEmpty)
+              Text(
+                'No commands',
+                key: ValueKey('panel-card-empty-${card.id}'),
+                style: t.description,
+              )
+            else
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: ControlBarMetrics.settingGap,
+                children: [
+                  for (final item in card.items)
+                    PanelItemView(
+                      key: ValueKey('panel-item-${item.id}'),
+                      item: item,
+                    ),
+                ],
+              ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// The 30 px header row of a card: a click anywhere on it folds the card, and
+/// the whole row takes a hover and a press tint. The tint is a plain fill that
+/// changes at once (no ink, no animation), so a rebuild never fades it in
+/// from nothing.
+class _FoldHeader extends StatefulWidget {
+  const _FoldHeader({
+    super.key,
+    required this.tintKey,
+    required this.onTap,
+    required this.child,
+  });
+
+  final Key tintKey;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  State<_FoldHeader> createState() => _FoldHeaderState();
+}
+
+class _FoldHeaderState extends State<_FoldHeader> {
+  static const double _height = 30;
+  static const double _radius = 8;
+
+  var _hovered = false;
+  var _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    final fill = _pressed
+        ? onSurface.withValues(alpha: 0.12)
+        : _hovered
+        ? onSurface.withValues(alpha: 0.08)
+        : Colors.transparent;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        child: DecoratedBox(
+          key: widget.tintKey,
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: BorderRadius.circular(_radius),
+          ),
+          child: SizedBox(height: _height, child: widget.child),
+        ),
       ),
     );
   }

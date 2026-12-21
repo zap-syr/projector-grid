@@ -10,8 +10,9 @@ const Map<String, IconData> kPanelIconData = {
   'blend': Icons.layers_outlined,
   'geometry': Icons.grid_on_outlined,
   'palette': Icons.palette_outlined,
-  'lens': Icons.lens_outlined,
-  'input': Icons.input_outlined,
+  // The glyphs of the General tab's Lens shift and Input cards.
+  'lens': Icons.center_focus_weak,
+  'input': Icons.input,
   'tune': Icons.tune,
   'star': Icons.star_outline,
   'desktop': Icons.desktop_windows_outlined,
