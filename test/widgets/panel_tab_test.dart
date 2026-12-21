@@ -239,15 +239,13 @@ void main() {
       expect(find.text('System'), findsNothing);
     });
 
-    testWidgets('the pencil is there and disabled on both tabs', (
-      tester,
-    ) async {
+    testWidgets('the pencil is there and works on both tabs', (tester) async {
       await pumpBar(tester);
       for (final tab in ['Panel', 'General']) {
         await openTab(tester, tab);
         final pencil = find.byKey(const ValueKey('panel-edit'));
         expect(pencil, findsOneWidget, reason: tab);
-        expect(tester.widget<PanelRoundButton>(pencil).onPressed, isNull);
+        expect(tester.widget<PanelRoundButton>(pencil).onPressed, isNotNull);
       }
     });
   });
@@ -328,8 +326,7 @@ void main() {
   });
 
   group('the panel menu', () {
-    testWidgets('lists its items in order, only Collapse and Expand '
-        'enabled', (tester) async {
+    testWidgets('lists its items in order, only Search off', (tester) async {
       await pumpBar(tester);
       await openPanelMenu(tester);
 
@@ -354,8 +351,9 @@ void main() {
         final y = tester.getTopLeft(row).dy;
         expect(y, greaterThan(top), reason: key);
         top = y;
+        // Search waits for its own change; Delete Page is off with one page.
         final enabled =
-            key == 'panel-menu-collapse' || key == 'panel-menu-expand';
+            key != 'panel-menu-search' && key != 'panel-menu-delete-page';
         expect(
           tester.widget<MenuItemButton>(menuButton(key)).onPressed != null,
           enabled,
@@ -1085,7 +1083,9 @@ void main() {
   });
 
   group('the empty panel', () {
-    testWidgets('says so and keeps both buttons off', (tester) async {
+    testWidgets('says so, the library button is off and New card works', (
+      tester,
+    ) async {
       await pumpBar(
         tester,
         panel: const CommandPanel(
@@ -1095,10 +1095,14 @@ void main() {
       );
       expect(find.byKey(const ValueKey('panel-empty')), findsOneWidget);
       expect(find.text('Your panel is empty'), findsOneWidget);
-      for (final key in ['panel-open-library', 'panel-new-card']) {
+      for (final key in ['panel-empty-open-library', 'panel-new-card']) {
         final button = find.byKey(ValueKey(key));
         expect(button, findsOneWidget, reason: key);
-        expect(tester.widget<CommandButton>(button).onPressed, isNull);
+        expect(
+          tester.widget<CommandButton>(button).onPressed == null,
+          key == 'panel-empty-open-library',
+          reason: key,
+        );
         expect(tester.getSize(button), const Size(236, 40), reason: key);
       }
     });
@@ -1305,10 +1309,11 @@ void main() {
       ],
     );
 
-    // The tab strip, the menu button, the page switcher, then card by card
-    // from the top, a card's controls left to right and down.
+    // The tab strip, the edit and menu buttons, the page switcher, then card
+    // by card from the top, a card's controls left to right and down.
     const expected = [
       'control-bar-tabs',
+      'panel-edit',
       'panel-menu',
       'panel-page-switcher',
       'panel-chevron-c-1',

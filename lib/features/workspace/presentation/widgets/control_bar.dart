@@ -5,6 +5,7 @@ import 'control_bar/answer_guard.dart' show dropHeldAnswerKeyRepeats;
 import 'control_bar/control_bar_parts.dart';
 import 'control_bar/control_bar_tab_row.dart';
 import 'control_bar/general_tab.dart';
+import 'control_bar/panel_edit_scope.dart';
 import 'control_bar/panel_tab.dart';
 
 export 'control_bar/control_bar_tab_row.dart' show ControlBarTab;
@@ -21,6 +22,9 @@ class ControlBar extends StatefulWidget {
 
 class _ControlBarState extends State<ControlBar> {
   ControlBarTab _tab = ControlBarTab.general;
+
+  /// Edit mode of the Panel tab: this session only, never saved.
+  bool _editing = false;
 
   @override
   Widget build(BuildContext context) {
@@ -65,14 +69,24 @@ class _ControlBarState extends State<ControlBar> {
             child: ControlBarTabRow(
               selected: _tab,
               onChanged: (tab) => setState(() => _tab = tab),
+              editing: _editing,
+              onEditingChanged: (editing) => setState(() {
+                _editing = editing;
+                // The pencil on General opens the Panel: that is what there
+                // is to edit.
+                if (editing) _tab = ControlBarTab.panel;
+              }),
             ),
           ),
           // Every tab stays built, so picks in its dropdowns, the open Lens
           // setup and the scroll position survive a tab switch.
           Expanded(
-            child: IndexedStack(
-              index: _tab.index,
-              children: const [GeneralTab(), PanelTab()],
+            child: PanelEditScope(
+              editing: _editing,
+              child: IndexedStack(
+                index: _tab.index,
+                children: const [GeneralTab(), PanelTab()],
+              ),
             ),
           ),
         ],

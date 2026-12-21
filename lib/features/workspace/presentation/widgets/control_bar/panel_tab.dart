@@ -8,8 +8,12 @@ import '../../providers/command_panel_provider.dart';
 import '../common/app_dropdown.dart';
 import '../common/dialog_parts.dart';
 import 'control_bar_parts.dart';
+import '../panel/new_card_dialog.dart';
 import 'control_bar_scroll.dart';
 import 'panel_card_view.dart';
+import 'panel_dashed_button.dart';
+import 'panel_drag.dart';
+import 'panel_edit_scope.dart';
 
 /// The Panel tab: the page switcher when there are two pages or more, then
 /// the cards of the shown page, or the empty state.
@@ -20,6 +24,15 @@ class PanelTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final panel = ref.watch(commandPanelProvider);
     final page = panel.currentPage;
+    final editing = PanelEditScope.of(context);
+    final notifier = ref.read(commandPanelProvider.notifier);
+
+    Future<void> newCard() async {
+      final made = await showNewCardDialog(context, pageName: page.name);
+      if (made == null) return;
+      notifier.edit((p) => addCard(p, page.id, made.title, icon: made.icon));
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -36,12 +49,46 @@ class PanelTab extends ConsumerWidget {
                   title: panel.pages.every((p) => p.cards.isEmpty)
                       ? 'Your panel is empty'
                       : 'This page is empty',
+                  onNewCard: newCard,
                 )
               : ControlBarScroll(
-                  children: [
-                    for (final card in page.cards)
-                      FocusTraversalGroup(child: PanelCardView(card: card)),
-                  ],
+                  children: editing
+                      ? [
+                          PanelDropZone<PanelCardDrag>(
+                            gap: ControlBarMetrics.cardGap,
+                            ids: [for (final c in page.cards) c.id],
+                            idOf: (d) => d.cardId,
+                            onDrop: (d, index) => notifier.edit(
+                              (p) => moveCard(p, d.cardId, page.id, index),
+                            ),
+                            builder: (context, keyFor, _) => Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: ControlBarMetrics.cardGap,
+                              children: [
+                                for (final card in page.cards)
+                                  KeyedSubtree(
+                                    key: keyFor(card.id),
+                                    child: FocusTraversalGroup(
+                                      child: PanelCardView(card: card),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          PanelDashedButton(
+                            key: const ValueKey('panel-new-card'),
+                            label: 'New card',
+                            icon: Icons.add_box_outlined,
+                            height: 40,
+                            onPressed: newCard,
+                          ),
+                        ]
+                      : [
+                          for (final card in page.cards)
+                            FocusTraversalGroup(
+                              child: PanelCardView(card: card),
+                            ),
+                        ],
                 ),
         ),
       ],
@@ -97,12 +144,13 @@ class _PageSwitcher extends ConsumerWidget {
   }
 }
 
-/// A new panel, or a page with no card: what to do next. Both buttons wait
-/// for the command library and for cards (their own changes).
+/// A new panel, or a page with no card: what to do next. The command library
+/// waits for its own change; New card makes a card at once.
 class _EmptyPanel extends StatelessWidget {
-  const _EmptyPanel({required this.title});
+  const _EmptyPanel({required this.title, required this.onNewCard});
 
   final String title;
+  final VoidCallback onNewCard;
 
   static const double buttonWidth = 236;
   static const double buttonHeight = 40;
@@ -132,7 +180,7 @@ class _EmptyPanel extends StatelessWidget {
             const SizedBox(
               width: buttonWidth,
               child: CommandButton(
-                key: ValueKey('panel-open-library'),
+                key: ValueKey('panel-empty-open-library'),
                 label: 'Open command library',
                 icon: Icons.dashboard_customize_outlined,
                 tonal: true,
@@ -141,14 +189,14 @@ class _EmptyPanel extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
-            const SizedBox(
+            SizedBox(
               width: buttonWidth,
               child: CommandButton(
-                key: ValueKey('panel-new-card'),
+                key: const ValueKey('panel-new-card'),
                 label: 'New card',
                 icon: Icons.add_box_outlined,
                 height: buttonHeight,
-                onPressed: null,
+                onPressed: onNewCard,
               ),
             ),
           ],

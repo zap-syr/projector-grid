@@ -1,0 +1,156 @@
+/// The rules Edit mode asks that are not edits of the panel itself: what a
+/// Choice's Options may offer, which deletes ask a question and what they say,
+/// and where a card or an item can be moved to. Pure, so each is tested
+/// without a widget.
+library;
+
+import 'command_library/library_entry.dart';
+import 'command_panel.dart';
+import 'custom_command.dart';
+import 'panel_button_layout.dart';
+import 'panel_send.dart';
+
+// ---- Options of a Choice item ----
+
+/// Why Buttons is not offered for the ticked options, or [none] when it is.
+enum PanelButtonsHint { none, tooMany, tooWide }
+
+/// What stops [count] ticked options from being buttons when they fall
+/// [perRow] to a row at the card's width: more than [kMaxPanelButtons], or
+/// more than six that fit fewer than three a row.
+PanelButtonsHint panelButtonsHint(int count, int perRow) {
+  if (count > kMaxPanelButtons) return PanelButtonsHint.tooMany;
+  return panelButtonsOffered(count, perRow)
+      ? PanelButtonsHint.none
+      : PanelButtonsHint.tooWide;
+}
+
+/// The reserved line under the Options form, `null` while Buttons is offered.
+String? panelButtonsHintText(PanelButtonsHint hint) => switch (hint) {
+  PanelButtonsHint.none => null,
+  PanelButtonsHint.tooMany => 'Buttons hold at most $kMaxPanelButtons options.',
+  PanelButtonsHint.tooWide =>
+    'These options fit only 2 per row: pick 6 or fewer for buttons.',
+};
+
+/// The stored button subset after [optionId] is ticked or unticked: the
+/// option ids in the entry's own order, or null when every option is ticked
+/// (the item then follows the entry). The last ticked option stays ticked.
+List<String>? tickButtonOption(
+  PanelItem item,
+  ChoiceKind kind,
+  String optionId,
+  bool ticked,
+) {
+  final current = {for (final o in buttonOptionsOf(item, kind)) o.id};
+  if (ticked) {
+    current.add(optionId);
+  } else if (current.length > 1) {
+    current.remove(optionId);
+  }
+  final ordered = [
+    for (final o in kind.options)
+      if (current.contains(o.id)) o.id,
+  ];
+  return ordered.length == kind.options.length ? null : ordered;
+}
+
+// ---- Deleting ----
+
+/// The OSC address a raw command answers on for every projector.
+String rawOscAddress(CustomCommand command) =>
+    '/pgrid/all/custom/${command.oscSlug}';
+
+/// The question a delete asks before it goes through; [addresses] are the OSC
+/// addresses that stop answering with it.
+class PanelDeleteQuestion {
+  final String title;
+  final String subtitle;
+  final List<String> addresses;
+
+  const PanelDeleteQuestion({
+    required this.title,
+    required this.subtitle,
+    this.addresses = const [],
+  });
+}
+
+String _commands(int n) => n == 1 ? '1 command' : '$n commands';
+
+List<String> _addressesOf(Iterable<PanelItem> items) => [
+  for (final i in items)
+    if (i.raw != null) rawOscAddress(i.raw!),
+];
+
+/// Deleting a card asks only when it holds commands.
+PanelDeleteQuestion? deleteCardQuestion(PanelCard card) {
+  if (card.items.isEmpty) return null;
+  return PanelDeleteQuestion(
+    title: 'Delete card?',
+    subtitle:
+        '"${card.title}" and its ${_commands(card.items.length)} will be '
+        'deleted.',
+    addresses: _addressesOf(card.items),
+  );
+}
+
+/// Deleting a page asks only when it holds cards.
+PanelDeleteQuestion? deletePageQuestion(PanelPage page) {
+  if (page.cards.isEmpty) return null;
+  final items = [for (final c in page.cards) ...c.items];
+  final cards = page.cards.length == 1
+      ? '1 card'
+      : '${page.cards.length} cards';
+  return PanelDeleteQuestion(
+    title: 'Delete page?',
+    subtitle:
+        '"${page.name}" and its $cards with ${_commands(items.length)} will '
+        'be deleted.',
+    addresses: _addressesOf(items),
+  );
+}
+
+/// Removing a raw command asks, because its OSC address stops answering.
+PanelDeleteQuestion removeRawQuestion(PanelItem raw) => PanelDeleteQuestion(
+  title: 'Remove command?',
+  subtitle: '"${raw.raw!.name}" will be removed from the panel.',
+  addresses: [rawOscAddress(raw.raw!)],
+);
+
+// ---- Moving ----
+
+/// A card an item can be moved to, with the page it is on.
+class PanelMoveTarget {
+  final PanelPage page;
+  final PanelCard card;
+
+  const PanelMoveTarget(this.page, this.card);
+}
+
+/// Every card of every page but [exceptCardId], in panel order.
+List<PanelMoveTarget> cardMoveTargets(
+  CommandPanel panel, {
+  required String exceptCardId,
+}) => [
+  for (final p in panel.pages)
+    for (final c in p.cards)
+      if (c.id != exceptCardId) PanelMoveTarget(p, c),
+];
+
+/// The pages a card on [pageId] can be moved to: all the others.
+List<PanelPage> pageMoveTargets(CommandPanel panel, String pageId) => [
+  for (final p in panel.pages)
+    if (p.id != pageId) p,
+];
+
+/// The number of commands on [page].
+int pageItemCount(PanelPage page) =>
+    [for (final c in page.cards) c.items.length].fold(0, (a, b) => a + b);
+
+/// `5 cards, 11 items`: what a page holds, for the Manage Pages list.
+String pageCountsText(PanelPage page) {
+  final cards = page.cards.length;
+  final items = pageItemCount(page);
+  return '$cards ${cards == 1 ? 'card' : 'cards'}, '
+      '$items ${items == 1 ? 'item' : 'items'}';
+}

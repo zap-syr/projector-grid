@@ -12,9 +12,14 @@ class SegmentedTab<T> {
     this.pill,
     this.content,
     this.marker,
+    this.enabled = true,
   });
 
   final T value;
+
+  /// False dims this tab and takes its clicks away; the strip's other tabs
+  /// work. The strip's own `enabled` switches all of them.
+  final bool enabled;
 
   /// A small amber dot right of the label for state the tab carries (unstored
   /// edits). It hangs beside the label and takes no layout width, so the
@@ -165,7 +170,11 @@ class SegmentedTabs<T> extends StatelessWidget {
     // selection look as the mode tiles and chips (a lighter step of the
     // track alone left only the bold weight to mark it).
     final selectedFg = dark ? cs.onPrimaryContainer : cs.onSurface;
-    final fg = isSelected ? selectedFg : cs.onSurfaceVariant;
+    final fg = !t.enabled
+        ? text.disabled
+        : isSelected
+        ? selectedFg
+        : cs.onSurfaceVariant;
     final raised = dark ? cs.primaryContainer : cs.surfaceContainerLowest;
     final selectedBorder = dark
         ? cs.primary.withValues(alpha: 0.5)
@@ -193,7 +202,9 @@ class SegmentedTabs<T> extends StatelessWidget {
             // and is no longer lost against the track.
             hoverColor: null,
             borderRadius: BorderRadius.circular(_tabRadius),
-            onTap: isSelected || !enabled ? null : () => onChanged(t.value),
+            onTap: isSelected || !enabled || !t.enabled
+                ? null
+                : () => onChanged(t.value),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 150),
               padding: EdgeInsets.symmetric(horizontal: _tabPadding),
