@@ -193,7 +193,7 @@
   {/if}
 
   <div class="sc">
-    <div class="scroll" bind:this={scroller} onscroll={measure}>
+    <div class="scroll thin-scroll" bind:this={scroller} onscroll={measure}>
       {#if panel && bare}
         <div class="empty">
           {@render emptyTile()}
