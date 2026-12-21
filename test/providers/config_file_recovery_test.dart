@@ -51,9 +51,12 @@ void main() {
 
   /// Shared by every kind: [read] reads a value from a fresh provider, [save]
   /// makes it write, [checkSaved] checks what a later launch reads back.
+  /// [savedFileName] is the file the save goes to when it is not [fileName]
+  /// (the custom commands are saved in the panel).
   void recoveryTests({
     required String name,
     required String fileName,
+    String? savedFileName,
     required String truncated,
     required Object? Function(ProviderContainer) read,
     required Object? defaults,
@@ -77,7 +80,7 @@ void main() {
 
         // The next save writes a fresh valid file; the bad copy stays.
         save(c);
-        jsonDecode(file(fileName).readAsStringSync());
+        jsonDecode(file(savedFileName ?? fileName).readAsStringSync());
         checkSaved(read(container()));
         expect(badCopies(fileName).single.readAsStringSync(), truncated);
       });
@@ -105,6 +108,7 @@ void main() {
   recoveryTests(
     name: 'custom commands',
     fileName: 'custom_commands.json',
+    savedFileName: 'command_panel.json',
     truncated: '[{"id":"1","name":"Dyn","command":"OAD:1"},{"id":"2","na',
     read: (c) => c.read(customCommandsProvider).length,
     defaults: 0,

@@ -8,12 +8,24 @@ part of 'custom_commands_provider.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
+/// The raw commands of the panel as a flat list in panel order (pages, cards,
+/// items), with the API the custom commands always had, so OSC, schedules
+/// and the command dialog read and change them without knowing the panel.
+/// The panel owns the data and the file.
 
 @ProviderFor(CustomCommandsNotifier)
 final customCommandsProvider = CustomCommandsNotifierProvider._();
 
+/// The raw commands of the panel as a flat list in panel order (pages, cards,
+/// items), with the API the custom commands always had, so OSC, schedules
+/// and the command dialog read and change them without knowing the panel.
+/// The panel owns the data and the file.
 final class CustomCommandsNotifierProvider
     extends $NotifierProvider<CustomCommandsNotifier, List<CustomCommand>> {
+  /// The raw commands of the panel as a flat list in panel order (pages, cards,
+  /// items), with the API the custom commands always had, so OSC, schedules
+  /// and the command dialog read and change them without knowing the panel.
+  /// The panel owns the data and the file.
   CustomCommandsNotifierProvider._()
     : super(
         from: null,
@@ -42,7 +54,12 @@ final class CustomCommandsNotifierProvider
 }
 
 String _$customCommandsNotifierHash() =>
-    r'46256c194fb72323c83b8e154831b865d9914acc';
+    r'8ee546b22453f0ea39cc9a85cd22dfc97e1f2752';
+
+/// The raw commands of the panel as a flat list in panel order (pages, cards,
+/// items), with the API the custom commands always had, so OSC, schedules
+/// and the command dialog read and change them without knowing the panel.
+/// The panel owns the data and the file.
 
 abstract class _$CustomCommandsNotifier extends $Notifier<List<CustomCommand>> {
   List<CustomCommand> build();

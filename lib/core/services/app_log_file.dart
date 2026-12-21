@@ -141,8 +141,14 @@ abstract final class AppLog {
     _app?.write(now, entry, isError: true);
   }
 
+  /// Sees every [info] call, even when the log is not started, so tests can
+  /// assert on what would be logged without writing files.
+  @visibleForTesting
+  static void Function(String text)? debugOnInfo;
+
   /// A diagnostic for the developer: app log only.
   static void info(String text) {
+    debugOnInfo?.call(text);
     final now = DateTime.now();
     _app?.write(now, logEntry(now, 'INFO', text));
   }
