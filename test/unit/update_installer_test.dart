@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/update_installer.dart';
 import 'package:projector_grid/features/workspace/domain/update_check.dart';
 
+import '../helpers/poll.dart';
+
 ProcessResult _result(int exitCode, {String stderr = ''}) =>
     ProcessResult(0, exitCode, '', stderr);
 
@@ -136,7 +138,7 @@ void main() {
 
     test('starts Setup itself with the argument list, no launcher', () async {
       final future = start(installer(configDir: '${dir.path}/cfg'));
-      await Future<void>.delayed(const Duration(milliseconds: 30));
+      await pollUntil(() => spawns > 0, reason: 'Setup to be spawned');
       File(marker).writeAsStringSync('started');
       expect(await future, isA<InstallStarted>());
       expect(spawnedExe, setup.path);
@@ -148,7 +150,7 @@ void main() {
 
     test('the marker is started even while Setup is still running', () async {
       final future = start(installer());
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await pollUntil(() => spawns > 0, reason: 'Setup to be spawned');
       File(marker).writeAsStringSync('started');
       // Setup never ends in this test: the answer cannot wait for it.
       expect(await future, isA<InstallStarted>());
@@ -161,9 +163,13 @@ void main() {
       final future = start(
         installer(onSpawn: () => existedAtSpawn = File(marker).existsSync()),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 30));
-      // The old marker did not count as a start.
-      expect(await completesWithin(future, Duration.zero), isFalse);
+      await pollUntil(() => spawns > 0, reason: 'Setup to be spawned');
+      // The old marker did not count as a start. The wait stays: it proves
+      // that no poll takes the stale marker for a start.
+      expect(
+        await completesWithin(future, const Duration(milliseconds: 30)),
+        isFalse,
+      );
       process.end(2);
       expect(await future, isA<InstallDeclined>());
       expect(existedAtSpawn, isFalse);
@@ -187,6 +193,7 @@ void main() {
 
     test('it waits as long as Setup runs without a marker', () async {
       final future = start(installer());
+      // The wait stays: it proves the call does not end while Setup runs.
       expect(
         await completesWithin(future, const Duration(milliseconds: 200)),
         isFalse,

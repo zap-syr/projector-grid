@@ -8,6 +8,8 @@ import 'package:osc/osc.dart';
 import 'package:projector_grid/core/services/osc_service.dart';
 import 'package:projector_grid/features/workspace/domain/custom_command.dart';
 
+import '../helpers/poll.dart';
+
 typedef _Call = ({String cmd, String? groupId, bool all});
 
 void main() {
@@ -159,19 +161,17 @@ void main() {
     void transmit(List<int> bytes) =>
         sender.send(bytes, InternetAddress.loopbackIPv4, port);
 
-    Future<void> until(bool Function() done) async {
-      final deadline = DateTime.now().add(const Duration(seconds: 5));
-      while (!done()) {
-        if (DateTime.now().isAfter(deadline)) fail('timed out');
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
-    }
-
     test('a plain message and a bundled one both reach onCommand', () async {
       transmit(message('/pgrid/all/power/on'));
-      await until(() => calls.length == 1);
+      await pollUntil(
+        () => calls.length == 1,
+        reason: 'the plain message to reach onCommand',
+      );
       transmit(bundle([message('/pgrid/all/power/off')]));
-      await until(() => calls.length == 2);
+      await pollUntil(
+        () => calls.length == 2,
+        reason: 'the bundled message to reach onCommand',
+      );
       expect(calls.map((c) => c.cmd), ['PON', 'POF']);
     });
 
@@ -182,7 +182,10 @@ void main() {
           message('/pgrid/all/power/on'),
         ]),
       );
-      await until(() => calls.length == 2);
+      await pollUntil(
+        () => calls.length == 2,
+        reason: 'both bundled addresses to reach onCommand',
+      );
       expect(calls.map((c) => c.cmd), ['OSH:1', 'PON']);
     });
 
@@ -194,7 +197,11 @@ void main() {
           message('/pgrid/all/power/off'),
         ]),
       );
-      await until(() => calls.length == 2);
+      await pollUntil(
+        () => calls.length == 2,
+        reason: 'the two distinct addresses to reach onCommand',
+      );
+      // Stays: proves the duplicate address never produces a third call.
       await Future<void>.delayed(const Duration(milliseconds: 100));
       expect(calls.map((c) => c.cmd), ['PON', 'POF']);
     });

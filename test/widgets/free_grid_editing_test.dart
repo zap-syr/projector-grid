@@ -276,7 +276,8 @@ void main() {
   }
 
   /// Lets a throttled preview go out. The session's 120 ms gap is measured
-  /// with the real clock, so real time has to pass as well as fake time.
+  /// with the real clock, so real time has to pass as well as fake time; the
+  /// wait stays (it lets the throttle elapse on purpose).
   Future<void> flush(WidgetTester tester) async {
     for (var i = 0; i < 3; i++) {
       await tester.runAsync(

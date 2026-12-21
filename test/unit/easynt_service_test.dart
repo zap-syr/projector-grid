@@ -170,6 +170,7 @@ void main() {
       await first.future;
       await sub.cancel();
       final seen = unit.received.length;
+      // Stays: proves no further packet is sent after the cancel.
       await Future<void>.delayed(const Duration(milliseconds: 100));
       expect(unit.received.length, seen);
     });

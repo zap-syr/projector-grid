@@ -1090,6 +1090,8 @@ void main() {
           ),
         ),
       );
+      // Stays: the dialog lists the OS network interfaces on the real clock
+      // and shows no signal when done, so there is no condition to poll.
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 300)),
       );

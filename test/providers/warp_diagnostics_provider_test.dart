@@ -14,6 +14,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/warp_di
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/poll.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -98,14 +99,6 @@ void main() {
 
   bool isBusy(ProviderContainer c) =>
       c.read(workspaceProvider.notifier).isNodeBusy(_id);
-
-  Future<void> until(bool Function() condition) async {
-    final deadline = DateTime.now().add(const Duration(seconds: 5));
-    while (!condition()) {
-      if (DateTime.now().isAfter(deadline)) fail('timed out');
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-    }
-  }
 
   String outPath() => '${configDir().path}${Platform.pathSeparator}out.txt';
 
@@ -451,7 +444,10 @@ void main() {
       final c = newContainer();
       keep(c);
       final done = notifier(c).save();
-      await until(() => dialogCalls.isNotEmpty);
+      await pollUntil(
+        () => dialogCalls.isNotEmpty,
+        reason: 'the save dialog to open',
+      );
       expect(stateOf(c), isA<WarpDiagnosticsChoosing>());
       expect(
         states.whereType<WarpDiagnosticsReading>(),
@@ -473,7 +469,10 @@ void main() {
       final c = newContainer();
       final sub = keep(c);
       final done = notifier(c).save();
-      await until(() => dialogCalls.isNotEmpty);
+      await pollUntil(
+        () => dialogCalls.isNotEmpty,
+        reason: 'the save dialog to open',
+      );
 
       // The Geometry dialog goes: nothing listens to the provider any more.
       sub.close();
@@ -499,7 +498,10 @@ void main() {
       final c = newContainer();
       final sub = keep(c);
       final done = notifier(c).save();
-      await until(() => dialogCalls.isNotEmpty);
+      await pollUntil(
+        () => dialogCalls.isNotEmpty,
+        reason: 'the save dialog to open',
+      );
       sub.close();
       await c.pump();
       // A folder that does not exist and cannot be made: a file in its place.
@@ -521,7 +523,10 @@ void main() {
       final c = newContainer();
       final sub = keep(c);
       final done = notifier(c).save();
-      await until(() => dialogCalls.isNotEmpty);
+      await pollUntil(
+        () => dialogCalls.isNotEmpty,
+        reason: 'the save dialog to open',
+      );
       sub.close();
       await c.pump();
       gate.complete(null);

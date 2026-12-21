@@ -11,6 +11,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/custom_to
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/warp_diagnostics_notice.dart';
 
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/poll.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -362,19 +363,21 @@ void main() {
         await tester.tap(find.byType(TextButton));
         await tester.pump();
         // Real time for the fake network and the async chain.
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-        await tester.pump();
+        await pollUntil(
+          () => find.text('Reading').evaluate().isNotEmpty,
+          onStep: () => tester.pump(),
+          reason: 'the Reading label to show',
+        );
         expect(find.text('Reading'), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
         hold.complete();
-        // Poll instead of a fixed wait: a slow CI runner takes longer.
         final saved = find.text('$_notice, diagnostics saved to saved.txt');
-        final end = DateTime.now().add(const Duration(seconds: 10));
-        while (saved.evaluate().isEmpty && DateTime.now().isBefore(end)) {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
-          await tester.pump();
-        }
+        await pollUntil(
+          () => saved.evaluate().isNotEmpty,
+          onStep: () => tester.pump(),
+          reason: 'the saved notice to show',
+        );
 
         expect(saved, findsOneWidget);
         expect(_visibleText('Save diagnostics...'), findsOneWidget);

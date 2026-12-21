@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/isolate_protocol_service.dart';
 
 import '../helpers/fake_projector_server.dart';
+import '../helpers/poll.dart';
 
 // A worker that ends on its own (out of memory, an error it can't survive)
 // must not leave callers waiting. Killing the isolate raises the same exit
@@ -24,10 +25,15 @@ void main() {
   Future<String?> query() =>
       service.sendRawCommand(projector.host, projector.port, '', '', 'QSH');
 
-  // Lets the worker take the request off the wire before it is killed.
+  // Waits until the projector has the request, so the worker is mid-call
+  // before it is killed.
   Future<void> startInFlight(Future<String?> call) async {
+    final before = projector.received.length;
     call.ignore();
-    await Future<void>.delayed(const Duration(milliseconds: 500));
+    await pollUntil(
+      () => projector.received.length > before,
+      reason: 'the projector to receive the in-flight request',
+    );
   }
 
   test('a call in flight fails when the worker exits', () async {

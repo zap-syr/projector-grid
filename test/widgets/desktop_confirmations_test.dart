@@ -42,6 +42,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/projector
 import '../helpers/app_fonts.dart';
 import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/poll.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -1179,11 +1180,10 @@ void main() {
           InternetAddress.loopbackIPv4,
           listening.port,
         );
-        final deadline = DateTime.now().add(const Duration(seconds: 5));
-        while (sentIps('OSH:1').length < 2) {
-          if (DateTime.now().isAfter(deadline)) fail('no command arrived');
-          await Future<void>.delayed(const Duration(milliseconds: 10));
-        }
+        await pollUntil(
+          () => sentIps('OSH:1').length >= 2,
+          reason: 'the OSC command to reach both projectors',
+        );
         socket.close();
         await container.read(oscProvider.notifier).stop();
       });

@@ -22,6 +22,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/warp_wi
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/poll.dart';
 import '../helpers/fake_warp_projector.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
@@ -187,14 +188,6 @@ void main() {
     keep(c);
     await session(c).open();
     return c;
-  }
-
-  Future<void> until(bool Function() condition) async {
-    final deadline = DateTime.now().add(const Duration(seconds: 5));
-    while (!condition()) {
-      if (DateTime.now().isAfter(deadline)) fail('timed out');
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-    }
   }
 
   List<Uint8List> frames() => [for (final (_, f) in fake.sentBinary) f];
@@ -538,7 +531,10 @@ void main() {
       final held = Completer<void>();
       fake.holdBinary[_ip] = held;
       final again = session(c).open(switchTo: WarpSlot.pc1);
-      await until(() => stateOf(c).phase == WarpSessionPhase.loading);
+      await pollUntil(
+        () => stateOf(c).phase == WarpSessionPhase.loading,
+        reason: 'the session to enter the loading phase',
+      );
       expect(stateOf(c).table, isNull);
       expect(stateOf(c).controlGrid, isNull);
       held.complete();
@@ -629,7 +625,10 @@ void main() {
       fake.holdBinary[_ip] = gate;
       final done = session(c)
           .store(_gridTable(_caps, dx: -60), gridColumns: 4, gridRows: 3);
-      await until(() => writeFrames().isNotEmpty);
+      await pollUntil(
+        () => writeFrames().isNotEmpty,
+        reason: 'the first write frame to be sent',
+      );
 
       final backup = await storedBackup(WarpSlot.pc1);
       expect(backup, isNotNull, reason: 'saved while the first frame waits');
@@ -909,7 +908,10 @@ void main() {
         fake.holdBinary[_ip] = gate;
         final done = session(c)
             .store(_gridTable(_caps, dx: -60), gridColumns: 4, gridRows: 3);
-        await until(() => writeFrames().isNotEmpty);
+        await pollUntil(
+          () => writeFrames().isNotEmpty,
+          reason: 'the first write frame to be sent',
+        );
         sub.close();
         await Future<void>.delayed(Duration.zero);
         gate.complete();
@@ -1136,7 +1138,11 @@ void main() {
       for (final t in tables) {
         session(c).preview(t);
       }
-      await until(() => previewSets() == 2);
+      await pollUntil(
+        () => previewSets() == 2,
+        reason: 'two preview sets to be written',
+      );
+      // Stays: proves no third set follows the burst once the gap has passed.
       await Future<void>.delayed(const Duration(milliseconds: 300));
       expect(previewSets(), 2);
 
@@ -1155,6 +1161,7 @@ void main() {
       final done = session(c)
           .store(_gridTable(_caps, dx: -60), gridColumns: 4, gridRows: 3);
       session(c).preview(tables.first);
+      // Both waits stay: they prove no preview is sent while, or after, the store.
       await Future<void>.delayed(const Duration(milliseconds: 200));
       gate.complete();
       await done;
@@ -1166,13 +1173,21 @@ void main() {
       final c = await opened();
       projector().failFrame(projector().frames.length, 0x8C);
       session(c).preview(tables[0]);
-      await until(() => stateOf(c).previewError != null);
+      await pollUntil(
+        () => stateOf(c).previewError != null,
+        reason: 'the preview error to be set',
+      );
       expect(stateOf(c).phase, WarpSessionPhase.ready);
       expect(isBusy(c), isFalse);
 
+      // Stays: lets the 120 ms preview gap elapse so the next call goes out
+      // at once instead of being coalesced.
       await Future<void>.delayed(const Duration(milliseconds: 150));
       session(c).preview(tables[1]);
-      await until(() => stateOf(c).previewError == null);
+      await pollUntil(
+        () => stateOf(c).previewError == null,
+        reason: 'the preview error to clear',
+      );
       expect(stateOf(c).phase, WarpSessionPhase.ready);
     });
 
@@ -1195,7 +1210,10 @@ void main() {
           ],
         ),
       );
-      await until(() => stateOf(c).previewError != null);
+      await pollUntil(
+        () => stateOf(c).previewError != null,
+        reason: 'the preview error to be set',
+      );
       expect(previewSets(), 0);
     });
 
@@ -1206,11 +1224,15 @@ void main() {
         final workspace = c.read(workspaceProvider.notifier);
         expect(workspace.claimNodeForExternalPoll(_id), isTrue);
         session(c).preview(tables[0]);
+        // Stays: proves nothing is sent while the poll holds the projector.
         await Future<void>.delayed(const Duration(milliseconds: 300));
         expect(previewSets(), 0);
 
         workspace.releaseNodeFromExternalPoll(_id);
-        await until(() => previewSets() == 1);
+        await pollUntil(
+          () => previewSets() == 1,
+          reason: 'one preview set to be written',
+        );
         expect(stateOf(c).previewError, isNull);
       },
     );
@@ -1220,9 +1242,13 @@ void main() {
       final sub = keep(c);
       await session(c).open();
       session(c).preview(tables[0]);
-      await until(() => previewSets() == 1);
+      await pollUntil(
+        () => previewSets() == 1,
+        reason: 'one preview set to be written',
+      );
       session(c).preview(tables[1]);
       sub.close();
+      // Stays: proves the cancelled send never goes out.
       await Future<void>.delayed(const Duration(milliseconds: 300));
       expect(previewSets(), 1);
       expect(isBusy(c), isFalse);
@@ -1738,7 +1764,10 @@ void main() {
       seed(WarpSlot.pc1, stored, _caps);
       final c = await opened();
       session(c).preview(_gridTable(_caps, dx: 90));
-      await until(() => previewSets() == 1);
+      await pollUntil(
+        () => previewSets() == 1,
+        reason: 'one preview set to be written',
+      );
 
       expect(await session(c).resendStored(), isTrue);
 
@@ -1756,10 +1785,14 @@ void main() {
       seed(WarpSlot.pc1, stored, _caps);
       final c = await opened();
       session(c).preview(_gridTable(_caps, dx: 90));
-      await until(() => previewSets() == 1);
+      await pollUntil(
+        () => previewSets() == 1,
+        reason: 'one preview set to be written',
+      );
       // Waits for the 120 ms gap: still pending when the resend goes.
       session(c).preview(_gridTable(_caps, dx: 95));
       expect(await session(c).resendStored(), isTrue);
+      // Stays: proves the dropped preview is not sent after the gap.
       await Future<void>.delayed(const Duration(milliseconds: 300));
 
       final baseline = MemoryWarpLink();
@@ -2103,6 +2136,7 @@ void main() {
         expect(workspace.claimNodeForExternalPoll(_id), isTrue);
         bool? result;
         final done = off(c).then((v) => result = v);
+        // Stays: proves the call is still waiting after the normal 1 s window.
         await Future<void>.delayed(const Duration(milliseconds: 1500));
         expect(
           result,
@@ -2159,7 +2193,10 @@ void main() {
       final held = Completer<void>();
       fake.holdBinary[_ip] = held;
       final reading = session(c).reload();
-      await until(() => stateOf(c).phase == WarpSessionPhase.loading);
+      await pollUntil(
+        () => stateOf(c).phase == WarpSessionPhase.loading,
+        reason: 'the session to enter the loading phase',
+      );
       final done = off(c);
       held.complete();
       await reading;
@@ -2266,9 +2303,13 @@ void main() {
       final held = Completer<void>();
       fake.holdBinary[_ip] = held;
       final writing = session(c).resetToNeutral(gridColumns: 3, gridRows: 3);
-      await until(() => stateOf(c).phase == WarpSessionPhase.storing);
+      await pollUntil(
+        () => stateOf(c).phase == WarpSessionPhase.storing,
+        reason: 'the session to enter the storing phase',
+      );
       var settled = false;
       final settling = guardOf(c).settle().then((_) => settled = true);
+      // Stays: proves settle keeps waiting while the write is held.
       await Future<void>.delayed(const Duration(milliseconds: 300));
       expect(settled, isFalse, reason: 'the write is still running');
       held.complete();
@@ -2287,7 +2328,10 @@ void main() {
         final held = Completer<void>();
         fake.holdBinary[_ip] = held;
         final writing = session(c).resetToNeutral(gridColumns: 3, gridRows: 3);
-        await until(() => stateOf(c).phase == WarpSessionPhase.storing);
+        await pollUntil(
+          () => stateOf(c).phase == WarpSessionPhase.storing,
+          reason: 'the session to enter the storing phase',
+        );
         final stopwatch = Stopwatch()..start();
         await guardOf(c).settle(timeout: const Duration(milliseconds: 400));
         expect(stopwatch.elapsed, lessThan(const Duration(seconds: 2)));
