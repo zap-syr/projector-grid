@@ -4,11 +4,21 @@ import 'package:projector_grid/features/workspace/domain/command_library/library
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/custom_command.dart';
 import 'package:projector_grid/features/workspace/domain/panel_support.dart';
+import 'package:projector_grid/features/workspace/domain/projector_series.dart';
 
 /// RQ35K has Quad Pixel Drive and lens memory, RZ970 has neither. Of the
 /// picture modes, only the RQ35K has `user` and only the RZ970 `rec-709`.
 const _rq = 'PT-RQ35K';
 const _rz = 'PT-RZ970';
+
+/// One model of each series whose command list is partial.
+const _partialLists = [
+  'PT-RZ990',
+  'PT-FRQ60',
+  'PT-FRQ50',
+  'PT-FRZ60',
+  'PT-FRZ55',
+];
 
 PanelTargets _targets(List<String> models) => PanelTargets([
   for (var i = 0; i < models.length; i++)
@@ -59,6 +69,36 @@ void main() {
           isTrue,
         );
       }
+    });
+
+    for (final model in _partialLists) {
+      test('$model is never refused, whatever an entry or option lists', () {
+        // Its list is partial, so the Library still says it is not listed.
+        final mode = entry('picture-mode');
+        final graphic = option('picture-mode', 'graphic');
+        expect(entrySupportsModel(entry('quad-pixel-drive'), model), isFalse);
+        expect(graphic.supportsSeries(seriesOf(model)), isFalse);
+
+        expect(projectorTakes(entry('quad-pixel-drive'), model), isTrue);
+        expect(projectorTakes(mode, model, graphic), isTrue);
+      });
+    }
+
+    test('no entry or option of the catalog refuses a partial list', () {
+      final refused = [
+        for (final model in _partialLists)
+          for (final entry in kLibraryCatalog) ...[
+            if (!projectorTakes(entry, model)) '$model ${entry.id}',
+            if (entry.kind case final ChoiceKind kind)
+              for (final o in kind.options)
+                if (!projectorTakes(entry, model, o))
+                  '$model ${entry.id} ${o.id}',
+          ],
+      ];
+      expect(refused, isEmpty);
+      expect({
+        for (final model in _partialLists) seriesOf(model),
+      }, kNamedOnlySeries);
     });
 
     test('a region suffix and an install variant are the base model', () {

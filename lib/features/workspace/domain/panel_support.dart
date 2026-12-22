@@ -10,16 +10,21 @@ import 'command_panel.dart';
 import 'panel_send.dart';
 import 'projector_series.dart';
 
-/// Whether the projector named [model] takes a command of [entry]: its series
-/// lists the entry and, for a Choice, [option]. A model that is not in the
-/// series table takes everything: "not checked" is never "unsupported".
-bool projectorTakes(
-  LibraryEntry entry,
-  String model, [
-  LibraryOption? option,
-]) =>
-    entrySupportsModel(entry, model) &&
-    (option == null || option.supportsSeries(seriesOf(model)));
+/// Whether a command of [entry] goes to the projector named [model]: its
+/// series lists the entry and, for a Choice, [option]. A model that is not in
+/// the series table takes everything: "not checked" is never "unsupported".
+///
+/// So does a series of [kNamedOnlySeries]. Its list is partial, so an entry
+/// that does not name it says nothing about it, and skipping on that would
+/// hold back a command the projector has. This is where the answer differs
+/// from [entrySupportsModel]: the Library tells what is listed for a model,
+/// this decides what is not sent.
+bool projectorTakes(LibraryEntry entry, String model, [LibraryOption? option]) {
+  final series = seriesOf(model);
+  if (kNamedOnlySeries.contains(series)) return true;
+  return entry.supportsSeries(series) &&
+      (option == null || option.supportsSeries(series));
+}
 
 /// A selected projector as the panel's items see it.
 typedef PanelTarget = ({String id, String model, String address});

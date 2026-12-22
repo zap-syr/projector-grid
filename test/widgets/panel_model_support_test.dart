@@ -466,6 +466,17 @@ void main() {
       expect((await menu(tester)).length, greaterThanOrEqualTo(both.length));
     });
 
+    testWidgets('lists every mode for a series with a partial list, with no '
+        'line', (tester) async {
+      await open(tester, panel: _modes(), models: const []);
+      final every = [for (final e in dropdownOf(tester, 'm').items) e.label];
+
+      await select(tester, ['PT-RZ990']);
+      expect([for (final e in dropdownOf(tester, 'm').items) e.label], every);
+      expect(line('m'), findsNothing);
+      expect(tester.widget<CommandButton>(sendOf('m')).onPressed, isNotNull);
+    });
+
     testWidgets('keeps a stored pick nobody takes, with send off and the '
         'list on', (tester) async {
       await open(

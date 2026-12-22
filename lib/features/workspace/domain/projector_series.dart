@@ -52,8 +52,10 @@ const Set<String> kTableSeries = {
   'DZ870',
 };
 
-/// Series that are not one of [kTableSeries]: an entry lists them only where
-/// it names them, so for any other entry they read as unsupported.
+/// Series that are not one of [kTableSeries], with a partial list: an entry
+/// names them only where it is known to. The Library reads an entry that does
+/// not name one as not listed (badge, "Not on" line); a panel send never skips
+/// them (`projectorTakes`).
 const Set<String> kNamedOnlySeries = {
   'RZ990',
   'FRQ60',
