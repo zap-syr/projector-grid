@@ -1,3 +1,6 @@
+import 'dart:ui';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -666,5 +669,116 @@ void main() {
     expect(focused(), 'panel-item-t');
     await press(tester, LogicalKeyboardKey.enter);
     expect(sent(), isEmpty);
+  });
+
+  for (final how in ['Escape', 'its close button']) {
+    for (final inResults in [false, true]) {
+      testWidgets(
+        'the find bar closed by $how after the control that opened it went '
+        'off${inResults ? ', with the keyboard on its result' : ''}: the item '
+        'takes over',
+        (tester) async {
+          await open(tester);
+          await tabTo(tester, 'panel-on-t');
+          await chord(tester, LogicalKeyboardKey.keyF);
+          if (inResults) {
+            await tester.enterText(byKey('panel-find-field'), 'quad');
+            await tester.pumpAndSettle();
+            await tabTo(tester, 'panel-on-t');
+          }
+          fake.sentCommands.clear();
+
+          await poll(tester, 1, 'PT-RZ970');
+          if (how == 'Escape') {
+            await press(tester, LogicalKeyboardKey.escape);
+          } else {
+            await click(tester, byKey('panel-find-close'));
+          }
+
+          expect(byKey('panel-found-card-c-1'), findsNothing);
+          expect(focused(), 'panel-item-t');
+          await press(tester, LogicalKeyboardKey.space);
+          await press(tester, LogicalKeyboardKey.enter);
+          expect(sent(), isEmpty);
+        },
+      );
+    }
+  }
+
+  testWidgets('the find bar closed after what opened it was removed gives the '
+      'focus to the panel menu', (tester) async {
+    await open(tester);
+    await tabTo(tester, 'panel-on-t');
+    await chord(tester, LogicalKeyboardKey.keyF);
+    container
+        .read(commandPanelProvider.notifier)
+        .edit((p) => removeItem(p, 't'));
+    await tester.pumpAndSettle();
+
+    await press(tester, LogicalKeyboardKey.escape);
+
+    expect(focused(), 'panel-menu');
+  });
+
+  // The focus manager follows the app's state on a desktop only.
+  Future<void> openOnDesktop(WidgetTester tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    FocusManager.instance
+        // ignore: invalid_use_of_visible_for_testing_member
+        .listenToApplicationLifecycleChangesIfSupported();
+    debugDefaultTargetPlatformOverride = null;
+    await open(tester);
+  }
+
+  Future<void> appState(WidgetTester tester, AppLifecycleState state) async {
+    tester.binding.handleAppLifecycleStateChanged(state);
+    await tester.pumpAndSettle();
+  }
+
+  // A window may report its own focus too, on either side of the app's state.
+  for (final view in [null, 'before', 'after']) {
+    testWidgets('a control goes off while the app is inactive'
+        '${view == null ? '' : ', the view focus told $view the state'}: the '
+        'item takes over when it is back', (tester) async {
+      await openOnDesktop(tester);
+      await tabTo(tester, 'panel-on-t');
+      fake.sentCommands.clear();
+
+      Future<void> turn(AppLifecycleState state, ViewFocusState focus) async {
+        void tellView() => tester.binding.handleViewFocusChanged(
+          ViewFocusEvent(
+            viewId: tester.view.viewId,
+            state: focus,
+            direction: ViewFocusDirection.undefined,
+          ),
+        );
+        if (view == 'before') tellView();
+        tester.binding.handleAppLifecycleStateChanged(state);
+        if (view == 'after') tellView();
+        await tester.pumpAndSettle();
+      }
+
+      await turn(AppLifecycleState.inactive, ViewFocusState.unfocused);
+      await poll(tester, 1, 'PT-RZ970');
+      await turn(AppLifecycleState.resumed, ViewFocusState.focused);
+
+      expect(focused(), 'panel-item-t');
+      await press(tester, LogicalKeyboardKey.space);
+      expect(sent(), isEmpty);
+      expect(await tab(tester), isNot('panel-item-t'));
+    });
+  }
+
+  testWidgets('a control that is off only while the app is inactive gets the '
+      'focus back', (tester) async {
+    await openOnDesktop(tester);
+    await tabTo(tester, 'panel-on-t');
+
+    await appState(tester, AppLifecycleState.inactive);
+    await poll(tester, 1, 'PT-RZ970');
+    await poll(tester, 1, 'PT-RQ7');
+    await appState(tester, AppLifecycleState.resumed);
+
+    expect(focused(), 'panel-on-t');
   });
 }

@@ -37,11 +37,22 @@ class PanelFocusHold extends StatefulWidget {
   final bool pill;
   final Widget child;
 
+  /// Where a focus that [opener] gave away goes back to: [opener] while it
+  /// takes it, else the panel item it is in, else nothing.
+  static FocusNode? returnTarget(FocusNode opener) {
+    if (opener.parent == null) return null;
+    if (opener.canRequestFocus) return opener;
+    return opener.context
+        ?.findAncestorStateOfType<_PanelFocusHoldState>()
+        ?._node;
+  }
+
   @override
   State<PanelFocusHold> createState() => _PanelFocusHoldState();
 }
 
-class _PanelFocusHoldState extends State<PanelFocusHold> {
+class _PanelFocusHoldState extends State<PanelFocusHold>
+    with WidgetsBindingObserver {
   final _node = FocusNode(debugLabel: 'panel item', skipTraversal: true);
 
   /// The control of this item the keyboard is on, or comes back to once what
@@ -64,6 +75,26 @@ class _PanelFocusHoldState extends State<PanelFocusHold> {
   void initState() {
     super.initState();
     FocusManager.instance.addListener(_onFocusMoved);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// The framework parks the focus on the root while the app is inactive and
+  /// gives it back only to a node that still takes it: after a control went
+  /// off meanwhile, nothing would have the keyboard.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    // After the framework's own restore, which takes a microtask too.
+    scheduleMicrotask(() {
+      final manager = FocusManager.instance;
+      if (!mounted ||
+          _owed == null ||
+          manager.primaryFocus != manager.rootScope) {
+        return;
+      }
+      _owe(null);
+      _claim();
+    });
   }
 
   @override
@@ -89,6 +120,7 @@ class _PanelFocusHoldState extends State<PanelFocusHold> {
   @override
   void dispose() {
     _owe(null);
+    WidgetsBinding.instance.removeObserver(this);
     FocusManager.instance.removeListener(_onFocusMoved);
     _node.dispose();
     super.dispose();
@@ -148,6 +180,10 @@ class _PanelFocusHoldState extends State<PanelFocusHold> {
     _owe(null);
     // A control that is on again gets the focus back by itself.
     if (chosen || _usable(owed)) return;
+    _claim();
+  }
+
+  void _claim() {
     // A key still down must not press what takes the focus later.
     swallowHeldAnswerKeys();
     _node.requestFocus();
