@@ -87,54 +87,6 @@ const Map<String, String> _oscCommandMap = {
   'testpattern/cross-hatch-magenta': 'OTS:74',
   'testpattern/cross-hatch-yellow': 'OTS:75',
   'testpattern/circle': 'OTS:87',
-  // Picture mode
-  'picture-mode/dynamic': 'VXX:PMDI0=+00001',
-  'picture-mode/natural': 'VXX:PMDI0=+00002',
-  'picture-mode/standard': 'VXX:PMDI0=+00003',
-  'picture-mode/cinema': 'VXX:PMDI0=+00004',
-  'picture-mode/graphic': 'VXX:PMDI0=+00006',
-  'picture-mode/dicom-sim': 'VXX:PMDI0=+00007',
-  'picture-mode/rec709': 'VXX:PMDI0=+00012',
-  'picture-mode/user': 'VXX:PMDI0=+00014',
-  // Back color
-  'back-color/blue': 'OBC:0',
-  'back-color/black': 'OBC:1',
-  'back-color/user-logo': 'OBC:2',
-  'back-color/default-logo': 'OBC:3',
-  // Startup logo
-  'startup-logo/off': 'MLO:0',
-  'startup-logo/user-logo': 'MLO:1',
-  'startup-logo/default-logo': 'MLO:2',
-  // Projection method
-  'projection/front-desk': 'OIL:0',
-  'projection/rear-desk': 'OIL:1',
-  'projection/front-ceiling': 'OIL:2',
-  'projection/rear-ceiling': 'OIL:3',
-  'projection/front-auto': 'OIL:4',
-  'projection/rear-auto': 'OIL:5',
-  // Shutter fade in (SEFS1) — float seconds
-  'shutter-fade-in/0': 'VXX:SEFS1=0.0',
-  'shutter-fade-in/0.5': 'VXX:SEFS1=0.5',
-  'shutter-fade-in/1': 'VXX:SEFS1=1.0',
-  'shutter-fade-in/1.5': 'VXX:SEFS1=1.5',
-  'shutter-fade-in/2': 'VXX:SEFS1=2.0',
-  'shutter-fade-in/3': 'VXX:SEFS1=3.0',
-  'shutter-fade-in/5': 'VXX:SEFS1=5.0',
-  'shutter-fade-in/7': 'VXX:SEFS1=7.0',
-  'shutter-fade-in/10': 'VXX:SEFS1=10.0',
-  // Shutter fade out (SEFS2)
-  'shutter-fade-out/0': 'VXX:SEFS2=0.0',
-  'shutter-fade-out/0.5': 'VXX:SEFS2=0.5',
-  'shutter-fade-out/1': 'VXX:SEFS2=1.0',
-  'shutter-fade-out/1.5': 'VXX:SEFS2=1.5',
-  'shutter-fade-out/2': 'VXX:SEFS2=2.0',
-  'shutter-fade-out/3': 'VXX:SEFS2=3.0',
-  'shutter-fade-out/5': 'VXX:SEFS2=5.0',
-  'shutter-fade-out/7': 'VXX:SEFS2=7.0',
-  'shutter-fade-out/10': 'VXX:SEFS2=10.0',
-  // Quad pixel drive
-  'quad-pixel/on': 'VXX:QPDI1=+00001',
-  'quad-pixel/off': 'VXX:QPDI1=+00000',
 };
 
 /// Callback type for dispatching resolved NTCONTROL commands. [address] is
@@ -165,6 +117,51 @@ typedef OscLensLockCallback = void Function({
   required String address,
   String? sender,
 });
+
+/// What a `panel/` address asks for, worked out by the app from the user's
+/// own panel ([OscService.resolvePanelItem]).
+class OscPanelCall {
+  final String ntcontrolCmd;
+
+  /// The argument that chose the command, as the Event Log shows it after the
+  /// address; null when the address alone chose it.
+  final String? argument;
+
+  /// Set for an argument that states where something should end up (on or off,
+  /// an option, a number): inside the cooldown the newest such message waits
+  /// instead of being dropped.
+  final bool keepNewest;
+
+  /// Whether a projector of a given model takes the command.
+  final bool Function(String model) takes;
+
+  const OscPanelCall({
+    required this.ntcontrolCmd,
+    this.argument,
+    this.keepNewest = false,
+    required this.takes,
+  });
+}
+
+/// [path] is what follows `panel/`; null when nothing may be sent for it.
+typedef OscPanelResolver = OscPanelCall? Function(
+  String path,
+  List<Object?> arguments,
+);
+
+/// [OscCommandCallback] for a `panel/` address.
+typedef OscPanelCallback = Future<void> Function(
+  OscPanelCall call, {
+  String? groupId,
+  bool all,
+  required String address,
+  String? sender,
+});
+
+/// `panel/` addresses, with the group name when one is named.
+final RegExp _panelAddress = RegExp(
+  r'^/pgrid/(?:all|group/([^/]*))/panel/(.*)$',
+);
 
 /// One outgoing OSC 1.0 message: strings as UTF-8, null-terminated and
 /// padded to 4 bytes; ints as 32-bit big-endian; doubles as 32-bit floats.
@@ -226,8 +223,16 @@ class OscService {
   // Per-address cooldown: the same OSC address cannot trigger more than once
   // per _commandCooldown. This prevents a runaway show controller from
   // flooding the app with concurrent TCP operations.
+  //
+  // A second message inside the cooldown is dropped, with one exception: a
+  // `panel/` address whose argument states a value (OscPanelCall.keepNewest).
+  // A fader move ends on its last message, so dropping it would leave the
+  // projectors short of where the fader is. There the newest message waits in
+  // _held and runs when the cooldown ends. A step is not a value: running one
+  // late would move the projector again, so steps are dropped like the rest.
   static const _commandCooldown = Duration(milliseconds: 50);
   final Map<String, DateTime> _lastCommandTimes = {};
+  final Map<String, Timer> _held = {};
 
   static const _unreadableWarningEvery = Duration(seconds: 60);
   final Map<String, DateTime> _lastUnreadableWarning = {};
@@ -266,6 +271,12 @@ class OscService {
 
   /// Custom command OSC slug → NTCONTROL command resolver.
   String? Function(String oscSlug)? resolveCustomCommand;
+
+  /// Panel item resolver for `panel/` addresses.
+  OscPanelResolver? resolvePanelItem;
+
+  /// Called when a `panel/` address is resolved.
+  OscPanelCallback? onPanelCommand;
 
   bool get isActive => _isActive;
 
@@ -343,6 +354,10 @@ class OscService {
     _socket = null;
     _isActive = false;
     _lastCommandTimes.clear();
+    for (final held in _held.values) {
+      held.cancel();
+    }
+    _held.clear();
     _lastUnreadableWarning.clear();
     _outbox.clear();
   }
@@ -356,9 +371,9 @@ class OscService {
   @visibleForTesting
   void handleDatagramBytes(List<int> bytes, String sender) {
     switch (decodeOscPacket(bytes)) {
-      case OscPacketAddresses(:final addresses):
-        for (final address in addresses) {
-          _processAddress(address, sender: sender);
+      case OscPacketMessages(:final messages):
+        for (final m in messages) {
+          _process(m.address, m.arguments, sender: sender);
         }
       case OscPacketError(:final reason):
         debugPrint('OSC: Packet from $sender could not be read: $reason');
@@ -383,13 +398,98 @@ class OscService {
   /// one.
   @visibleForTesting
   void processMessage(OSCMessage msg, {String? sender}) =>
-      _processAddress(msg.address, sender: sender);
+      _process(msg.address, msg.arguments, sender: sender);
 
-  void _processAddress(String address, {String? sender}) {
+  /// False while [address] is inside its cooldown; else starts one.
+  bool _claim(String address) {
     final now = clock();
     final last = _lastCommandTimes[address];
-    if (last != null && now.difference(last) < _commandCooldown) return;
+    if (last != null && now.difference(last) < _commandCooldown) return false;
     _lastCommandTimes[address] = now;
+    return true;
+  }
+
+  /// Runs [run] now, or, inside the cooldown of [address], when it ends,
+  /// instead of whatever was waiting there.
+  void _runNewest(String address, void Function() run) {
+    _held.remove(address)?.cancel();
+    if (_claim(address)) {
+      run();
+      return;
+    }
+    var wait =
+        _commandCooldown - clock().difference(_lastCommandTimes[address]!);
+    // A clock set back would otherwise hold the message for that long.
+    if (wait > _commandCooldown) wait = _commandCooldown;
+    _held[address] = Timer(wait, () {
+      _held.remove(address);
+      _lastCommandTimes[address] = clock();
+      run();
+    });
+  }
+
+  void _processPanel(
+    String address,
+    List<Object?> arguments, {
+    required String? groupName,
+    required String path,
+    String? sender,
+  }) {
+    String? groupId;
+    if (groupName != null) {
+      groupId = resolveGroupId?.call('/group/$groupName');
+      if (groupId == null) {
+        debugPrint('OSC: No group found for address: /group/$groupName');
+        return;
+      }
+    }
+    final call = resolvePanelItem?.call(path, arguments);
+    if (call == null) {
+      debugPrint('OSC: Unknown panel command or argument: $address');
+      return;
+    }
+    void run() {
+      final send = onPanelCommand;
+      if (send == null) return;
+      unawaited(
+        send(
+          call,
+          groupId: groupId,
+          all: groupName == null,
+          address: address,
+          sender: sender,
+        ).catchError((Object e) => debugPrint('OSC command error: $e')),
+      );
+    }
+
+    if (call.keepNewest) {
+      _runNewest(address, run);
+    } else if (_claim(address)) {
+      // `<item>/on` is newer than a value still waiting on `<item>`, which
+      // would otherwise undo it.
+      final item =
+          '${address.substring(0, address.length - path.length)}'
+          '${path.split('/').first}';
+      _held.remove(item)?.cancel();
+      run();
+    }
+  }
+
+  void _process(String address, List<Object?> arguments, {String? sender}) {
+    // /pgrid/all/panel/{item...} and /pgrid/group/{group-name}/panel/{item...}
+    // Read before the cooldown: only these look at their arguments.
+    if (_panelAddress.firstMatch(address) case final match?) {
+      _processPanel(
+        address,
+        arguments,
+        groupName: match[1],
+        path: match[2]!,
+        sender: sender,
+      );
+      return;
+    }
+
+    if (!_claim(address)) return;
 
     // /pgrid/all/{command...}
     // Also handles /pgrid/all/custom/{slug} for user-defined commands.

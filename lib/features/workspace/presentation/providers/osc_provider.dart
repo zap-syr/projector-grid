@@ -3,11 +3,14 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../../core/services/osc_service.dart';
 import '../../domain/alerts.dart';
 import '../../domain/osc_status.dart';
+import '../../domain/panel_osc.dart';
+import '../../domain/panel_support.dart';
 import '../../domain/projector_node.dart';
 import '../../domain/log_event.dart';
 import 'alert_counts_provider.dart';
 import 'alerts_provider.dart';
 import 'app_settings_provider.dart';
+import 'command_panel_provider.dart';
 import 'custom_commands_provider.dart';
 import 'event_log_provider.dart';
 import 'workspace_provider.dart';
@@ -79,6 +82,36 @@ class OscNotifier extends _$OscNotifier {
   static CommandSource _source(String? sender) =>
       sender == null ? CommandSource.osc : CommandSource.oscFrom(sender);
 
+  /// Logs [message] (the address, with its argument where one was used; the
+  /// row shows it in mono with who sent it) and sends [command].
+  Future<void> _send(
+    String command, {
+    required String message,
+    String? groupId,
+    required bool all,
+    String? sender,
+    bool Function(String model)? takes,
+  }) async {
+    final wsNotifier = ref.read(workspaceProvider.notifier);
+    ref
+        .read(eventLogProvider.notifier)
+        .log(
+          LogEvent(
+            severity: LogSeverity.info,
+            type: LogEventType.osc,
+            message: message,
+            command: command,
+            oscSender: sender,
+          ),
+        );
+    await wsNotifier.sendCommandToNodes(
+      _targetIds(groupId: groupId, all: all),
+      command,
+      source: _source(sender),
+      takes: takes,
+    );
+  }
+
   void _wireCallbacks() {
     _service.onCommand =
         ({
@@ -87,27 +120,50 @@ class OscNotifier extends _$OscNotifier {
           bool all = false,
           required String address,
           String? sender,
-        }) async {
-          final wsNotifier = ref.read(workspaceProvider.notifier);
-          // The address names the target and the command; the row shows
-          // it in mono with who sent it.
-          ref
-              .read(eventLogProvider.notifier)
-              .log(
-                LogEvent(
-                  severity: LogSeverity.info,
-                  type: LogEventType.osc,
-                  message: address,
-                  command: ntcontrolCmd,
-                  oscSender: sender,
-                ),
-              );
-          await wsNotifier.sendCommandToNodes(
-            _targetIds(groupId: groupId, all: all),
-            ntcontrolCmd,
-            source: _source(sender),
-          );
-        };
+        }) => _send(
+          ntcontrolCmd,
+          message: address,
+          groupId: groupId,
+          all: all,
+          sender: sender,
+        );
+
+    _service.onPanelCommand =
+        (
+          OscPanelCall call, {
+          String? groupId,
+          bool all = false,
+          required String address,
+          String? sender,
+        }) => _send(
+          call.ntcontrolCmd,
+          message: call.argument == null
+              ? address
+              : '$address ${call.argument}',
+          groupId: groupId,
+          all: all,
+          sender: sender,
+          takes: call.takes,
+        );
+
+    _service.resolvePanelItem = (path, arguments) {
+      final request = resolvePanelOsc(
+        ref.read(commandPanelProvider),
+        path,
+        arguments,
+      );
+      if (request == null) return null;
+      final send = request.send;
+      // Only Library items have a `panel/` address.
+      final entry = send.entry!;
+      return OscPanelCall(
+        ntcontrolCmd: send.command,
+        argument: request.argument,
+        keepNewest: request.keepNewest,
+        // As a click on the panel: a model that does not take it is skipped.
+        takes: (model) => projectorTakes(entry, model, send.option),
+      );
+    };
 
     _service.onLensLock =
         ({
