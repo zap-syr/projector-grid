@@ -59,6 +59,16 @@ class _LensCardState extends ConsumerState<LensCard> {
   String _calibration = 'VXX:LNSI0=+00001';
   String _lensType = 'VXX:LNEI1=+00001';
 
+  // Owned here because the lock button is a filled or an outlined one by its
+  // state: the new widget takes the node, and with it the keyboard focus.
+  final _lockFocus = FocusNode(debugLabel: 'lens lock');
+
+  @override
+  void dispose() {
+    _lockFocus.dispose();
+    super.dispose();
+  }
+
   Future<void> _send(String cmd) =>
       sendWithConfirmation(context, ref, cmd, source: CommandSource.controlBar);
 
@@ -238,6 +248,7 @@ class _LensCardState extends ConsumerState<LensCard> {
     final Widget button = switch (lock.state) {
       LensLockState.all => FilledButton(
         key: const ValueKey('lens-lock'),
+        focusNode: _lockFocus,
         style: RingFocus.style(
           FilledButton.styleFrom(
             minimumSize: const Size.square(30),
@@ -255,6 +266,7 @@ class _LensCardState extends ConsumerState<LensCard> {
       ),
       LensLockState.some => OutlinedButton(
         key: const ValueKey('lens-lock'),
+        focusNode: _lockFocus,
         style: RingFocus.style(
           commandButtonStyle(
             context,
@@ -266,6 +278,9 @@ class _LensCardState extends ConsumerState<LensCard> {
             side: WidgetStatePropertyAll(
               BorderSide(color: cs.primary, width: 1.5),
             ),
+            // The two outlined states are one widget: without this the
+            // border would fade from one to the other.
+            animationDuration: Duration.zero,
           ),
         ),
         onPressed: toggle,
@@ -273,13 +288,14 @@ class _LensCardState extends ConsumerState<LensCard> {
       ),
       LensLockState.none => OutlinedButton(
         key: const ValueKey('lens-lock'),
+        focusNode: _lockFocus,
         style: RingFocus.style(
           commandButtonStyle(
             context,
             height: 30,
             padding: EdgeInsets.zero,
             shape: shape,
-          ),
+          ).copyWith(animationDuration: Duration.zero),
         ),
         onPressed: toggle,
         child: const Icon(Icons.lock_open_outlined, size: 16),

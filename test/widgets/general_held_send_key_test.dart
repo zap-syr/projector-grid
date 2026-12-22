@@ -144,8 +144,7 @@ void main() {
     });
   }
 
-  // A guard: today each switch also rebuilds the button and drops its focus,
-  // which already ends the repeats. It must stay one switch if the focus stays.
+  // The button keeps the focus through a switch, so the repeats reach it.
   testWidgets('a held Enter or Space on Lens lock switches it once', (
     tester,
   ) async {
@@ -162,7 +161,6 @@ void main() {
       await hold(tester, key);
       expect(switches, 1, reason: key.keyLabel);
 
-      await focus(tester, find.byKey(const ValueKey('lens-lock')));
       await tester.sendKeyEvent(key);
       await tester.pumpAndSettle();
       expect(switches, 2, reason: key.keyLabel);
