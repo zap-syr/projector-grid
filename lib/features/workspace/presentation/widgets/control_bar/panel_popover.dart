@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../common/focus_clear_of_fade.dart';
+
 /// A popover that looks like the panel's menus and holds a form: the card icon
 /// picker, an item's Options. It opens from [builder]'s button through
 /// [controller], closes on Escape or a click outside, and keeps the window's
@@ -130,7 +132,7 @@ class _PanelPopoverState extends State<PanelPopover> {
     final back = widget.restoreFocus;
     if (back != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) back.requestFocus();
+        if (mounted) restoreFocusInPlace(back);
       });
     }
     return true;

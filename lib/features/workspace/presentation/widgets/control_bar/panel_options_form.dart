@@ -192,9 +192,16 @@ class _TickListState extends State<_TickList> {
             controller: _controller,
             // The thumb has its own lane, clear of the labels.
             padding: EdgeInsets.only(right: overflows ? 12 : 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: widget.children,
+            // A Material of its own inside the scrolled content: the rows'
+            // hover is painted on the nearest one, and the popover's would
+            // draw the highlight of a row scrolled out of view over the
+            // labels above the list.
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: widget.children,
+              ),
             ),
           ),
         ),

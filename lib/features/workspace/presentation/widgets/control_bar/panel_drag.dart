@@ -65,9 +65,17 @@ class _PanelDragHandleState<T extends Object>
     widget.onDraggingChanged?.call(true);
   }
 
+  /// How near an edge of the list the pointer starts it scrolling: the scroller
+  /// scrolls when this rect crosses the edge, so it is the reach of the zone.
+  static const double _scrollZone = 40;
+
   void _update(DragUpdateDetails details) {
     _scroller?.startAutoScrollIfNecessary(
-      Rect.fromCenter(center: details.globalPosition, width: 24, height: 24),
+      Rect.fromCenter(
+        center: details.globalPosition,
+        width: 24,
+        height: 2 * _scrollZone,
+      ),
     );
   }
 
@@ -107,8 +115,9 @@ class _PanelDragHandleState<T extends Object>
 const double kDragSourceOpacity = 0.4;
 
 /// What the pointer carries while a card or an item is dragged: its name on a
-/// raised pill in the menu surface, a little off the pointer so the drop line
-/// stays visible.
+/// raised pill in the menu surface, level with the pointer and a little right
+/// of it. Never below it: the pill would run off the window's bottom edge when
+/// the pointer is down there to scroll the list.
 class _Feedback extends StatelessWidget {
   const _Feedback({required this.label});
 
@@ -118,23 +127,27 @@ class _Feedback extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = AppText.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(left: 12, top: 12),
-      child: Material(
-        color: cs.surfaceContainerHigh,
-        elevation: 4,
-        shadowColor: cs.shadow,
-        // A pill: the radius is half the height, whatever the label.
-        shape: const StadiumBorder(),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 240),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: t.body.copyWith(fontWeight: FontWeight.w600),
+    return FractionalTranslation(
+      // Half its own height up, whatever the label's line height makes it.
+      translation: const Offset(0, -0.5),
+      child: Padding(
+        padding: const EdgeInsets.only(left: 14),
+        child: Material(
+          color: cs.surfaceContainerHigh,
+          elevation: 4,
+          shadowColor: cs.shadow,
+          // A pill: the radius is half the height, whatever the label.
+          shape: const StadiumBorder(),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 240),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.body.copyWith(fontWeight: FontWeight.w600),
+              ),
             ),
           ),
         ),

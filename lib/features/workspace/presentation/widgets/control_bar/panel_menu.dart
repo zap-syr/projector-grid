@@ -2,7 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
+import '../common/focus_clear_of_fade.dart';
 import '../network_setup/activation_key_guard.dart';
+import 'panel_popover.dart';
 
 /// One line of a [PanelMenu].
 sealed class PanelMenuEntry {
@@ -120,6 +122,9 @@ class _PanelMenuState extends State<PanelMenu> {
   final Map<String, FocusNode> _rows = {};
   var _open = false;
 
+  /// Whether the menu opens above its button, decided as it opens.
+  var _above = false;
+
   /// The key that opened the menu: the focus goes into it then, and comes
   /// back to the button when it closes.
   var _openedByKey = false;
@@ -178,7 +183,42 @@ class _PanelMenuState extends State<PanelMenu> {
     _openedByKey = _activationDown;
     _activationDown = false;
     if (_openedByKey) _guard.record();
+    final above = _fitsAbove();
+    if (above != _above) setState(() => _above = above);
     _menu.open();
+  }
+
+  /// The air between the button and the menu.
+  static const double _gap = 4;
+
+  /// Whether the menu opens above its button: it does not fit below within the
+  /// window margin the popovers keep, and it does above. The framework only
+  /// flips a menu that would run past the window's last pixel, so one on a
+  /// low item would touch the edge.
+  bool _fitsAbove() {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return false;
+    const margin = PanelPopover.edgeMargin;
+    final window = MediaQuery.sizeOf(context).height;
+    final top = box.localToGlobal(Offset.zero).dy;
+    final bottom = top + box.size.height;
+    final fitsBelow = bottom + _gap + _height + margin <= window;
+    final fitsAbove = top - _gap - _height >= margin;
+    return !fitsBelow && fitsAbove;
+  }
+
+  /// The height of the menu: its rows and dividers inside the theme's inset.
+  /// Measured against the open menu in the tests.
+  double get _height {
+    var height = 2 * AppTheme.menuInset;
+    for (final e in widget.entries) {
+      height += switch (e) {
+        PanelMenuRow() => PanelMenu.rowHeight,
+        PanelMenuDivider() => 13,
+        PanelMenuHeading() => 26,
+      };
+    }
+    return height;
   }
 
   /// Whether the focus is on a row of the menu (or a submenu's), as opposed
@@ -237,7 +277,7 @@ class _PanelMenuState extends State<PanelMenu> {
     if (mounted) setState(() => _open = false);
     if (!byKey) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _button.requestFocus();
+      if (mounted) restoreFocusInPlace(_button);
     });
   }
 
@@ -307,8 +347,12 @@ class _PanelMenuState extends State<PanelMenu> {
         childFocusNode: _button,
         onOpen: _onOpen,
         onClose: _onClose,
-        // Right-aligned under the button, as the mockup draws it.
-        alignmentOffset: Offset(widget.buttonSize - menuWidth, 4),
+        // Right-aligned under the button, as the mockup draws it, or above it
+        // when there is no room below.
+        alignmentOffset: Offset(
+          widget.buttonSize - menuWidth,
+          _above ? -(widget.buttonSize + _gap + _height) : _gap,
+        ),
         menuChildren: _children(widget.entries),
         builder: (context, controller, _) => widget.buttonBuilder(
           context,

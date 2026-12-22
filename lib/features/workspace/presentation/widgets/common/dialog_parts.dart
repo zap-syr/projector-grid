@@ -219,11 +219,16 @@ class LabeledField extends StatelessWidget {
     this.help,
     this.error = false,
     this.disabled = false,
+    this.labelBuilder,
   });
 
   final String label;
   final Widget child;
   final Widget? help;
+
+  /// Draws the label in place of a plain Text, given the label's style: a
+  /// name the user typed is cut to one line with a tooltip there.
+  final Widget Function(String label, TextStyle style)? labelBuilder;
 
   /// Label in the error colour.
   final bool error;
@@ -235,18 +240,16 @@ class LabeledField extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppText.of(context);
     final style = t.label;
+    final labelStyle = error
+        ? style.copyWith(color: Theme.of(context).colorScheme.error)
+        : disabled
+        ? style.copyWith(color: t.disabled)
+        : style;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          label,
-          style: error
-              ? style.copyWith(color: Theme.of(context).colorScheme.error)
-              : disabled
-              ? style.copyWith(color: t.disabled)
-              : style,
-        ),
+        labelBuilder?.call(label, labelStyle) ?? Text(label, style: labelStyle),
         const SizedBox(height: 6),
         child,
         if (help != null) ...[const SizedBox(height: 6), help!],

@@ -8,6 +8,7 @@ import '../../../domain/panel_edit_rules.dart';
 import '../../../domain/panel_icons.dart';
 import '../../providers/command_panel_provider.dart';
 import '../common/dialog_parts.dart';
+import '../common/focus_clear_of_fade.dart';
 import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
 import '../panel/panel_delete_confirm.dart';
@@ -347,7 +348,7 @@ class _IconTileButtonState extends ConsumerState<_IconTileButton> {
                   .edit((p) => setCardIcon(p, card.id, key));
               _menu.close();
               WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) _tile.requestFocus();
+                if (mounted) restoreFocusInPlace(_tile);
               });
             },
           ),

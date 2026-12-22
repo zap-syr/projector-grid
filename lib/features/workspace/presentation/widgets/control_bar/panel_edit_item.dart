@@ -137,9 +137,9 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
           )
         : Opacity(
             opacity: PanelEditItem.inertOpacity,
-            child: IgnorePointer(
-              child: ExcludeFocus(child: PanelItemView(item: item)),
-            ),
+            // The controls do not answer the pointer (PanelItemView leaves
+            // them inert in Edit mode), the names do: a cut one has a tooltip.
+            child: ExcludeFocus(child: PanelItemView(item: item)),
           );
 
     final entries = <PanelMenuEntry>[

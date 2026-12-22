@@ -8,6 +8,8 @@ import '../../providers/workspace_provider.dart';
 import '../common/app_dropdown.dart';
 import '../common/dialog_parts.dart';
 import '../common/ring_focus.dart';
+import '../custom_tooltip.dart';
+import 'panel_cut_text.dart' show panelTextIsCut;
 
 /// Spacing of the control bar, one set for every tab so the cards line up
 /// when switching.
@@ -198,6 +200,8 @@ class CommandButton extends StatelessWidget {
     this.tonal = false,
     this.alignStart = false,
     this.height = ControlBarMetrics.commandButtonHeight,
+    this.tooltipWhenCut = false,
+    this.inert = false,
   });
 
   final String label;
@@ -209,8 +213,39 @@ class CommandButton extends StatelessWidget {
   final bool alignStart;
   final double height;
 
+  /// Says the whole label in a tooltip when the button is too narrow for it
+  /// (a name the user typed).
+  final bool tooltipWhenCut;
+
+  /// The pointer passes through the button (a panel item in Edit mode). The
+  /// tooltip stays above it, so a cut name can still be read.
+  final bool inert;
+
   @override
   Widget build(BuildContext context) {
+    final button = _button(context);
+    if (!tooltipWhenCut) return button;
+    final t = AppText.of(context);
+    final style = t.body.copyWith(
+      fontWeight: tonal ? FontWeight.w600 : FontWeight.w500,
+    );
+    final padding = tonal ? 24.0 : (alignStart ? 22.0 : 20.0);
+    final iconWidth = icon == null ? 0 : 18 + (alignStart ? 10 : 6);
+    return LayoutBuilder(
+      builder: (context, constraints) => CustomTooltip(
+        message: label,
+        enabled: panelTextIsCut(
+          context,
+          label,
+          style,
+          constraints.maxWidth - padding - iconWidth,
+        ),
+        child: button,
+      ),
+    );
+  }
+
+  Widget _button(BuildContext context) {
     final widest = widestLabel;
     final Widget text = Text(
       label,
@@ -243,7 +278,7 @@ class CommandButton extends StatelessWidget {
         ),
       ],
     );
-    return RingFocus(
+    final button = RingFocus(
       radius: commandButtonRadius,
       child: tonal
           ? FilledButton(
@@ -266,6 +301,7 @@ class CommandButton extends StatelessWidget {
               child: content,
             ),
     );
+    return inert ? IgnorePointer(child: button) : button;
   }
 }
 
@@ -349,9 +385,18 @@ class DropdownSendRow<T> extends StatelessWidget {
     this.label,
     this.sendLabel = 'Set',
     this.menuHeight = 260,
+    this.labelBuilder,
+    this.inert = false,
   });
 
   final String? label;
+
+  /// How the label is drawn; see [LabeledField.labelBuilder].
+  final Widget Function(String label, TextStyle style)? labelBuilder;
+
+  /// The pointer passes through the dropdown and the send button (a panel
+  /// item in Edit mode); the label above them still answers it.
+  final bool inert;
   final List<AppDropdownItem<T>> items;
   final T value;
   final ValueChanged<T> onChanged;
@@ -366,30 +411,32 @@ class DropdownSendRow<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dropdown = AppDropdown<T>(
+      items: items,
+      value: value,
+      onChanged: onChanged,
+      menuHeight: menuHeight,
+      height: ControlBarMetrics.commandButtonHeight,
+      radius: commandButtonRadius,
+      valueInset: pillDropdownValueInset,
+    );
     final row = Row(
       children: [
-        Expanded(
-          child: AppDropdown<T>(
-            items: items,
-            value: value,
-            onChanged: onChanged,
-            menuHeight: menuHeight,
-            height: ControlBarMetrics.commandButtonHeight,
-            radius: commandButtonRadius,
-            valueInset: pillDropdownValueInset,
-          ),
-        ),
+        Expanded(child: inert ? IgnorePointer(child: dropdown) : dropdown),
         const SizedBox(width: 8),
         CommandButton(
           label: sendLabel,
           widestLabel: widestSendLabel,
           tonal: true,
           onPressed: onSend,
+          inert: inert,
         ),
       ],
     );
     final label = this.label;
-    return label == null ? row : LabeledField(label: label, child: row);
+    return label == null
+        ? row
+        : LabeledField(label: label, labelBuilder: labelBuilder, child: row);
   }
 }
 
