@@ -4,6 +4,7 @@
 //                                         [--base=192.168.0.101]
 //                                         [--login=<n>:<user>:<password>]...
 //                                         [--latency=<ms>] [--log-brightness]
+//                                         [--models=<name>,<name>,...]
 //
 // Starts [count] (default 6, max 250) fake projectors on 127.0.0.1,
 // 127.0.0.2, … — each on the NTCONTROL port, unprotected (`NTCONTROL 0`) —
@@ -16,6 +17,12 @@
 // query the app's poll cycle sends. Projector 2 starts with a 2.0 s fade-in
 // so Alignment mode's fade zeroing and restore show up in the event log.
 // Every command is printed as it arrives.
+//
+// --models=<name>,<name>,... gives a mixed selection: projector n answers QID
+// with the nth name (the last one repeats when there are fewer names than
+// projectors), and the project file names its card the same. Without it every
+// projector is a PT-RQ35K2. Only the name changes, not the rest of what a
+// projector does.
 //
 // Edge Blending / Black Level (the Edge Blending dialog): every register in
 // its wire family, with the app's limits answered by ER402. Projector 1
@@ -151,7 +158,7 @@ import '../test/helpers/fake_warp_projector.dart';
 // ── Config ───────────────────────────────────────────────────────────────────
 const int defaultCount = 6;
 const int port = 1024;
-const String model = 'PT-RQ35K2';
+const String defaultModel = 'PT-RQ35K2';
 const int gridColumns = 3;
 const Duration warmUp = Duration(seconds: 4);
 const Duration coolDown = Duration(seconds: 2);
@@ -170,7 +177,7 @@ int _inFlight = 0;
 int _peak = 0;
 
 class SimProjector {
-  SimProjector(this.index, this.ip)
+  SimProjector(this.index, this.ip, {this.model = defaultModel})
     : fadeIn = index == 2 ? '2.0' : '0.0',
       serial = 'SIM${index.toString().padLeft(5, '0')}',
       mids = _midsById[index],
@@ -188,6 +195,9 @@ class SimProjector {
   final int index;
   final String serial;
   final String ip;
+
+  /// The `QID` answer.
+  final String model;
 
   // POWI1 codes: 1 standby, 2 turning on, 3 on, 4 cooling.
   int power = 3;
@@ -725,9 +735,23 @@ Future<void> main(List<String> args) async {
     exit(64);
   }
   final prefix = base.take(3).join('.');
+  final modelsArg = args.where((a) => a.startsWith('--models=')).firstOrNull;
+  final models =
+      modelsArg?.substring('--models='.length).split(',') ?? [defaultModel];
+  if (models.any((m) => m.isEmpty)) {
+    stdout.writeln(
+      '--models needs names separated by commas, '
+      'e.g. --models=PT-RQ35K2,PT-RZ970',
+    );
+    exit(64);
+  }
   final projectors = [
     for (var i = 1; i <= count; i++)
-      SimProjector(i, '$prefix.${first + i - 1}'),
+      SimProjector(
+        i,
+        '$prefix.${first + i - 1}',
+        model: models[min(i, models.length) - 1],
+      ),
   ];
   if (args.contains('--demo-errors')) {
     for (final e in demoErrors.entries) {
@@ -783,12 +807,20 @@ Future<void> main(List<String> args) async {
   );
   project.writeAsStringSync(jsonEncode(_projectJson(projectors)));
 
+  final what = modelsArg == null
+      ? '$count x $defaultModel'
+      : '$count projectors';
+  // ASCII only: the Windows console mangles ×, – and →.
+  stdout.writeln(
+    'Simulating $what on '
+    '${projectors.first.ip}-${projectors.last.ip}, port $port.',
+  );
+  if (modelsArg != null) {
+    for (final p in projectors) {
+      stdout.writeln('  ${p.ip}  ${p.model}');
+    }
+  }
   stdout
-    // ASCII only: the Windows console mangles ×, – and →.
-    ..writeln(
-      'Simulating $count x $model on '
-      '${projectors.first.ip}-${projectors.last.ip}, port $port.',
-    )
     ..writeln('Open in the app: ${project.path}')
     ..writeln('Type "help" for console commands. Ctrl+C to stop.\n');
   _listErrors(projectors);
@@ -1154,7 +1186,7 @@ Map<String, dynamic> _projectJson(List<SimProjector> projectors) => {
     for (final p in projectors)
       {
         'id': 'sim-${p.index}',
-        'name': model,
+        'name': p.model,
         'ipAddress': p.ip,
         'port': port,
         'login': p.login ?? '',
