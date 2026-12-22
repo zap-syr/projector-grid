@@ -291,6 +291,11 @@ void main() {
       expect(confirmGroupOf('VXX:LNMI1=1'), ConfirmGroup.lensHome);
     });
 
+    test('driving the focus to an end asks as the lens home does', () {
+      expect(confirmGroupOf('VXX:LFEI1=+00001'), ConfirmGroup.lensHome);
+      expect(confirmGroupOf('VXX:LFEI1=+00002'), ConfirmGroup.lensHome);
+    });
+
     test('lens steps on every motor, at every speed and direction', () {
       for (final axis in LensAxis.values) {
         for (final speed in LensSpeed.values) {

@@ -190,12 +190,13 @@ ConfirmGroup? confirmGroupOf(String cmd) {
   return null;
 }
 
-/// The home command without its argument, calibration (`LNSI0`) and a lens
-/// memory load.
+/// The home command without its argument, calibration (`LNSI0`), a lens
+/// memory load and the drive of the focus to an end.
 final List<String> _lensHomePrefixes = [
   kLensHomeCommand.split('=').first,
   'VXX:LNSI0',
   'VXX:LNMI1',
+  'VXX:LFEI1',
 ];
 
 /// One prefix per motor a step drives; `LNSI2` to `LNSI5`.

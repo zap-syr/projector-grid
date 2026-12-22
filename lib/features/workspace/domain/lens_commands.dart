@@ -28,10 +28,11 @@ const String kLensHomeCommand = 'VXX:LNSI1=+00001';
 
 /// Commands that drive a lens motor: `VXX:LNSI` (steps, Home `LNSI1`,
 /// calibration `LNSI0`, absolute position `LNSI7` to `LNSIA`), `VXX:LNSS`
-/// (absolute position of several axes at once) and `VXX:LNMI1` (lens memory
-/// load). Saving or deleting a lens memory (`LNMI2`, `LNMI3`) and lens type
-/// (`VXX:LNEI`) move nothing and stay allowed on a locked projector.
-const _lensMotionPrefixes = ['VXX:LNSI', 'VXX:LNSS', 'VXX:LNMI1'];
+/// (absolute position of several axes at once), `VXX:LNMI1` (lens memory
+/// load) and `VXX:LFEI1` (drive the focus to an end). Saving or deleting a
+/// lens memory (`LNMI2`, `LNMI3`) and lens type (`VXX:LNEI`) move nothing and
+/// stay allowed on a locked projector.
+const _lensMotionPrefixes = ['VXX:LNSI', 'VXX:LNSS', 'VXX:LNMI1', 'VXX:LFEI1'];
 
 /// Whoever sends [cmd] (the control bar, OSC, the Web page, a schedule, a
 /// custom command). Upper-cased first: a custom command is stored as typed.

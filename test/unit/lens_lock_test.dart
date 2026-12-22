@@ -13,6 +13,8 @@ void main() {
       'VXX:LNSI7=+00120',
       'VXX:LNSSD=+00000 +00000 +01000 +00500',
       'VXX:LNMI1=+00002',
+      'VXX:LFEI1=+00001',
+      'VXX:LFEI1=+00002',
       'vxx:lnsi3=+00000',
     ]) {
       expect(isLensMotionCommand(cmd), isTrue, reason: cmd);
