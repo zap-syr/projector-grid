@@ -158,12 +158,16 @@ class OscNotifier extends _$OscNotifier {
       final entry = send.entry!;
       return OscPanelCall(
         ntcontrolCmd: send.command,
+        itemId: request.itemId,
         argument: request.argument,
         keepNewest: request.keepNewest,
         // As a click on the panel: a model that does not take it is skipped.
         takes: (model) => projectorTakes(entry, model, send.option),
       );
     };
+
+    _service.projectGeneration = () =>
+        ref.read(workspaceProvider.notifier).projectGeneration();
 
     _service.onLensLock =
         ({

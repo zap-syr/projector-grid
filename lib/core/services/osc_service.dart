@@ -8,6 +8,7 @@ import 'package:osc/osc.dart';
 import 'package:flutter/foundation.dart';
 
 import '../net/osc_packet.dart';
+import 'osc_panel_queue.dart';
 
 /// Maps OSC address command segments to Panasonic NTCONTROL protocol commands.
 const Map<String, String> _oscCommandMap = {
@@ -123,13 +124,17 @@ typedef OscLensLockCallback = void Function({
 class OscPanelCall {
   final String ntcontrolCmd;
 
-  /// The argument that chose the command, as the Event Log shows it after the
-  /// address; null when the address alone chose it.
+  /// The panel item it names, to tell it from a later one that took its OSC
+  /// name.
+  final String? itemId;
+
+  /// The value the argument chose, as the Event Log shows it after the
+  /// address; null when the address alone chose the command.
   final String? argument;
 
-  /// Set for an argument that states where something should end up (on or off,
-  /// an option, a number): inside the cooldown the newest such message waits
-  /// instead of being dropped.
+  /// Set for a message that states where something should end up (on or off,
+  /// an option, a number), by its path or its argument: it waits its turn
+  /// instead of being dropped (see [OscPanelQueue]).
   final bool keepNewest;
 
   /// Whether a projector of a given model takes the command.
@@ -137,6 +142,7 @@ class OscPanelCall {
 
   const OscPanelCall({
     required this.ntcontrolCmd,
+    this.itemId,
     this.argument,
     this.keepNewest = false,
     required this.takes,
@@ -222,17 +228,14 @@ class OscService {
 
   // Per-address cooldown: the same OSC address cannot trigger more than once
   // per _commandCooldown. This prevents a runaway show controller from
-  // flooding the app with concurrent TCP operations.
-  //
-  // A second message inside the cooldown is dropped, with one exception: a
-  // `panel/` address whose argument states a value (OscPanelCall.keepNewest).
-  // A fader move ends on its last message, so dropping it would leave the
-  // projectors short of where the fader is. There the newest message waits in
-  // _held and runs when the cooldown ends. A step is not a value: running one
-  // late would move the projector again, so steps are dropped like the rest.
+  // flooding the app with concurrent TCP operations. A second message inside
+  // it is dropped; `panel/` addresses have rules of their own in _panel.
   static const _commandCooldown = Duration(milliseconds: 50);
   final Map<String, DateTime> _lastCommandTimes = {};
-  final Map<String, Timer> _held = {};
+  late final OscPanelQueue _panel = OscPanelQueue(
+    cooldown: _commandCooldown,
+    now: () => clock(),
+  );
 
   static const _unreadableWarningEvery = Duration(seconds: 60);
   final Map<String, DateTime> _lastUnreadableWarning = {};
@@ -275,8 +278,13 @@ class OscService {
   /// Panel item resolver for `panel/` addresses.
   OscPanelResolver? resolvePanelItem;
 
-  /// Called when a `panel/` address is resolved.
+  /// Called when a `panel/` address is resolved. Its future ends when the send
+  /// has; the item's next message waits for it.
   OscPanelCallback? onPanelCommand;
+
+  /// Changes when another project is opened or started, so a `panel/` message
+  /// that waited through it is dropped.
+  int Function()? projectGeneration;
 
   bool get isActive => _isActive;
 
@@ -354,10 +362,7 @@ class OscService {
     _socket = null;
     _isActive = false;
     _lastCommandTimes.clear();
-    for (final held in _held.values) {
-      held.cancel();
-    }
-    _held.clear();
+    _panel.clear();
     _lastUnreadableWarning.clear();
     _outbox.clear();
   }
@@ -409,25 +414,6 @@ class OscService {
     return true;
   }
 
-  /// Runs [run] now, or, inside the cooldown of [address], when it ends,
-  /// instead of whatever was waiting there.
-  void _runNewest(String address, void Function() run) {
-    _held.remove(address)?.cancel();
-    if (_claim(address)) {
-      run();
-      return;
-    }
-    var wait =
-        _commandCooldown - clock().difference(_lastCommandTimes[address]!);
-    // A clock set back would otherwise hold the message for that long.
-    if (wait > _commandCooldown) wait = _commandCooldown;
-    _held[address] = Timer(wait, () {
-      _held.remove(address);
-      _lastCommandTimes[address] = clock();
-      run();
-    });
-  }
-
   void _processPanel(
     String address,
     List<Object?> arguments, {
@@ -448,31 +434,30 @@ class OscService {
       debugPrint('OSC: Unknown panel command or argument: $address');
       return;
     }
-    void run() {
-      final send = onPanelCommand;
-      if (send == null) return;
-      unawaited(
-        send(
-          call,
+    final project = projectGeneration?.call();
+    final message = OscPanelMessage(
+      address: address,
+      groupId: groupId,
+      send: () {
+        // Read again: a message can wait, and what it names can go meanwhile.
+        if (projectGeneration?.call() != project) return null;
+        if (groupName != null &&
+            resolveGroupId?.call('/group/$groupName') != groupId) {
+          return null;
+        }
+        final current = resolvePanelItem?.call(path, arguments);
+        if (current == null || current.itemId != call.itemId) return null;
+        return onPanelCommand?.call(
+          current,
           groupId: groupId,
           all: groupName == null,
           address: address,
           sender: sender,
-        ).catchError((Object e) => debugPrint('OSC command error: $e')),
-      );
-    }
-
-    if (call.keepNewest) {
-      _runNewest(address, run);
-    } else if (_claim(address)) {
-      // `<item>/on` is newer than a value still waiting on `<item>`, which
-      // would otherwise undo it.
-      final item =
-          '${address.substring(0, address.length - path.length)}'
-          '${path.split('/').first}';
-      _held.remove(item)?.cancel();
-      run();
-    }
+        );
+      },
+    );
+    final item = path.split('/').first;
+    call.keepNewest ? _panel.state(item, message) : _panel.offer(item, message);
   }
 
   void _process(String address, List<Object?> arguments, {String? sender}) {

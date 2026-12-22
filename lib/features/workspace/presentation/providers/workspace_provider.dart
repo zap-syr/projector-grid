@@ -470,7 +470,14 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     }
   }
 
+  int _projectGeneration = 0;
+
+  /// Goes up each time the node list is replaced, as opening or starting a
+  /// project does, so work that waited can tell its project is gone.
+  int projectGeneration() => _projectGeneration;
+
   void setNodes(List<ProjectorNode> nodes) {
+    _projectGeneration++;
     state = List<ProjectorNode>.from(nodes);
     ref.read(selectionProvider.notifier).clear();
   }

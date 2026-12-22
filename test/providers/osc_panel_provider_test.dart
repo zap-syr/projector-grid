@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -170,6 +171,62 @@ void main() {
       [for (final (_, cmd) in fake.sentCommands) cmd],
       ['VCN:011', 'VCN:012', 'OSH:0'],
     );
+  });
+
+  Future<void> pause() =>
+      Future<void>.delayed(const Duration(milliseconds: 100));
+
+  /// Sends 10 to the group's projector, which does not answer, then 20 and 30;
+  /// [meanwhile] runs before it does.
+  Future<List<String>> heldSweep(
+    String target, {
+    void Function()? meanwhile,
+  }) async {
+    final hold = fake.holdCommands['10.0.0.3'] = Completer<void>();
+    for (final value in [10, 20, 30]) {
+      await send('/pgrid/$target/panel/contrast', [value]);
+      await pause();
+    }
+    expect([for (final (_, cmd) in fake.sentCommands) cmd], ['VCN:010']);
+    meanwhile?.call();
+    fake.holdCommands.clear();
+    hold.complete();
+    await pause();
+    return [for (final (_, cmd) in fake.sentCommands) cmd];
+  }
+
+  test('a slow projector gets the newest value once it has answered', () async {
+    expect(await heldSweep('group/stage'), ['VCN:010', 'VCN:030']);
+    expect(oscRows(), hasLength(2));
+  });
+
+  test('a waiting value is dropped, unlogged, when its item is gone', () async {
+    final sent = await heldSweep(
+      'group/stage',
+      meanwhile: () => c
+          .read(commandPanelProvider.notifier)
+          .edit((p) => removeItem(p, p.pages.first.cards.first.items[3].id)),
+    );
+    expect(sent, ['VCN:010']);
+    expect(oscRows(), hasLength(1));
+  });
+
+  test('or when another project has been opened', () async {
+    final ws = c.read(workspaceProvider.notifier);
+    final sent = await heldSweep(
+      'group/stage',
+      meanwhile: () => ws.setNodes(c.read(workspaceProvider)),
+    );
+    expect(sent, ['VCN:010']);
+    expect(oscRows(), hasLength(1));
+  });
+
+  test('or when OSC has been turned off', () async {
+    final sent = await heldSweep(
+      'group/stage',
+      meanwhile: () => unawaited(c.read(oscProvider.notifier).stop()),
+    );
+    expect(sent, ['VCN:010']);
   });
 
   test('the log shows the address, the argument where one was used, the '

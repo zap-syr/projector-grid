@@ -14,16 +14,23 @@ const String kOscStepDown = 'down';
 
 /// What an OSC message asks a panel item to send.
 class PanelOscRequest {
-  const PanelOscRequest(this.send, {this.argument, this.keepNewest = false});
+  const PanelOscRequest(
+    this.send, {
+    required this.itemId,
+    this.argument,
+    this.keepNewest = false,
+  });
 
   final PanelSendResolved send;
+  final String itemId;
 
   /// The argument that chose the command, as it arrived; null when the path
   /// alone chose it.
   final String? argument;
 
-  /// The argument states where something should end up (on or off, an option,
-  /// a number), so the newest one must not be lost. A step is not such a state.
+  /// The message states where something should end up (on or off, an option,
+  /// a number), so the newest one must not be lost. A step or an action is not
+  /// such a state.
   final bool keepNewest;
 }
 
@@ -102,8 +109,9 @@ PanelOscRequest? resolvePanelOsc(
   return send is PanelSendResolved
       ? PanelOscRequest(
           send,
+          itemId: item.id,
           argument: argument,
-          keepNewest: argument != null && kind is! StepKind,
+          keepNewest: kind is! StepKind && kind is! ActionKind,
         )
       : null;
 }

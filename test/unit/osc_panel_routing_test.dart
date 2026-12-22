@@ -1,7 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:osc/osc.dart';
 import 'package:projector_grid/core/services/osc_service.dart';
@@ -27,13 +28,16 @@ void main() {
           : OscPanelCall(
               ntcontrolCmd: r.send.command,
               argument: r.argument,
+              itemId: r.itemId,
               keepNewest: r.keepNewest,
               takes: (_) => true,
             );
     };
+    // Answered at once; the group "one send at a time" holds the answers.
     osc.onPanelCommand =
-        (call, {groupId, all = false, required address, sender}) async {
+        (call, {groupId, all = false, required address, sender}) {
           sent.add(all ? call.ntcontrolCmd : '${call.ntcontrolCmd} @$groupId');
+          return SynchronousFuture<void>(null);
         };
     osc.onCommand =
         ({
@@ -105,7 +109,7 @@ void main() {
   });
 
   group('cooldown', () {
-    test('a path form, an action and a step are dropped inside it', () {
+    test('an action and a step are dropped inside it, a path value waits', () {
       onFakeTime((async) {
         send('/pgrid/all/panel/qpd/on');
         send('/pgrid/all/panel/status-screen', [1]);
@@ -114,10 +118,9 @@ void main() {
         send('/pgrid/all/panel/qpd/on');
         send('/pgrid/all/panel/status-screen', [2]);
         send('/pgrid/all/panel/periphery-focus', ['-']);
-        async.elapse(ms * 200);
         expect(sent, ['VXX:QPDI1=+00001', 'STS', 'LPF']);
-        send('/pgrid/all/panel/qpd/on');
-        expect(sent, hasLength(4));
+        async.elapse(ms * 200);
+        expect(sent, ['VXX:QPDI1=+00001', 'STS', 'LPF', 'VXX:QPDI1=+00001']);
       });
     });
 
@@ -230,6 +233,161 @@ void main() {
       );
       await Future<void>.delayed(const Duration(milliseconds: 150));
       expect(sent, ['VCN:010']);
+    });
+  });
+
+  group('one send at a time', () {
+    late List<Completer<void>> answers;
+
+    setUp(() {
+      answers = [];
+      osc.onPanelCommand =
+          (call, {groupId, all = false, required address, sender}) {
+            sent.add(
+              all ? call.ntcontrolCmd : '${call.ntcontrolCmd} @$groupId',
+            );
+            final answer = Completer<void>();
+            answers.add(answer);
+            return answer.future;
+          };
+    });
+
+    /// The projectors answer the send under way; time passes the cooldown.
+    void answer(FakeAsync async) {
+      answers.last.complete();
+      async.elapse(ms * 60);
+    }
+
+    test('the next value waits for the answer, the newest one', () {
+      onFakeTime((async) {
+        send('/pgrid/all/panel/contrast', [10]);
+        for (final v in [20, 30, 40]) {
+          async.elapse(ms * 500);
+          send('/pgrid/all/panel/contrast', [v]);
+        }
+        expect(sent, ['VCN:010']);
+        answer(async);
+        expect(sent, ['VCN:010', 'VCN:040']);
+        answer(async);
+        expect(sent, hasLength(2));
+      });
+    });
+
+    test('a group waits for all, and all replaces what waits', () {
+      onFakeTime((async) {
+        send('/pgrid/all/panel/contrast', [10]);
+        send('/pgrid/group/stage/panel/contrast', [20]);
+        send('/pgrid/all/panel/contrast', [30]);
+        send('/pgrid/group/stage/panel/contrast', [40]);
+        send('/pgrid/group/stage/panel/contrast', [50]);
+        expect(sent, ['VCN:010']);
+        answer(async);
+        expect(sent, ['VCN:010', 'VCN:030']);
+        answer(async);
+        expect(sent, ['VCN:010', 'VCN:030', 'VCN:050 @g1']);
+        answer(async);
+        expect(sent, hasLength(3));
+      });
+    });
+
+    test('a newer all does not wait behind an older group', () {
+      onFakeTime((async) {
+        send('/pgrid/group/stage/panel/contrast', [10]);
+        send('/pgrid/group/stage/panel/contrast', [20]);
+        send('/pgrid/all/panel/contrast', [30]);
+        answer(async);
+        expect(sent, ['VCN:010 @g1', 'VCN:030']);
+        answer(async);
+        expect(sent, hasLength(2));
+      });
+    });
+
+    test('both forms of one item share the turn', () {
+      onFakeTime((async) {
+        send('/pgrid/all/panel/qpd/on');
+        send('/pgrid/all/panel/qpd', [1]);
+        send('/pgrid/all/panel/qpd/off');
+        expect(sent, ['VXX:QPDI1=+00001']);
+        answer(async);
+        expect(sent, ['VXX:QPDI1=+00001', 'VXX:QPDI1=+00000']);
+      });
+    });
+
+    test('a step and an action are dropped while one is running, for every '
+        'target', () {
+      onFakeTime((async) {
+        send('/pgrid/all/panel/periphery-focus/up');
+        send('/pgrid/all/panel/status-screen');
+        async.elapse(ms * 500);
+        send('/pgrid/group/stage/panel/periphery-focus/up');
+        send('/pgrid/all/panel/periphery-focus', ['-']);
+        send('/pgrid/group/stage/panel/status-screen');
+        expect(sent, ['LPF', 'STS']);
+        for (final a in answers) {
+          a.complete();
+        }
+        async.elapse(ms * 500);
+        expect(sent, ['LPF', 'STS']);
+        send('/pgrid/group/stage/panel/periphery-focus/up');
+        expect(sent, ['LPF', 'STS', 'LPF @g1']);
+      });
+    });
+
+    test('items do not wait for each other', () {
+      onFakeTime((async) {
+        send('/pgrid/all/panel/contrast', [10]);
+        send('/pgrid/all/panel/volume', [20]);
+        send('/pgrid/all/panel/qpd/on');
+        expect(sent, hasLength(3));
+      });
+    });
+
+    test('a send that fails frees the item', () {
+      onFakeTime((async) {
+        send('/pgrid/all/panel/contrast', [10]);
+        send('/pgrid/all/panel/contrast', [20]);
+        answers.last.completeError(StateError('worker gone'));
+        async.elapse(ms * 60);
+        expect(sent, ['VCN:010', 'VCN:020']);
+      });
+    });
+
+    test('stopping OSC drops what waits, and the send under way still holds '
+        'the item', () {
+      onFakeTime((async) {
+        send('/pgrid/all/panel/contrast', [10]);
+        send('/pgrid/all/panel/contrast', [20]);
+        osc.stop();
+        async.elapse(ms * 60);
+        send('/pgrid/all/panel/contrast', [30]);
+        expect(sent, ['VCN:010']);
+        answers.first.complete();
+        async.elapse(ms * 500);
+        expect(sent, ['VCN:010', 'VCN:030']);
+      });
+    });
+
+    test('a message whose group or project is gone by its turn is dropped', () {
+      var group = 'g1';
+      var project = 0;
+      osc.resolveGroupId = (_) => group;
+      osc.projectGeneration = () => project;
+      onFakeTime((async) {
+        send('/pgrid/all/panel/contrast', [10]);
+        send('/pgrid/group/stage/panel/contrast', [20]);
+        group = 'another';
+        answer(async);
+        expect(sent, ['VCN:010']);
+
+        send('/pgrid/all/panel/contrast', [30]);
+        send('/pgrid/all/panel/contrast', [40]);
+        project++;
+        answer(async);
+        expect(sent, ['VCN:010', 'VCN:030']);
+        // And the item is free for what comes after.
+        send('/pgrid/all/panel/contrast', [50]);
+        expect(sent.last, 'VCN:050');
+      });
     });
   });
 

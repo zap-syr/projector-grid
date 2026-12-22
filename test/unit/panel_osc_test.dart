@@ -44,8 +44,8 @@ void main() {
 
   group('toggle', () {
     test('in the path, whatever the arguments', () {
-      expectCommand('qpd/on', [], 'VXX:QPDI1=+00001');
-      expectCommand('qpd/off', [1], 'VXX:QPDI1=+00000');
+      expectCommand('qpd/on', [], 'VXX:QPDI1=+00001', keepNewest: true);
+      expectCommand('qpd/off', [1], 'VXX:QPDI1=+00000', keepNewest: true);
     });
 
     test('as an argument', () {
@@ -94,7 +94,12 @@ void main() {
   group('choice', () {
     test('both forms, every option whatever the item shows', () {
       // The item has buttons for Memory 1 and 2 only.
-      expectCommand('lens-memory-load/memory-10', [], 'VXX:LNMI1=+00009');
+      expectCommand(
+        'lens-memory-load/memory-10',
+        [],
+        'VXX:LNMI1=+00009',
+        keepNewest: true,
+      );
       expectCommand(
         'lens-memory-load',
         ['memory-3'],
