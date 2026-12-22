@@ -780,6 +780,38 @@ void main() {
       expect(h.sent(), isEmpty);
     });
 
+    testWidgets('lens throw type under Lens lock: a locked one is tagged, and '
+        'with all locked nothing is asked', (tester) async {
+      await open(
+        tester,
+        panel: _lensPanel(throwType: 'normal'),
+        models: [_rz, _rz],
+      );
+      askAlways();
+      final ws = h.container.read(workspaceProvider.notifier);
+      ws.setLensLocked(['1'], true, source: CommandSource.controlBar);
+      await tester.pumpAndSettle();
+
+      await h.tap(tester, sendOf('throw'));
+      final question = tester.widget<ConfirmDialog<bool>>(
+        find.byType(ConfirmDialog<bool>),
+      );
+      expect([for (final t in question.targets) t.locked], [true, false]);
+      expect(question.details, isEmpty);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      ws.setLensLocked(['2'], true, source: CommandSource.controlBar);
+      await tester.pumpAndSettle();
+      await h.tap(tester, sendOf('throw'));
+      expect(find.byType(ConfirmDialog<bool>), findsNothing);
+      expect(h.sent(), isEmpty);
+      expect([
+        for (final e in h.container.read(eventLogProvider))
+          if (e.message == 'Skipped: lens locked') e.projectorIp,
+      ], hasLength(2));
+    });
+
     testWidgets('nothing is asked when none takes it, and the log says why', (
       tester,
     ) async {

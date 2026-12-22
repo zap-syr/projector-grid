@@ -265,5 +265,17 @@ void main() {
       expect(w.warning, 'The lens will move.');
       expect(w.button, 'Load');
     });
+
+    test('the lens throw type asks as a panel command and says nothing of the '
+        'lens moving', () {
+      final w = panelEntryWording(
+        entry: libraryEntryById('lens-throw-type')!,
+        what: 'Lens throw type: Normal',
+        button: 'Set',
+      );
+      expect(w.kind, ConfirmKind.panel);
+      expect(w.group, ConfirmGroup.customCommands);
+      expect(w.warningAt(1), isNull);
+    });
   });
 }

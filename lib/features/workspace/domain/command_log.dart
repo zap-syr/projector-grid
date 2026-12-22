@@ -13,7 +13,7 @@ String commandSkipReason(ConnectionStatus status) => switch (status) {
   _ => 'offline',
 };
 
-/// Why a lens motor command wasn't sent to a projector with Lens lock on.
+/// Why a command Lens lock holds back wasn't sent to a locked projector.
 const String lensLockedSkipReason = 'lens locked';
 
 /// Why a panel command wasn't sent to a projector whose model does not list

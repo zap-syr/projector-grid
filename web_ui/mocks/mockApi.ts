@@ -653,8 +653,10 @@ export function mockApi(): Plugin {
     const supported = (p: Projector) =>
       (named === undefined || named.includes(p.id)) &&
       !notOn.includes(commandPanel.series[p.id] ?? '');
-    // The mock panel's items of the lens groups are its lens motion commands.
-    const locked = (p: Projector) => found.confirm.startsWith('lens') && p.lensLocked;
+    // Lens lock holds back the mock panel's items of the lens groups, and its
+    // lens throw type (`i-14`).
+    const locked = (p: Projector) =>
+      (found.confirm.startsWith('lens') || found.id === 'i-14') && p.lensLocked;
     const reachable = targets.filter(
       (p) =>
         (p.connection === 'connected' || p.connection === 'unprotected') &&

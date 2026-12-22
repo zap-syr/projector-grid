@@ -52,8 +52,8 @@ void main() {
     c.dispose();
   });
 
-  testWidgets('the lens throw type goes to a locked projector, a home of the '
-      'lens does not', (tester) async {
+  testWidgets('the lens throw type is held back from a locked projector, the '
+      'lens type is not', (tester) async {
     final c = makeContainer(fake);
     final ws = c.read(workspaceProvider.notifier);
     ws.setNodes([node('1'), node('2')]);
@@ -61,16 +61,20 @@ void main() {
 
     const throwType = 'VXX:LNSI6=+00002';
     final sent = await ws.sendCommandToAll(throwType, source: _bar);
-    expect(fake.sentCommands, [
-      ('10.0.0.1', throwType),
-      ('10.0.0.2', throwType),
-    ]);
-    expect(sent.skipped, isEmpty);
+    expect(fake.sentCommands, [('10.0.0.2', throwType)]);
+    expect(sent.skipped.map((n) => n.id), ['1']);
+    expect(sent.lensLocked.map((n) => n.id), ['1']);
+    final skippedLines = [
+      for (final e in c.read(eventLogProvider))
+        if (e.outcome == CommandOutcome.skipped) e.message,
+    ];
+    expect(skippedLines, ['Skipped: lens locked']);
 
     fake.sentCommands.clear();
-    final home = await ws.sendCommandToAll(kLensHomeCommand, source: _bar);
-    expect(fake.sentCommands, [('10.0.0.2', kLensHomeCommand)]);
-    expect(home.skipped.map((n) => n.id), ['1']);
+    const lensType = 'VXX:LNEI1=+00001';
+    final type = await ws.sendCommandToAll(lensType, source: _bar);
+    expect(fake.sentCommands, [('10.0.0.1', lensType), ('10.0.0.2', lensType)]);
+    expect(type.skipped, isEmpty);
     c.dispose();
   });
 

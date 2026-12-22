@@ -30,27 +30,31 @@ const String kLensHomeCommand = 'VXX:LNSI1=+00001';
 /// are matched exactly.
 const Set<String> kPeripheryFocusSteps = {'LPN', 'LPF'};
 
-/// The `VXX:LNSI` commands that drive a motor: the steps, Home (`LNSI1`),
-/// calibration (`LNSI0`) and absolute position (`LNSI7` to `LNSIA`). Lens
-/// throw type (`LNSI6`) is the one `LNSI` that is a setting.
-final _lnsiMotor = RegExp(r'^VXX:LNSI(?!6)');
+/// What Lens lock holds back besides the periphery focus steps: `VXX:LNSI`
+/// (steps, Home `LNSI1`, calibration `LNSI0`, absolute position `LNSI7` to
+/// `LNSIA`, and lens throw type `LNSI6`), `VXX:LNSS` (absolute position of
+/// several axes at once), `VXX:LNMI1` (lens memory load) and `VXX:LFEI1` (drive
+/// the focus to an end). It is not known whether lens throw type moves the
+/// lens, so the lock holds it back. Saving or deleting a lens memory (`LNMI2`,
+/// `LNMI3`) and lens type (`VXX:LNEI`) move nothing and stay allowed on a
+/// locked projector.
+const _lensMotionPrefixes = ['VXX:LNSI', 'VXX:LNSS', 'VXX:LNMI1', 'VXX:LFEI1'];
 
-/// The other motor commands: absolute position of several axes at once
-/// (`VXX:LNSS`), lens memory load (`VXX:LNMI1`) and driving the focus to an
-/// end (`VXX:LFEI1`).
-const _lensMotionPrefixes = ['VXX:LNSS', 'VXX:LNMI1', 'VXX:LFEI1'];
-
-/// Whether [cmd] drives a lens motor, whoever sends it (the control bar, OSC,
-/// the Web page, a schedule, a custom command). Saving or deleting a lens
-/// memory (`LNMI2`, `LNMI3`), lens type (`VXX:LNEI`) and lens throw type move
-/// nothing and stay allowed on a locked projector. Upper-cased first: a custom
-/// command is stored as typed.
+/// Whether Lens lock holds [cmd] back, as a command that drives a lens motor or
+/// may, whoever sends it (the control bar, OSC, the Web page, a schedule, a
+/// custom command). Upper-cased first: a custom command is stored as typed.
 bool isLensMotionCommand(String cmd) {
   final upper = cmd.toUpperCase();
   return kPeripheryFocusSteps.contains(upper) ||
-      _lnsiMotor.hasMatch(upper) ||
       _lensMotionPrefixes.any(upper.startsWith);
 }
+
+/// A pattern, not a command: the app's own screens send no lens throw type.
+final _lensThrowType = RegExp(r'^VXX:LNSI6', caseSensitive: false);
+
+/// Whether [cmd] sets the lens throw type. The lock holds it back, but a
+/// question can't say the lens will move: that is not known.
+bool isLensThrowType(String cmd) => _lensThrowType.hasMatch(cmd);
 
 /// How much of a selection has its lens locked, for the lock button.
 enum LensLockState { none, some, all }

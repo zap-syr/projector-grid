@@ -14,7 +14,7 @@ const List<String> kAppOwnedCommandPrefixes = [
   'OOS:',
   'IIS:',
   'OTS:',
-  // Every `LNSI` but the sixth: that one is a lens setting no screen sends.
+  // Every `LNSI` but the sixth, lens throw type, which no screen sends.
   'VXX:LNSI0',
   'VXX:LNSI1',
   'VXX:LNSI2',
