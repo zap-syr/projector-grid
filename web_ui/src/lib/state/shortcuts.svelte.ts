@@ -115,7 +115,8 @@ function toggleDetails(): void {
 /** Marks a list area (table, cards, Map): a press there hands the keys back to the page. */
 export const LIST_AREA = '[data-list-area]';
 
-// Map tiles are buttons, but their press never takes the focus (MapView), so they are not here.
+// Map tiles and a card's main button are buttons, but their press never takes the focus (MapView,
+// ProjectorCard): they carry `data-id` and are not here.
 const OWN_FOCUS =
   'input, textarea, select, button:not([data-id]), a[href], [contenteditable="true"]';
 
@@ -130,15 +131,16 @@ const CONTROL_PANEL = '[data-control-panel]';
 let pressed = new WeakSet<Element>();
 
 /**
- * A press on the list takes the focus out of a text field (the search), as a click on the app's
- * canvas does, so the next key reaches the shortcuts instead of the field. A press on another
- * control keeps its own focus behaviour.
+ * A press on the list takes the focus off whatever has it (the search, a panel button), as a click
+ * on the app's canvas does, so the next key reaches the shortcuts: a row press cancels
+ * `pointerdown`, which would leave the focus where it was. A press on a control with its own focus
+ * keeps its own focus behaviour.
  */
 export function onPagePointerdown(e: PointerEvent): void {
   const active = document.activeElement;
   const t = e.target;
   for (let el = t instanceof Element ? t : null; el; el = el.parentElement) pressed.add(el);
-  if (!(t instanceof Element) || !isTextTarget(active) || !(active instanceof HTMLElement)) return;
+  if (!(t instanceof Element) || !(active instanceof HTMLElement)) return;
   if (!t.closest(LIST_AREA) || t.closest(OWN_FOCUS)) return;
   active.blur();
 }

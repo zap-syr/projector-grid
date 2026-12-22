@@ -102,8 +102,12 @@
   class:err={status.tone === 'error'}
   class:offline
 >
+  <!-- A press never focuses it, as with a Map tile: the card is the list's row, so the next key is
+       the page's, and Enter doesn't press the card again. Tab still focuses it. -->
   <button
     class="main"
+    data-id={p.id}
+    onmousedown={(e) => e.preventDefault()}
     disabled={operator && !selectable}
     aria-label="{p.ip}, {p.name}, {status.text}"
     aria-pressed={operator
