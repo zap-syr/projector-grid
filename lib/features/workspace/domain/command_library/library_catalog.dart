@@ -1167,7 +1167,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     name: 'Lens memory load',
     description: 'Recalls a stored lens position, for example one per scene.',
     category: LibraryCategory.lens,
-    series: {..._not('rcq rz970 rz570 DZ780 DZ870'), 'RZ990'},
+    series: _not('rcq rz970 rz570 DZ780 DZ870'),
     kind: ChoiceKind(_memories('VXX:LNMI1'), sendLabel: 'Load'),
   ),
   LibraryEntry(
@@ -1175,7 +1175,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     name: 'Lens memory save',
     description: 'Stores the current lens position, overwriting the old one.',
     category: LibraryCategory.lens,
-    series: {..._not('rcq rz970 rz570 DZ780 DZ870'), 'RZ990'},
+    series: _not('rcq rz970 rz570 DZ780 DZ870'),
     dangerous: true,
     risk: 'Overwrites the lens position stored in {option}.',
     kind: ChoiceKind(_memories('VXX:LNMI2'), sendLabel: 'Save'),
@@ -1358,7 +1358,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     description: 'Lets the brightness follow the light in the room.',
     category: LibraryCategory.installationAndSystem,
     query: 'QVX:ECOI1',
-    series: _t('rz570 RZ990 FRZ60 FRZ55'),
+    series: _t('rz570 FRZ60 FRZ55'),
     kind: const ToggleKind(on: 'VXX:ECOI1=+00001', off: 'VXX:ECOI1=+00000'),
   ),
   LibraryEntry(
@@ -1368,7 +1368,7 @@ final List<LibraryEntry> kLibraryCatalog = [
         'Turn it off so the unit never dims or sleeps by itself during a show.',
     category: LibraryCategory.installationAndSystem,
     query: 'QVX:ECOI0',
-    series: _t('RZ570 RZ990 FRZ60 FRZ55'),
+    series: _t('RZ570 FRZ60 FRZ55'),
     kind: const ToggleKind(on: 'VXX:ECOI0=+00001', off: 'VXX:ECOI0=+00000'),
   ),
   LibraryEntry(
@@ -1377,7 +1377,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     description: 'Sets the eco behavior when the signal is lost.',
     category: LibraryCategory.installationAndSystem,
     query: 'QVX:ECOI2',
-    series: _t('MZ670 RZ990'),
+    series: _t('MZ670'),
     kind: const ToggleKind(on: 'VXX:ECOI2=+00001', off: 'VXX:ECOI2=+00000'),
   ),
 
@@ -1388,7 +1388,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     description: 'Mutes the built-in speaker.',
     category: LibraryCategory.audio,
     query: 'QMT',
-    series: _t('rz570 RZ990 FRQ60 FRQ50 FRZ60 FRZ55'),
+    series: _t('rz570 FRQ60 FRQ50 FRZ60 FRZ55'),
     kind: const ToggleKind(on: 'AMT:1', off: 'AMT:0'),
   ),
   LibraryEntry(
@@ -1397,7 +1397,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     description: 'Keeps the sound while the picture is blanked.',
     category: LibraryCategory.audio,
     query: 'QVX:ASHI1',
-    series: _t('rz570 RZ990 FRQ60 FRQ50 FRZ60 FRZ55'),
+    series: _t('rz570 FRQ60 FRQ50 FRZ60 FRZ55'),
     kind: const ToggleKind(on: 'VXX:ASHI1=+00001', off: 'VXX:ASHI1=+00000'),
   ),
   LibraryEntry(
@@ -1406,7 +1406,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     description: 'Keeps the sound in standby.',
     category: LibraryCategory.audio,
     query: 'QVX:ASBI0',
-    series: _t('rz570 RZ990 FRQ60 FRQ50 FRZ60 FRZ55'),
+    series: _t('rz570 FRQ60 FRQ50 FRZ60 FRZ55'),
     kind: const ToggleKind(on: 'VXX:ASBI0=+00001', off: 'VXX:ASBI0=+00000'),
   ),
   LibraryEntry(
@@ -1415,7 +1415,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     description: 'Picks the audio jack for the HDMI 1 picture.',
     category: LibraryCategory.audio,
     query: 'QVX:AINI3',
-    series: _t('rz570 RZ990 FRQ60 FRQ50 FRZ60 FRZ55'),
+    series: _t('rz570 FRQ60 FRQ50 FRZ60 FRZ55'),
     kind: ChoiceKind([
       _o('audio-in-1', 'Audio in 1', 'VXX:AINI3=+00000'),
       _o('audio-in-2', 'Audio in 2', 'VXX:AINI3=+00001'),
