@@ -52,13 +52,15 @@ void main() {
     c.dispose();
   });
 
-  testWidgets('a locked projector gets no lens end focus', (tester) async {
+  testWidgets('a locked projector gets no focus end or periphery step', (
+    tester,
+  ) async {
     final c = makeContainer(fake);
     final ws = c.read(workspaceProvider.notifier);
     ws.setNodes([node('1'), node('2')]);
     ws.setLensLocked(['1'], true, source: _bar);
 
-    for (final cmd in ['VXX:LFEI1=+00001', 'VXX:LFEI1=+00002']) {
+    for (final cmd in ['VXX:LFEI1=+00001', 'VXX:LFEI1=+00002', 'LPN', 'LPF']) {
       fake.sentCommands.clear();
       final result = await ws.sendCommandToAll(cmd, source: _bar);
       expect(fake.sentCommands, [('10.0.0.2', cmd)]);

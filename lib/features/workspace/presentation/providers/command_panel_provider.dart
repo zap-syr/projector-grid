@@ -125,8 +125,15 @@ class CommandPanelNotifier extends _$CommandPanelNotifier {
   /// Remembers the option picked in a dropdown. The state changes at once;
   /// the file is written after [pickSaveDelay] without another pick, or when
   /// anything else is saved, or when the app lets go of the provider.
-  void setPick(String itemId, String? pick) {
-    final next = setItemPick(state, itemId, pick);
+  void setPick(String itemId, String? pick) =>
+      _saveLater(setItemPick(state, itemId, pick));
+
+  /// Remembers the number of a Value item, written as late as a pick is: a
+  /// held - or + changes it many times a second.
+  void setValue(String itemId, int? value) =>
+      _saveLater(setItemValue(state, itemId, value));
+
+  void _saveLater(CommandPanel next) {
     state = next;
     _unsaved = next;
     _pickTimer?.cancel();

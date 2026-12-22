@@ -54,9 +54,12 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
 
   PanelItem get item => widget.item;
 
-  /// The Choice's label stands above its control: the handle and the menu
-  /// button then start lower, level with the control.
-  bool get _labelAbove => item.libraryEntry?.kind is ChoiceKind;
+  /// The label of a Choice or a Value stands above its control: the handle and
+  /// the menu button then start lower, level with the control.
+  bool get _labelAbove => switch (item.libraryEntry?.kind) {
+    ChoiceKind() || ValueKind() => true,
+    ActionKind() || ToggleKind() || StepKind() || null => false,
+  };
 
   String get _name =>
       item.raw?.name ?? item.label ?? item.libraryEntry?.name ?? '';

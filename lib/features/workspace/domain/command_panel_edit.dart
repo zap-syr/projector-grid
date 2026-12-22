@@ -274,6 +274,15 @@ CommandPanel setItemPick(CommandPanel panel, String itemId, String? pick) =>
       (i) => i.isUnknownEntry ? i : i.copyWith(pick: pick),
     );
 
+/// Remembers the number of a Value item, in the steps of its kind; null
+/// leaves it without one.
+CommandPanel setItemValue(CommandPanel panel, String itemId, int? value) =>
+    _mapItem(
+      panel,
+      itemId,
+      (i) => i.isUnknownEntry ? i : i.copyWith(value: value),
+    );
+
 // ---- Raw commands ----
 
 /// Whether [slug] is the OSC slug of a raw command anywhere in the panel

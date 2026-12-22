@@ -11,6 +11,10 @@ import 'panel_button_layout.dart';
 const String kToggleOn = 'on';
 const String kToggleOff = 'off';
 
+/// The directions of a Step on the Web API.
+const String kStepMinus = '-';
+const String kStepPlus = '+';
+
 /// The options a Choice item would get a button for: the stored subset in the
 /// order the item stores it, every option when none is stored or none of the
 /// stored ones is still there. An id the entry no longer has is left out.
@@ -55,8 +59,9 @@ sealed class PanelSendResolution {
   const PanelSendResolution();
 }
 
-/// The item and option name a command; [label] reads `Picture mode: Cinema`,
-/// `QPD: On` or the item's label alone.
+/// The item and what was asked of it name a command; [label] reads
+/// `Picture mode: Cinema`, `QPD: On`, `Contrast: 40`,
+/// `Periphery focus: Near` or the item's label alone.
 class PanelSendResolved extends PanelSendResolution {
   final String command;
   final String label;
@@ -65,7 +70,8 @@ class PanelSendResolved extends PanelSendResolution {
 }
 
 /// The request cannot be right for any panel: an option on an Action item, a
-/// Toggle with a word other than `on` or `off`, a Choice with no option.
+/// Toggle with a word other than `on` or `off`, a Choice with no option, a
+/// number that is not one of a Value item's, or anything a kind does not take.
 class PanelSendMalformed extends PanelSendResolution {
   const PanelSendMalformed();
 }
@@ -76,27 +82,37 @@ class PanelSendStale extends PanelSendResolution {
   const PanelSendStale();
 }
 
-/// The command that sending [itemId] with [optionId] runs. [optionId] is null
-/// for an Action or a raw item, `on` or `off` for a Toggle and an option id
-/// for a Choice.
+/// The command that sending [itemId] runs. [optionId] is `on` or `off` for a
+/// Toggle and an option id for a Choice, [value] the number of a Value item as
+/// a person reads it, [step] the direction of a Step ([kStepMinus] or
+/// [kStepPlus]). An Action or a raw item takes none of them.
 PanelSendResolution resolvePanelSend(
   CommandPanel panel,
   String itemId,
-  String? optionId,
-) {
+  String? optionId, {
+  num? value,
+  String? step,
+}) {
   final item = _find(panel, itemId);
   // An item of an entry this version does not know cannot be sent.
   if (item == null || item.isUnknownEntry) return const PanelSendStale();
   final label = panelItemLabel(item);
+  final given = [optionId, value, step].nonNulls.length;
 
   final raw = item.raw;
   if (raw != null) {
-    return optionId == null
+    return given == 0
         ? PanelSendResolved(raw.command, label)
         : const PanelSendMalformed();
   }
+  if (given > 1) return const PanelSendMalformed();
 
   final kind = item.libraryEntry!.kind;
+  // Only a Value takes a number, only a Step a direction.
+  if ((value != null && kind is! ValueKind) ||
+      (step != null && kind is! StepKind)) {
+    return const PanelSendMalformed();
+  }
   switch (kind) {
     case ActionKind(:final command):
       return optionId == null
@@ -117,6 +133,23 @@ PanelSendResolution resolvePanelSend(
       return option == null
           ? const PanelSendStale()
           : PanelSendResolved(option.command, '$label: ${option.label}');
+    case final ValueKind number:
+      final steps = number.stepsOf(value);
+      return steps == null
+          ? const PanelSendMalformed()
+          : PanelSendResolved(
+              number.command(steps),
+              '$label: ${number.text(steps)}',
+            );
+    case StepKind(:final minus, :final plus):
+      final chosen = switch (step) {
+        kStepMinus => minus,
+        kStepPlus => plus,
+        _ => null,
+      };
+      return chosen == null
+          ? const PanelSendMalformed()
+          : PanelSendResolved(chosen.command, '$label: ${chosen.word}');
   }
 }
 

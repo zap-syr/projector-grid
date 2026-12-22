@@ -55,6 +55,8 @@ Json _itemJson(PanelItem item, List<String> modelNames) {
       ActionKind() => 'action',
       ToggleKind() => 'toggle',
       ChoiceKind() => 'choice',
+      ValueKind() => 'value',
+      StepKind() => 'step',
       null => 'unknown',
     },
     'label': panelItemLabel(item),

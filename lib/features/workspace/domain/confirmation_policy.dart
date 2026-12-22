@@ -186,7 +186,9 @@ ConfirmGroup? confirmGroupOf(String cmd) {
   if (c.startsWith('OTS:')) return ConfirmGroup.testPattern;
   if (c.startsWith('IIS:')) return ConfirmGroup.input;
   if (_lensHomePrefixes.any(c.startsWith)) return ConfirmGroup.lensHome;
-  if (_lensStepPrefixes.any(c.startsWith)) return ConfirmGroup.lensSteps;
+  if (kPeripheryFocusSteps.contains(c) || _lensStepPrefixes.any(c.startsWith)) {
+    return ConfirmGroup.lensSteps;
+  }
   return null;
 }
 

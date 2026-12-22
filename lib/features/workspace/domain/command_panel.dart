@@ -38,6 +38,11 @@ class PanelItem {
   /// The option last picked in the dropdown, so the panel opens on it.
   final String? pick;
 
+  /// The number last shown in a Value item's field, in the steps of its
+  /// [ValueKind]; null until it has one. The file holds it as a person reads
+  /// it.
+  final int? value;
+
   /// The item's OSC name: a slug made once, when the item is added, and kept
   /// when the label changes or the item moves; unique among the Library
   /// items of all pages. Null for a raw item, which is named by its own
@@ -57,6 +62,7 @@ class PanelItem {
     this.show = PanelShow.dropdown,
     this.options,
     this.pick,
+    this.value,
     this.osc,
     this.unknownJson,
   });
@@ -74,6 +80,7 @@ class PanelItem {
     PanelShow? show,
     Object? options = _keep,
     Object? pick = _keep,
+    Object? value = _keep,
     String? osc,
     CustomCommand? raw,
   }) => PanelItem(
@@ -86,6 +93,7 @@ class PanelItem {
         ? this.options
         : options as List<String>?,
     pick: identical(pick, _keep) ? this.pick : pick as String?,
+    value: identical(value, _keep) ? this.value : value as int?,
     osc: osc ?? this.osc,
     unknownJson: unknownJson,
   );
@@ -106,6 +114,8 @@ class PanelItem {
       if (libraryEntry?.kind is ChoiceKind) 'show': show.name,
       if (options != null) 'options': options,
       if (pick != null) 'pick': pick,
+      if (libraryEntry?.kind case final ValueKind kind when value != null)
+        'value': kind.toNumber(value!),
     };
   }
 }
@@ -300,9 +310,11 @@ class CommandPanel {
       );
     }
     final entryId = entry as String;
-    if (libraryEntryById(entryId) == null) {
+    final known = libraryEntryById(entryId);
+    if (known == null) {
       return PanelItem(id: id, entry: entryId, unknownJson: map);
     }
+    final kind = known.kind;
     final reader = LenientJson(map, _what, prefix: '$where.');
     final options = reader.readList('options');
     return PanelItem(
@@ -314,6 +326,8 @@ class CommandPanel {
           ? null
           : LenientJson.stringsOf(options, _what, '$where.options'),
       pick: reader.readStringOrNull('pick'),
+      // A number the entry does not have (a hand-edited file) is none.
+      value: kind is ValueKind ? kind.stepsOf(map['value']) : null,
       osc: reader.readStringOrNull('osc'),
     );
   }

@@ -10,17 +10,20 @@ import '../../../domain/panel_send.dart';
 import '../../providers/command_panel_provider.dart';
 import '../common/app_dropdown.dart';
 import '../common/dialog_parts.dart';
+import '../network_setup/activation_key_guard.dart';
 import 'confirm_send.dart';
 import 'control_bar_parts.dart';
 import 'panel_choice_buttons.dart';
 import 'panel_cut_text.dart';
 import 'panel_edit_scope.dart';
 import 'panel_mark.dart';
+import 'panel_value_row.dart';
 
 /// One item of a card as it looks outside Edit mode: an Action is a tonal
 /// button, a Toggle an On / Off pair, a Choice a dropdown with its send
-/// button or a group of buttons, a raw command its name, its command and Run.
-/// Every send goes through [sendWithConfirmation].
+/// button or a group of buttons, a Value a number with its send button, a
+/// Step a - and + pair, a raw command its name, its command and Run. Every
+/// send goes through [sendWithConfirmation].
 class PanelItemView extends ConsumerWidget {
   const PanelItemView({super.key, required this.item});
 
@@ -71,6 +74,38 @@ class PanelItemView extends ConsumerWidget {
         kind: kind,
         inert: inert,
         onSend: (o) => _sendOption(context, ref, entry, name, o),
+      ),
+      final ValueKind kind => PanelValueRow(
+        // The library's preview shows one entry after another in this place.
+        key: ValueKey('panel-value-${item.id}-${entry.id}'),
+        item: item,
+        name: name,
+        kind: kind,
+        inert: inert,
+        onSend: (number) => _send(
+          context,
+          ref,
+          entry,
+          kind.command(number),
+          what: '$name: ${kind.text(number)}',
+          button: kind.sendLabel,
+        ),
+      ),
+      StepKind(:final minus, :final plus) => _StepRow(
+        key: ValueKey('panel-step-${item.id}'),
+        item: item,
+        name: name,
+        minus: minus,
+        plus: plus,
+        inert: inert,
+        onStep: (step) => _send(
+          context,
+          ref,
+          entry,
+          step.command,
+          what: '$name: ${step.word}',
+          button: step.word,
+        ),
       ),
     };
   }
@@ -141,6 +176,98 @@ class _ToggleRow extends StatelessWidget {
   final VoidCallback onOn;
   final VoidCallback onOff;
 
+  @override
+  Widget build(BuildContext context) => _PairRow(
+    name: name,
+    first: CommandButton(
+      key: ValueKey('panel-on-${item.id}'),
+      label: 'On',
+      inert: inert,
+      onPressed: onOn,
+    ),
+    second: CommandButton(
+      key: ValueKey('panel-off-${item.id}'),
+      label: 'Off',
+      inert: inert,
+      onPressed: onOff,
+    ),
+  );
+}
+
+/// A label, then an outlined - and + with the direction in a tooltip. One
+/// press is one command: a held key does not repeat it, and a press while the
+/// last one is still going is dropped, so the lens stops when the operator
+/// does.
+class _StepRow extends StatefulWidget {
+  const _StepRow({
+    super.key,
+    required this.item,
+    required this.name,
+    required this.minus,
+    required this.plus,
+    required this.inert,
+    required this.onStep,
+  });
+
+  final PanelItem item;
+  final String name;
+  final LibraryStep minus;
+  final LibraryStep plus;
+  final bool inert;
+  final Future<void> Function(LibraryStep step) onStep;
+
+  @override
+  State<_StepRow> createState() => _StepRowState();
+}
+
+class _StepRowState extends State<_StepRow> {
+  var _sending = false;
+
+  Future<void> _step(LibraryStep step) async {
+    if (_sending) return;
+    _sending = true;
+    try {
+      await widget.onStep(step);
+    } finally {
+      _sending = false;
+    }
+  }
+
+  Widget _button(String side, IconData icon, LibraryStep step) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onKeyEvent: ActivationKeyGuard.dropRepeats,
+    child: CommandButton(
+      key: ValueKey('panel-step-$side-${widget.item.id}'),
+      label: '${widget.name}: ${step.word}',
+      tooltip: step.word,
+      icon: icon,
+      iconOnly: true,
+      inert: widget.inert,
+      onPressed: () => _step(step),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => _PairRow(
+    name: widget.name,
+    first: _button('minus', Icons.remove, widget.minus),
+    second: _button('plus', Icons.add, widget.plus),
+  );
+}
+
+/// The label column and two buttons sharing the rest of a 36 px row.
+class _PairRow extends StatelessWidget {
+  const _PairRow({
+    required this.name,
+    required this.first,
+    required this.second,
+  });
+
+  final String name;
+  final Widget first;
+  final Widget second;
+
   /// The column the labels of one card share, so the buttons line up: 128 px,
   /// then 8 px of air, so the buttons start 136 px in.
   static const double labelWidth = 128;
@@ -158,18 +285,8 @@ class _ToggleRow extends StatelessWidget {
       labelGap: labelGap,
       height: ControlBarMetrics.commandButtonHeight,
       labelBuilder: (label, style) => PanelCutText(label, style: style),
-      first: CommandButton(
-        key: ValueKey('panel-on-${item.id}'),
-        label: 'On',
-        inert: inert,
-        onPressed: onOn,
-      ),
-      second: CommandButton(
-        key: ValueKey('panel-off-${item.id}'),
-        label: 'Off',
-        inert: inert,
-        onPressed: onOff,
-      ),
+      first: first,
+      second: second,
     );
   }
 }

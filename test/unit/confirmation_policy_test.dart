@@ -310,6 +310,12 @@ void main() {
       }
     });
 
+    test('the periphery focus steps are lens steps', () {
+      expect(confirmGroupOf('LPN'), ConfirmGroup.lensSteps);
+      expect(confirmGroupOf('LPF'), ConfirmGroup.lensSteps);
+      expect(confirmGroupOf('AUU'), isNull);
+    });
+
     test('test pattern and input', () {
       expect(confirmGroupOf('OTS:00'), ConfirmGroup.testPattern);
       expect(confirmGroupOf('OTS:07'), ConfirmGroup.testPattern);
