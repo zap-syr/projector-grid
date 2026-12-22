@@ -7,8 +7,17 @@
   server looks the command up: the page only ever names the item and option.
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
+
   import type { PanelItem } from '../../api/types';
   import { itemCount, itemsText, showsAsButtons, TOGGLE_OFF, TOGGLE_ON } from '../../logic/panel';
+  import {
+    markPieces,
+    panelSearchCount,
+    panelSearchCountLabel,
+    panelSearchWords,
+    searchPanel,
+  } from '../../logic/panelSearch';
   import { commandPanel } from '../../state/commandPanel.svelte';
   import { control } from '../../state/control.svelte';
   import Icon from '../Icon.svelte';
@@ -24,6 +33,45 @@
   const bare = $derived(!panel || panel.pages.every((p) => p.cards.length === 0));
   let menuOpen = $state(false);
   let pick = $state<HTMLElement>();
+  let root = $state<HTMLElement>();
+
+  // The find bar. Searching changes nothing the tab keeps (page, folds, picks):
+  // the results are drawn instead of the page, and closing draws the page again.
+  /** Between a result card's page and card name (a constant: the markup would trim a literal's space). */
+  const SEP = ' / ';
+  let searching = $state(false);
+  let query = $state('');
+  let field = $state<HTMLInputElement>();
+  let opener = $state<HTMLElement>();
+  /** The page list's scroll offset when the bar opened. */
+  let heldScroll = 0;
+  const words = $derived(searching ? panelSearchWords(query) : []);
+  const showResults = $derived(!!panel && words.length > 0);
+  const found = $derived(panel && showResults ? searchPanel(panel, query) : []);
+  const countText = $derived(showResults ? panelSearchCountLabel(panelSearchCount(found)) : '');
+
+  const openSearch = async () => {
+    if (!panel || bare) return;
+    if (searching) {
+      field?.focus();
+      field?.select();
+      return;
+    }
+    heldScroll = scroller?.scrollTop ?? 0;
+    searching = true;
+    await tick();
+    field?.focus();
+  };
+
+  const closeSearch = async () => {
+    if (!searching) return;
+    searching = false;
+    query = '';
+    await tick();
+    if (scroller) scroller.scrollTop = heldScroll;
+    measure();
+    opener?.focus();
+  };
 
   // Fetched again whenever the tab opens: events reach only operators, so
   // this one may be showing a panel from before it was unlocked.
@@ -45,9 +93,16 @@
   // The open page list takes Esc before the sheet around it does (this runs
   // in the capture phase, ahead of the sheet's own key handler).
   const onKeydown = (e: KeyboardEvent) => {
-    if (!menuOpen || e.key !== 'Escape') return;
-    e.preventDefault();
-    menuOpen = false;
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (menuOpen) {
+      e.preventDefault();
+      menuOpen = false;
+    } else if (searching && e.target instanceof Node && root?.contains(e.target)) {
+      // From the field, the close button or a control in the results.
+      e.preventDefault();
+      e.stopPropagation();
+      void closeSearch();
+    }
   };
 
   // A press outside the list closes it, and only that: the click that
@@ -79,6 +134,7 @@
   $effect(() => {
     // What can change the list's height: the page, folding, a new panel.
     void panel;
+    void found;
     void page?.cards.map((c) => commandPanel.collapsed(c));
     if (scroller) measure();
   });
@@ -90,9 +146,15 @@
   onresize={measure}
 />
 
+{#snippet marked(text: string)}
+  {#if words.length === 0}{text}{:else}{#each markPieces(text, words) as p, i (i)}{#if p.marked}<mark
+          >{p.text}</mark
+        >{:else}{p.text}{/if}{/each}{/if}
+{/snippet}
+
 {#snippet toggle(item: PanelItem)}
   <div class="row">
-    <span class="l" title={item.label}>{item.label}</span>
+    <span class="l" title={item.label}>{@render marked(item.label)}</span>
     <!-- The pair's buttons say which item they are for to a screen reader. -->
     <button class="ab" aria-label="{item.label} On" onclick={press(item, TOGGLE_ON)}>On</button>
     <button class="ab" aria-label="{item.label} Off" onclick={press(item, TOGGLE_OFF)}>Off</button>
@@ -123,16 +185,18 @@
     {@render choice(item)}
   {:else if item.kind === 'raw'}
     <div class="row">
-      <span class="l wide" title={item.label}>{item.label}</span>
+      <span class="l wide" title={item.label}>{@render marked(item.label)}</span>
       <button class="run" onclick={press(item)}>Run</button>
     </div>
   {:else if item.kind === 'unknown'}
     <div class="unknown">
-      <span class="l wide" title={item.label}>{item.label}</span>
+      <span class="l wide" title={item.label}>{@render marked(item.label)}</span>
       <small>Not available in this version</small>
     </div>
   {:else}
-    <button class="ab full" title={item.label} onclick={press(item)}>{item.label}</button>
+    <button class="ab full" title={item.label} onclick={press(item)}
+      >{@render marked(item.label)}</button
+    >
   {/if}
 {/snippet}
 
@@ -145,56 +209,126 @@
   </span>
 {/snippet}
 
-<div class="pv" class:touch>
-  {#if panel && page && panel.pages.length >= 2}
-    <div class="pick" bind:this={pick}>
-      {#if touch}
-        <button
-          class="pill"
-          aria-haspopup="listbox"
-          aria-expanded={menuOpen}
-          onclick={() => (menuOpen = !menuOpen)}
-        >
-          <span class="cur">Page: <b>{page.name}</b></span>
-          <Icon name="chevron" size={18} />
-        </button>
-        {#if menuOpen}
-          <ul class="menu" role="listbox" aria-label="Page">
-            {#each panel.pages as p (p.id)}
-              {@const here = p.id === page.id}
-              <li role="option" aria-selected={here}>
-                <button class="mi" class:sel={here} onclick={() => pickPage(p.id)}>
-                  <span class="e"
-                    >{#if here}<Icon name="checkmark" size={18} />{/if}</span
-                  >
-                  <span class="n">{p.name}</span>
-                  <small>{itemsText(itemCount(p))}</small>
-                </button>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      {:else}
-        <label class="pill">
-          <span class="cur">Page: <b>{page.name}</b></span>
-          <select
-            aria-label="Page"
-            value={page.id}
-            onchange={(e) => pickPage(e.currentTarget.value)}
+<div class="pv" class:touch bind:this={root}>
+  <div class="head">
+    {#if panel && page && panel.pages.length >= 2}
+      <div class="pick" class:gone={showResults} bind:this={pick}>
+        {#if touch}
+          <button
+            class="pill"
+            aria-haspopup="listbox"
+            aria-expanded={menuOpen}
+            onclick={() => (menuOpen = !menuOpen)}
           >
-            {#each panel.pages as p (p.id)}
-              <option value={p.id}>{p.name}</option>
-            {/each}
-          </select>
-          <Icon name="chevron" size={18} />
-        </label>
-      {/if}
+            <span class="cur">Page: <b>{page.name}</b></span>
+            <Icon name="chevron" size={18} />
+          </button>
+          {#if menuOpen}
+            <ul class="menu" role="listbox" aria-label="Page">
+              {#each panel.pages as p (p.id)}
+                {@const here = p.id === page.id}
+                <li role="option" aria-selected={here}>
+                  <button class="mi" class:sel={here} onclick={() => pickPage(p.id)}>
+                    <span class="e"
+                      >{#if here}<Icon name="checkmark" size={18} />{/if}</span
+                    >
+                    <span class="n">{p.name}</span>
+                    <small>{itemsText(itemCount(p))}</small>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        {:else}
+          <label class="pill">
+            <span class="cur">Page: <b>{page.name}</b></span>
+            <select
+              aria-label="Page"
+              value={page.id}
+              onchange={(e) => pickPage(e.currentTarget.value)}
+            >
+              {#each panel.pages as p (p.id)}
+                <option value={p.id}>{p.name}</option>
+              {/each}
+            </select>
+            <Icon name="chevron" size={18} />
+          </label>
+        {/if}
+      </div>
+    {/if}
+    {#if panel}
+      <button
+        class="sb"
+        bind:this={opener}
+        aria-label="Search panel"
+        title="Search panel"
+        aria-expanded={searching}
+        disabled={bare}
+        onclick={openSearch}><Icon name="search" size={touch ? 20 : 18} /></button
+      >
+    {/if}
+  </div>
+
+  <!-- The find bar slides in under the header: its row grows from 0 to its height. -->
+  <div class="find" class:open={searching} inert={!searching}>
+    <div class="find-in">
+      <div class="fbar">
+        <div class="field">
+          <Icon name="search" size={16} />
+          <input
+            bind:this={field}
+            bind:value={query}
+            type="text"
+            placeholder="Search all pages"
+            aria-label="Search all pages"
+            autocomplete="off"
+            spellcheck="false"
+            oninput={() => {
+              if (scroller) scroller.scrollTop = 0;
+            }}
+          />
+          <!-- Sized by an invisible widest label, so the count never moves the field. -->
+          <span class="cnt" role="status">
+            <i aria-hidden="true">8888 results</i><b>{countText}</b>
+          </span>
+          <button class="fx" aria-label="Close search" title="Close search" onclick={closeSearch}
+            ><Icon name="close" size={14} /></button
+          >
+        </div>
+      </div>
     </div>
-  {/if}
+  </div>
 
   <div class="sc">
     <div class="scroll thin-scroll" bind:this={scroller} onscroll={measure}>
-      {#if panel && bare}
+      {#if showResults}
+        {#each found as r (r.card.id)}
+          <section class="card">
+            <div class="rh" title="{r.page.name} / {r.card.title}">
+              <PanelIcon name={r.card.icon} size={16} />
+              <span class="rn"
+                ><span class="pg">{@render marked(r.page.name)}{SEP}</span><b
+                  >{@render marked(r.card.title)}</b
+                ></span
+              >
+            </div>
+            <div class="items">
+              {#each r.items as item (item.id)}
+                {@render entry(item)}
+              {/each}
+            </div>
+          </section>
+        {:else}
+          <div class="empty">
+            <span class="tile" aria-hidden="true"><Icon name="search" size={24} /></span>
+            <strong class="nomatch" title="No commands match &quot;{query.trim()}&quot;"
+              >No commands match "{query.trim()}"</strong
+            >
+            <span>The search looks at command, card and page names on every page of the panel.</span
+            >
+          </div>
+        {/each}
+      {:else if panel && bare}
         <div class="empty">
           {@render emptyTile()}
           <strong>Your panel is empty</strong>
@@ -246,10 +380,206 @@
     flex-direction: column;
   }
 
+  /* The page field and the search button share one row, as tall as the field. */
+  .head {
+    flex: none;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 0 12px 10px;
+  }
+
   .pick {
     position: relative;
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* With results the page field is out of the way; the button keeps its place. */
+  .pick.gone {
+    visibility: hidden;
+  }
+
+  .sb,
+  .fx {
     flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .sb {
+    width: 36px;
+    height: 36px;
+    margin-left: auto;
+  }
+
+  .sb:hover:not(:disabled),
+  .fx:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+
+  .sb:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  /* The find bar's row: a grid row that grows from 0 to the field's height. */
+  .find {
+    flex: none;
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 180ms ease-out;
+  }
+
+  .find.open {
+    grid-template-rows: 1fr;
+  }
+
+  .find-in {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .find {
+      transition: none;
+    }
+  }
+
+  .fbar {
     padding: 0 12px 10px;
+  }
+
+  .field {
+    height: 36px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 4px 0 12px;
+    border: 1px solid var(--field-line);
+    border-radius: 999px;
+    background: var(--field);
+    color: var(--muted);
+  }
+
+  .field:focus-within {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  .field :global(svg) {
+    flex: none;
+  }
+
+  .field input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 13.5px;
+  }
+
+  .field input::placeholder {
+    color: var(--faint);
+  }
+
+  /* The count's slot is as wide as its widest label, so it never moves the field. */
+  .cnt {
+    flex: none;
+    display: grid;
+    justify-items: end;
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .cnt > * {
+    grid-area: 1 / 1;
+    font-style: normal;
+    font-weight: 400;
+  }
+
+  .cnt i {
+    visibility: hidden;
+  }
+
+  .fx {
+    width: 28px;
+    height: 28px;
+  }
+
+  .touch .sb {
+    width: 44px;
+    height: 44px;
+  }
+
+  .touch .field {
+    height: 44px;
+  }
+
+  .touch .field input {
+    font-size: 14px;
+  }
+
+  .touch .fx {
+    width: 36px;
+    height: 36px;
+  }
+
+  /* A result card's header: the card's icon, then the page and the card. */
+  .rh {
+    height: 40px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+
+  .rn {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .rn .pg {
+    color: var(--muted);
+    font-weight: 500;
+  }
+
+  .rn b {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .nomatch {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The matched words wear a soft tint of the accent. */
+  :global(.pv mark) {
+    padding: 0 1px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    color: inherit;
   }
 
   /* The closed page field: the app's 36 px pill; the real select sits invisibly over it. */
@@ -309,9 +639,9 @@
   .menu {
     position: absolute;
     z-index: 6;
-    left: 12px;
-    right: 12px;
-    top: calc(100% - 6px);
+    left: 0;
+    right: 0;
+    top: calc(100% + 4px);
     margin: 0;
     padding: 6px;
     list-style: none;
