@@ -8,10 +8,9 @@ import 'control_bar_parts.dart';
 /// apart, scrollbar and fade when the window is too short for them.
 ///
 /// A control that takes keyboard focus is scrolled clear of the fades with
-/// its ring unclipped. The cards are not traversal groups: a group of its
-/// own makes Tab sort a card against the canvas by position, and with a panel
-/// open the zoom buttons then land between two cards. Tab keeps the reading
-/// order of the screen.
+/// its ring unclipped. The body states no Tab order: each tab makes its cards
+/// traversal groups, inside the bar's own group, which keeps the bar a unit
+/// among the screen's groups.
 class ControlBarScroll extends StatelessWidget {
   const ControlBarScroll({super.key, required this.children, this.controller});
 

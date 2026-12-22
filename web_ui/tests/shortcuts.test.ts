@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } 
 import { api } from '../src/lib/api/client';
 import type { Confirmations, Config, DispatchResult, Group, Projector } from '../src/lib/api/types';
 import ControlPanel from '../src/lib/components/control/ControlPanel.svelte';
+import CardList from '../src/lib/components/phone/CardList.svelte';
 import ConfirmDialog from '../src/lib/components/shell/ConfirmDialog.svelte';
 import ShortcutsDialog from '../src/lib/components/shell/ShortcutsDialog.svelte';
 import { commandPanel } from '../src/lib/state/commandPanel.svelte';
@@ -22,6 +23,7 @@ import {
   onPagePointerdown,
   shortcutTargets,
 } from '../src/lib/state/shortcuts.svelte';
+import type { StoredLayout } from '../src/lib/state/tableLayout.svelte';
 
 const fixture = <T>(name: string): T =>
   JSON.parse(
@@ -393,6 +395,77 @@ describe('the arrows and the focus on the control panel', () => {
     const home = button('Home position');
     tabTo(home);
     expect(pressArrows(home)).toEqual(ALL);
+  });
+
+  // A row or tile press cancels the browser's own focus change, so `mousePress` leaves the focus to
+  // the page's handler here.
+  describe('after Tab to a panel button, a press on the list', () => {
+    /** The panel with the keyboard focus on *Open*, beside a list of rows or Map tiles. */
+    function tabbedBesideList() {
+      panel();
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        `<div data-list-area>
+          <table><tbody><tr><td id="row">PJ</td></tr></tbody></table>
+          <div id="background"></div>
+          <button id="tile" data-id="1">tile</button>
+          <button id="box" role="checkbox">select</button>
+          <button id="details">details</button>
+        </div>`,
+      );
+      const open = button('Open');
+      tabTo(open);
+      expect(pressArrows(open)).toEqual(NONE);
+      return open;
+    }
+    const el = (id: string) => document.getElementById(id) as HTMLElement;
+
+    /** Nothing is left focused for Enter to press, and the arrows are the lens's again. */
+    function expectKeysBack() {
+      expect(document.activeElement).toBe(document.body);
+      expect(pressArrows(document.body)).toEqual(ALL);
+    }
+
+    test.each([
+      ['a table row', 'row'],
+      ['a Map tile', 'tile'],
+      ['the Map background', 'background'],
+    ])('on %s hands the keys back', (_name, id) => {
+      tabbedBesideList();
+      mousePress(el(id), false);
+      expectKeysBack();
+    });
+
+    test('on a Map tile that has the focus from Tab takes the focus off it', () => {
+      tabbedBesideList();
+      tabTo(el('tile'));
+      mousePress(el('tile'), false);
+      expectKeysBack();
+    });
+
+    test('on a phone card hands the keys back, and the card takes no focus from it', () => {
+      tabbedBesideList();
+      const list = render(CardList, {
+        config: fixture<Config>('config'),
+        layout: { groupBy: false, collapsed: [] } as unknown as StoredLayout,
+        operator: true,
+      });
+      const card = list.container.querySelector('button.main') as HTMLElement;
+      mousePress(card.querySelector('.ip') as Element, false);
+      const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      card.dispatchEvent(down);
+      expect(down.defaultPrevented).toBe(true);
+      expectKeysBack();
+    });
+
+    test.each([
+      ['a checkbox', 'box'],
+      ['a button', 'details'],
+    ])('on %s in the list leaves the focus to the browser', (_name, id) => {
+      const open = tabbedBesideList();
+      mousePress(el(id), false);
+      expect(document.activeElement).toBe(open);
+    });
   });
 });
 
