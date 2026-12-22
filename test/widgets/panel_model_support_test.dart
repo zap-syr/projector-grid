@@ -291,6 +291,31 @@ void main() {
     expect(visited, {'a', 'r'});
   });
 
+  for (final theme in [AppTheme.darkTheme, AppTheme.lightTheme]) {
+    testWidgets('a switched-off number field is bordered like the buttons '
+        'beside it, in the ${theme.brightness.name} theme', (tester) async {
+      await open(tester, models: [_rz], theme: theme);
+
+      final field = tester
+          .widget<TextField>(byKey('panel-value-field-v'))
+          .decoration!
+          .disabledBorder!
+          .borderSide;
+      final minus = tester
+          .widget<OutlinedButton>(
+            find.descendant(
+              of: byKey('panel-value-minus-v'),
+              matching: find.byType(OutlinedButton),
+            ),
+          )
+          .style!
+          .side!
+          .resolve({WidgetState.disabled})!;
+      expect(field.color, minus.color);
+      expect(field.width, minus.width);
+    });
+  }
+
   for (final (theme, amber) in [
     (AppTheme.darkTheme, const Color(0xFFF5B544)),
     (AppTheme.lightTheme, const Color(0xFF8A5300)),

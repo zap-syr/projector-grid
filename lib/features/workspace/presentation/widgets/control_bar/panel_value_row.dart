@@ -342,8 +342,9 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
                   ControlBarMetrics.commandButtonHeight / 2,
                 ),
                 borderSide: BorderSide(
-                  color: Theme.of(context).colorScheme.onSurface
-                      .withValues(alpha: 0.12),
+                  color: commandDisabledBorderColor(
+                    Theme.of(context).colorScheme,
+                  ),
                 ),
               ),
             ),

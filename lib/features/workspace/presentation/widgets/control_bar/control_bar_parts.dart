@@ -151,12 +151,17 @@ ButtonStyle commandButtonStyle(
     side: WidgetStateProperty.resolveWith(
       (states) => BorderSide(
         color: states.contains(WidgetState.disabled)
-            ? idle.withValues(alpha: 0.3)
+            ? commandDisabledBorderColor(cs)
             : idle,
       ),
     ),
   );
 }
+
+/// The border of a switched-off button of the bar, and of a field that stands
+/// between such buttons.
+Color commandDisabledBorderColor(ColorScheme cs) =>
+    cs.outline.withValues(alpha: 0.3);
 
 /// The tonal style of the send buttons (*Set*, *Show*, *Run*): they send what
 /// is picked next to them, so they stand out from the outlined On / Off
