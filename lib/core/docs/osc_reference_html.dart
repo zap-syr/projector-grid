@@ -209,15 +209,23 @@ String oscReferenceHtml(List<PanelOscLine> lines) =>
 
     .values-table tbody td:first-child { width: auto; }
 
-    .panel-table tbody td:nth-child(1) { width: 22%; }
-    .panel-table tbody td:nth-child(2) { width: 41%; }
+    /* Fixed widths: a name or an address without a space must wrap, not
+       widen its column. */
+    .panel-table { table-layout: fixed; }
+    .panel-table th:nth-child(1) { width: 22%; }
+    .panel-table th:nth-child(2) { width: 41%; }
+    .panel-table tbody td { overflow-wrap: anywhere; }
+    .panel-table tbody td:first-child { width: auto; }
     .panel-table tbody td:nth-child(2) code {
-      overflow-wrap: anywhere;
       -webkit-box-decoration-break: clone;
       box-decoration-break: clone;
     }
     .panel-table tbody td:nth-child(3) { line-height: 1.9; padding-top: 4px; }
-    .panel-table tbody td:nth-child(3) code { white-space: nowrap; }
+    .panel-table tbody td:nth-child(3) code {
+      display: inline-block;
+      max-width: 100%;
+      line-height: 1.6;
+    }
 
     .where { display: block; font-size: 12px; line-height: 1.4; color: #6b7280; }
   </style>
@@ -265,7 +273,7 @@ String oscReferenceHtml(List<PanelOscLine> lines) =>
 
   <div class="note">
     The address alone determines the action; any arguments are ignored, except for <a href="#panel">Panel Commands</a>.<br>
-    OSC bundles are accepted: each message inside runs immediately, in order. Bundle time tags are ignored.
+    OSC bundles are accepted: each message inside runs immediately, in order (a panel value may wait its turn). Bundle time tags are ignored.
   </div>
 
   <!-- ─── POWER ─── -->
@@ -425,19 +433,21 @@ String oscReferenceHtml(List<PanelOscLine> lines) =>
     </tbody>
   </table>
   <p class="example">Example: <code>/pgrid/all/panel/picture-mode/cinema</code> does the same as <code>/pgrid/all/panel/picture-mode</code> with the argument <code>cinema</code></p>
+  <p>While a command is still being sent, only the newest value waits; an up / down step or an action sent meanwhile is ignored.</p>
 
   <h3>On your panel</h3>
   ${_onYourPanel(lines)}
 
   <div class="note">
     Picture Mode, Back Color, Startup Logo, Projection Method, Quad Pixel Drive and the shutter fades no longer have built-in addresses. They answer while they are on your panel:<br>
-    <code style="background: #fdf0c8; color: #78350f;">/pgrid/all/picture-mode/cinema</code> is now <code style="background: #fdf0c8; color: #78350f;">/pgrid/all/panel/picture-mode/cinema</code>
+    <code style="background: #fdf0c8; color: #78350f;">/pgrid/all/picture-mode/cinema</code> is now <code style="background: #fdf0c8; color: #78350f;">/pgrid/all/panel/picture-mode/cinema</code><br>
+    Two names changed, <code style="background: #fdf0c8; color: #78350f;">projection/</code> to <code style="background: #fdf0c8; color: #78350f;">projection-method/</code> and <code style="background: #fdf0c8; color: #78350f;">quad-pixel/</code> to <code style="background: #fdf0c8; color: #78350f;">quad-pixel-drive/</code>. Fade times are now <code style="background: #fdf0c8; color: #78350f;">off</code> <code style="background: #fdf0c8; color: #78350f;">0-5-s</code> <code style="background: #fdf0c8; color: #78350f;">1-0-s</code> and so on up to <code style="background: #fdf0c8; color: #78350f;">10-0-s</code>.
   </div>
 
   <!-- ─── CUSTOM COMMANDS ─── -->
   <h2 id="custom">Custom Commands</h2>
 
-  <p>Commands created in the <strong>Custom</strong> tab of the control bar can be triggered via OSC using the same all/group patterns:</p>
+  <p>Commands you make with <strong>Raw command</strong> in the Command Library (under Advanced) sit on the <strong>Panel</strong> tab. They can be triggered via OSC using the same all/group patterns:</p>
 
   <div class="pattern-box">
     /pgrid/all/custom/<span style="color:#a8d8ff">{slug}</span><br>

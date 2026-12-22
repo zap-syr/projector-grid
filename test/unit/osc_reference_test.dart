@@ -145,5 +145,16 @@ void main() {
     expect(html, contains('<h3>Values</h3>'));
     expect(html, contains('<code>/pgrid/all/panel/picture-mode/cinema</code>'));
     expect(html, contains('except for <a href="#panel">Panel Commands</a>.'));
+    // The note names what changed besides `panel/`.
+    for (final renamed in [
+      'projection-method/',
+      'quad-pixel-drive/',
+      '0-5-s',
+    ]) {
+      expect(html, contains('>$renamed</code>'), reason: renamed);
+    }
+    expect(html, contains('only the newest value waits'));
+    expect(html, contains('<strong>Raw command</strong>'));
+    expect(html, isNot(contains('tab of the control bar')));
   });
 }
