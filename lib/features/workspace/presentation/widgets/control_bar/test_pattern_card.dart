@@ -10,10 +10,13 @@ import '../../../../../core/services/atomic_file.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/command_source.dart';
 import '../../../domain/test_patterns.dart';
+import '../common/app_dropdown.dart';
 import '../common/dashed_border.dart';
+import '../common/focus_ring.dart';
 import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
 import '../network_setup/activation_key_guard.dart';
+import '../network_setup/press_lock.dart';
 import 'confirm_send.dart';
 import 'control_bar_parts.dart';
 
@@ -59,6 +62,13 @@ class _TestPatternCardState extends ConsumerState<TestPatternCard> {
   String _selected = 'OTS:01';
   final List<String?> _favorites = List.filled(TestPatternCard.slotCount, null);
 
+  /// Over the pattern dropdown and *Show*, to reach the dropdown's focus.
+  final _pickerRow = FocusNode(
+    debugLabel: 'pattern picker row',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+
   static String get _favoritesFilePath =>
       appConfigFilePath('test_pattern_favorites.json');
 
@@ -97,9 +107,34 @@ class _TestPatternCardState extends ConsumerState<TestPatternCard> {
     _saveFavorites();
   }
 
-  void _clearFavorite(int index) {
+  void _clearFavorite(int index, {required bool focused}) {
     setState(() => _favorites[index] = null);
     _saveFavorites();
+    // With the picked pattern a favourite elsewhere, the emptied slot cannot
+    // add it and drops the focus: it goes to the dropdown, where the pick is
+    // changed and Enter sends nothing.
+    if (focused && _favorites.contains(_selected)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focusDropdown();
+      });
+    }
+  }
+
+  // By its widget, not the row's first stop: the dropdown attaches late (in a
+  // LayoutBuilder), so that one is Show, and an Enter there sends.
+  void _focusDropdown() => _pickerRow.traversalDescendants
+      .where(
+        (n) =>
+            n.context?.findAncestorWidgetOfExactType<AppDropdown<String>>() !=
+            null,
+      )
+      .firstOrNull
+      ?.requestFocus();
+
+  @override
+  void dispose() {
+    _pickerRow.dispose();
+    super.dispose();
   }
 
   void _send(String cmd) =>
@@ -142,7 +177,8 @@ class _TestPatternCardState extends ConsumerState<TestPatternCard> {
                         onAdd: _favorites[i] == null && canAddSelected
                             ? () => _addFavorite(i)
                             : null,
-                        onClear: () => _clearFavorite(i),
+                        onClear: ({required focused}) =>
+                            _clearFavorite(i, focused: focused),
                       ),
                     ),
                   ],
@@ -150,13 +186,17 @@ class _TestPatternCardState extends ConsumerState<TestPatternCard> {
               ),
             ),
             const SizedBox(height: 10),
-            DropdownSendRow<String>(
-              items: _items,
-              value: _selected,
-              sendLabel: 'Show',
-              menuHeight: 300,
-              onChanged: (v) => setState(() => _selected = v),
-              onSend: () => _send(_selected),
+            Focus(
+              focusNode: _pickerRow,
+              includeSemantics: false,
+              child: DropdownSendRow<String>(
+                items: _items,
+                value: _selected,
+                sendLabel: 'Show',
+                menuHeight: 300,
+                onChanged: (v) => setState(() => _selected = v),
+                onSend: () => _send(_selected),
+              ),
             ),
           ],
         ),
@@ -168,7 +208,7 @@ class _TestPatternCardState extends ConsumerState<TestPatternCard> {
 /// One favourite slot. Empty: dashed with a +, adds the picked pattern.
 /// Filled: the pattern's thumbnail; click shows it, Ctrl+click clears it.
 /// Both are the same size, so filling or clearing a slot moves nothing.
-class _FavoriteSlot extends StatelessWidget {
+class _FavoriteSlot extends StatefulWidget {
   const _FavoriteSlot({
     required this.code,
     required this.selectedLabel,
@@ -181,14 +221,46 @@ class _FavoriteSlot extends StatelessWidget {
   final String? selectedLabel;
   final VoidCallback onShow;
   final VoidCallback? onAdd;
-  final VoidCallback onClear;
+
+  /// Empties the slot; [focused] when it has the focus.
+  final void Function({required bool focused}) onClear;
+
+  @override
+  State<_FavoriteSlot> createState() => _FavoriteSlotState();
+}
+
+class _FavoriteSlotState extends State<_FavoriteSlot> {
+  // Owned here because filling or emptying the slot replaces its control: the
+  // new one takes the node, and with it the keyboard focus. A held key's
+  // repeats then reach it, and the card's OncePerPress drops them.
+  final _focus = FocusNode(debugLabel: 'favorite slot');
+
+  final _changed = PressLock();
+
+  // The second click of a double click that filled or emptied the slot must
+  // not show the pattern just added, or add one to the slot just emptied. A
+  // key press is never such a click.
+  bool get _secondClick => _changed.locked && !FocusRing.keyboardDriven;
+
+  @override
+  void didUpdateWidget(_FavoriteSlot old) {
+    super.didUpdateWidget(old);
+    if (old.code != widget.code) _changed.lock();
+  }
+
+  @override
+  void dispose() {
+    _changed.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
-    final code = this.code;
+    final code = widget.code;
     if (code == null) {
-      final add = onAdd;
+      final add = widget.onAdd;
       // The ring goes around the dashed outline, not inside it.
       final slot = RingFocus(
         radius: commandButtonRadius,
@@ -198,8 +270,13 @@ class _FavoriteSlot extends StatelessWidget {
           child: Material(
             type: MaterialType.transparency,
             child: InkWell(
+              focusNode: _focus,
               borderRadius: BorderRadius.circular(commandButtonRadius),
-              onTap: add,
+              onTap: add == null
+                  ? null
+                  : () {
+                      if (!_secondClick) add();
+                    },
               // The ring is the focus look.
               focusColor: Colors.transparent,
               child: Center(
@@ -213,7 +290,7 @@ class _FavoriteSlot extends StatelessWidget {
           ),
         ),
       );
-      final label = selectedLabel;
+      final label = widget.selectedLabel;
       return add == null || label == null
           ? slot
           : CustomTooltip(
@@ -228,6 +305,7 @@ class _FavoriteSlot extends StatelessWidget {
       child: RingFocus(
         radius: commandButtonRadius,
         child: OutlinedButton(
+          focusNode: _focus,
           style: RingFocus.style(
             commandButtonStyle(
               context,
@@ -236,10 +314,11 @@ class _FavoriteSlot extends StatelessWidget {
             ),
           ),
           onPressed: () {
+            if (_secondClick) return;
             if (HardwareKeyboard.instance.isControlPressed) {
-              onClear();
+              widget.onClear(focused: _focus.hasPrimaryFocus);
             } else {
-              onShow();
+              widget.onShow();
             }
           },
           child: testPatternThumbnail(code, size: 20),
