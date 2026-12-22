@@ -23,14 +23,17 @@ String optionSlugOf(String label) => CustomCommand.slugOf(
       .replaceAll('.', ''),
 );
 
-/// The OSC name of every option of a choice by its id, in order. Two options
-/// with the same label (the lamp sets of different models) get `-2`, `-3`, so
-/// a name is never ambiguous within an entry.
+/// The OSC name of every option of a choice by its id, in order, never the
+/// same twice within an entry. An option whose label gives a name that is
+/// taken (the lamp sets of different models) is named by its id instead: a
+/// number added to the label would read as part of it, `lamp-1-2` as lamps 1
+/// and 2 rather than the second "Lamp 1".
 Map<String, String> optionOscSlugs(ChoiceKind kind) {
   final taken = <String>{};
   final slugs = <String, String>{};
   for (final o in kind.options) {
-    final slug = uniqueSlug(optionSlugOf(o.label), taken);
+    final byLabel = optionSlugOf(o.label);
+    final slug = uniqueSlug(taken.contains(byLabel) ? o.id : byLabel, taken);
     taken.add(slug);
     slugs[o.id] = slug;
   }
