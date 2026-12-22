@@ -249,7 +249,7 @@
   {#if showPanel}
     <PanelView touch={touchLens} />
   {:else}
-    <div class="body" class:columns={columns && !lensOnly}>
+    <div class="body thin-scroll" class:columns={columns && !lensOnly}>
       {#if lensOnly}
         {#if touchLens}{@render lens()}{:else}{@render deskLens()}{/if}
       {:else if columns}
