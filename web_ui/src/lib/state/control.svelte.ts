@@ -10,7 +10,14 @@ import {
   panelConfirmationFor,
   pressOf,
 } from '../logic/actions';
-import { panelItem, type PanelPress, panelPressValid, panelToastLabel } from '../logic/panel';
+import {
+  panelItem,
+  type PanelPress,
+  panelPressValid,
+  panelToastLabel,
+  pressNotOn,
+  takesPanel,
+} from '../logic/panel';
 import { projectorLabel } from '../logic/preview';
 import { commandPanel } from './commandPanel.svelte';
 import { confirmations } from './confirmations.svelte';
@@ -22,6 +29,8 @@ import { view } from './view.svelte';
 interface Pending {
   action: Action;
   ids: string[];
+  /** Those of [ids] the press reaches: the ones the dialog asks about. */
+  takers: string[];
   confirmation: Confirmation;
   /** Model and address of the one projector the dialog is about; null for several. */
   projector: string | null;
@@ -67,13 +76,17 @@ class ControlState {
    * Presses a panel [item] for the selection with [press] (by the item's
    * kind), asking first by the item's group, or always for a dangerous one.
    * An item of the lens step group asks once per set of targets, as the lens
-   * buttons do and as the app does.
+   * buttons do and as the app does. The dialog counts and names only the
+   * projectors the press reaches; the app skips the others and logs why.
    */
   requestPanel(item: PanelItem, press?: PanelPress): boolean {
+    const series = commandPanel.data?.series ?? {};
+    const notOn = pressNotOn(item, press);
     return this.#ask(
       act.panel(item.id, press),
       (count, hidden) => panelConfirmationFor(item, press, count, hidden, confirmations.value),
       item.confirm === 'lensSteps' && !item.dangerous,
+      (id) => takesPanel(series, id, notOn),
     );
   }
 
@@ -81,26 +94,30 @@ class ControlState {
     action: Action,
     confirmationOf: (count: number, hidden: readonly string[]) => Confirmation | null,
     arms = isLensStep(action),
+    takes: (id: string) => boolean = () => true,
   ): boolean {
     // One question at a time: a held lens button keeps pressing behind it.
     if (this.pending) return false;
-    const selected = selection.projectors;
-    const ids = selected.map((p) => p.id);
+    const ids = selection.projectors.map((p) => p.id);
     if (ids.length === 0) return false;
-    if (arms && this.#isArmed(ids)) {
+    const reached = selection.projectors.filter((p) => takes(p.id));
+    const takers = reached.map((p) => p.id);
+    // With none reached there is nothing to ask about.
+    if (takers.length === 0 || (arms && this.#isArmed(takers))) {
       void this.#send(action, ids);
       return true;
     }
-    const hidden = view.hiddenSelected.map((p) => p.ip);
-    const confirmation = confirmationOf(ids.length, hidden);
+    const hidden = view.hiddenSelected.filter((p) => takes(p.id)).map((p) => p.ip);
+    const confirmation = confirmationOf(takers.length, hidden);
     if (!confirmation) {
       void this.#send(action, ids);
       return true;
     }
-    const one = selected.length === 1 ? selected[0] : undefined;
+    const one = reached.length === 1 ? reached[0] : undefined;
     this.pending = {
       action,
       ids,
+      takers,
       confirmation,
       projector: one ? projectorLabel(one.name, one.ip) : null,
       arms,
@@ -114,7 +131,7 @@ class ControlState {
     if (!p) return;
     // The step of the press that opened the dialog goes out once; the next
     // ones, for the same targets, no longer ask.
-    if (p.arms) this.#armed = { key: setKey(p.ids), version: confirmations.version };
+    if (p.arms) this.#armed = { key: setKey(p.takers), version: confirmations.version };
     void this.#send(p.action, p.ids);
   }
 

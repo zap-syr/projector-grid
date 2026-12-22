@@ -78,12 +78,17 @@ class CommandPanelState {
     return this.#folded[card.id] ?? card.collapsed;
   }
 
-  /** The option a dropdown item shows: this tab's choice, else the app's pick, else the first. */
-  picked(item: PanelItem): string {
+  /**
+   * The option a dropdown item shows: this tab's choice, else the app's pick,
+   * else the first that isn't [dead] (no selected projector takes those), else
+   * the first.
+   */
+  picked(item: PanelItem, dead: ReadonlySet<string> = new Set()): string {
     const has = (id: string | undefined) => item.options.some((o) => o.id === id);
     const mine = this.#picks[item.id];
     if (has(mine)) return mine as string;
-    return has(item.pick ?? undefined) ? (item.pick as string) : (item.options[0]?.id ?? '');
+    if (has(item.pick ?? undefined)) return item.pick as string;
+    return (item.options.find((o) => !dead.has(o.id)) ?? item.options[0])?.id ?? '';
   }
 
   /**

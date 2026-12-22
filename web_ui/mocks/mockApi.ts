@@ -318,7 +318,14 @@ export function mockApi(): Plugin {
   /** The app's default web policy; `POST /api/mock/confirmations` changes it, e.g. `{"power":"never"}`. */
   let confirmations = load<Config>('config').confirmations;
   /** The app's command panel: the golden fixture's two pages; `POST /api/mock/panel` edits it. */
-  let commandPanel = load<Panel>('panel');
+  let commandPanel: Panel = {
+    ...load<Panel>('panel'),
+    // A mixed project, by row of the wall: Balcony is a series that skips some
+    // items (the panel's lines), and the ungrouped row's model is not known.
+    series: Object.fromEntries(
+      projectors.map((p, i) => [p.id, ['RQ35K', 'RZ970', 'RQ35K'][Math.floor(i / 6)] ?? null]),
+    ),
+  };
   for (const p of projectors) p.status = statusOf(p, alertList);
   const alertsJson = () => ({ now: new Date().toISOString(), alerts: alertList });
   /** A projector's event, with its status worked out again like the app's. */
@@ -576,8 +583,11 @@ export function mockApi(): Plugin {
     const label = ['choice', 'toggle', 'value', 'step'].includes(found.kind)
       ? `${found.label}: ${words()}`
       : found.label;
+    const notOn = choice?.notOn ?? found.notOn;
     const reachable = targets.filter(
-      (p) => p.connection === 'connected' || p.connection === 'unprotected',
+      (p) =>
+        (p.connection === 'connected' || p.connection === 'unprotected') &&
+        !notOn.includes(commandPanel.series[p.id] ?? ''),
     );
     const skipped = targets.filter((p) => !reachable.includes(p));
     return {

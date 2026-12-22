@@ -5,16 +5,22 @@
   choices belong to this browser tab (state/commandPanel); editing is the
   app's. An item sends to the selection, like the Control tab, and the
   server looks the command up: the page only ever names the item and option.
+  While a selected projector does not take an item, a line under it says so,
+  and a control none of them takes is off.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
 
   import type { PanelItem } from '../../api/types';
   import {
+    deadOptions,
     itemCount,
     itemsText,
     noRepeat,
+    panelItemSupport,
+    type PanelItemSupport,
     type PanelPress,
+    type PanelSupportNote,
     showsAsButtons,
     stepWord,
     TOGGLE_OFF,
@@ -29,6 +35,7 @@
   } from '../../logic/panelSearch';
   import { commandPanel } from '../../state/commandPanel.svelte';
   import { control } from '../../state/control.svelte';
+  import { selection } from '../../state/selection.svelte';
   import Icon from '../Icon.svelte';
   import OptionRow from './OptionRow.svelte';
   import PanelButtons from './PanelButtons.svelte';
@@ -93,6 +100,17 @@
   // the Control tab.
   const press = (item: PanelItem, what?: PanelPress) => () => {
     control.requestPanel(item, what);
+  };
+
+  const targets = $derived(
+    selection.projectors.map((p) => ({ id: p.id, model: p.name, ip: p.ip })),
+  );
+
+  /** How [item] stands with the selection. */
+  const supportOf = (item: PanelItem): PanelItemSupport => {
+    const series = panel?.series ?? {};
+    const picked = commandPanel.picked(item, deadOptions(item, targets, series));
+    return panelItemSupport(item, targets, series, picked);
   };
 
   const pickPage = (id: string) => {
@@ -164,34 +182,37 @@
         >{:else}{p.text}{/if}{/each}{/if}
 {/snippet}
 
-{#snippet toggle(item: PanelItem)}
+{#snippet toggle(item: PanelItem, off: boolean)}
   <div class="row">
-    <span class="l" title={item.label}>{@render marked(item.label)}</span>
+    <span class="l" class:off title={item.label}>{@render marked(item.label)}</span>
     <!-- The pair's buttons say which item they are for to a screen reader. -->
     <button
       class="ab"
       aria-label="{item.label} On"
+      disabled={off}
       onkeydown={noRepeat}
       onclick={press(item, TOGGLE_ON)}>On</button
     >
     <button
       class="ab"
       aria-label="{item.label} Off"
+      disabled={off}
       onkeydown={noRepeat}
       onclick={press(item, TOGGLE_OFF)}>Off</button
     >
   </div>
 {/snippet}
 
-{#snippet step(item: PanelItem)}
+{#snippet step(item: PanelItem, off: boolean)}
   <div class="row">
-    <span class="l" title={item.label}>{@render marked(item.label)}</span>
+    <span class="l" class:off title={item.label}>{@render marked(item.label)}</span>
     <!-- Icons only: the tooltip and the screen reader name the direction. -->
     {#each ['-', '+'] as const as dir (dir)}
       <button
         class="ab icon"
         title={stepWord(item, dir)}
         aria-label="{item.label}: {stepWord(item, dir)}"
+        disabled={off}
         onkeydown={noRepeat}
         onclick={press(item, { step: dir })}
         ><Icon name={dir === '-' ? 'minus' : 'plus'} size={18} /></button
@@ -200,34 +221,63 @@
   </div>
 {/snippet}
 
-{#snippet choice(item: PanelItem)}
+{#snippet choice(item: PanelItem, support: PanelItemSupport)}
+  {@const dead = support.deadOptions}
   {#if showsAsButtons(item)}
-    <PanelButtons {item} {touch} onpress={(option) => control.requestPanel(item, option)} />
-  {:else}
-    <OptionRow
-      panel
-      label={item.label}
-      showLabel
-      options={item.options.map((o) => ({ code: o.id, label: o.label }))}
-      action={item.sendLabel ?? 'Set'}
+    <PanelButtons
+      {item}
       {touch}
-      bind:value={() => commandPanel.picked(item), (v) => commandPanel.setPick(item, v)}
-      onset={(id) => control.requestPanel(item, id)}
+      {dead}
+      off={support.disabled}
+      onpress={(option) => control.requestPanel(item, option)}
     />
+  {:else}
+    {@const picked = commandPanel.picked(item, dead)}
+    <!-- A disabled fieldset turns off the list and the send button together. -->
+    <fieldset disabled={support.disabled}>
+      <!-- An option no selected projector takes is left out, the picked one aside. -->
+      <OptionRow
+        panel
+        label={item.label}
+        showLabel
+        options={item.options
+          .filter((o) => o.id === picked || !dead.has(o.id))
+          .map((o) => ({ code: o.id, label: o.label }))}
+        disabled={dead.has(picked)}
+        action={item.sendLabel ?? 'Set'}
+        {touch}
+        bind:value={() => picked, (v) => commandPanel.setPick(item, v)}
+        onset={(id) => control.requestPanel(item, id)}
+      />
+    </fieldset>
   {/if}
 {/snippet}
 
-{#snippet entry(item: PanelItem)}
+<!-- No Tab stop: a pointer reads the list in the tooltip, a screen reader reads it all. -->
+{#snippet supportLine(note: PanelSupportNote)}
+  <p class="nsl" title={[note.heading, ...note.names].join('\n')}>
+    <Icon name="warn" size={14} />
+    <span class="nt" aria-hidden="true">{note.line}</span>
+    <span class="sr">{note.line}. {note.heading} {note.names.join(', ')}</span>
+  </p>
+{/snippet}
+
+{#snippet face(item: PanelItem, support: PanelItemSupport)}
   {#if item.kind === 'toggle'}
-    {@render toggle(item)}
+    {@render toggle(item, support.disabled)}
   {:else if item.kind === 'choice'}
-    {@render choice(item)}
+    {@render choice(item, support)}
   {:else if item.kind === 'value'}
-    <PanelValueRow {item} {touch} onsend={(value) => control.requestPanel(item, { value })}>
+    <PanelValueRow
+      {item}
+      {touch}
+      disabled={support.disabled}
+      onsend={(value) => control.requestPanel(item, { value })}
+    >
       {#snippet caption()}{@render marked(item.label)}{/snippet}
     </PanelValueRow>
   {:else if item.kind === 'step'}
-    {@render step(item)}
+    {@render step(item, support.disabled)}
   {:else if item.kind === 'raw'}
     <div class="row">
       <span class="l wide" title={item.label}>{@render marked(item.label)}</span>
@@ -239,10 +289,23 @@
       <small>Not available in this version</small>
     </div>
   {:else}
-    <button class="ab full" title={item.label} onkeydown={noRepeat} onclick={press(item)}
-      >{@render marked(item.label)}</button
+    <button
+      class="ab full"
+      title={item.label}
+      disabled={support.disabled}
+      onkeydown={noRepeat}
+      onclick={press(item)}>{@render marked(item.label)}</button
     >
   {/if}
+{/snippet}
+
+{#snippet entry(item: PanelItem)}
+  {@const support = supportOf(item)}
+  <!-- Always the same block, so a typed number and the focus stay when the line comes or goes. -->
+  <div class="item">
+    {@render face(item, support)}
+    {#if support.note}{@render supportLine(support.note)}{/if}
+  </div>
 {/snippet}
 
 {#snippet emptyTile()}
@@ -915,6 +978,12 @@
     font-size: 12px;
   }
 
+  /* A column, so a full-width button is not set on a line of text with room under it. */
+  .item {
+    display: flex;
+    flex-direction: column;
+  }
+
   .row {
     display: flex;
     align-items: center;
@@ -961,8 +1030,64 @@
     white-space: nowrap;
   }
 
-  .ab:hover {
+  .ab:hover:not(:disabled) {
     background: var(--hover);
+  }
+
+  .ab:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .l.off {
+    color: var(--disabled);
+  }
+
+  /* The line about the projectors an item skips, under its control. */
+  .nsl {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 6px 0 0;
+    color: var(--warn);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.115px;
+    line-height: 16px;
+  }
+
+  .nt {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Read out, not shown. */
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Only a way to turn a dropdown off; it draws nothing of its own. */
+  fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  /* The dropdown's caption and field dim with its send button. */
+  fieldset:disabled :global(.cap) {
+    color: var(--disabled);
+  }
+
+  fieldset:disabled :global(.field) {
+    opacity: 0.45;
   }
 
   .ab.icon {
