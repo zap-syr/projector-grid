@@ -31,9 +31,10 @@ String panelButtonLabel(String optionLabel) {
 
 /// How many equal-width buttons stand in a row of [labels]: up to four, up
 /// to five when every label is one or two characters, fewer when a label
-/// does not fit its button, but never fewer than two (one only for a single
-/// button). [fits] says whether a label fits a button when [perRow] share the
-/// row; the caller measures it with the real font and width.
+/// does not fit its button. When one does not fit at two in a row, every
+/// button takes a row of its own: a cut name can read like its neighbour's.
+/// [fits] says whether a label fits a button when [perRow] share the row; the
+/// caller measures it with the real font and width.
 ///
 /// A button never stands alone in a wider row than there are buttons: three
 /// buttons share three columns, not four.
@@ -46,7 +47,7 @@ int panelButtonsPerRow(
   var perRow = labels.length < (short ? _shortPerRow : _wordsPerRow)
       ? labels.length
       : (short ? _shortPerRow : _wordsPerRow);
-  while (perRow > 2 && !labels.every((l) => fits(l, perRow))) {
+  while (perRow > 1 && !labels.every((l) => fits(l, perRow))) {
     perRow--;
   }
   return perRow;
