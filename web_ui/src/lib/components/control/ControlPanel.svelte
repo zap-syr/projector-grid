@@ -7,6 +7,7 @@
   import type { Config, LensAxis } from '../../api/types';
   import { act, type ControlAction, projectorCount, type LensSpeed } from '../../logic/actions';
   import { testPatternLabel } from '../../logic/cells';
+  import { noRepeat } from '../../logic/panel';
   import { MAIN_PATTERNS, patternSwatch } from '../../logic/patterns';
   import { alignment } from '../../state/alignment.svelte';
   import { commandPanel } from '../../state/commandPanel.svelte';
@@ -168,6 +169,7 @@
     aria-label={lockTitle}
     aria-pressed={lockState === 'all'}
     title={touchLens ? undefined : lockTitle}
+    onkeydown={noRepeat}
     onclick={() => send(act.lensLock(lockState !== 'all'))}
     ><Icon name={lockState === 'none' ? 'unlock' : 'lock'} {size} /></button
   >
@@ -179,6 +181,7 @@
     aria-label="Home position"
     title={touchLens ? undefined : 'Home position'}
     disabled={lensLocked}
+    onkeydown={noRepeat}
     onclick={() => send(act.lensHome())}><Icon name="home" {size} /></button
   >
 {/snippet}
@@ -274,10 +277,10 @@
     {#each STATE_ROWS as r (r.label)}
       <div class="srow">
         <span class="l">{r.label}</span>
-        <button class="ab g" onclick={() => send(r.on)}
+        <button class="ab g" onkeydown={noRepeat} onclick={() => send(r.on)}
           ><Icon name={r.onIcon} size={18} />{r.onLabel}</button
         >
-        <button class="ab r" onclick={() => send(r.off)}
+        <button class="ab r" onkeydown={noRepeat} onclick={() => send(r.off)}
           ><Icon name={r.offIcon} size={18} />{r.offLabel}</button
         >
       </div>
@@ -294,6 +297,7 @@
       <button
         class="pt off"
         class:cur={current === 'OTS:00'}
+        onkeydown={noRepeat}
         onclick={() => send(act.testPattern('OTS:00'))}><Icon name="gridOff" size={18} />Off</button
       >
       {#each FAVOURITES as code (code)}
@@ -302,6 +306,7 @@
           class:cur={current === code}
           aria-label={codeLabel(code)}
           title={codeLabel(code)}
+          onkeydown={noRepeat}
           onclick={() => send(act.testPattern(code))}
           ><i style:background={patternSwatch(code) ?? 'var(--soft)'}></i></button
         >
@@ -386,10 +391,10 @@
     {#each STATE_ROWS as r (r.label)}
       <div class="srow">
         <span class="l">{r.label}</span>
-        <button class="ab g" onclick={() => send(r.on)}
+        <button class="ab g" onkeydown={noRepeat} onclick={() => send(r.on)}
           ><Icon name={r.onIcon} size={18} />{r.onLabel}</button
         >
-        <button class="ab r" onclick={() => send(r.off)}
+        <button class="ab r" onkeydown={noRepeat} onclick={() => send(r.off)}
           ><Icon name={r.offIcon} size={18} />{r.offLabel}</button
         >
       </div>
@@ -518,6 +523,7 @@
       <button
         class="tpoff"
         class:cur={current === 'OTS:00'}
+        onkeydown={noRepeat}
         onclick={() => send(act.testPattern('OTS:00'))}><Icon name="gridOff" size={20} />Off</button
       >
       <div class="tpgrid">
@@ -526,6 +532,7 @@
             class="tp"
             class:cur={current === code}
             aria-label={codeLabel(code)}
+            onkeydown={noRepeat}
             onclick={() => send(act.testPattern(code))}
           >
             <span class="img" style:background={patternSwatch(code) ?? 'var(--hover)'}></span>
@@ -545,6 +552,7 @@
         <button
           class="pt off"
           class:cur={current === 'OTS:00'}
+          onkeydown={noRepeat}
           onclick={() => send(act.testPattern('OTS:00'))}
           ><Icon name="gridOff" size={20} />Off</button
         >
@@ -553,6 +561,7 @@
             class="pt"
             class:cur={current === code}
             aria-label={codeLabel(code)}
+            onkeydown={noRepeat}
             onclick={() => send(act.testPattern(code))}
             ><i style:background={patternSwatch(code) ?? 'var(--soft)'}></i></button
           >
