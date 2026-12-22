@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
@@ -54,7 +56,7 @@ void main() {
           'qpd',
           [on],
           'VXX:QPDI1=+00001',
-          argument: '$on',
+          argument: 'on',
           keepNewest: true,
         );
       }
@@ -63,7 +65,7 @@ void main() {
           'qpd',
           [off],
           'VXX:QPDI1=+00000',
-          argument: '$off',
+          argument: 'off',
           keepNewest: true,
         );
       }
@@ -122,23 +124,53 @@ void main() {
         expectNothing('lens-memory-load', [wrong]);
       }
     });
+
+    test('an option named in digits takes the number too', () {
+      final digits = addEntryItem(
+        addCard(CommandPanel.empty(), 'p-1', 'Card', id: 'c-1'),
+        'c-1',
+        libraryEntryById('noise-reduction')!,
+      );
+      PanelOscRequest? given(Object? argument) =>
+          resolvePanelOsc(digits, 'noise-reduction', [argument]);
+      for (final one in <Object>[1, 1.0, '1']) {
+        final r = given(one);
+        expect((r?.send.command, r?.argument), ('VNS:1', '1'), reason: '$one');
+      }
+      for (final wrong in <Object?>[
+        1.5,
+        -1,
+        0,
+        99,
+        true,
+        '1.0',
+        '01',
+        double.nan,
+        double.infinity,
+        1e300,
+      ]) {
+        expect(given(wrong), isNull, reason: '$wrong');
+      }
+    });
   });
 
   group('value', () {
     test('an int, a float or a numeric string, to the ends of the range', () {
-      for (final (arg, command) in <(Object, String)>[
-        (0, 'AVL:000'),
-        (63, 'AVL:063'),
-        (40.0, 'AVL:040'),
-        ('40', 'AVL:040'),
-        ('40.0', 'AVL:040'),
-        (' +5 ', 'AVL:005'),
+      // The log shows the number as the item spells it, not as it arrived.
+      for (final (arg, command, shown) in <(Object, String, String)>[
+        (0, 'AVL:000', '0'),
+        (63, 'AVL:063', '63'),
+        (40.0, 'AVL:040', '40'),
+        ('40', 'AVL:040', '40'),
+        ('40.0', 'AVL:040', '40'),
+        (' +5 ', 'AVL:005', '5'),
+        ('  40\n', 'AVL:040', '40'),
       ]) {
         expectCommand(
           'volume',
           [arg],
           command,
-          argument: '$arg',
+          argument: shown,
           keepNewest: true,
         );
       }
@@ -160,16 +192,51 @@ void main() {
 
     test('decimals', () {
       for (final arg in <Object>[1.2, '1.2', '1,2', '1.200']) {
-        expect(
-          ask('hdr-hlg-system-gamma', [arg])?.send.command,
-          endsWith('.20'),
-        );
+        final r = ask('hdr-hlg-system-gamma', [arg]);
+        expect(r?.send.command, endsWith('.20'));
+        expect(r?.argument, '1.20');
       }
       expectNothing('hdr-hlg-system-gamma', [1.205]);
       expectNothing('hdr-hlg-system-gamma', ['1.205']);
       expectNothing('hdr-hlg-system-gamma', [0.99]);
       expectNothing('hdr-hlg-system-gamma', [1.63]);
       expect(ask('hdr-hlg-system-gamma', [1]), isNotNull);
+    });
+
+    test('a float that is a step within 32-bit arithmetic counts', () {
+      final single = Float32List(1);
+      double f(double x) {
+        single[0] = x;
+        return single[0];
+      }
+
+      // Every place of a 0 to 1 fader, scaled to the range in floats.
+      for (final (item, min, max, scale) in [
+        ('volume', 0, 63, 1),
+        ('audio-balance', -16, 16, 1),
+        ('hdr-hlg-system-gamma', 100, 162, 100),
+      ]) {
+        final lo = f(min / scale);
+        final span = f(f(max / scale) - lo);
+        for (var step = min; step <= max; step++) {
+          final value = f(f(f((step - min) / (max - min)) * span) + lo);
+          expect(ask(item, [value]), isNotNull, reason: '$item $value');
+          // And a float32 that went on as a 64-bit one.
+          expect(ask(item, [f(step / scale)]), isNotNull, reason: item);
+        }
+      }
+      // Further off than such an error is still between two steps.
+      expectNothing('volume', [40.001]);
+      expectNothing('hdr-hlg-system-gamma', [1.20001]);
+    });
+
+    test('a long string is refused before it is read', () {
+      final watch = Stopwatch()..start();
+      expectNothing('volume', ['1.${'0' * 60000}x']);
+      expectNothing('volume', ['${'0' * 60000}5']);
+      expectNothing('volume', ['${'0' * 32}5']);
+      expect(ask('volume', ['${'0' * 31}5'])?.send.command, 'AVL:005');
+      expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
     });
 
     test('out of the range, between two steps or no number: nothing, never '
@@ -210,14 +277,18 @@ void main() {
       expectCommand('periphery-focus/up', [], 'LPF');
       expectCommand('periphery-focus/down', ['+'], 'LPN');
       // A step is never held back for later.
-      expectCommand('periphery-focus', ['+'], 'LPF', argument: '+');
-      expectCommand('periphery-focus', ['-'], 'LPN', argument: '-');
+      for (final plus in ['+', 'up']) {
+        expectCommand('periphery-focus', [plus], 'LPF', argument: 'up');
+      }
+      for (final minus in ['-', 'down']) {
+        expectCommand('periphery-focus', [minus], 'LPN', argument: 'down');
+      }
     });
 
     test('anything else sends nothing', () {
       expectNothing('periphery-focus');
       expectNothing('periphery-focus/+');
-      for (final wrong in <Object?>['up', '++', 1, -1, true, null]) {
+      for (final wrong in <Object?>['Up', '++', 1, -1, true, null]) {
         expectNothing('periphery-focus', [wrong]);
       }
     });
