@@ -66,6 +66,9 @@ class CommandPanelNotifier extends _$CommandPanelNotifier {
   Timer? _pickTimer;
   CommandPanel? _unsaved;
 
+  /// The Step items whose last step has not finished.
+  final Set<String> _stepping = {};
+
   @override
   CommandPanel build() {
     ref.onDispose(_flushPick);
@@ -125,8 +128,33 @@ class CommandPanelNotifier extends _$CommandPanelNotifier {
   /// Remembers the option picked in a dropdown. The state changes at once;
   /// the file is written after [pickSaveDelay] without another pick, or when
   /// anything else is saved, or when the app lets go of the provider.
-  void setPick(String itemId, String? pick) {
-    final next = setItemPick(state, itemId, pick);
+  void setPick(String itemId, String? pick) =>
+      _saveLater(setItemPick(state, itemId, pick));
+
+  /// Remembers the number of a Value item, written as late as a pick is. A
+  /// row that goes away reports its number after the frame, when the app may
+  /// be closing or the item gone; the number it already holds is no change.
+  void setValue(String itemId, int? value) {
+    if (!ref.mounted) return;
+    final item = findPanelItem(state, itemId);
+    if (item == null || item.value == value) return;
+    _saveLater(setItemValue(state, itemId, value));
+  }
+
+  /// Runs [send] for the Step item [itemId], or nothing while its last step
+  /// is still going. Kept here and not by the row: one built anew (a page
+  /// switch, the find results) must not send a second step while the first
+  /// still moves the lens.
+  Future<void> step(String itemId, Future<void> Function() send) async {
+    if (!_stepping.add(itemId)) return;
+    try {
+      await send();
+    } finally {
+      _stepping.remove(itemId);
+    }
+  }
+
+  void _saveLater(CommandPanel next) {
     state = next;
     _unsaved = next;
     _pickTimer?.cancel();

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/web_api.dart';
 import 'package:projector_grid/core/services/web_auth.dart';
 import 'package:projector_grid/core/services/web_event_hub.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
 import 'package:projector_grid/features/workspace/domain/log_event.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
@@ -52,11 +53,13 @@ final _operator = WebSession('t', WebRole.operator, '10.0.0.9', DateTime(0));
 Map<String, Object?> _request(
   String item, {
   String? option,
+  num? value,
+  String? step,
   Object targets = 'all',
 }) => {
   'targets': targets,
   'action': {
-    'panel': {'item': item, 'option': ?option},
+    'panel': {'item': item, 'option': ?option, 'value': ?value, 'step': ?step},
   },
 };
 
@@ -274,6 +277,123 @@ void main() {
       fake.sentCommands.clear();
       await dispatch(_request('i-5', option: 'memory-9', targets: ['1']));
       expect(fake.sentCommands, [('10.0.0.1', 'VXX:LNMI2=+00008')]);
+    });
+
+    test('a value sends its command and leaves the app\'s number', () async {
+      final result = await dispatch(_request('i-10', value: 5, targets: ['1']));
+      await dispatch(_request('i-11', value: 1.25, targets: ['1']));
+
+      expect(fake.sentCommands, [
+        ('10.0.0.1', 'VCN:005'),
+        ('10.0.0.1', 'VXX:HLGS1=1.25'),
+      ]);
+      expect(result, containsPair('label', 'Contrast: 5'));
+      final panel = c.read(commandPanelProvider);
+      expect(
+        [
+          for (final id in ['i-10', 'i-11']) findPanelItem(panel, id)!.value,
+        ],
+        [40, null],
+      );
+    });
+
+    test('a step sends one command of its direction', () async {
+      final near = await dispatch(_request('i-12', step: '-', targets: ['1']));
+      final far = await dispatch(_request('i-12', step: '+', targets: ['1']));
+
+      expect(fake.sentCommands, [('10.0.0.1', 'LPN'), ('10.0.0.1', 'LPF')]);
+      expect(near, containsPair('label', 'Periphery focus: Near'));
+      expect(far, containsPair('label', 'Periphery focus: Far'));
+    });
+
+    test(
+      'a number that is not the item\'s, or the wrong kind: refused',
+      () async {
+        for (final bad in [
+          _request('i-10', value: 64),
+          _request('i-10', value: -1),
+          _request('i-10', value: 1.5),
+          _request('i-11', value: 1.005),
+          _request('i-11', value: 1e307),
+          _request('i-11', value: -1e308),
+          _request('i-10'),
+          _request('i-10', option: 'on'),
+          _request('i-10', step: '+'),
+          _request('i-12'),
+          _request('i-12', value: 1),
+          _request('i-3', value: 1),
+          _request('i-3', step: '+'),
+          _request('i-1', value: 1),
+          _request('i-1', option: 'cinema', step: '+'),
+        ]) {
+          expect(await dispatch(bad), isNull, reason: '$bad');
+        }
+        expect(fake.sentCommands, isEmpty);
+      },
+    );
+
+    test('a value or step item that is gone: 409', () async {
+      await expectLater(
+        dispatch(_request('i-99', value: 1)),
+        throwsA(isA<WebConflict>()),
+      );
+      c.read(commandPanelProvider.notifier).edit((p) => removeItem(p, 'i-12'));
+      await expectLater(
+        dispatch(_request('i-12', step: '+')),
+        throwsA(isA<WebConflict>()),
+      );
+      expect(fake.sentCommands, isEmpty);
+    });
+
+    test('a step is dropped per projector while its last is going', () async {
+      final held = fake.holdCommands['10.0.0.1'] = Completer<void>();
+      final first = dispatch(_request('i-12', step: '+', targets: ['1']));
+      await pumpEventQueue();
+
+      // Projector 1 is still busy: only 2 gets this one.
+      final both = await dispatch(_request('i-12', step: '-'));
+      // With every target busy nothing goes, and the reply keeps its shape.
+      final none = await dispatch(_request('i-12', step: '+', targets: ['1']));
+      expect(fake.sentCommands, [('10.0.0.1', 'LPF'), ('10.0.0.2', 'LPN')]);
+      expect(both, containsPair('total', 1));
+      expect(none, containsPair('ok', 0));
+      expect(none, containsPair('total', 0));
+      expect(none, containsPair('command', 'i-12'));
+      expect(none, containsPair('label', 'Periphery focus: Far'));
+
+      held.complete();
+      await first;
+      fake.holdCommands.clear();
+      fake.sentCommands.clear();
+      await dispatch(_request('i-12', step: '+', targets: ['1']));
+      expect(fake.sentCommands, [('10.0.0.1', 'LPF')]);
+    });
+
+    test('a value or another step item is not held back by a step', () async {
+      c
+          .read(commandPanelProvider.notifier)
+          .edit(
+            (p) => addEntryItem(
+              p,
+              'c-6',
+              libraryEntryById('volume-step')!,
+              id: 'i-13',
+            ),
+          );
+      final held = fake.holdCommands['10.0.0.1'] = Completer<void>();
+      final first = dispatch(_request('i-12', step: '+', targets: ['1']));
+      await pumpEventQueue();
+      final volume = dispatch(_request('i-13', step: '+', targets: ['1']));
+      final value = dispatch(_request('i-10', value: 5, targets: ['1']));
+      await pumpEventQueue();
+
+      expect(fake.sentCommands, [
+        ('10.0.0.1', 'LPF'),
+        ('10.0.0.1', 'AUU'),
+        ('10.0.0.1', 'VCN:005'),
+      ]);
+      held.complete();
+      await Future.wait([first, volume, value]);
     });
   });
 }

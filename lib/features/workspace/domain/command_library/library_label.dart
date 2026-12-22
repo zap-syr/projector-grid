@@ -18,11 +18,31 @@ Map<String, String> _buildLabels() {
         for (final o in options) {
           labels.putIfAbsent(o.command, () => '${entry.name}: ${o.label}');
         }
+      case StepKind(:final minus, :final plus):
+        for (final step in [minus, plus]) {
+          labels.putIfAbsent(step.command, () => '${entry.name}: ${step.word}');
+        }
+      // A number is read back from the command instead.
+      case ValueKind():
+        break;
     }
   }
   return labels;
 }
 
+final List<(String, ValueKind)> _values = [
+  for (final entry in kLibraryCatalog)
+    if (entry.kind case final ValueKind kind) (entry.name, kind),
+];
+
 /// The Event Log's label for a command the Library sends (`Film detection:
-/// On`, `Gamma: 2.2`), or null for any other command.
-String? libraryCommandLabel(String command) => _labelsByCommand[command];
+/// On`, `Gamma: 2.2`, `Contrast: 40`), or null for any other command.
+String? libraryCommandLabel(String command) {
+  final label = _labelsByCommand[command];
+  if (label != null) return label;
+  for (final (name, kind) in _values) {
+    final number = kind.numberIn(command);
+    if (number != null) return '$name: ${kind.text(number)}';
+  }
+  return null;
+}

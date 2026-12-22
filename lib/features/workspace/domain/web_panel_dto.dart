@@ -55,6 +55,8 @@ Json _itemJson(PanelItem item, List<String> modelNames) {
       ActionKind() => 'action',
       ToggleKind() => 'toggle',
       ChoiceKind() => 'choice',
+      ValueKind() => 'value',
+      StepKind() => 'step',
       null => 'unknown',
     },
     'label': panelItemLabel(item),
@@ -68,7 +70,12 @@ Json _itemJson(PanelItem item, List<String> modelNames) {
     'pick': choice != null && pick != null && choice.optionById(pick) != null
         ? pick
         : null,
-    'sendLabel': choice?.sendLabel,
+    'sendLabel':
+        choice?.sendLabel ?? (kind is ValueKind ? kind.sendLabel : null),
+    'range': kind is ValueKind ? _rangeJson(kind, item.value) : null,
+    'steps': kind is StepKind
+        ? {'minus': kind.minus.word, 'plus': kind.plus.word}
+        : null,
     'confirm': (entry?.confirm ?? ConfirmGroup.customCommands).name,
     'dangerous': entry?.dangerous ?? false,
     // Raw and unknown items are not checked against a model list.
@@ -78,6 +85,16 @@ Json _itemJson(PanelItem item, List<String> modelNames) {
     'total': modelNames.length,
   };
 }
+
+/// The numbers of [kind] as a person reads them; [value] is in its steps.
+Json _rangeJson(ValueKind kind, int? value) => {
+  'min': kind.toNumber(kind.min),
+  'max': kind.toNumber(kind.max),
+  'step': kind.toNumber(1),
+  'decimals': kind.decimals,
+  'start': kind.toNumber(kind.start),
+  'value': value == null ? null : kind.toNumber(value),
+};
 
 /// The reply to a `panel` action, in [dispatchResultJson]'s shape. The
 /// `command` is the item's id and the label names the item and the choice, so

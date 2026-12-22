@@ -10,21 +10,27 @@ import '../../../domain/panel_send.dart';
 import '../../providers/command_panel_provider.dart';
 import '../common/app_dropdown.dart';
 import '../common/dialog_parts.dart';
+import '../network_setup/activation_key_guard.dart';
 import 'confirm_send.dart';
 import 'control_bar_parts.dart';
 import 'panel_choice_buttons.dart';
 import 'panel_cut_text.dart';
 import 'panel_edit_scope.dart';
 import 'panel_mark.dart';
+import 'panel_value_row.dart';
 
 /// One item of a card as it looks outside Edit mode: an Action is a tonal
 /// button, a Toggle an On / Off pair, a Choice a dropdown with its send
-/// button or a group of buttons, a raw command its name, its command and Run.
-/// Every send goes through [sendWithConfirmation].
+/// button or a group of buttons, a Value a number with its send button, a
+/// Step a - and + pair, a raw command its name, its command and Run. Every
+/// send goes through [sendWithConfirmation].
 class PanelItemView extends ConsumerWidget {
-  const PanelItemView({super.key, required this.item});
+  const PanelItemView({super.key, required this.item, this.narrow = false});
 
   final PanelItem item;
+
+  /// Drawn where there is less room than on the bar.
+  final bool narrow;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -37,40 +43,81 @@ class PanelItemView extends ConsumerWidget {
     // for the tooltip of one that is cut.
     final inert = PanelEditScope.of(context);
     return switch (entry.kind) {
-      ActionKind(:final command) => CommandButton(
-        key: ValueKey('panel-action-${item.id}'),
-        label: name,
-        tonal: true,
-        tooltipWhenCut: true,
-        markWords: PanelMarkScope.of(context),
-        inert: inert,
-        onPressed: () => _send(context, ref, entry, command, what: name),
+      ActionKind(:final command) => OncePerPress(
+        child: CommandButton(
+          key: ValueKey('panel-action-${item.id}'),
+          label: name,
+          tonal: true,
+          tooltipWhenCut: true,
+          markWords: PanelMarkScope.of(context),
+          inert: inert,
+          onPressed: () => _send(context, ref, entry, command, what: name),
+        ),
       ),
-      ToggleKind(:final on, :final off) => _ToggleRow(
-        item: item,
-        name: name,
-        inert: inert,
-        onOn: () => _send(context, ref, entry, on, what: '$name: On'),
-        onOff: () => _send(context, ref, entry, off, what: '$name: Off'),
+      ToggleKind(:final on, :final off) => OncePerPress(
+        child: _ToggleRow(
+          item: item,
+          name: name,
+          inert: inert,
+          onOn: () => _send(context, ref, entry, on, what: '$name: On'),
+          onOff: () => _send(context, ref, entry, off, what: '$name: Off'),
+        ),
       ),
       final ChoiceKind kind
           when effectivePanelShow(item, kind) == PanelShow.buttons =>
         LabeledField(
           label: name,
           labelBuilder: _cutLabel,
-          child: PanelChoiceButtons(
-            itemId: item.id,
-            inert: inert,
-            options: buttonOptionsOf(item, kind),
-            onSend: (o) => _sendOption(context, ref, entry, name, o),
+          child: OncePerPress(
+            child: PanelChoiceButtons(
+              itemId: item.id,
+              inert: inert,
+              options: buttonOptionsOf(item, kind),
+              onSend: (o) => _sendOption(context, ref, entry, name, o),
+            ),
           ),
         ),
-      final ChoiceKind kind => _ChoiceDropdownRow(
+      final ChoiceKind kind => OncePerPress(
+        child: _ChoiceDropdownRow(
+          item: item,
+          name: name,
+          kind: kind,
+          inert: inert,
+          onSend: (o) => _sendOption(context, ref, entry, name, o),
+        ),
+      ),
+      final ValueKind kind => PanelValueRow(
+        // The library's preview shows one entry after another in this place.
+        key: ValueKey('panel-value-${item.id}-${entry.id}'),
         item: item,
         name: name,
         kind: kind,
         inert: inert,
-        onSend: (o) => _sendOption(context, ref, entry, name, o),
+        narrow: narrow,
+        onSend: (number) => _send(
+          context,
+          ref,
+          entry,
+          kind.command(number),
+          what: '$name: ${kind.text(number)}',
+          button: kind.sendLabel,
+        ),
+      ),
+      StepKind(:final minus, :final plus) => _StepRow(
+        key: ValueKey('panel-step-${item.id}'),
+        item: item,
+        name: name,
+        minus: minus,
+        plus: plus,
+        inert: inert,
+        onStep: (step) => _send(
+          context,
+          ref,
+          entry,
+          step.command,
+          what: '$name: ${step.word}',
+          button: step.word,
+        ),
       ),
     };
   }
@@ -141,6 +188,81 @@ class _ToggleRow extends StatelessWidget {
   final VoidCallback onOn;
   final VoidCallback onOff;
 
+  @override
+  Widget build(BuildContext context) => _PairRow(
+    name: name,
+    first: CommandButton(
+      key: ValueKey('panel-on-${item.id}'),
+      label: 'On',
+      inert: inert,
+      onPressed: onOn,
+    ),
+    second: CommandButton(
+      key: ValueKey('panel-off-${item.id}'),
+      label: 'Off',
+      inert: inert,
+      onPressed: onOff,
+    ),
+  );
+}
+
+/// A label, then an outlined - and + with the direction in a tooltip. One
+/// press is one command: a held key does not repeat it, and a press while the
+/// last one is still going is dropped, so the lens stops when the operator
+/// does.
+class _StepRow extends ConsumerWidget {
+  const _StepRow({
+    super.key,
+    required this.item,
+    required this.name,
+    required this.minus,
+    required this.plus,
+    required this.inert,
+    required this.onStep,
+  });
+
+  final PanelItem item;
+  final String name;
+  final LibraryStep minus;
+  final LibraryStep plus;
+  final bool inert;
+  final Future<void> Function(LibraryStep step) onStep;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    Widget button(String side, IconData icon, LibraryStep step) => OncePerPress(
+      child: CommandButton(
+        key: ValueKey('panel-step-$side-${item.id}'),
+        label: '$name: ${step.word}',
+        tooltip: step.word,
+        icon: icon,
+        iconOnly: true,
+        inert: inert,
+        onPressed: () => ref
+            .read(commandPanelProvider.notifier)
+            .step(item.id, () => onStep(step)),
+      ),
+    );
+    return _PairRow(
+      name: name,
+      first: button('minus', Icons.remove, minus),
+      second: button('plus', Icons.add, plus),
+    );
+  }
+}
+
+/// The label column and two buttons sharing the rest of a 36 px row.
+class _PairRow extends StatelessWidget {
+  const _PairRow({
+    required this.name,
+    required this.first,
+    required this.second,
+  });
+
+  final String name;
+  final Widget first;
+  final Widget second;
+
   /// The column the labels of one card share, so the buttons line up: 128 px,
   /// then 8 px of air, so the buttons start 136 px in.
   static const double labelWidth = 128;
@@ -158,18 +280,8 @@ class _ToggleRow extends StatelessWidget {
       labelGap: labelGap,
       height: ControlBarMetrics.commandButtonHeight,
       labelBuilder: (label, style) => PanelCutText(label, style: style),
-      first: CommandButton(
-        key: ValueKey('panel-on-${item.id}'),
-        label: 'On',
-        inert: inert,
-        onPressed: onOn,
-      ),
-      second: CommandButton(
-        key: ValueKey('panel-off-${item.id}'),
-        label: 'Off',
-        inert: inert,
-        onPressed: onOff,
-      ),
+      first: first,
+      second: second,
     );
   }
 }
@@ -254,20 +366,22 @@ class _RawRow extends ConsumerWidget {
               ],
             ),
           ),
-          CommandButton(
-            key: ValueKey('run-${raw.id}'),
-            label: 'Run',
-            icon: Icons.play_arrow,
-            tonal: true,
-            inert: PanelEditScope.of(context),
-            // Asked about by the Panel commands choice, whatever the command
-            // says.
-            onPressed: () => sendWithConfirmation(
-              context,
-              ref,
-              raw.command,
-              source: CommandSource.controlBar,
-              customName: raw.name,
+          OncePerPress(
+            child: CommandButton(
+              key: ValueKey('run-${raw.id}'),
+              label: 'Run',
+              icon: Icons.play_arrow,
+              tonal: true,
+              inert: PanelEditScope.of(context),
+              // Asked about by the Panel commands choice, whatever the command
+              // says.
+              onPressed: () => sendWithConfirmation(
+                context,
+                ref,
+                raw.command,
+                source: CommandSource.controlBar,
+                customName: raw.name,
+              ),
             ),
           ),
         ],

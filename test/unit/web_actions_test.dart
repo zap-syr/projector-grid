@@ -98,6 +98,47 @@ void main() {
       expect((action!.item, action.option), ('i-3', null));
     });
 
+    test('a value takes its number, a step its direction', () {
+      final number = panel({
+        'panel': {'item': 'i-10', 'value': -1.5},
+      });
+      expect(
+        (number!.item, number.value, number.option, number.step),
+        ('i-10', -1.5, null, null),
+      );
+      for (final direction in ['-', '+']) {
+        final step = panel({
+          'panel': {'item': 'i-12', 'step': direction},
+        });
+        expect((step!.step, step.value, step.option), (direction, null, null));
+      }
+    });
+
+    test('one of option, value and step, each in its own form', () {
+      for (final bad in <Object?>[
+        {
+          'panel': {'item': 'i-10', 'value': '40'},
+        },
+        {
+          'panel': {'item': 'i-10', 'value': null},
+        },
+        {
+          'panel': {'item': 'i-12', 'step': 'up'},
+        },
+        {
+          'panel': {'item': 'i-12', 'step': 1},
+        },
+        {
+          'panel': {'item': 'i-10', 'value': 40, 'step': '+'},
+        },
+        {
+          'panel': {'item': 'i-1', 'option': 'cinema', 'value': 40},
+        },
+      ]) {
+        expect(parseWebAction(bad), isNull, reason: '$bad');
+      }
+    });
+
     test('a command string is no part of the vocabulary', () {
       for (final bad in <Object?>[
         {'panel': 'i-1'},

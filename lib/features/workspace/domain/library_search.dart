@@ -31,6 +31,8 @@ String libraryKindLabel(LibraryEntry entry) {
     ChoiceKind() => 'Choice',
     ToggleKind() => 'Toggle',
     ActionKind() => 'Action',
+    ValueKind() => 'Value',
+    StepKind() => 'Step',
   };
 }
 

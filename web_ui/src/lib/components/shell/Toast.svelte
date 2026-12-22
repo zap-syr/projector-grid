@@ -30,6 +30,8 @@
     font-size: 13.5px;
     font-weight: 550;
     box-shadow: var(--sh-3);
+    /* It only says something: a tap on what it covers must not be lost. */
+    pointer-events: none;
   }
 
   .toast :global(svg) {

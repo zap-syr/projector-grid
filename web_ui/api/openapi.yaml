@@ -729,8 +729,9 @@ components:
         Lens `dir`: `+` = right / up / far / in. `lensLock` is the app's own
         Lens lock and sends nothing to the projectors. `panel` runs one item of the
         app's command panel (`GET /api/panel`): the server looks the command up in the
-        stored panel, the page never sends one. `option` is `on` / `off` for a toggle,
-        an option id for a choice, and is left out for an action or a raw item.
+        stored panel, the page never sends one. A toggle takes `option` `on` / `off`, a
+        choice `option` with an option id, a value `value` with its number, a step `step`
+        with `-` or `+`; an action or a raw item takes none of the three.
       oneOf:
         - type: object
           additionalProperties: false
@@ -746,6 +747,8 @@ components:
               type: object
               additionalProperties: false
               required: [item]
+              # `item` and at most one of the other three.
+              maxProperties: 2
               properties:
                 item:
                   type: string
@@ -753,6 +756,12 @@ components:
                 option:
                   type: string
                   minLength: 1
+                value:
+                  type: number
+                  description: One of the item's `range`, on its step.
+                step:
+                  type: string
+                  enum: ['-', '+']
         - type: object
           additionalProperties: false
           required: [power]
@@ -832,6 +841,42 @@ components:
         label:
           type: string
 
+    PanelRange:
+      type: object
+      additionalProperties: false
+      description: The numbers of a `value` item.
+      required: [min, max, step, decimals, start, value]
+      properties:
+        min:
+          type: number
+        max:
+          type: number
+        step:
+          type: number
+          description: One press of - or +, `1` or `0.01`.
+        decimals:
+          type: integer
+          description: How many decimal places a number is written with.
+        start:
+          type: number
+          description: Where the first - or + lands while there is no number yet.
+        value:
+          type: [number, 'null']
+          description: |
+            The number the app's item shows, a start for the page's own; null while the
+            app has none. The page never writes it back.
+
+    PanelSteps:
+      type: object
+      additionalProperties: false
+      description: The words of a `step` item's two directions, `Near` / `Far` or `Down` / `Up`.
+      required: [minus, plus]
+      properties:
+        minus:
+          type: string
+        plus:
+          type: string
+
     PanelItem:
       type: object
       additionalProperties: false
@@ -846,6 +891,8 @@ components:
         - show
         - pick
         - sendLabel
+        - range
+        - steps
         - confirm
         - dangerous
         - supported
@@ -855,11 +902,13 @@ components:
           type: string
         kind:
           type: string
-          enum: [action, toggle, choice, raw, unknown]
+          enum: [action, toggle, choice, value, step, raw, unknown]
           description: |
             `action`: one button. `toggle`: an On / Off pair. `choice`: `options`, as a
-            dropdown or as buttons. `raw`: a command of the user's own, a button with
-            the label. `unknown`: an entry a newer version made, shown inert and never sent.
+            dropdown or as buttons. `value`: a number of `range`, with - and + and a send
+            button. `step`: a - and a + button, each one command. `raw`: a command of the
+            user's own, a button with the label. `unknown`: an entry a newer version made,
+            shown inert and never sent.
         label:
           type: string
           description: The item's own label, else the name of its entry.
@@ -877,7 +926,19 @@ components:
           description: The option the app has picked in the dropdown, a start for the page's own.
         sendLabel:
           type: [string, 'null']
-          description: The word on a choice's send button (*Set*, *Load*, *Save*); null for any other kind.
+          description: |
+            The word on a choice's or a value's send button (*Set*, *Load*, *Save*); null
+            for any other kind.
+        range:
+          description: A value's numbers; null for any other kind.
+          oneOf:
+            - $ref: '#/components/schemas/PanelRange'
+            - type: 'null'
+        steps:
+          description: A step's two words; null for any other kind.
+          oneOf:
+            - $ref: '#/components/schemas/PanelSteps'
+            - type: 'null'
         confirm:
           type: string
           enum: [power, shutter, lensHome, lensSteps, testPattern, input, customCommands]

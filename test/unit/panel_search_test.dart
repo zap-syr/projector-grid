@@ -16,7 +16,11 @@ void main() {
       // `setup` is in the name of the Auto setup item (page Show, a folded
       // card) and in the name of the page Setup.
       final results = searchPanel(samplePanel, 'setup');
-      expect(_shape(results), ['c-3:i-6', 'c-4:i-7,i-8,i-9']);
+      expect(_shape(results), [
+        'c-3:i-6',
+        'c-4:i-7,i-8,i-9',
+        'c-6:i-10,i-11,i-12',
+      ]);
       expect(results.first.page.name, 'Show');
       expect(results.last.page.name, 'Setup');
     });
@@ -73,6 +77,7 @@ void main() {
           'c-2:i-4,i-5',
           'c-3:i-6',
           'c-4:i-7,i-8,i-9',
+          'c-6:i-10,i-11,i-12',
         ]);
       }
     });
@@ -108,7 +113,7 @@ void main() {
   group('the count', () {
     test('counts the items shown, not the cards', () {
       expect(panelSearchCount(searchPanel(samplePanel, 'lens memory')), 2);
-      expect(panelSearchCount(searchPanel(samplePanel, 'setup')), 4);
+      expect(panelSearchCount(searchPanel(samplePanel, 'setup')), 7);
       expect(panelSearchCount(searchPanel(samplePanel, 'zoom')), 0);
     });
 

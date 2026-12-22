@@ -204,7 +204,10 @@ class CommandButton extends StatelessWidget {
     this.tooltipWhenCut = false,
     this.inert = false,
     this.markWords = const [],
-  });
+    this.iconOnly = false,
+    this.iconSize,
+    this.tooltip,
+  }) : assert(!iconOnly || icon != null);
 
   final String label;
 
@@ -227,9 +230,25 @@ class CommandButton extends StatelessWidget {
   /// tooltip stays above it, so a cut name can still be read.
   final bool inert;
 
+  /// Shows [icon] alone, centred, in the primary text colour (the - and + of
+  /// a panel's Value and Step items). [label] is then not drawn: it is what a
+  /// screen reader says.
+  final bool iconOnly;
+
+  /// The size of an [iconOnly] glyph where the button's own is not wanted.
+  final double? iconSize;
+
+  /// A tooltip that is always there, such as the direction an [iconOnly]
+  /// button moves. A press hides it until the pointer leaves.
+  final String? tooltip;
+
   @override
   Widget build(BuildContext context) {
     final button = _button(context);
+    final tooltip = this.tooltip;
+    if (tooltip != null) {
+      return CustomTooltip(message: tooltip, hideOnPress: true, child: button);
+    }
     if (!tooltipWhenCut) return button;
     final t = AppText.of(context);
     final style = t.body.copyWith(
@@ -260,32 +279,37 @@ class CommandButton extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           );
-    final content = Row(
-      mainAxisSize: alignStart ? MainAxisSize.max : MainAxisSize.min,
-      mainAxisAlignment: alignStart
-          ? MainAxisAlignment.start
-          : MainAxisAlignment.center,
-      children: [
-        if (icon != null) ...[Icon(icon), SizedBox(width: alignStart ? 10 : 6)],
-        Flexible(
-          child: widest == null
-              ? text
-              : Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Visibility(
-                      visible: false,
-                      maintainSize: true,
-                      maintainAnimation: true,
-                      maintainState: true,
-                      child: Text(widest, maxLines: 1),
-                    ),
-                    text,
-                  ],
-                ),
-        ),
-      ],
-    );
+    final content = iconOnly
+        ? Icon(icon, size: iconSize, semanticLabel: label)
+        : Row(
+            mainAxisSize: alignStart ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisAlignment: alignStart
+                ? MainAxisAlignment.start
+                : MainAxisAlignment.center,
+            children: [
+              if (icon != null) ...[
+                Icon(icon),
+                SizedBox(width: alignStart ? 10 : 6),
+              ],
+              Flexible(
+                child: widest == null
+                    ? text
+                    : Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Visibility(
+                            visible: false,
+                            maintainSize: true,
+                            maintainAnimation: true,
+                            maintainState: true,
+                            child: Text(widest, maxLines: 1),
+                          ),
+                          text,
+                        ],
+                      ),
+              ),
+            ],
+          );
     final button = RingFocus(
       radius: commandButtonRadius,
       child: tonal
@@ -299,10 +323,12 @@ class CommandButton extends StatelessWidget {
                 commandButtonStyle(
                   context,
                   height: height,
-                  padding: alignStart
+                  padding: iconOnly
+                      ? EdgeInsets.zero
+                      : alignStart
                       ? const EdgeInsets.only(left: 12, right: 10)
                       : const EdgeInsets.symmetric(horizontal: 10),
-                  iconColor: iconColor,
+                  iconColor: iconOnly ? AppText.of(context).primary : iconColor,
                 ),
               ),
               onPressed: onPressed,

@@ -3,8 +3,9 @@ import 'package:projector_grid/features/workspace/domain/custom_command.dart';
 
 /// A two-page panel with every kind of item: a dropdown, an On / Off pair,
 /// buttons, an action, a dangerous choice, a raw command, an item of an entry
-/// this version does not know, a folded card and a card with an icon key no
-/// version knows. The page shown is the second one.
+/// this version does not know, a number with and without one remembered, a
+/// step, a folded card and a card with an icon key no version knows. The page
+/// shown is the second one.
 const samplePanel = CommandPanel(
   page: 'p-2',
   pages: [
@@ -94,6 +95,21 @@ const samplePanel = CommandPanel(
                 'command': 'ZZZ:SECRET',
               },
             ),
+          ],
+        ),
+        PanelCard(
+          id: 'c-6',
+          title: 'Levels',
+          icon: 'tune',
+          items: [
+            PanelItem(
+              id: 'i-10',
+              entry: 'contrast',
+              value: 40,
+              osc: 'contrast',
+            ),
+            PanelItem(id: 'i-11', entry: 'hlg-system-gamma', osc: 'hlg-gamma'),
+            PanelItem(id: 'i-12', entry: 'periphery-focus', osc: 'periphery'),
           ],
         ),
         PanelCard(id: 'c-5', title: 'Other', icon: 'no-such-icon'),

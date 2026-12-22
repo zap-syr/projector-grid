@@ -81,7 +81,7 @@ void main() {
     });
 
     test(
-      'only the panel replaced items and the lens memory are exceptions',
+      'only the panel replaced items and the lens drives are exceptions',
       () {
         final exceptions = {
           for (final e in kLibraryCatalog)
@@ -98,6 +98,7 @@ void main() {
           'quad-pixel-drive',
           'lens-memory-load',
           'lens-memory-save',
+          'lens-end-focus',
         });
       },
     );

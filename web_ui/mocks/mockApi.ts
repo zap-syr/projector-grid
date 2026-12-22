@@ -553,9 +553,11 @@ export function mockApi(): Plugin {
   /**
    * A press on a panel item, like the app: the item and option must still be
    * on the panel (else null, a 409), the command is never shown, and the
-   * projectors are reached the way any other action reaches them.
+   * projectors are reached the way any other action reaches them. A number the
+   * item does not take is null as well (the app answers 400).
    */
-  function pressPanel(item: string, option: string | undefined, targets: Projector[]) {
+  function pressPanel(press: Extract<Action, { panel: unknown }>['panel'], targets: Projector[]) {
+    const { item, option, value, step } = press;
     const found = commandPanel.pages
       .flatMap((p) => p.cards)
       .flatMap((c) => c.items)
@@ -563,12 +565,17 @@ export function mockApi(): Plugin {
     if (!found || found.kind === 'unknown') return null;
     const choice = found.options.find((o) => o.id === option);
     if (found.kind === 'choice' && !choice) return null;
-    const label =
-      found.kind === 'choice'
-        ? `${found.label}: ${choice?.label}`
-        : found.kind === 'toggle'
-          ? `${found.label}: ${option === 'on' ? 'On' : 'Off'}`
-          : found.label;
+    if (found.kind === 'value' && (value === undefined || !found.range)) return null;
+    if (found.kind === 'step' && step === undefined) return null;
+    const words = () => {
+      if (found.kind === 'choice') return choice?.label;
+      if (found.kind === 'toggle') return option === 'on' ? 'On' : 'Off';
+      if (found.kind === 'value') return value?.toFixed(found.range?.decimals);
+      return step === '-' ? found.steps?.minus : found.steps?.plus;
+    };
+    const label = ['choice', 'toggle', 'value', 'step'].includes(found.kind)
+      ? `${found.label}: ${words()}`
+      : found.label;
     const reachable = targets.filter(
       (p) => p.connection === 'connected' || p.connection === 'unprotected',
     );
@@ -729,7 +736,7 @@ export function mockApi(): Plugin {
               ? projectors.filter((p) => (body.targets as string[]).includes(p.id))
               : projectors.filter((p) => p.groupId === (body.targets as { group: string }).group);
         if ('panel' in body.action) {
-          const pressed = pressPanel(body.action.panel.item, body.action.panel.option, targets);
+          const pressed = pressPanel(body.action.panel, targets);
           return pressed ? send(res, 200, pressed) : send(res, 409, { error: 'conflict' });
         }
         return send(res, 200, applyAction(body.action, targets));

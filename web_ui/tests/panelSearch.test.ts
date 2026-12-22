@@ -27,7 +27,7 @@ const shape = (query: string, panel: Panel = PANEL) =>
 describe('searchPanel', () => {
   test('finds items on every page, in page then card order', () => {
     const results = searchPanel(PANEL, 'setup');
-    expect(shape('setup')).toEqual(['c-3:i-6', 'c-4:i-7,i-8,i-9']);
+    expect(shape('setup')).toEqual(['c-3:i-6', 'c-4:i-7,i-8,i-9', 'c-6:i-10,i-11,i-12']);
     expect(results[0]?.page.name).toBe('Show');
     expect(results[results.length - 1]?.page.name).toBe('Setup');
   });
@@ -65,7 +65,13 @@ describe('searchPanel', () => {
     expect(panelSearchWords('')).toEqual([]);
     expect(panelSearchWords('  \t ')).toEqual([]);
     for (const q of ['', '   ']) {
-      expect(shape(q)).toEqual(['c-1:i-1,i-2,i-3', 'c-2:i-4,i-5', 'c-3:i-6', 'c-4:i-7,i-8,i-9']);
+      expect(shape(q)).toEqual([
+        'c-1:i-1,i-2,i-3',
+        'c-2:i-4,i-5',
+        'c-3:i-6',
+        'c-4:i-7,i-8,i-9',
+        'c-6:i-10,i-11,i-12',
+      ]);
     }
   });
 
@@ -96,7 +102,7 @@ describe('searchPanel', () => {
 describe('the count', () => {
   test('counts the items shown, not the cards', () => {
     expect(panelSearchCount(searchPanel(PANEL, 'lens memory'))).toBe(2);
-    expect(panelSearchCount(searchPanel(PANEL, 'setup'))).toBe(4);
+    expect(panelSearchCount(searchPanel(PANEL, 'setup'))).toBe(7);
     expect(panelSearchCount(searchPanel(PANEL, 'zoom'))).toBe(0);
   });
 

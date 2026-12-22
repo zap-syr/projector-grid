@@ -1,4 +1,19 @@
 import type { Panel, PanelItem, PanelOption, PanelPage } from '../api/types';
+import { formatNumber, rangeHolds } from './panelValue';
+
+/** The two directions of a step item; the server reads the same signs. */
+export type PanelStep = '-' | '+';
+
+/**
+ * What a press gives its item: the option id of a choice or `on` / `off` of a
+ * toggle, a value's number, a step's direction, or nothing for an action or a
+ * raw item.
+ */
+export type PanelPress = string | { value: number } | { step: PanelStep } | undefined;
+
+/** The word of a step item's direction: `Near`, `Up`. */
+export const stepWord = (item: PanelItem, step: PanelStep): string =>
+  item.steps?.[step === '-' ? 'minus' : 'plus'] ?? '';
 
 /** A choice is drawn as buttons only up to this many options, as the app does. */
 export const MAX_BUTTONS = 10;
@@ -6,6 +21,15 @@ export const MAX_BUTTONS = 10;
 /** What a toggle's two buttons send; the server reads the same words. */
 export const TOGGLE_ON = 'on';
 export const TOGGLE_OFF = 'off';
+
+/**
+ * The `keydown` of a button that sends: a browser clicks again with every
+ * repeat of a held Enter or Space unless the key is cancelled, and one press
+ * is one send.
+ */
+export function noRepeat(e: KeyboardEvent): void {
+  if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
+}
 
 /** The options a choice item shows as buttons, in the order the app stored them. */
 export const buttonOptions = (item: PanelItem): readonly PanelOption[] => item.options;
@@ -35,17 +59,27 @@ export const panelItem = (panel: Panel, itemId: string): PanelItem | undefined =
     .find((i) => i.id === itemId);
 
 /**
- * Whether pressing [itemId] with [option] still means something on [panel]:
+ * Whether pressing [itemId] with [press] still means something on [panel]:
  * the item is there and not one of a newer version, a choice still has the
- * option, and a toggle, action or raw item is given what it takes. The open
- * confirm dialog asks this after the panel is fetched again.
+ * option, a value still takes the number, and every other kind is given what
+ * it takes. The open confirm dialog asks this after the panel is fetched
+ * again.
  */
-export function panelPressValid(panel: Panel, itemId: string, option: string | undefined): boolean {
+export function panelPressValid(panel: Panel, itemId: string, press: PanelPress): boolean {
   const item = panelItem(panel, itemId);
   if (!item || item.kind === 'unknown') return false;
-  if (item.kind === 'choice') return item.options.some((o) => o.id === option);
-  if (item.kind === 'toggle') return option === TOGGLE_ON || option === TOGGLE_OFF;
-  return option === undefined;
+  if (item.kind === 'value') {
+    return (
+      typeof press === 'object' &&
+      'value' in press &&
+      item.range !== null &&
+      rangeHolds(item.range, press.value)
+    );
+  }
+  if (item.kind === 'step') return typeof press === 'object' && 'step' in press;
+  if (item.kind === 'choice') return item.options.some((o) => o.id === press);
+  if (item.kind === 'toggle') return press === TOGGLE_ON || press === TOGGLE_OFF;
+  return press === undefined;
 }
 
 /** The most buttons in a row for labels of word length, and for numbers (1 to 10). */
@@ -94,43 +128,40 @@ export const itemCount = (page: PanelPage): number =>
 /** "1 item" / "3 items". */
 export const itemsText = (n: number): string => `${n} item${n === 1 ? '' : 's'}`;
 
-/**
- * How a press is named in the toast, before the counts: `QPD On`,
- * `Picture mode Cinema`, `House look`. The app's event log names the command
- * in its own words; this is the page's, from the labels it shows.
- */
-export function panelToastLabel(item: PanelItem, option: string | undefined): string {
-  switch (item.kind) {
-    case 'choice':
-      return `${item.label} ${item.options.find((o) => o.id === option)?.label ?? ''}`.trimEnd();
-    case 'toggle':
-      return `${item.label} ${option === TOGGLE_ON ? 'On' : 'Off'}`;
-    default:
-      return item.label;
+/** The words of what a press gives its item (`Cinema`, `On`, `40`, `Near`); empty for nothing. */
+function pressWords(item: PanelItem, press: PanelPress): string {
+  if (typeof press === 'object') {
+    if ('step' in press) return stepWord(item, press.step);
+    return item.range ? formatNumber(item.range, press.value) : String(press.value);
   }
+  if (item.kind === 'choice') return item.options.find((o) => o.id === press)?.label ?? '';
+  if (item.kind === 'toggle') return press === TOGGLE_ON ? 'On' : 'Off';
+  return '';
 }
 
 /**
+ * How a press is named in the toast, before the counts: `QPD On`,
+ * `Picture mode Cinema`, `Contrast 40`, `House look`. The app's event log
+ * names the command in its own words; this is the page's, from the labels it
+ * shows.
+ */
+export const panelToastLabel = (item: PanelItem, press: PanelPress): string =>
+  `${item.label} ${pressWords(item, press)}`.trimEnd();
+
+/**
  * What one press sends, in words: `Picture mode: Cinema`, `Quad pixel drive: On`,
- * `House look`, and the confirm button's label. The command itself never
- * reaches the page.
+ * `Contrast: 40`, `House look`, and the confirm button's label. The command
+ * itself never reaches the page.
  */
 export function panelSendText(
   item: PanelItem,
-  option: string | undefined,
+  press: PanelPress,
 ): { what: string; confirmLabel: string } {
-  switch (item.kind) {
-    case 'choice': {
-      const chosen = item.options.find((o) => o.id === option)?.label ?? '';
-      return { what: `${item.label}: ${chosen}`, confirmLabel: item.sendLabel ?? 'Set' };
-    }
-    case 'toggle': {
-      const on = option === TOGGLE_ON;
-      return { what: `${item.label}: ${on ? 'On' : 'Off'}`, confirmLabel: on ? 'On' : 'Off' };
-    }
-    case 'raw':
-      return { what: item.label, confirmLabel: 'Run' };
-    default:
-      return { what: item.label, confirmLabel: 'Send' };
+  const words = pressWords(item, press);
+  if (words === '') {
+    return { what: item.label, confirmLabel: item.kind === 'raw' ? 'Run' : 'Send' };
   }
+  // A choice and a value confirm with their send button's word, a toggle and
+  // a step with the word of what was pressed.
+  return { what: `${item.label}: ${words}`, confirmLabel: item.sendLabel ?? words };
 }

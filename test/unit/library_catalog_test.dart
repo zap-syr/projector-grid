@@ -11,6 +11,11 @@ const _tables = <String, int>{
   // Picture
   'picture-mode': 40,
   'default-picture-mode': 12,
+  'contrast': 40,
+  'brightness': 40,
+  'color': 40,
+  'tint': 40,
+  'sharpness': 40,
   'gamma': 37,
   'dynamic-contrast': 38,
   'daylight-view': 40,
@@ -21,6 +26,9 @@ const _tables = <String, int>{
   'quad-pixel-drive': 10,
   // Advanced
   'dynamic-gamma': 37,
+  'auto-iris-level': 37,
+  'manual-iris-intensity': 37,
+  'hlg-system-gamma': 18,
   'color-correction-6axis': 19,
   'gradation-smoother': 12,
   'film-detection': 17,
@@ -31,6 +39,7 @@ const _tables = <String, int>{
   'uniformity-mode': 17,
   'convergence-correction': 10,
   'digital-zoom-mode': 40,
+  'digital-zoom': 40,
   // Display and OSD
   'freeze': 40,
   'back-color': 40,
@@ -50,6 +59,7 @@ const _tables = <String, int>{
   'osd-language': 40,
   'closed-caption': 7,
   'waveform-monitor': 39,
+  'waveform-line': 39,
   'large-screen-correction': 12,
   // Shutter
   'shutter-fade-in': 40,
@@ -81,18 +91,23 @@ const _tables = <String, int>{
   'auto-setup': 27,
   'auto-setup-position': 27,
   'auto-setup-signal-level': 26,
+  'sub-memory-changeover': 40,
   'digital-link-mode': 27,
   // Lens
   'lens-memory-load': 29,
   'lens-memory-save': 29,
   'active-focus-optimizer': 19,
   'lens-end-focus': 11,
+  'periphery-focus': 8,
   // Light output and sync
   'contrast-sync': 33,
   'mps-mode': 32,
   'lamp-select': 4,
   // Audio
   'audio-mute': 2,
+  'volume-step': 2,
+  'volume': 2,
+  'balance': 2,
   'audio-in-shutter': 2,
   'audio-in-standby': 2,
   'audio-input-hdmi1': 2,
@@ -144,8 +159,8 @@ const _remoteKeys = [
 
 void main() {
   group('the catalog', () {
-    test('has 98 entries', () {
-      expect(kLibraryCatalog, hasLength(98));
+    test('has 113 entries', () {
+      expect(kLibraryCatalog, hasLength(113));
     });
 
     test('has the entries of each category', () {
@@ -154,14 +169,14 @@ void main() {
         counts[e.category] = (counts[e.category] ?? 0) + 1;
       }
       expect(counts, {
-        LibraryCategory.picture: 10,
-        LibraryCategory.advanced: 11,
-        LibraryCategory.displayAndOsd: 19,
+        LibraryCategory.picture: 15,
+        LibraryCategory.advanced: 15,
+        LibraryCategory.displayAndOsd: 20,
         LibraryCategory.shutter: 5,
-        LibraryCategory.inputAndSignal: 22,
-        LibraryCategory.lens: 4,
+        LibraryCategory.inputAndSignal: 23,
+        LibraryCategory.lens: 5,
         LibraryCategory.lightOutputAndSync: 3,
-        LibraryCategory.audio: 4,
+        LibraryCategory.audio: 7,
         LibraryCategory.threeD: 6,
         LibraryCategory.pictureInPicture: 4,
         LibraryCategory.installationAndSystem: 10,
@@ -230,14 +245,116 @@ void main() {
       }
     });
 
-    test('has only action, toggle and choice kinds', () {
-      for (final e in kLibraryCatalog) {
-        expect(
-          e.kind is ActionKind || e.kind is ToggleKind || e.kind is ChoiceKind,
-          isTrue,
-          reason: e.id,
-        );
+    test('has the number and step entries with their exact commands', () {
+      // id: prefix, min, max, start, and the command at min, max and start.
+      const values = <String, (int, int, int, String, String, String)>{
+        'contrast': (1, 63, 32, 'VCN:001', 'VCN:063', 'VCN:032'),
+        'brightness': (1, 63, 32, 'VBR:001', 'VBR:063', 'VBR:032'),
+        'color': (1, 63, 32, 'VCO:001', 'VCO:063', 'VCO:032'),
+        'tint': (1, 63, 32, 'VTN:001', 'VTN:063', 'VTN:032'),
+        'sharpness': (0, 15, 8, 'VSR:000', 'VSR:015', 'VSR:008'),
+        'auto-iris-level': (0, 255, 128, 'OAI:A000', 'OAI:A255', 'OAI:A128'),
+        'manual-iris-intensity': (
+          0,
+          255,
+          128,
+          'OAI:M000',
+          'OAI:M255',
+          'OAI:M128',
+        ),
+        'hlg-system-gamma': (
+          100,
+          162,
+          120,
+          'VXX:HLGS1=1.00',
+          'VXX:HLGS1=1.62',
+          'VXX:HLGS1=1.20',
+        ),
+        'digital-zoom': (50, 999, 100, 'OZO:050', 'OZO:999', 'OZO:100'),
+        'waveform-line': (
+          0,
+          2399,
+          0,
+          'VXX:WMLI0=+00000',
+          'VXX:WMLI0=+02399',
+          'VXX:WMLI0=+00000',
+        ),
+        'sub-memory-changeover': (1, 96, 1, 'OCS:01', 'OCS:96', 'OCS:01'),
+        'volume': (0, 63, 0, 'AVL:000', 'AVL:063', 'AVL:000'),
+        'balance': (-16, 16, 0, 'ABL:-16', 'ABL:016', 'ABL:000'),
+      };
+      expect(values.keys.toSet(), {
+        for (final e in kLibraryCatalog)
+          if (e.kind is ValueKind) e.id,
+      });
+      for (final MapEntry(key: id, value: v) in values.entries) {
+        final (min, max, start, atMin, atMax, atStart) = v;
+        final kind = libraryEntryById(id)!.kind as ValueKind;
+        expect((kind.min, kind.max, kind.start), (min, max, start), reason: id);
+        expect(kind.command(kind.min), atMin, reason: id);
+        expect(kind.command(kind.max), atMax, reason: id);
+        expect(kind.command(kind.start), atStart, reason: id);
+        expect(kind.sendLabel, 'Set', reason: id);
       }
+
+      const steps = {
+        'periphery-focus': (('Near', 'LPN'), ('Far', 'LPF')),
+        'volume-step': (('Down', 'AUD'), ('Up', 'AUU')),
+      };
+      expect(steps.keys.toSet(), {
+        for (final e in kLibraryCatalog)
+          if (e.kind is StepKind) e.id,
+      });
+      for (final MapEntry(key: id, value: (minus, plus)) in steps.entries) {
+        final kind = libraryEntryById(id)!.kind as StepKind;
+        expect((kind.minus.word, kind.minus.command), minus, reason: id);
+        expect((kind.plus.word, kind.plus.command), plus, reason: id);
+      }
+    });
+
+    test('reads the current value with the entry\'s query', () {
+      expect(
+        {
+          for (final e in kLibraryCatalog)
+            if (e.kind is ValueKind || e.kind is StepKind) e.id: e.query,
+        },
+        {
+          'contrast': 'QVR',
+          'brightness': 'QVB',
+          'color': 'QVC',
+          'tint': 'QVT',
+          'sharpness': 'QVS',
+          'auto-iris-level': 'QAI:A',
+          'manual-iris-intensity': 'QAI:M',
+          'hlg-system-gamma': 'QVX:HLGS1',
+          'digital-zoom': 'QZO',
+          'waveform-line': 'QVX:WMLI0',
+          'sub-memory-changeover': null,
+          'periphery-focus': null,
+          'volume-step': null,
+          'volume': 'QAV',
+          'balance': 'QBL',
+        },
+      );
+    });
+
+    test('the lens steps and the focus end drive ask as lens motion', () {
+      expect(
+        libraryEntryById('periphery-focus')!.confirm,
+        ConfirmGroup.lensSteps,
+      );
+      expect(
+        libraryEntryById('lens-end-focus')!.confirm,
+        ConfirmGroup.lensHome,
+      );
+      expect(
+        libraryEntryById('volume-step')!.confirm,
+        ConfirmGroup.customCommands,
+      );
+      expect(
+        libraryEntryById('contrast')!.confirm,
+        ConfirmGroup.customCommands,
+      );
     });
 
     test('marks the commands that change the installation as dangerous', () {
@@ -398,6 +515,9 @@ void main() {
         'audio-in-shutter',
         'audio-in-standby',
         'audio-input-hdmi1',
+        'volume-step',
+        'volume',
+        'balance',
       ]) {
         expect(
           series(id),

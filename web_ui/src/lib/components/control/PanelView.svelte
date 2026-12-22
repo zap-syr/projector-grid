@@ -10,7 +10,16 @@
   import { tick } from 'svelte';
 
   import type { PanelItem } from '../../api/types';
-  import { itemCount, itemsText, showsAsButtons, TOGGLE_OFF, TOGGLE_ON } from '../../logic/panel';
+  import {
+    itemCount,
+    itemsText,
+    noRepeat,
+    type PanelPress,
+    showsAsButtons,
+    stepWord,
+    TOGGLE_OFF,
+    TOGGLE_ON,
+  } from '../../logic/panel';
   import {
     markPieces,
     panelSearchCount,
@@ -24,6 +33,7 @@
   import OptionRow from './OptionRow.svelte';
   import PanelButtons from './PanelButtons.svelte';
   import PanelIcon from './PanelIcon.svelte';
+  import PanelValueRow from './PanelValueRow.svelte';
 
   let { touch = false }: { touch?: boolean } = $props();
 
@@ -81,8 +91,8 @@
 
   // Nothing is disabled with no selection: a press then sends nothing, as on
   // the Control tab.
-  const press = (item: PanelItem, option?: string) => () => {
-    control.requestPanel(item, option);
+  const press = (item: PanelItem, what?: PanelPress) => () => {
+    control.requestPanel(item, what);
   };
 
   const pickPage = (id: string) => {
@@ -97,7 +107,9 @@
     if (menuOpen) {
       e.preventDefault();
       menuOpen = false;
-    } else if (searching && e.target instanceof Node && root?.contains(e.target)) {
+    } else if (searching && e.target instanceof Element && root?.contains(e.target)) {
+      // A value field takes its own first: it restores its number.
+      if (e.target.hasAttribute('data-own-escape')) return;
       // From the field, the close button or a control in the results.
       e.preventDefault();
       e.stopPropagation();
@@ -156,8 +168,35 @@
   <div class="row">
     <span class="l" title={item.label}>{@render marked(item.label)}</span>
     <!-- The pair's buttons say which item they are for to a screen reader. -->
-    <button class="ab" aria-label="{item.label} On" onclick={press(item, TOGGLE_ON)}>On</button>
-    <button class="ab" aria-label="{item.label} Off" onclick={press(item, TOGGLE_OFF)}>Off</button>
+    <button
+      class="ab"
+      aria-label="{item.label} On"
+      onkeydown={noRepeat}
+      onclick={press(item, TOGGLE_ON)}>On</button
+    >
+    <button
+      class="ab"
+      aria-label="{item.label} Off"
+      onkeydown={noRepeat}
+      onclick={press(item, TOGGLE_OFF)}>Off</button
+    >
+  </div>
+{/snippet}
+
+{#snippet step(item: PanelItem)}
+  <div class="row">
+    <span class="l" title={item.label}>{@render marked(item.label)}</span>
+    <!-- Icons only: the tooltip and the screen reader name the direction. -->
+    {#each ['-', '+'] as const as dir (dir)}
+      <button
+        class="ab icon"
+        title={stepWord(item, dir)}
+        aria-label="{item.label}: {stepWord(item, dir)}"
+        onkeydown={noRepeat}
+        onclick={press(item, { step: dir })}
+        ><Icon name={dir === '-' ? 'minus' : 'plus'} size={18} /></button
+      >
+    {/each}
   </div>
 {/snippet}
 
@@ -183,10 +222,16 @@
     {@render toggle(item)}
   {:else if item.kind === 'choice'}
     {@render choice(item)}
+  {:else if item.kind === 'value'}
+    <PanelValueRow {item} {touch} onsend={(value) => control.requestPanel(item, { value })}>
+      {#snippet caption()}{@render marked(item.label)}{/snippet}
+    </PanelValueRow>
+  {:else if item.kind === 'step'}
+    {@render step(item)}
   {:else if item.kind === 'raw'}
     <div class="row">
       <span class="l wide" title={item.label}>{@render marked(item.label)}</span>
-      <button class="run" onclick={press(item)}>Run</button>
+      <button class="run" onkeydown={noRepeat} onclick={press(item)}>Run</button>
     </div>
   {:else if item.kind === 'unknown'}
     <div class="unknown">
@@ -194,7 +239,7 @@
       <small>Not available in this version</small>
     </div>
   {:else}
-    <button class="ab full" title={item.label} onclick={press(item)}
+    <button class="ab full" title={item.label} onkeydown={noRepeat} onclick={press(item)}
       >{@render marked(item.label)}</button
     >
   {/if}
@@ -918,6 +963,12 @@
 
   .ab:hover {
     background: var(--hover);
+  }
+
+  .ab.icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .run {

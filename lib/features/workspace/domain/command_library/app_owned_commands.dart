@@ -81,8 +81,8 @@ const List<String> kAppOwnedExactCommands = ['PON', 'POF'];
 /// Commands the panel replaces or that no screen sends, so the Library may
 /// offer them although the app's code knows the key: the System tab's items
 /// (the panel takes its place), Quad Pixel Drive (the Geometry dialog only
-/// turns it on as a prerequisite) and the lens memory (the lens lock refuses
-/// it, but no screen sends it).
+/// turns it on as a prerequisite), and the lens memory and the focus end
+/// drive (the lens lock refuses them, but no screen sends them).
 const List<String> kPanelReplacedCommandPrefixes = [
   'VPM:',
   'OBC:',
@@ -93,6 +93,7 @@ const List<String> kPanelReplacedCommandPrefixes = [
   'VXX:QPDI1',
   'VXX:LNMI1',
   'VXX:LNMI2',
+  'VXX:LFEI1',
 ];
 
 /// Whether an app screen sends [command] (any argument), so the Library must

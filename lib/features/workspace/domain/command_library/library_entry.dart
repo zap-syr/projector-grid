@@ -55,6 +55,157 @@ final class ChoiceKind extends LibraryKind {
   }
 }
 
+/// How a [ValueKind] writes its number after the command's prefix.
+enum ValueFormat {
+  /// Zero padded to [ValueKind.width], the minus sign counted: `005`, `-05`.
+  padded,
+
+  /// A sign and five digits: `+00012`.
+  signedFive,
+
+  /// The number as a person reads it: `1.20`.
+  plain,
+}
+
+/// A number in a range, with - and + beside it and a button that sends it.
+///
+/// The numbers are whole steps of the last decimal place (`120` is 1.20 at two
+/// decimals), so no floating point error can reach a command.
+final class ValueKind extends LibraryKind {
+  /// The command up to the number (`VCN:`, `VXX:HLGS1=`).
+  final String prefix;
+  final ValueFormat format;
+
+  /// The characters of a [ValueFormat.padded] number.
+  final int width;
+  final int min;
+  final int max;
+
+  /// Where the first - or + press lands on an item without a number yet.
+  final int start;
+  final int decimals;
+
+  const ValueKind.padded(
+    this.prefix, {
+    required this.width,
+    required this.min,
+    required this.max,
+    required this.start,
+  }) : format = ValueFormat.padded,
+       decimals = 0;
+
+  const ValueKind.signedFive(
+    this.prefix, {
+    required this.min,
+    required this.max,
+    required this.start,
+  }) : format = ValueFormat.signedFive,
+       width = 0,
+       decimals = 0;
+
+  const ValueKind.plain(
+    this.prefix, {
+    required this.decimals,
+    required this.min,
+    required this.max,
+    required this.start,
+  }) : format = ValueFormat.plain,
+       width = 0;
+
+  /// The label of the button that sends the number.
+  String get sendLabel => 'Set';
+
+  bool holds(int steps) => steps >= min && steps <= max;
+
+  int get _scale {
+    var scale = 1;
+    for (var i = 0; i < decimals; i++) {
+      scale *= 10;
+    }
+    return scale;
+  }
+
+  /// The number as the field, the log and the question show it.
+  String text(int steps) {
+    if (decimals == 0) return '$steps';
+    final digits = '${steps.abs()}'.padLeft(decimals + 1, '0');
+    final point = digits.length - decimals;
+    final sign = steps < 0 ? '-' : '';
+    return '$sign${digits.substring(0, point)}.${digits.substring(point)}';
+  }
+
+  /// The range as the hint of an empty field: `1 to 63`.
+  String get rangeText => '${text(min)} to ${text(max)}';
+
+  static final RegExp _number = RegExp(r'^([+-])?(\d+)(?:\.(\d*))?$');
+
+  /// The number [text] reads as, not held to the range; a comma counts as the
+  /// decimal point. Null for text that is no number.
+  int? parse(String text) {
+    final match = _number.firstMatch(text.trim().replaceAll(',', '.'));
+    if (match == null) return null;
+    final fraction = match[3] ?? '';
+    if (fraction.length > decimals) return null;
+    final steps = int.tryParse(
+      '${match[2]}${fraction.padRight(decimals, '0')}',
+    );
+    if (steps == null) return null;
+    return match[1] == '-' ? -steps : steps;
+  }
+
+  /// The command that sets the number.
+  String command(int steps) {
+    final digits = '${steps.abs()}';
+    final sign = steps < 0 ? '-' : '';
+    return switch (format) {
+      ValueFormat.padded =>
+        '$prefix$sign${digits.padLeft(width - sign.length, '0')}',
+      ValueFormat.signedFive =>
+        '$prefix${steps < 0 ? '-' : '+'}${digits.padLeft(5, '0')}',
+      ValueFormat.plain => '$prefix${text(steps)}',
+    };
+  }
+
+  /// The number [command] sets, or null when it is not a command of this kind.
+  int? numberIn(String command) {
+    if (!command.startsWith(prefix)) return null;
+    final steps = parse(command.substring(prefix.length));
+    if (steps == null || !holds(steps)) return null;
+    return this.command(steps) == command ? steps : null;
+  }
+
+  /// The number as a person reads it (`40`, `1.2`): what a panel file holds.
+  num toNumber(int steps) => decimals == 0 ? steps : steps / _scale;
+
+  /// [number] back in steps, or null when it is not a number of this kind:
+  /// another type, out of the range or between two steps.
+  int? stepsOf(Object? number) {
+    if (number is! num) return null;
+    // Checked after scaling: a huge number overflows to infinity, which
+    // cannot be rounded.
+    final scaled = number * _scale;
+    if (!scaled.isFinite) return null;
+    final steps = scaled.round();
+    return (scaled - steps).abs() < 1e-6 && holds(steps) ? steps : null;
+  }
+}
+
+/// One direction of a [StepKind]: its command and the word for it.
+class LibraryStep {
+  final String word;
+  final String command;
+
+  const LibraryStep(this.word, this.command);
+}
+
+/// Two commands that move something one notch each way, shown as - and +.
+final class StepKind extends LibraryKind {
+  final LibraryStep minus;
+  final LibraryStep plus;
+
+  const StepKind({required this.minus, required this.plus});
+}
+
 /// One code of a [ChoiceKind]. The id is what a panel stores, so it never
 /// changes when the wording does.
 class LibraryOption {
@@ -118,10 +269,16 @@ class LibraryEntry {
   bool supportsSeries(String? seriesKey) =>
       series.isEmpty || seriesKey == null || series.contains(seriesKey);
 
-  /// Every command the entry can send.
+  /// Every command the entry can send; of a number only the two at the ends of
+  /// its range, which is enough to tell what the entry does.
   Iterable<String> get commands => switch (kind) {
     ActionKind(:final command) => [command],
     ToggleKind(:final on, :final off) => [on, off],
     ChoiceKind(:final options) => [for (final o in options) o.command],
+    final ValueKind value => [
+      value.command(value.min),
+      value.command(value.max),
+    ],
+    StepKind(:final minus, :final plus) => [minus.command, plus.command],
   };
 }

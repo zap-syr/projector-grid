@@ -199,6 +199,38 @@ void main() {
       expect(item('i-9')['confirm'], 'customCommands');
     });
 
+    test('a value has its numbers as a person reads them, and Set', () {
+      final contrast = item('i-10');
+      expect(contrast['kind'], 'value');
+      expect(contrast['sendLabel'], 'Set');
+      expect(contrast['steps'], isNull);
+      expect(contrast['range'], {
+        'min': 1,
+        'max': 63,
+        'step': 1,
+        'decimals': 0,
+        'start': 32,
+        'value': 40,
+      });
+      // No number yet, and a range in hundredths.
+      expect(item('i-11')['range'], {
+        'min': 1.0,
+        'max': 1.62,
+        'step': 0.01,
+        'decimals': 2,
+        'start': 1.2,
+        'value': null,
+      });
+    });
+
+    test('a step has its two words and no send button', () {
+      final step = item('i-12');
+      expect(step['kind'], 'step');
+      expect(step['steps'], {'minus': 'Near', 'plus': 'Far'});
+      expect(step['range'], isNull);
+      expect(step['sendLabel'], isNull);
+    });
+
     test('dangerous items say so, raw and unknown ones never', () {
       expect(item('i-5')['dangerous'], isTrue);
       expect(item('i-7')['dangerous'], isTrue);
@@ -241,6 +273,8 @@ void main() {
         final commands = <String>{
           // What an entry of a newer version stored.
           'ZZZ:SECRET',
+          // The number the app's Contrast item shows.
+          (libraryEntryById('contrast')!.kind as ValueKind).command(40),
           for (final raw in samplePanel.rawCommands) raw.command,
           for (final page in samplePanel.pages)
             for (final card in page.cards)
@@ -249,6 +283,8 @@ void main() {
         expect(commands, contains('VXX:LOPI2=+00500'));
         expect(commands, contains('VPM:CIN'));
         expect(commands, contains('VXX:LNMI2=+00009'));
+        // The step's two.
+        expect(commands, containsAll(['LPN', 'LPF']));
         for (final command in commands) {
           expect(text, isNot(contains(command)), reason: command);
         }

@@ -1,5 +1,6 @@
 /// The commands the panel can offer: every entry that sends one command, an
-/// On / Off pair or one of several codes.
+/// On / Off pair, one of several codes, a number in a range or a step each
+/// way.
 ///
 /// Every command string is protocol data. An entry's `series` lists the
 /// projector series whose command list has it; an option's `series` is set
@@ -83,6 +84,17 @@ Set<String> get _userLogoSeries => _not('rq45k rq7 rez HTQ20 REQ15');
 Set<String> get _startupUserLogoSeries => _not('rq45k rq7 HTQ20 REQ15 REZ15');
 Set<String> get _userImageSeries => _t('rq45k rq7 HTQ20 REQ15 REZ15');
 
+/// The series with a built-in speaker.
+Set<String> get _speakerSeries => _t('rz570 FRQ60 FRQ50 FRZ60 FRZ55');
+
+/// The picture levels, three digits from 1 to 63.
+ValueKind _pictureLevel(String prefix) =>
+    ValueKind.padded(prefix, width: 3, min: 1, max: 63, start: 32);
+
+/// The iris levels, three digits from 0 to 255.
+ValueKind _irisLevel(String prefix) =>
+    ValueKind.padded(prefix, width: 3, min: 0, max: 255, start: 128);
+
 /// The series that list the legacy picture-in-picture windows.
 Set<String> get _pipSeries =>
     _t('rz970 dz RS11K RS20K RS30K RZ12K RZ16K RZ21K RZ31K RZ570');
@@ -156,6 +168,47 @@ final List<LibraryEntry> kLibraryCatalog = [
       _o('rec-709', 'Rec.709', 'VXX:DPMS1=709'),
       _o('user', 'User', 'VXX:DPMS1=USR', _t('MZ20K')),
     ]),
+  ),
+  LibraryEntry(
+    id: 'contrast',
+    name: 'Contrast',
+    description: 'Sets the white level, to match a source or the room.',
+    category: LibraryCategory.picture,
+    query: 'QVR',
+    kind: _pictureLevel('VCN:'),
+  ),
+  LibraryEntry(
+    id: 'brightness',
+    name: 'Brightness',
+    description:
+        'Sets the black level when shadows look washed out or crushed.',
+    category: LibraryCategory.picture,
+    query: 'QVB',
+    kind: _pictureLevel('VBR:'),
+  ),
+  LibraryEntry(
+    id: 'color',
+    name: 'Color',
+    description: 'Sets the saturation when a source looks pale or too strong.',
+    category: LibraryCategory.picture,
+    query: 'QVC',
+    kind: _pictureLevel('VCO:'),
+  ),
+  LibraryEntry(
+    id: 'tint',
+    name: 'Tint',
+    description: 'Shifts the hue when skin tones lean to green or red.',
+    category: LibraryCategory.picture,
+    query: 'QVT',
+    kind: _pictureLevel('VTN:'),
+  ),
+  LibraryEntry(
+    id: 'sharpness',
+    name: 'Sharpness',
+    description: 'Sets the edge enhancement for a soft or ringing source.',
+    category: LibraryCategory.picture,
+    query: 'QVS',
+    kind: const ValueKind.padded('VSR:', width: 3, min: 0, max: 15, start: 8),
   ),
   LibraryEntry(
     id: 'gamma',
@@ -343,6 +396,41 @@ final List<LibraryEntry> kLibraryCatalog = [
     ]),
   ),
   LibraryEntry(
+    id: 'auto-iris-level',
+    name: 'Auto iris contrast level',
+    description: 'Sets how strongly the automatic iris follows the picture.',
+    category: LibraryCategory.advanced,
+    query: 'QAI:A',
+    series: _not('DZ780 MZ670 RZ570'),
+    kind: _irisLevel('OAI:A'),
+  ),
+  LibraryEntry(
+    id: 'manual-iris-intensity',
+    name: 'Manual iris intensity',
+    description: 'Sets the iris by hand, to trade light for deeper black.',
+    category: LibraryCategory.advanced,
+    query: 'QAI:M',
+    series: _not('DZ780 MZ670 RZ570'),
+    kind: _irisLevel('OAI:M'),
+  ),
+  LibraryEntry(
+    id: 'hlg-system-gamma',
+    name: 'HDR HLG system gamma',
+    description: 'Adjusts an HLG picture to the brightness of the screen.',
+    category: LibraryCategory.advanced,
+    query: 'QVX:HLGS1',
+    series: _t(
+      'rq45k rq35k rq25k RQ50K RZ14K RQ32K RQ22K rq7 req rez RDQ11 HTQ20',
+    ),
+    kind: const ValueKind.plain(
+      'VXX:HLGS1=',
+      decimals: 2,
+      min: 100,
+      max: 162,
+      start: 120,
+    ),
+  ),
+  LibraryEntry(
     id: 'color-correction-6axis',
     name: 'Color correction (6 axis)',
     description: 'Turns the stored 6 axis color correction on or off.',
@@ -474,6 +562,20 @@ final List<LibraryEntry> kLibraryCatalog = [
       _o('internal', 'Internal', 'OZT:0'),
       _o('full', 'Full', 'OZT:1'),
     ]),
+  ),
+  LibraryEntry(
+    id: 'digital-zoom',
+    name: 'Digital zoom',
+    description: 'Enlarges or shrinks the image without moving the lens.',
+    category: LibraryCategory.advanced,
+    query: 'QZO',
+    kind: const ValueKind.padded(
+      'OZO:',
+      width: 3,
+      min: 50,
+      max: 999,
+      start: 100,
+    ),
   ),
 
   // ---- Display and OSD ----
@@ -716,6 +818,15 @@ final List<LibraryEntry> kLibraryCatalog = [
       _o('green', 'Green', 'OWM:7', _not('MZ670 RQ13K')),
       _o('blue', 'Blue', 'OWM:8', _not('MZ670 RQ13K')),
     ]),
+  ),
+  LibraryEntry(
+    id: 'waveform-line',
+    name: 'Waveform line',
+    description: 'Picks the line of the picture the waveform monitor reads.',
+    category: LibraryCategory.displayAndOsd,
+    query: 'QVX:WMLI0',
+    series: _not('MZ670'),
+    kind: const ValueKind.signedFive('VXX:WMLI0=', min: 0, max: 2399, start: 0),
   ),
   LibraryEntry(
     id: 'large-screen-correction',
@@ -1139,6 +1250,14 @@ final List<LibraryEntry> kLibraryCatalog = [
     kind: const ToggleKind(on: 'VXX:ASLI0=+00001', off: 'VXX:ASLI0=+00000'),
   ),
   LibraryEntry(
+    id: 'sub-memory-changeover',
+    name: 'Sub memory changeover',
+    description:
+        'Switches to a sub memory of the input; the memory has to exist.',
+    category: LibraryCategory.inputAndSignal,
+    kind: const ValueKind.padded('OCS:', width: 2, min: 1, max: 96, start: 1),
+  ),
+  LibraryEntry(
     id: 'digital-link-mode',
     name: 'Digital Link mode',
     description:
@@ -1199,6 +1318,17 @@ final List<LibraryEntry> kLibraryCatalog = [
       _o('far-end', 'Far end', 'VXX:LFEI1=+00001'),
       _o('near-end', 'Near end', 'VXX:LFEI1=+00002'),
     ]),
+  ),
+  LibraryEntry(
+    id: 'periphery-focus',
+    name: 'Periphery focus',
+    description: 'Focuses the edges on a curved or angled screen.',
+    category: LibraryCategory.lens,
+    series: _t('rq7 req rez mz'),
+    kind: const StepKind(
+      minus: LibraryStep('Near', 'LPN'),
+      plus: LibraryStep('Far', 'LPF'),
+    ),
   ),
 
   // ---- Light output and sync ----
@@ -1388,8 +1518,37 @@ final List<LibraryEntry> kLibraryCatalog = [
     description: 'Mutes the built-in speaker.',
     category: LibraryCategory.audio,
     query: 'QMT',
-    series: _t('rz570 FRQ60 FRQ50 FRZ60 FRZ55'),
+    series: _speakerSeries,
     kind: const ToggleKind(on: 'AMT:1', off: 'AMT:0'),
+  ),
+  LibraryEntry(
+    id: 'volume-step',
+    name: 'Volume up / down',
+    description: 'Turns the built-in speaker up or down by one step.',
+    category: LibraryCategory.audio,
+    series: _speakerSeries,
+    kind: const StepKind(
+      minus: LibraryStep('Down', 'AUD'),
+      plus: LibraryStep('Up', 'AUU'),
+    ),
+  ),
+  LibraryEntry(
+    id: 'volume',
+    name: 'Volume',
+    description: 'Sets the loudness of the built-in speaker.',
+    category: LibraryCategory.audio,
+    query: 'QAV',
+    series: _speakerSeries,
+    kind: const ValueKind.padded('AVL:', width: 3, min: 0, max: 63, start: 0),
+  ),
+  LibraryEntry(
+    id: 'balance',
+    name: 'Audio balance',
+    description: 'Shifts the sound between the left and the right side.',
+    category: LibraryCategory.audio,
+    query: 'QBL',
+    series: _speakerSeries,
+    kind: const ValueKind.padded('ABL:', width: 3, min: -16, max: 16, start: 0),
   ),
   LibraryEntry(
     id: 'audio-in-shutter',
@@ -1397,7 +1556,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     description: 'Keeps the sound while the picture is blanked.',
     category: LibraryCategory.audio,
     query: 'QVX:ASHI1',
-    series: _t('rz570 FRQ60 FRQ50 FRZ60 FRZ55'),
+    series: _speakerSeries,
     kind: const ToggleKind(on: 'VXX:ASHI1=+00001', off: 'VXX:ASHI1=+00000'),
   ),
   LibraryEntry(
@@ -1406,7 +1565,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     description: 'Keeps the sound in standby.',
     category: LibraryCategory.audio,
     query: 'QVX:ASBI0',
-    series: _t('rz570 FRQ60 FRQ50 FRZ60 FRZ55'),
+    series: _speakerSeries,
     kind: const ToggleKind(on: 'VXX:ASBI0=+00001', off: 'VXX:ASBI0=+00000'),
   ),
   LibraryEntry(
@@ -1415,7 +1574,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     description: 'Picks the audio jack for the HDMI 1 picture.',
     category: LibraryCategory.audio,
     query: 'QVX:AINI3',
-    series: _t('rz570 FRQ60 FRQ50 FRZ60 FRZ55'),
+    series: _speakerSeries,
     kind: ChoiceKind([
       _o('audio-in-1', 'Audio in 1', 'VXX:AINI3=+00000'),
       _o('audio-in-2', 'Audio in 2', 'VXX:AINI3=+00001'),

@@ -25,6 +25,33 @@ void main() {
       expect(libraryCommandLabel('OLG:DEU'), 'OSD language: German');
     });
 
+    test('reads the number of a Value back from the command', () {
+      expect(libraryCommandLabel('VCN:040'), 'Contrast: 40');
+      expect(
+        libraryCommandLabel('VXX:HLGS1=1.20'),
+        'HDR HLG system gamma: 1.20',
+      );
+      expect(libraryCommandLabel('VXX:WMLI0=+00012'), 'Waveform line: 12');
+      expect(libraryCommandLabel('ABL:-05'), 'Audio balance: -5');
+      expect(libraryCommandLabel('OCS:07'), 'Sub memory changeover: 7');
+      expect(libraryCommandLabel('OAI:A128'), 'Auto iris contrast level: 128');
+      expect(libraryCommandLabel('OAI:M000'), 'Manual iris intensity: 0');
+    });
+
+    test('keeps the other commands of the same key', () {
+      expect(libraryCommandLabel('OAI:0'), startsWith('Dynamic contrast: '));
+      expect(libraryCommandLabel('OAI:D1'), 'Dynamic gamma: 1');
+      expect(libraryCommandLabel('VCN:064'), isNull);
+      expect(libraryCommandLabel('VCN:40'), isNull);
+    });
+
+    test('names a step by entry and word', () {
+      expect(libraryCommandLabel('LPN'), 'Periphery focus: Near');
+      expect(libraryCommandLabel('LPF'), 'Periphery focus: Far');
+      expect(libraryCommandLabel('AUD'), 'Volume up / down: Down');
+      expect(libraryCommandLabel('AUU'), 'Volume up / down: Up');
+    });
+
     test('names an action by its entry', () {
       expect(libraryCommandLabel('OAS'), 'Auto setup');
       expect(libraryCommandLabel('STS'), 'Status screen');

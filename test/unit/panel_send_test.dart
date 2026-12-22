@@ -65,6 +65,84 @@ void main() {
     });
   });
 
+  group('a Value and a Step', () {
+    const panel = CommandPanel(
+      page: 'p-1',
+      pages: [
+        PanelPage(
+          id: 'p-1',
+          name: 'Show',
+          cards: [
+            PanelCard(
+              id: 'c-1',
+              title: 'Picture',
+              items: [
+                PanelItem(id: 'v', entry: 'contrast', value: 12),
+                PanelItem(id: 'h', entry: 'hlg-system-gamma', label: 'HLG'),
+                PanelItem(id: 's', entry: 'periphery-focus'),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    PanelSendResolution send(
+      String item, {
+      String? option,
+      num? value,
+      String? step,
+    }) => resolvePanelSend(panel, item, option, value: value, step: step);
+
+    test('a Value sends the number it is given, not the stored one', () {
+      expectSends(send('v', value: 40), 'VCN:040', 'Contrast: 40');
+      expectSends(send('h', value: 1.2), 'VXX:HLGS1=1.20', 'HLG: 1.20');
+    });
+
+    test('a Step sends the command of the direction', () {
+      expectSends(send('s', step: kStepMinus), 'LPN', 'Periphery focus: Near');
+      expectSends(send('s', step: kStepPlus), 'LPF', 'Periphery focus: Far');
+    });
+
+    test('what does not fit is malformed', () {
+      for (final r in [
+        send('v'),
+        send('v', value: 64),
+        send('v', value: 0),
+        send('v', value: 40.5),
+        send('h', value: 1.205),
+        send('v', option: 'on'),
+        send('v', step: kStepPlus),
+        send('v', value: 40, step: kStepPlus),
+        send('s'),
+        send('s', step: 'up'),
+        send('s', value: 1),
+        send('s', option: kStepPlus),
+      ]) {
+        expect(r, isA<PanelSendMalformed>());
+      }
+    });
+
+    test('no other kind takes a number or a direction', () {
+      for (final item in ['i-1', 'i-2', 'i-3', 'i-8']) {
+        expect(
+          resolvePanelSend(samplePanel, item, null, value: 1),
+          isA<PanelSendMalformed>(),
+          reason: item,
+        );
+        expect(
+          resolvePanelSend(samplePanel, item, null, step: kStepPlus),
+          isA<PanelSendMalformed>(),
+          reason: item,
+        );
+      }
+    });
+
+    test('a gone item is stale', () {
+      expect(send('gone', value: 40), isA<PanelSendStale>());
+      expect(send('gone', step: kStepPlus), isA<PanelSendStale>());
+    });
+  });
+
   group('stale ids', () {
     test('an item the panel does not have', () {
       expect(resolve('i-99'), isA<PanelSendStale>());

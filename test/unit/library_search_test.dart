@@ -6,8 +6,8 @@ List<String> ids(Iterable<LibraryEntry> rows) => [for (final e in rows) e.id];
 
 void main() {
   group('the rows', () {
-    test('are the 98 entries and Raw command, which is Advanced', () {
-      expect(kLibraryRows, hasLength(99));
+    test('are the 113 entries and Raw command, which is Advanced', () {
+      expect(kLibraryRows, hasLength(114));
       expect(kLibraryRows.last.id, kRawCommandEntryId);
       expect(kLibraryRows.last.category, LibraryCategory.advanced);
       expect(isRawCommandEntry(kLibraryRows.last), isTrue);
@@ -16,21 +16,21 @@ void main() {
 
     test('count per category over the whole Library', () {
       final counts = libraryCategoryCounts(kLibraryRows);
-      expect(counts[null], 99);
+      expect(counts[null], 114);
       expect(
         {for (final c in LibraryCategory.values) c.name: counts[c]},
         {
-          'picture': 10,
-          'displayAndOsd': 19,
+          'picture': 15,
+          'displayAndOsd': 20,
           'shutter': 5,
-          'inputAndSignal': 22,
-          'lens': 4,
+          'inputAndSignal': 23,
+          'lens': 5,
           'lightOutputAndSync': 3,
           'installationAndSystem': 10,
-          'audio': 4,
+          'audio': 7,
           'threeD': 6,
           'pictureInPicture': 4,
-          'advanced': 12,
+          'advanced': 16,
         },
       );
     });
@@ -38,13 +38,14 @@ void main() {
 
   group('search', () {
     test('an empty or blank query lists every row', () {
-      expect(searchLibrary(kLibraryRows, ''), hasLength(99));
-      expect(searchLibrary(kLibraryRows, '   '), hasLength(99));
+      expect(searchLibrary(kLibraryRows, ''), hasLength(114));
+      expect(searchLibrary(kLibraryRows, '   '), hasLength(114));
     });
 
     test('memory finds the rows that talk about a memory', () {
       expect(ids(searchLibrary(kLibraryRows, 'memory')), [
         'osd-memory',
+        'sub-memory-changeover',
         'lens-memory-load',
         'lens-memory-save',
       ]);
@@ -82,7 +83,7 @@ void main() {
         category: LibraryCategory.lens,
       );
       expect(lens.every((e) => e.category == LibraryCategory.lens), isTrue);
-      expect(lens, hasLength(4));
+      expect(lens, hasLength(5));
       expect(
         ids(
           searchLibrary(kLibraryRows, 'memory', category: LibraryCategory.lens),
@@ -103,7 +104,11 @@ void main() {
       );
       expect(
         [for (final (c, _) in groups) c],
-        [LibraryCategory.displayAndOsd, LibraryCategory.lens],
+        [
+          LibraryCategory.displayAndOsd,
+          LibraryCategory.inputAndSignal,
+          LibraryCategory.lens,
+        ],
       );
       expect(ids(groups.last.$2), ['lens-memory-load', 'lens-memory-save']);
     });

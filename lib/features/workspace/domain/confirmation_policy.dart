@@ -186,16 +186,19 @@ ConfirmGroup? confirmGroupOf(String cmd) {
   if (c.startsWith('OTS:')) return ConfirmGroup.testPattern;
   if (c.startsWith('IIS:')) return ConfirmGroup.input;
   if (_lensHomePrefixes.any(c.startsWith)) return ConfirmGroup.lensHome;
-  if (_lensStepPrefixes.any(c.startsWith)) return ConfirmGroup.lensSteps;
+  if (kPeripheryFocusSteps.contains(c) || _lensStepPrefixes.any(c.startsWith)) {
+    return ConfirmGroup.lensSteps;
+  }
   return null;
 }
 
-/// The home command without its argument, calibration (`LNSI0`) and a lens
-/// memory load.
+/// The home command without its argument, calibration (`LNSI0`), a lens
+/// memory load and the drive of the focus to an end.
 final List<String> _lensHomePrefixes = [
   kLensHomeCommand.split('=').first,
   'VXX:LNSI0',
   'VXX:LNMI1',
+  'VXX:LFEI1',
 ];
 
 /// One prefix per motor a step drives; `LNSI2` to `LNSI5`.

@@ -33,6 +33,7 @@ export type PanelPage = Schemas['PanelPage'];
 export type PanelCard = Schemas['PanelCard'];
 export type PanelItem = Schemas['PanelItem'];
 export type PanelOption = Schemas['PanelOption'];
+export type PanelRange = Schemas['PanelRange'];
 export type Alerts = Schemas['Alerts'];
 export type Alert = Schemas['Alert'];
 export type AlertRule = Schemas['AlertRule'];

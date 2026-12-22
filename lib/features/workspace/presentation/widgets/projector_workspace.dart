@@ -1148,11 +1148,16 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                                   },
                                   child: GestureDetector(
                                     supportedDevices: kCanvasDragDevices,
+                                    // As on a card: a click or a marquee gives
+                                    // the canvas its keys back from a text
+                                    // field or a button of the control bar.
                                     onTap: () {
+                                      _canvasFocus.requestFocus();
                                       notifier.deselectAll();
                                     },
                                     onPanStart: (details) {
                                       if (_isPanning) return;
+                                      _canvasFocus.requestFocus();
                                       _closeQuickStatus();
                                       _selectionAnchor = details.localPosition;
                                       _marqueeRect.value =

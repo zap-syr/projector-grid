@@ -1,6 +1,7 @@
 import { api, ApiError } from '../api/client';
 import type { Panel, PanelCard, PanelItem, PanelPage } from '../api/types';
 import { pageToShow } from '../logic/panel';
+import { clampNumber } from '../logic/panelValue';
 import { session } from './session.svelte';
 
 const KEY = 'pg.commandPanel.v1';
@@ -45,6 +46,13 @@ class CommandPanelState {
   #folded = $state<Record<string, boolean>>({});
   /** The dropdown choices of this page, by item id; the app's pick is only a start. */
   #picks = $state<Record<string, string>>({});
+  /** The numbers typed or stepped on this page, by item id; the app's is only a start. */
+  #numbers = $state<Record<string, number>>({});
+  /**
+   * Signed out and no panel since. Not `$state`: a row's teardown reads state
+   * as it was before the change that takes the row down.
+   */
+  #ended = false;
   #loading: Promise<void> | null = null;
   #again = false;
   #fetchedHooks: ((panel: Panel) => void)[] = [];
@@ -76,6 +84,37 @@ class CommandPanelState {
     const mine = this.#picks[item.id];
     if (has(mine)) return mine as string;
     return has(item.pick ?? undefined) ? (item.pick as string) : (item.options[0]?.id ?? '');
+  }
+
+  /**
+   * The number a value item shows: this tab's own, else the app's, held to the
+   * item's range; null while neither has one.
+   */
+  number(item: PanelItem): number | null {
+    const n = this.#numbers[item.id] ?? item.range?.value ?? null;
+    return n === null || !item.range ? null : clampNumber(item.range, n);
+  }
+
+  /** This tab's own number for [item], or null while it shows the app's. */
+  ownNumber(item: PanelItem): number | null {
+    return this.#numbers[item.id] ?? null;
+  }
+
+  /**
+   * Keeps [n], typed or stepped here, as this tab's own; the app is never
+   * told. The number already on show changes nothing, so a tab that only
+   * looked goes on following the app. Nothing is kept once signed out: a row
+   * that is taken down then still reports what was typed in it.
+   */
+  keepNumber(item: PanelItem, n: number): void {
+    if (this.#ended) return;
+    if (n !== this.number(item)) this.#numbers = { ...this.#numbers, [item.id]: n };
+  }
+
+  /** Puts [item] back to what [ownNumber] answered earlier. */
+  restoreNumber(item: PanelItem, own: number | null): void {
+    const rest = Object.entries(this.#numbers).filter(([id]) => id !== item.id);
+    this.#numbers = Object.fromEntries(own === null ? rest : [...rest, [item.id, own]]);
   }
 
   setTab(tab: ControlTab): void {
@@ -128,13 +167,16 @@ class CommandPanelState {
 
   /** Signed out: the panel belongs to that sign-in. The tab's own choices stay. */
   reset(): void {
+    this.#ended = true;
     this.data = null;
     this.#picks = {};
+    this.#numbers = {};
   }
 
   async #fetch(): Promise<void> {
     try {
       const panel = await api.panel();
+      this.#ended = false;
       this.data = panel;
       for (const hook of this.#fetchedHooks) hook(panel);
     } catch (e) {

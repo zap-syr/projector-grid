@@ -13,6 +13,11 @@ void main() {
       'VXX:LNSI7=+00120',
       'VXX:LNSSD=+00000 +00000 +01000 +00500',
       'VXX:LNMI1=+00002',
+      'VXX:LFEI1=+00001',
+      'VXX:LFEI1=+00002',
+      'LPN',
+      'LPF',
+      'lpn',
       'vxx:lnsi3=+00000',
     ]) {
       expect(isLensMotionCommand(cmd), isTrue, reason: cmd);
@@ -25,6 +30,10 @@ void main() {
       'OSH:1',
       'PON',
       'OTS:07',
+      // The periphery focus steps are whole commands.
+      'LPN:1',
+      'LP',
+      'AUU',
     ]) {
       expect(isLensMotionCommand(cmd), isFalse, reason: cmd);
     }
