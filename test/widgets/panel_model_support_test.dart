@@ -438,7 +438,10 @@ void main() {
             .onPressed !=
         null;
     await open(tester, panel: panel, models: ['PT-RQ35K', _noUser]);
-    expect(lineText(tester, 'm'), 'Some options not on 2 of 2 projectors');
+    expect(
+      lineText(tester, 'm'),
+      'Some options not on the selected projectors',
+    );
     expect([on('standard'), on('user'), on('rec-709')], [true, true, true]);
     final places = [
       for (final o in ['standard', 'user', 'rec-709'])

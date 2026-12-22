@@ -143,9 +143,11 @@ function notSupportedNote(
 /** The note of buttons every projector has, while [lacking] miss some of them. */
 function someOptionsNote(lacking: readonly PanelTarget[], selected: number): PanelSupportNote {
   const line =
-    selected === 1
-      ? 'Some options not on the selected projector'
-      : `Some options not on ${lacking.length} of ${selected} projectors`;
+    lacking.length < selected
+      ? `Some options not on ${lacking.length} of ${selected} projectors`
+      : selected === 1
+        ? 'Some options not on the selected projector'
+        : 'Some options not on the selected projectors';
   return cappedNote(line, 'Some options skipped on:', lacking);
 }
 

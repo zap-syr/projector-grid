@@ -174,6 +174,22 @@ describe('the rules', () => {
     expect(some.disabled).toBe(false);
   });
 
+  test('buttons every selected projector misses a part of', () => {
+    const item = panelItem(
+      edited('i-4', (i) => {
+        i.notOn = [];
+        // The other button stays: the item is not off.
+        if (i.options[1]) i.options[1].notOn = [];
+      }),
+      'i-4',
+    ) as PanelItem;
+    const line = (...ids: string[]) =>
+      panelItemSupport(item, targets(...ids), PANEL.series, '').note?.line;
+
+    expect(line('n3', 'n3')).toBe('Some options not on the selected projectors');
+    expect(line('n3')).toBe('Some options not on the selected projector');
+  });
+
   test('buttons of which none works read as not supported', () => {
     // The entry is on every series here; no button left is on the RQ35K.
     const none = edited('i-4', (i) => {

@@ -87,9 +87,11 @@ class PanelSupportNote {
     List<PanelTarget> lacking,
     int selected,
   ) => PanelSupportNote._capped(
-    line: selected == 1
+    line: lacking.length < selected
+        ? 'Some options not on ${lacking.length} of $selected projectors'
+        : selected == 1
         ? 'Some options not on the selected projector'
-        : 'Some options not on ${lacking.length} of $selected projectors',
+        : 'Some options not on the selected projectors',
     heading: 'Some options skipped on:',
     skipped: lacking,
   );

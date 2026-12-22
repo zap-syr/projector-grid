@@ -302,7 +302,7 @@ void main() {
 
       final rz = of(item, const [_rz, _rz]);
       expect(rz.deadOptions, {'user'});
-      expect(rz.note!.line, 'Some options not on 2 of 2 projectors');
+      expect(rz.note!.line, 'Some options not on the selected projectors');
 
       expect(
         of(item, const [_rz]).note!.line,
