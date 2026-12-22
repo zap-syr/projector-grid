@@ -48,6 +48,11 @@ class CommandPanelState {
   #picks = $state<Record<string, string>>({});
   /** The numbers typed or stepped on this page, by item id; the app's is only a start. */
   #numbers = $state<Record<string, number>>({});
+  /**
+   * Signed out and no panel since. Not `$state`: a row's teardown reads state
+   * as it was before the change that takes the row down.
+   */
+  #ended = false;
   #loading: Promise<void> | null = null;
   #again = false;
   #fetchedHooks: ((panel: Panel) => void)[] = [];
@@ -98,9 +103,11 @@ class CommandPanelState {
   /**
    * Keeps [n], typed or stepped here, as this tab's own; the app is never
    * told. The number already on show changes nothing, so a tab that only
-   * looked goes on following the app.
+   * looked goes on following the app. Nothing is kept once signed out: a row
+   * that is taken down then still reports what was typed in it.
    */
   keepNumber(item: PanelItem, n: number): void {
+    if (this.#ended) return;
     if (n !== this.number(item)) this.#numbers = { ...this.#numbers, [item.id]: n };
   }
 
@@ -160,6 +167,7 @@ class CommandPanelState {
 
   /** Signed out: the panel belongs to that sign-in. The tab's own choices stay. */
   reset(): void {
+    this.#ended = true;
     this.data = null;
     this.#picks = {};
     this.#numbers = {};
@@ -168,6 +176,7 @@ class CommandPanelState {
   async #fetch(): Promise<void> {
     try {
       const panel = await api.panel();
+      this.#ended = false;
       this.data = panel;
       for (const hook of this.#fetchedHooks) hook(panel);
     } catch (e) {

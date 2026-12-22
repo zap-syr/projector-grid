@@ -43,11 +43,13 @@
   const range = $derived(item.range as PanelRange);
   const kept = $derived(commandPanel.number(item));
   const shown = $derived(kept === null ? '' : formatNumber(range, kept));
+  /** What has been typed and not taken yet, else null. */
+  let draft = $state<string | null>(null);
   /**
-   * What the field reads: the kept number until it is typed in. Through
-   * [shown], so a panel fetched again with the same number leaves typing alone.
+   * What the field reads. A new app number never replaces text being typed,
+   * which is what Set sends; with nothing typed the field follows it.
    */
-  let text = $derived(shown);
+  const text = $derived(draft ?? shown);
   const typed = $derived(parseNumber(range, text));
   /** The number on the field: what is typed, else the one kept. Not yet held to the range. */
   const current = $derived(typed ?? kept);
@@ -61,9 +63,9 @@
   let fresh = false;
 
   function show(n: number | null) {
-    text = n === null ? '' : formatNumber(range, n);
-    if (field) field.value = text;
+    draft = null;
     pending = null;
+    if (field) field.value = n === null ? '' : formatNumber(range, n);
   }
 
   /**
@@ -128,7 +130,7 @@
       e.currentTarget.value = text;
       return;
     }
-    text = next;
+    draft = next;
     const n = parseNumber(range, next);
     pending = n === null ? null : clampNumber(range, n);
   }
@@ -146,6 +148,8 @@
       // The field's own: what is around it (a sheet, the find bar) stays.
       e.preventDefault();
       e.stopPropagation();
+      // A - or + still held must not step on from the restored number.
+      stop();
       commandPanel.restoreNumber(item, editStart);
       show(commandPanel.number(item));
       e.currentTarget.blur();

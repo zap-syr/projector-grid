@@ -95,6 +95,7 @@ async function open(
   touch = false,
 ) {
   device.touch = touch;
+  session.status = 'signedIn';
   session.role = role;
   live.projectors = [pj('1'), pj('2'), pj('3')];
   selection.set(new Set(selected));
@@ -1092,6 +1093,67 @@ describe('a value item', () => {
     expect(t.actPost).not.toHaveBeenCalled();
   });
 
+  test('Escape ends a held step and leaves the number of the start', async () => {
+    await openPanel();
+    field().focus();
+    vi.useFakeTimers();
+    try {
+      await fireEvent.pointerDown(plus(), { button: 0 });
+      await vi.advanceTimersByTimeAsync(600);
+      await fireEvent.keyDown(field(), { key: 'Escape' });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(field().value).toBe('40');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** The app's Contrast number changes and the page fetches the panel again. */
+  const appNumber = async (t: Awaited<ReturnType<typeof open>>, value: number) => {
+    const next = structuredClone(PANEL);
+    (itemOf('i-10', next).range as { value: number }).value = value;
+    t.panelGet.mockResolvedValue(next);
+    await t.commandPanel.refresh();
+    flushSync();
+  };
+
+  test('a new app number never replaces text being typed, which Set sends', async () => {
+    const t = await openPanel();
+    await type(field(), '12');
+    await appNumber(t, 41);
+    expect(field().value).toBe('12');
+    await fireEvent.click(set());
+    expect(t.actPost.mock.calls[0]?.[0].action).toEqual(act.panel('i-10', { value: 12 }));
+  });
+
+  test('a new app number that came while typing is what Escape brings back', async () => {
+    const t = await openPanel();
+    await type(field(), '12');
+    await appNumber(t, 41);
+    await fireEvent.keyDown(field(), { key: 'Escape' });
+    expect(field().value).toBe('41');
+  });
+
+  test('with nothing typed a focused field follows the app number', async () => {
+    const t = await openPanel();
+    field().focus();
+    await appNumber(t, 41);
+    expect(field().value).toBe('41');
+    await fireEvent.blur(field());
+    await appNumber(t, 42);
+    expect(field().value).toBe('42');
+  });
+
+  test('a number typed and not taken is not kept once signed out', async () => {
+    await openPanel();
+    await type(field(), '55');
+    vi.spyOn(api, 'logout').mockResolvedValue(undefined as never);
+    await session.logout();
+    // The signed-out page takes the rows down.
+    cleanup();
+    expect(commandPanel.ownNumber(itemOf('i-10'))).toBeNull();
+  });
+
   test('a window that loses focus ends a held step', async () => {
     await openPanel();
     vi.useFakeTimers();
@@ -1207,19 +1269,71 @@ describe('a step item', () => {
     expect(await fireEvent.keyDown(near(), { key: 'Enter', repeat: true })).toBe(false);
   });
 
-  test('the toast keeps the word; a press dropped everywhere says nothing', async () => {
+  /** The answer of a press handled, whatever it then says. */
+  const answered = () => new Promise((done) => setTimeout(done));
+
+  test('a step that went well says nothing; a press dropped everywhere neither', async () => {
     const t = await openPanel();
     t.actPost.mockResolvedValue({ ...OK, label: 'Periphery focus: Near', ok: 12, total: 12 });
     await fireEvent.click(near());
-    await waitFor(() => expect(t.control.toast?.text).toBe('Periphery focus Near: 12/12 OK'));
+    await answered();
+    expect(t.control.toast).toBeNull();
 
-    t.control.toast = null;
     t.actPost.mockResolvedValue({ ...OK, label: 'Periphery focus: Far', ok: 0, total: 0 });
     await fireEvent.click(far());
-    await Promise.resolve();
-    await Promise.resolve();
+    await answered();
     expect(t.control.toast).toBeNull();
+    expect(t.actPost).toHaveBeenCalledTimes(2);
   });
+
+  const ref = (id: string) => ({ id, name: `PJ-${id}` });
+  const problems = [
+    {
+      name: 'a failed send',
+      result: { ok: 0, total: 1, failed: [ref('1')] },
+      text: 'Periphery focus Near: 0/1 OK, 1 failed',
+    },
+    {
+      name: 'a partly failed send',
+      result: { ok: 1, total: 2, failed: [ref('2')] },
+      text: 'Periphery focus Near: 1/2 OK, 1 failed',
+    },
+    {
+      name: 'an offline projector',
+      result: { ok: 1, total: 2, skipped: [ref('2')] },
+      text: 'Periphery focus Near: 1/2 OK, 1 skipped',
+    },
+    {
+      name: 'a locked lens',
+      result: { ok: 1, total: 2, skipped: [ref('1')] },
+      locked: true,
+      text: 'Periphery focus Near: 1/2 OK, 1 lens locked',
+    },
+  ];
+
+  for (const p of problems) {
+    test(`${p.name} of a step is still said`, async () => {
+      const t = await openPanel();
+      if (p.locked) live.projectors = live.projectors.map((x) => ({ ...x, lensLocked: true }));
+      t.actPost.mockResolvedValue({ ...OK, label: 'Periphery focus: Near', ...p.result });
+      await fireEvent.click(near());
+      await answered();
+      expect(t.control.toast).toEqual({ text: p.text, ok: false });
+    });
+  }
+
+  for (const [status, text] of [
+    [403, 'Not sent, control is locked'],
+    [409, 'Not sent, the panel has changed'],
+  ] as const) {
+    test(`a step the server refuses with ${status} is still said`, async () => {
+      const t = await openPanel();
+      t.actPost.mockRejectedValue(new t.ApiError(status, { error: 'conflict' }));
+      await fireEvent.click(near());
+      await answered();
+      expect(t.control.toast).toEqual({ text, ok: false });
+    });
+  }
 
   test('a lens step item asks by the lens group, once for a set of targets', async () => {
     const t = await openPanel(undefined, 'operator', PANEL, ['1', '2']);

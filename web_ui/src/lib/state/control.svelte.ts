@@ -178,13 +178,18 @@ class ControlState {
     // toast names the press by what this page showed, like the other toasts
     // (`QPD On: 21/21 OK`).
     let label = result.label;
+    let step = false;
     if ('panel' in action) {
+      step = action.panel.step !== undefined;
       // A step the server dropped on every projector, the last one still
       // going: nothing went out, so nothing is said, as for a lens step.
-      if (action.panel.step !== undefined && result.total === 0) return;
+      if (step && result.total === 0) return;
       if (pressed) label = panelToastLabel(pressed, pressOf(action));
     }
     const toast = dispatchToast({ ...result, label }, (id) => locked.has(id));
+    // A step is pressed again and again: only a problem is worth a toast, a
+    // lens locked projector included.
+    if (step && toast.ok) return;
     // A held lens button fires every few hundred ms; only a problem is worth
     // a toast, and a lens-locked projector left out isn't one: the lock
     // button already says part of the selection is locked.
