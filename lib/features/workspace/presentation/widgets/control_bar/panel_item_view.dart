@@ -18,6 +18,7 @@ import 'control_bar_parts.dart';
 import 'panel_choice_buttons.dart';
 import 'panel_cut_text.dart';
 import 'panel_edit_scope.dart';
+import 'panel_focus_hold.dart';
 import 'panel_mark.dart';
 import 'panel_support_line.dart';
 import 'panel_value_row.dart';
@@ -161,7 +162,14 @@ class PanelItemView extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        control,
+        PanelFocusHold(
+          change: (
+            disabled,
+            (support.deadOptions.toList()..sort()).join(' '),
+            item.value,
+          ),
+          child: control,
+        ),
         if (note != null) PanelSupportLine(note: note),
       ],
     );

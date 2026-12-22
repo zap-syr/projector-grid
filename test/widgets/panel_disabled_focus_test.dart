@@ -5,12 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
-import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
+import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_parts.dart';
-import 'package:projector_grid/features/workspace/presentation/widgets/projector_workspace.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/app_harness.dart';
@@ -18,56 +17,86 @@ import '../helpers/fake_protocol_service.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
-const _panel = CommandPanel(
+/// Projector 1 takes every item here but Auto setup; the RZ970 at 2 takes
+/// Auto setup alone; the MZ670 at 3 has a shorter list of picture modes.
+const _models = ['PT-RQ7', 'PT-RZ970', 'PT-MZ670'];
+
+const _items = [
+  PanelItem(id: 'a', entry: 'auto-setup', osc: 'auto-setup'),
+  PanelItem(id: 't', entry: 'quad-pixel-drive', osc: 'qpd'),
+  PanelItem(
+    id: 'b',
+    entry: 'lens-memory-load',
+    show: PanelShow.buttons,
+    options: ['memory-1', 'memory-2'],
+    osc: 'load',
+  ),
+  PanelItem(id: 'd', entry: 'lens-memory-save', osc: 'save'),
+  PanelItem(id: 'm', entry: 'picture-mode', osc: 'mode'),
+  PanelItem(id: 'v', entry: 'hlg-system-gamma', value: 120, osc: 'hlg'),
+  PanelItem(id: 's', entry: 'periphery-focus', osc: 'periphery'),
+];
+
+CommandPanel _panel(List<PanelItem> items) => CommandPanel(
   page: 'p-1',
   pages: [
     PanelPage(
       id: 'p-1',
       name: 'Show',
-      cards: [
-        PanelCard(
-          id: 'c-1',
-          title: 'Kinds',
-          icon: 'tune',
-          items: [
-            PanelItem(id: 't', entry: 'quad-pixel-drive', osc: 'qpd'),
-            PanelItem(id: 'd', entry: 'picture-mode', pick: 'user', osc: 'm'),
-            PanelItem(id: 'z', entry: 'projection-method', osc: 'method'),
-          ],
-        ),
-      ],
+      cards: [PanelCard(id: 'c-1', title: 'Kinds', icon: 'tune', items: items)],
     ),
   ],
 );
+
+/// A control and the item it is in.
+const _targets = {
+  'panel-action-a': 'a',
+  'panel-on-t': 't',
+  'panel-off-t': 't',
+  'panel-option-b-memory-1': 'b',
+  'panel-choice-d': 'd',
+  'panel-choice-d/send': 'd',
+  'panel-value-minus-v': 'v',
+  'panel-value-field-v': 'v',
+  'panel-value-plus-v': 'v',
+  'panel-value-set-v': 'v',
+  'panel-step-minus-s': 's',
+  'panel-step-plus-s': 's',
+};
 
 void main() {
   useTempConfigDir();
   setUpAll(loadAppFonts);
 
+  late FakeProtocolService fake;
   late ProviderContainer container;
 
-  /// The app with an RZ570 ('1') and an RQ35K ('2'), the Panel tab open. The
-  /// RZ570 has neither Quad Pixel Drive nor the `user` picture mode.
-  Future<void> open(WidgetTester tester, {required Set<String> select}) async {
-    final fake = FakeProtocolService()
+  /// The app with the three projectors, [select] of them selected, and the
+  /// Panel tab open.
+  Future<void> open(
+    WidgetTester tester, {
+    Set<String> select = const {'1'},
+    List<PanelItem> items = _items,
+    String? first,
+  }) async {
+    fake = FakeProtocolService()
       // Alignment mode reads the shutter before it takes a projector.
-      ..rawResponses['QSH'] = '0'
-      ..pollResults['10.0.0.1'] = (
+      ..rawResponses['QSH'] = '0';
+    final models = [first ?? _models.first, ..._models.skip(1)];
+    for (final (i, model) in models.indexed) {
+      fake.pollResults['10.0.0.${i + 1}'] = (
         ProbeResult.online,
-        telemetry(modelName: 'PT-RZ570'),
-      )
-      ..pollResults['10.0.0.2'] = (
-        ProbeResult.online,
-        telemetry(modelName: 'PT-RQ35K'),
+        telemetry(modelName: model),
       );
+    }
     await pumpApp(tester, fake);
     container = appContainer(tester);
     container.read(workspaceProvider.notifier).setNodes([
-      node('1').copyWith(name: 'PT-RZ570'),
-      node('2').copyWith(name: 'PT-RQ35K'),
+      for (final (i, model) in models.indexed)
+        node('${i + 1}', x: 40 + 340.0 * i).copyWith(name: model),
     ]);
     container.read(selectionProvider.notifier).set(select);
-    container.read(commandPanelProvider.notifier).edit((_) => _panel);
+    container.read(commandPanelProvider.notifier).edit((_) => _panel(items));
     await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(
@@ -79,8 +108,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// The panel control that has the keyboard: its key, with `/send` for the
-  /// send button of a dropdown; else the focus node's name.
+  /// What has the keyboard: the key of the panel control or item, with
+  /// `/send` for the send button of a dropdown; else the focus node's name.
   String focused() {
     final node = FocusManager.instance.primaryFocus;
     final context = node?.context;
@@ -101,102 +130,274 @@ void main() {
     return key.startsWith('panel-choice-') && button ? '$key/send' : key;
   }
 
+  Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+    await tester.sendKeyEvent(key);
+    await tester.pumpAndSettle();
+  }
+
+  Future<String> tab(WidgetTester tester, {bool back = false}) async {
+    if (back) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await press(tester, LogicalKeyboardKey.tab);
+    if (back) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    return focused();
+  }
+
   Future<void> tabTo(WidgetTester tester, String target) async {
     final seen = <String>[];
-    for (var i = 0; i < 120; i++) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pumpAndSettle();
-      if (focused() == target) return;
-      seen.add(focused());
+    for (var i = 0; i < 150; i++) {
+      final at = await tab(tester);
+      if (at == target) return;
+      seen.add(at);
     }
     fail('Tab never reached $target: $seen');
   }
 
   Future<void> chord(WidgetTester tester, LogicalKeyboardKey key) async {
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.sendKeyEvent(key);
+    await press(tester, key);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
   }
 
-  Future<String> tabOnce(WidgetTester tester) async {
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+  Future<void> choose(WidgetTester tester, Set<String> ids) async {
+    container.read(selectionProvider.notifier).set(ids);
     await tester.pumpAndSettle();
-    return focused();
   }
 
-  bool isOn(WidgetTester tester, String key) =>
-      tester.widget<CommandButton>(find.byKey(ValueKey(key))).onPressed != null;
-
-  /// After the focused control went off: the keyboard is still in its card,
-  /// Tab goes on there, the window's shortcuts hear it, and a click on the
-  /// canvas gives the canvas its keys.
-  Future<void> expectUsable(WidgetTester tester) async {
-    expect(focused(), 'panel-chevron-c-1');
-    expect(await tabOnce(tester), 'panel-choice-d');
-
-    await chord(tester, LogicalKeyboardKey.digit2);
-    expect(container.read(appSettingsProvider).isMonitoringView, isTrue);
-    await chord(tester, LogicalKeyboardKey.digit1);
-
-    await tester.tapAt(
-      tester.getCenter(find.byType(ProjectorWorkspace)),
-      kind: PointerDeviceKind.mouse,
+  /// A poll that reads [model] at projector [i].
+  Future<void> poll(WidgetTester tester, int i, String model) async {
+    fake.pollResults['10.0.0.$i'] = (
+      ProbeResult.online,
+      telemetry(modelName: model),
     );
+    await container.read(workspaceProvider.notifier).refreshNode('$i');
     await tester.pumpAndSettle();
-    await chord(tester, LogicalKeyboardKey.keyA);
-    expect(container.read(selectionProvider), {'1', '2'});
   }
 
-  testWidgets('a button the selection turns off under the focus', (
-    tester,
-  ) async {
-    await open(tester, select: {'2'});
+  CommandPanel panel() => container.read(commandPanelProvider);
+  bool folded() => panel().pages.single.cards.single.collapsed;
+
+  /// The controls sent since the panel was drawn, without the queries of
+  /// Alignment mode and the polls.
+  List<String> sent() => [
+    for (final (_, command) in fake.sentCommands) command,
+  ];
+
+  for (final MapEntry(key: target, value: id) in _targets.entries) {
+    testWidgets('$target goes off under the focus: the item keeps it, and '
+        'nothing is pressed', (tester) async {
+      // Auto setup is the one item the RQ7 lacks.
+      final takes = id == 'a' ? '2' : '1';
+      final lacks = id == 'a' ? '1' : '2';
+      await open(tester, select: {takes});
+      await tabTo(tester, target);
+      fake.sentCommands.clear();
+
+      await choose(tester, {lacks});
+
+      expect(focused(), 'panel-item-$id');
+      await press(tester, LogicalKeyboardKey.enter);
+      await press(tester, LogicalKeyboardKey.space);
+      expect(sent(), isEmpty);
+      expect(folded(), isFalse);
+
+      // Back in order, nothing goes out by itself and the focus has stayed.
+      await choose(tester, {takes});
+      expect(focused(), 'panel-item-$id');
+      expect(sent(), isEmpty);
+    });
+  }
+
+  testWidgets('Tab and Shift+Tab go on from the item', (tester) async {
+    await open(tester);
     await tabTo(tester, 'panel-on-t');
+    await choose(tester, {'2'});
+    expect(focused(), 'panel-item-t');
 
-    container.read(selectionProvider.notifier).set({'1'});
-    await tester.pumpAndSettle();
+    // Every control after it but Auto setup's is off too, and Shift+Tab gets
+    // to that one, which is before it.
+    expect(await tab(tester, back: true), 'panel-action-a');
 
-    expect(isOn(tester, 'panel-on-t'), isFalse);
-    await expectUsable(tester);
+    await choose(tester, {'1'});
+    await tabTo(tester, 'panel-on-t');
+    await choose(tester, {'2'});
+    await choose(tester, {'1'});
+    // Working again, Tab goes into the item.
+    expect(await tab(tester), 'panel-on-t');
   });
 
-  testWidgets('Alignment mode started from a button turns it off under the '
-      'focus', (tester) async {
-    await open(tester, select: {});
-    await tabTo(tester, 'panel-on-t');
+  for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
+    testWidgets('a held ${key.keyLabel.trim()} presses nothing once its '
+        'button is off', (tester) async {
+      await open(tester);
+      await tabTo(tester, 'panel-on-t');
+      fake.sentCommands.clear();
 
-    // It selects the first projector, the RZ570.
+      await tester.sendKeyDownEvent(key);
+      await tester.pumpAndSettle();
+      await poll(tester, 1, 'PT-RZ970');
+      for (var i = 0; i < 4; i++) {
+        await tester.sendKeyRepeatEvent(key);
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      await tester.sendKeyUpEvent(key);
+      await tester.pumpAndSettle();
+
+      expect(focused(), 'panel-item-t');
+      expect(sent(), ['VXX:QPDI1=+00001'], reason: 'the press itself, once');
+      expect(folded(), isFalse);
+    });
+  }
+
+  testWidgets('Alignment mode started from the Set of a dangerous item leaves '
+      'the focus on that item', (tester) async {
+    // Nothing selected, so every control is on; Ctrl+L selects the first
+    // projector, which has no lens memories.
+    await open(
+      tester,
+      select: const {},
+      items: const [
+        PanelItem(id: 'd', entry: 'lens-memory-save', osc: 'save'),
+        PanelItem(id: 'a', entry: 'auto-setup', osc: 'auto-setup'),
+      ],
+    );
+    await poll(tester, 1, 'PT-RZ970');
+    await tabTo(tester, 'panel-choice-d/send');
+    fake.sentCommands.clear();
+
     await chord(tester, LogicalKeyboardKey.keyL);
 
     expect(container.read(selectionProvider), {'1'});
-    expect(isOn(tester, 'panel-on-t'), isFalse);
-    expect(focused(), 'panel-chevron-c-1');
-    expect(await tabOnce(tester), 'panel-choice-d');
-    // Leaving the mode is the same shortcut.
+    expect(focused(), 'panel-item-d');
+    await press(tester, LogicalKeyboardKey.space);
+    expect(sent().where((c) => c.startsWith('VXX:')), isEmpty);
     await chord(tester, LogicalKeyboardKey.keyL);
   });
 
-  testWidgets('a send button whose pick goes dead under the focus', (
+  testWidgets('a dropdown whose list changes under the focus', (tester) async {
+    await open(tester);
+    await tabTo(tester, 'panel-choice-m');
+
+    await poll(tester, 1, 'PT-MZ670');
+
+    expect(focused(), 'panel-item-m');
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(find.byType(MenuItemButton), findsNothing);
+    // Tab goes on into the item.
+    expect(await tab(tester), 'panel-choice-m');
+  });
+
+  testWidgets('an open list whose items change', (tester) async {
+    await open(tester);
+    await tabTo(tester, 'panel-choice-m');
+    await press(tester, LogicalKeyboardKey.enter);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(find.byType(MenuItemButton), findsWidgets);
+    fake.sentCommands.clear();
+
+    await poll(tester, 1, 'PT-MZ670');
+
+    expect(tester.takeException(), isNull);
+    expect(focused(), 'panel-item-m');
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(findPanelItem(panel(), 'm')!.pick, isNull);
+    expect(sent(), isEmpty);
+  });
+
+  testWidgets('a pick from the list leaves the focus on the dropdown', (
     tester,
   ) async {
-    await open(tester, select: {'2'});
-    await tabTo(tester, 'panel-choice-d/send');
+    // A stored pick the RQ7 lacks, so the pick also takes an item off the
+    // list.
+    await open(
+      tester,
+      items: const [
+        PanelItem(id: 'm', entry: 'picture-mode', pick: 'user', osc: 'mode'),
+      ],
+    );
+    await poll(tester, 1, 'PT-RZ570');
+    await tabTo(tester, 'panel-choice-m');
+    await press(tester, LogicalKeyboardKey.enter);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await press(tester, LogicalKeyboardKey.enter);
 
-    container.read(selectionProvider.notifier).set({'1'});
+    expect(findPanelItem(panel(), 'm')!.pick, isNot('user'));
+    expect(focused(), 'panel-choice-m');
+  });
+
+  testWidgets('one button of a group goes off, the others stay', (
+    tester,
+  ) async {
+    // An RZ770 has both modes.
+    await open(
+      tester,
+      first: 'PT-RZ770',
+      items: const [
+        PanelItem(
+          id: 'm',
+          entry: 'picture-mode',
+          show: PanelShow.buttons,
+          options: ['rec-709', 'user'],
+          osc: 'mode',
+        ),
+      ],
+    );
+    // By way of the other button, which would else take the focus back and
+    // send on the next press.
+    await tabTo(tester, 'panel-option-m-rec-709');
+    await tabTo(tester, 'panel-option-m-user');
+    fake.sentCommands.clear();
+
+    await poll(tester, 1, 'PT-RZ570');
+
+    expect(focused(), 'panel-item-m');
+    await press(tester, LogicalKeyboardKey.enter);
+    await press(tester, LogicalKeyboardKey.space);
+    expect(sent(), isEmpty);
+  });
+
+  testWidgets('a number changed elsewhere turns + off under the focus', (
+    tester,
+  ) async {
+    await open(tester);
+    await tabTo(tester, 'panel-value-plus-v');
+    fake.sentCommands.clear();
+
+    // The top of its range.
+    container.read(commandPanelProvider.notifier).setValue('v', 162);
     await tester.pumpAndSettle();
 
-    expect(
-      tester
-          .widget<CommandButton>(
-            find.descendant(
-              of: find.byKey(const ValueKey('panel-choice-d')),
-              matching: find.byType(CommandButton),
-            ),
-          )
-          .onPressed,
-      isNull,
+    expect(focused(), 'panel-item-v');
+    await press(tester, LogicalKeyboardKey.space);
+    expect(findPanelItem(panel(), 'v')!.value, 162);
+    expect(sent(), isEmpty);
+  });
+
+  testWidgets('a find result keeps the focus the same way', (tester) async {
+    await open(tester);
+    Future<void> tap(String key) async {
+      await tester.tap(
+        find.byKey(ValueKey(key)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await tap('panel-menu');
+    await tap('panel-menu-search');
+    await tester.enterText(
+      find.byKey(const ValueKey('panel-find-field')),
+      'quad',
     );
-    await expectUsable(tester);
+    await tester.pumpAndSettle();
+    await tabTo(tester, 'panel-on-t');
+    fake.sentCommands.clear();
+
+    await choose(tester, {'2'});
+
+    expect(focused(), 'panel-item-t');
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(sent(), isEmpty);
   });
 }
