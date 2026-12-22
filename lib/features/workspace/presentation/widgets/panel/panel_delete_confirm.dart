@@ -24,9 +24,11 @@ Future<bool> confirmPanelDelete(
     changes: [
       // One lead line, then an address a row, each cut to one line.
       if (addresses.isNotEmpty)
-        const ConfirmChange(
+        ConfirmChange(
           icon: Icons.sensors_off_outlined,
-          lead: 'These OSC addresses stop answering',
+          lead: addresses.length == 1
+              ? 'This OSC address stops answering'
+              : 'These OSC addresses stop answering',
         ),
       for (final a in addresses.take(_listedAddresses))
         ConfirmChange(icon: null, lead: a, monoLead: true, oneLine: true),

@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
+import 'package:projector_grid/features/workspace/domain/custom_command.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_dashed_button.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/custom_command_dialog.dart';
@@ -127,8 +128,8 @@ void main() {
         findsOneWidget,
       );
       // One lead line, the address on a row of its own.
-      expect(find.text('These OSC addresses stop answering'), findsOneWidget);
-      expect(find.textContaining('stops answering'), findsNothing);
+      expect(find.text('This OSC address stops answering'), findsOneWidget);
+      expect(find.textContaining('These OSC addresses'), findsNothing);
       expect(
         tester
             .getSize(
@@ -141,6 +142,52 @@ void main() {
         lessThan(24),
         reason: 'one line',
       );
+    });
+
+    testWidgets('Delete Card with two raw commands says the plural', (
+      tester,
+    ) async {
+      await h.pump(
+        tester,
+        panel: const CommandPanel(
+          page: 'p-1',
+          pages: [
+            PanelPage(
+              id: 'p-1',
+              name: 'Show',
+              cards: [
+                PanelCard(
+                  id: 'c-1',
+                  title: 'Looks',
+                  icon: 'tune',
+                  items: [
+                    PanelItem(
+                      id: 'i-1',
+                      raw: CustomCommand(
+                        id: '1734',
+                        name: 'House look',
+                        command: 'VXX:LOPI2=+00500',
+                      ),
+                    ),
+                    PanelItem(
+                      id: 'i-2',
+                      raw: CustomCommand(
+                        id: '1735',
+                        name: 'Show look',
+                        command: 'VXX:LOPI2=+00600',
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      await h.edit(tester);
+      await h.menu(tester, 'panel-card-menu-c-1', 'delete');
+      expect(find.text('These OSC addresses stop answering'), findsOneWidget);
+      expect(find.text('This OSC address stops answering'), findsNothing);
     });
   });
 

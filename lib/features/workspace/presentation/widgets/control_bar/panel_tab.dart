@@ -14,14 +14,46 @@ import 'panel_card_view.dart';
 import 'panel_dashed_button.dart';
 import 'panel_drag.dart';
 import 'panel_edit_scope.dart';
+import 'panel_scroll_anchor.dart';
 
 /// The Panel tab: the page switcher when there are two pages or more, then
 /// the cards of the shown page, or the empty state.
-class PanelTab extends ConsumerWidget {
+class PanelTab extends ConsumerStatefulWidget {
   const PanelTab({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PanelTab> createState() => _PanelTabState();
+}
+
+class _PanelTabState extends ConsumerState<PanelTab> {
+  final _scroll = ScrollController();
+  final _body = GlobalKey();
+  late final _anchor = PanelScrollAnchor(controller: _scroll, body: _body);
+  bool? _wasEditing;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Called with the old layout still in the render tree: the card in view is
+    // noted now and put back at its y once the cards have their new heights.
+    final editing = PanelEditScope.of(context);
+    if (_wasEditing != null && _wasEditing != editing) {
+      _anchor.hold();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _anchor.restore();
+      });
+    }
+    _wasEditing = editing;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final panel = ref.watch(commandPanelProvider);
     final page = panel.currentPage;
     final editing = PanelEditScope.of(context);
@@ -60,6 +92,8 @@ class PanelTab extends ConsumerWidget {
                       onNewCard: newCard,
                     )
                   : ControlBarScroll(
+                      key: _body,
+                      controller: _scroll,
                       children: editing
                           ? [
                               PanelDropZone<PanelCardDrag>(
