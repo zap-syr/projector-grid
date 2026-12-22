@@ -84,6 +84,16 @@ class AppDropdown<T> extends StatefulWidget {
   final double valueInset;
   final double menuHeight;
 
+  /// Whether [node] is the focus of a dropdown whose list is open: the list
+  /// lies over what is around it and gives the focus back when it closes.
+  static bool holdsOpenList(FocusNode node) =>
+      node.parent != null &&
+      (node.context
+              ?.findAncestorStateOfType<_AppDropdownState<dynamic>>()
+              ?._menuController
+              .isOpen ??
+          false);
+
   @override
   State<AppDropdown<T>> createState() => _AppDropdownState<T>();
 }

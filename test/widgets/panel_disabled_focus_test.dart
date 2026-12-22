@@ -9,7 +9,9 @@ import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_parts.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/projector_workspace.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/app_harness.dart';
@@ -171,7 +173,8 @@ void main() {
       ProbeResult.online,
       telemetry(modelName: model),
     );
-    await container.read(workspaceProvider.notifier).refreshNode('$i');
+    // Not `refreshNode`: it drops a second call within 8 s.
+    await container.read(workspaceProvider.notifier).refreshAll();
     await tester.pumpAndSettle();
   }
 
@@ -183,6 +186,190 @@ void main() {
   List<String> sent() => [
     for (final (_, command) in fake.sentCommands) command,
   ];
+
+  Future<void> click(
+    WidgetTester tester,
+    Finder finder, {
+    int buttons = kPrimaryButton,
+  }) async {
+    await tester.tap(finder, kind: PointerDeviceKind.mouse, buttons: buttons);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> clickCanvas(WidgetTester tester) async {
+    await tester.tapAt(
+      tester.getCenter(find.byType(ProjectorWorkspace)) + const Offset(0, 250),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Finder byKey(String key) => find.byKey(ValueKey(key));
+  Finder question() => find.byType(ConfirmDialog<bool>);
+  Finder rows() => find.byType(MenuItemButton);
+
+  for (final how in ['Escape', 'the keyboard', 'the mouse']) {
+    testWidgets('a button goes off behind its own question, closed by $how: '
+        'the item takes over', (tester) async {
+      await open(tester);
+      await tabTo(tester, 'panel-choice-d/send');
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(question(), findsOneWidget);
+      fake.sentCommands.clear();
+
+      await poll(tester, 1, 'PT-RZ970');
+      switch (how) {
+        case 'Escape':
+          await press(tester, LogicalKeyboardKey.escape);
+        case 'the keyboard':
+          await press(tester, LogicalKeyboardKey.tab);
+          await press(tester, LogicalKeyboardKey.enter);
+        case 'the mouse':
+          final dialog = tester.widget<ConfirmDialog<bool>>(question());
+          await click(
+            tester,
+            find.descendant(
+              of: question(),
+              matching: find.text(dialog.actions.last.label),
+            ),
+          );
+      }
+
+      expect(question(), findsNothing);
+      expect(focused(), 'panel-item-d');
+      await press(tester, LogicalKeyboardKey.space);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(sent(), isEmpty);
+      expect(question(), findsNothing);
+    });
+  }
+
+  for (final offFirst in [false, true]) {
+    testWidgets('a button that is on when its question closes gets the focus '
+        'back${offFirst ? ', also after a time off' : ''}', (tester) async {
+      await open(tester);
+      await tabTo(tester, 'panel-choice-d/send');
+      await press(tester, LogicalKeyboardKey.enter);
+
+      if (offFirst) {
+        await poll(tester, 1, 'PT-RZ970');
+        await poll(tester, 1, 'PT-RQ7');
+      }
+      await press(tester, LogicalKeyboardKey.escape);
+
+      expect(focused(), 'panel-choice-d/send');
+    });
+  }
+
+  testWidgets('a button goes off behind a card\'s menu', (tester) async {
+    await open(tester);
+    await tabTo(tester, 'panel-on-t');
+    await click(tester, find.text('10.0.0.1').first, buttons: kSecondaryButton);
+    expect(rows(), findsWidgets);
+    fake.sentCommands.clear();
+
+    await poll(tester, 1, 'PT-RZ970');
+    await press(tester, LogicalKeyboardKey.escape);
+
+    expect(rows(), findsNothing);
+    expect(focused(), 'panel-item-t');
+    await press(tester, LogicalKeyboardKey.space);
+    expect(sent(), isEmpty);
+  });
+
+  /// A toggle that an RZ970 lacks and a list it has as the RQ7 does.
+  const withAspect = [
+    PanelItem(id: 't', entry: 'quad-pixel-drive', osc: 'qpd'),
+    PanelItem(id: 'x', entry: 'aspect', osc: 'aspect'),
+  ];
+
+  for (final how in ['a click outside it', 'Escape']) {
+    testWidgets('a button goes off behind another item\'s list, closed by '
+        '$how', (tester) async {
+      await open(tester, items: withAspect);
+      await tabTo(tester, 'panel-on-t');
+      await click(tester, byKey('panel-choice-x'));
+      expect(rows(), findsWidgets);
+
+      await poll(tester, 1, 'PT-RZ970');
+      expect(rows(), findsWidgets);
+      if (how == 'Escape') {
+        await press(tester, LogicalKeyboardKey.escape);
+      } else {
+        await click(tester, byKey('panel-card-c-1'));
+      }
+
+      expect(rows(), findsNothing);
+      // A key leaves the focus on the list's own dropdown; a click gives it
+      // back to the item it came from.
+      expect(focused(), how == 'Escape' ? 'panel-choice-x' : 'panel-item-t');
+    });
+  }
+
+  testWidgets('a click on the canvas that closes a list keeps the canvas, '
+      'whatever went off behind the list', (tester) async {
+    await open(tester, items: withAspect);
+    await tabTo(tester, 'panel-on-t');
+    await click(tester, byKey('panel-choice-x'));
+    await poll(tester, 1, 'PT-RZ970');
+
+    await clickCanvas(tester);
+
+    expect(rows(), findsNothing);
+    expect(focused(), 'canvas');
+  });
+
+  for (final arrows in [false, true]) {
+    testWidgets(
+      arrows
+          ? 'arrow keys in a list the mouse opened make it a keyboard list: '
+                'the item takes over'
+          : 'a list opened by the mouse changes: the canvas keeps the keyboard',
+      (tester) async {
+        await open(tester);
+        await clickCanvas(tester);
+        await choose(tester, {'1'});
+        final canvas = FocusManager.instance.primaryFocus;
+        await click(tester, byKey('panel-choice-m'));
+        expect(rows(), findsWidgets);
+        if (arrows) await press(tester, LogicalKeyboardKey.arrowDown);
+
+        await poll(tester, 1, 'PT-MZ670');
+
+        if (arrows) {
+          expect(focused(), 'panel-item-m');
+          return;
+        }
+        expect(FocusManager.instance.primaryFocus, canvas);
+        await chord(tester, LogicalKeyboardKey.keyA);
+        expect(container.read(selectionProvider), {'1', '2', '3'});
+      },
+    );
+  }
+
+  testWidgets('a number field clicked with the mouse and left alone goes '
+      'off: the canvas keeps the keyboard', (tester) async {
+    await open(tester);
+    await clickCanvas(tester);
+    await choose(tester, {'1'});
+    await click(tester, byKey('panel-value-field-v'));
+    expect(focused(), 'panel-value-field-v');
+
+    await poll(tester, 1, 'PT-RZ970');
+
+    expect(focused(), 'canvas');
+  });
+
+  testWidgets('a number typed into a clicked field goes off: the item takes '
+      'the keyboard', (tester) async {
+    await open(tester);
+    await click(tester, byKey('panel-value-field-v'));
+    await press(tester, LogicalKeyboardKey.digit1);
+
+    await poll(tester, 1, 'PT-RZ970');
+
+    expect(focused(), 'panel-item-v');
+  });
 
   for (final MapEntry(key: target, value: id) in _targets.entries) {
     testWidgets('$target goes off under the focus: the item keeps it, and '
