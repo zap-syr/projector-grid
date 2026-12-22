@@ -314,6 +314,8 @@ void main() {
           _request('i-10', value: -1),
           _request('i-10', value: 1.5),
           _request('i-11', value: 1.005),
+          _request('i-11', value: 1e307),
+          _request('i-11', value: -1e308),
           _request('i-10'),
           _request('i-10', option: 'on'),
           _request('i-10', step: '+'),

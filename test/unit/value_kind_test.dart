@@ -139,5 +139,11 @@ void main() {
       expect(_plain.stepsOf(1.205), isNull);
       expect(_plain.stepsOf(1.63), isNull);
     });
+
+    test('a number that overflows when scaled is none', () {
+      for (final bad in [1e307, -1e308, double.maxFinite]) {
+        expect(_plain.stepsOf(bad), isNull, reason: '$bad');
+      }
+    });
   });
 }

@@ -239,9 +239,11 @@ void main() {
         _item(id: 'i-3', entry: 'contrast', more: {'value': 4.5}),
         _item(id: 'i-4', entry: 'hlg-system-gamma', more: {'value': 1.205}),
         _item(id: 'i-5', entry: 'contrast', more: {'value': true}),
+        // Infinite once scaled to the entry's steps.
+        _item(id: 'i-6', entry: 'hlg-system-gamma', more: {'value': 1e307}),
       ]);
       final items = panel.pages.single.cards.single.items;
-      expect(items, hasLength(5));
+      expect(items, hasLength(6));
       for (final item in items) {
         expect(item.value, isNull, reason: item.id);
       }

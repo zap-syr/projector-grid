@@ -66,6 +66,9 @@ class CommandPanelNotifier extends _$CommandPanelNotifier {
   Timer? _pickTimer;
   CommandPanel? _unsaved;
 
+  /// The Step items whose last step has not finished.
+  final Set<String> _stepping = {};
+
   @override
   CommandPanel build() {
     ref.onDispose(_flushPick);
@@ -136,6 +139,19 @@ class CommandPanelNotifier extends _$CommandPanelNotifier {
     final item = findPanelItem(state, itemId);
     if (item == null || item.value == value) return;
     _saveLater(setItemValue(state, itemId, value));
+  }
+
+  /// Runs [send] for the Step item [itemId], or nothing while its last step
+  /// is still going. Kept here and not by the row: one built anew (a page
+  /// switch, the find results) must not send a second step while the first
+  /// still moves the lens.
+  Future<void> step(String itemId, Future<void> Function() send) async {
+    if (!_stepping.add(itemId)) return;
+    try {
+      await send();
+    } finally {
+      _stepping.remove(itemId);
+    }
   }
 
   void _saveLater(CommandPanel next) {

@@ -365,6 +365,50 @@ void main() {
       expect(h.sent(), isEmpty);
     });
 
+    testWidgets('keeps text being typed when the number changes elsewhere', (
+      tester,
+    ) async {
+      await open(tester, panel: _withValue('v', 40));
+      await type(tester, 'v', '12');
+      h.container.read(commandPanelProvider.notifier).setValue('v', 41);
+      await tester.pumpAndSettle();
+      expect(text(tester, 'v'), '12');
+      await h.tap(tester, set_('v'));
+      expect(h.sent(), ['VCN:012']);
+      expect(stored('v'), 12);
+    });
+
+    testWidgets('takes a number that changes elsewhere as the one Escape '
+        'brings back', (tester) async {
+      await open(tester, panel: _withValue('v', 40));
+      // While typing, and with nothing typed.
+      for (final (typed, number) in [('12', 41), (null, 42)]) {
+        await h.tap(tester, field('v'));
+        if (typed != null) await tester.enterText(field('v'), typed);
+        h.container.read(commandPanelProvider.notifier).setValue('v', number);
+        await tester.pumpAndSettle();
+        expect(text(tester, 'v'), typed ?? '$number');
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect((text(tester, 'v'), stored('v')), ('$number', number));
+      }
+    });
+
+    testWidgets('counts two steps inside one frame', (tester) async {
+      await open(tester, panel: _withValue('v', 40));
+      await tester.tap(plus('v'), kind: PointerDeviceKind.mouse);
+      await tester.tap(minus('v'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect((text(tester, 'v'), stored('v')), ('40', 40));
+
+      // A key step and the Escape that takes it back.
+      await h.tap(tester, field('v'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect((text(tester, 'v'), stored('v')), ('40', 40));
+    });
+
     testWidgets('goes -, field, +, Set with Tab', (tester) async {
       await open(tester, panel: _withValue('v', 40));
       bool holds(Finder finder) {
@@ -605,6 +649,23 @@ void main() {
       expect(changes, [11]);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
     });
+
+    testWidgets('ends with Escape, which leaves the number of the start', (
+      tester,
+    ) async {
+      await open(tester, panel: _withValue('v', 10));
+      await h.tap(tester, field('v'));
+      final changes = watch('v');
+      final hold = await press(tester, plus('v'));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(seconds: 1));
+      expect(text(tester, 'v'), '10');
+      await hold.up();
+      await tester.pumpAndSettle();
+      expect((text(tester, 'v'), stored('v')), ('10', 10));
+      expect(changes, isEmpty);
+    });
   });
 
   group('a number not stored yet', () {
@@ -805,6 +866,49 @@ void main() {
       h.fake.holdCommands.clear();
       await tester.pumpAndSettle();
       await h.tap(tester, step('plus', 's'));
+      expect(h.sent(), ['LPN', 'LPF']);
+    });
+
+    testWidgets('a step still going holds its item in a row built anew', (
+      tester,
+    ) async {
+      await open(tester);
+      final answer = Completer<void>();
+      h.fake.holdCommands['10.0.0.1'] = answer;
+      await h.tap(tester, step('minus', 's'));
+
+      // The card folded and opened again.
+      for (final collapsed in [true, false]) {
+        h.container
+            .read(commandPanelProvider.notifier)
+            .edit((p) => setCardCollapsed(p, 'c-1', collapsed));
+        await tester.pumpAndSettle();
+      }
+      await h.tap(tester, step('plus', 's'));
+
+      // The row of the find results.
+      await h.tap(tester, field('v'));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      await tester.enterText(byKey('panel-find-field'), 'periph');
+      await tester.pumpAndSettle();
+      await tester.tap(
+        step('plus', 's').hitTestable(),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(h.sent(), ['LPN']);
+
+      answer.complete();
+      h.fake.holdCommands.clear();
+      await tester.pumpAndSettle();
+      await tester.tap(
+        step('plus', 's').hitTestable(),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
       expect(h.sent(), ['LPN', 'LPF']);
     });
 

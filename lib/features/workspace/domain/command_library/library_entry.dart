@@ -180,8 +180,11 @@ final class ValueKind extends LibraryKind {
   /// [number] back in steps, or null when it is not a number of this kind:
   /// another type, out of the range or between two steps.
   int? stepsOf(Object? number) {
-    if (number is! num || !number.isFinite) return null;
+    if (number is! num) return null;
+    // Checked after scaling: a huge number overflows to infinity, which
+    // cannot be rounded.
     final scaled = number * _scale;
+    if (!scaled.isFinite) return null;
     final steps = scaled.round();
     return (scaled - steps).abs() < 1e-6 && holds(steps) ? steps : null;
   }

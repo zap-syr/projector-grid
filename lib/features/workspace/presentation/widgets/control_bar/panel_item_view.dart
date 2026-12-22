@@ -198,7 +198,7 @@ class _ToggleRow extends StatelessWidget {
 /// press is one command: a held key does not repeat it, and a press while the
 /// last one is still going is dropped, so the lens stops when the operator
 /// does.
-class _StepRow extends StatefulWidget {
+class _StepRow extends ConsumerWidget {
   const _StepRow({
     super.key,
     required this.item,
@@ -217,43 +217,29 @@ class _StepRow extends StatefulWidget {
   final Future<void> Function(LibraryStep step) onStep;
 
   @override
-  State<_StepRow> createState() => _StepRowState();
-}
-
-class _StepRowState extends State<_StepRow> {
-  var _sending = false;
-
-  Future<void> _step(LibraryStep step) async {
-    if (_sending) return;
-    _sending = true;
-    try {
-      await widget.onStep(step);
-    } finally {
-      _sending = false;
-    }
+  Widget build(BuildContext context, WidgetRef ref) {
+    Widget button(String side, IconData icon, LibraryStep step) => Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: ActivationKeyGuard.dropRepeats,
+      child: CommandButton(
+        key: ValueKey('panel-step-$side-${item.id}'),
+        label: '$name: ${step.word}',
+        tooltip: step.word,
+        icon: icon,
+        iconOnly: true,
+        inert: inert,
+        onPressed: () => ref
+            .read(commandPanelProvider.notifier)
+            .step(item.id, () => onStep(step)),
+      ),
+    );
+    return _PairRow(
+      name: name,
+      first: button('minus', Icons.remove, minus),
+      second: button('plus', Icons.add, plus),
+    );
   }
-
-  Widget _button(String side, IconData icon, LibraryStep step) => Focus(
-    canRequestFocus: false,
-    skipTraversal: true,
-    onKeyEvent: ActivationKeyGuard.dropRepeats,
-    child: CommandButton(
-      key: ValueKey('panel-step-$side-${widget.item.id}'),
-      label: '${widget.name}: ${step.word}',
-      tooltip: step.word,
-      icon: icon,
-      iconOnly: true,
-      inert: widget.inert,
-      onPressed: () => _step(step),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) => _PairRow(
-    name: widget.name,
-    first: _button('minus', Icons.remove, widget.minus),
-    second: _button('plus', Icons.add, widget.plus),
-  );
 }
 
 /// The label column and two buttons sharing the rest of a 36 px row.

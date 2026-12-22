@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -51,6 +52,31 @@ void main() {
     {'id': '1734', 'name': 'House look', 'command': 'VXX:LOPI2=+00500'},
     {'id': '1735', 'name': 'Dyn', 'command': 'OAD:1'},
   ];
+
+  test(
+    'a Step item is held while its step goes and freed however it ends',
+    () async {
+      final panel = container().read(commandPanelProvider.notifier);
+      var runs = 0;
+      Future<void> run() async => runs++;
+
+      final going = Completer<void>();
+      final first = panel.step('i-1', () => going.future);
+      await panel.step('i-1', run);
+      await panel.step('i-2', run);
+      expect(runs, 1);
+      going.complete();
+      await first;
+
+      await panel.step('i-1', run);
+      await expectLater(
+        panel.step('i-1', () async => throw StateError('send')),
+        throwsStateError,
+      );
+      await panel.step('i-1', run);
+      expect(runs, 3);
+    },
+  );
 
   group('the first start', () {
     test('creates the panel from the System tab and writes it', () {

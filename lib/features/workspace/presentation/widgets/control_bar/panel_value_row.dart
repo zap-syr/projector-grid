@@ -74,6 +74,15 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   /// A - or +, or a key that steps, is down.
   var _held = false;
 
+  /// The - (-1) or + (1) that has the keyboard focus, else 0.
+  var _focusedStep = 0;
+
+  /// To end a pointer hold from the field's Escape.
+  final _holdKeys = [
+    GlobalKey<_HoldButtonState>(),
+    GlobalKey<_HoldButtonState>(),
+  ];
+
   /// Read while the row is there, for the number it may leave behind.
   late final CommandPanelNotifier _panel;
 
@@ -100,9 +109,15 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   void didUpdateWidget(PanelValueRow old) {
     super.didUpdateWidget(old);
     final value = widget.item.value;
-    if (old.item.value != value && _kind.parse(_controller.text) != value) {
-      _show(value);
+    if (old.item.value == value || _kind.parse(_controller.text) == value) {
+      return;
     }
+    // The number changed elsewhere. Text being typed stays, since it is what
+    // Set sends, and Escape now brings back the new number.
+    final typing =
+        _focus.hasFocus && _controller.text != _textOf(old.item.value);
+    _editStart = value;
+    if (!typing) _show(value);
   }
 
   @override
@@ -136,10 +151,10 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     );
   }
 
-  void _remember(int? value) {
-    if (value == widget.item.value) return;
-    _panel.setValue(widget.item.id, value);
-  }
+  /// The panel drops a number it already holds. The row must not compare with
+  /// its own item, which is a frame behind: a second step in one frame would
+  /// be taken for no change.
+  void _remember(int? value) => _panel.setValue(widget.item.id, value);
 
   void _endHold() {
     if (!_held) return;
@@ -153,7 +168,8 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
       _commit();
       return;
     }
-    _editStart = widget.item.value;
+    // What the field shows: the item can be a frame behind a last step.
+    _editStart = _current;
     // Typing replaces the number; after the frame, so the click that focused
     // the field does not undo the selection.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -164,10 +180,10 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   /// Takes what is typed: a number held to the range, or for text that is no
   /// number the last one.
   int? _commit() {
-    final typed = _kind.parse(_controller.text);
-    final value = typed?.clamp(_kind.min, _kind.max) ?? widget.item.value;
+    final typed = _kind.parse(_controller.text)?.clamp(_kind.min, _kind.max);
+    final value = typed ?? widget.item.value;
     _show(value);
-    _remember(value);
+    if (typed != null) _remember(typed);
     return value;
   }
 
@@ -183,6 +199,15 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     if (!_held || next == _kind.min || next == _kind.max) _remember(next);
     // Typing replaces the stepped number too.
     if (_focus.hasFocus) _selectAll();
+    // The - or + under the focus goes off at its limit, and the focus would
+    // move to some other control, where the next press of the same key sends
+    // that control's command. It goes to the field, and the repeats of the key
+    // still down are dropped (by the control bar above) until it is let go,
+    // so they reach neither the field's text nor another control.
+    if (_focusedStep == delta && next == (delta < 0 ? _kind.min : _kind.max)) {
+      swallowHeldAnswerKeys();
+      _focus.requestFocus();
+    }
   }
 
   void _selectAll() {
@@ -214,6 +239,10 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     }
     if (key == LogicalKeyboardKey.escape && event is KeyDownEvent) {
       _held = false;
+      // A - or + the pointer still holds must not step on from here.
+      for (final hold in _holdKeys) {
+        hold.currentState?._stop();
+      }
       _show(_editStart);
       _remember(_editStart);
       // The key is down now: its repeats must not close what is around.
@@ -308,9 +337,15 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
         onKeyEvent: _onButtonKey,
         // The focus may leave with the key still down.
         onFocusChange: (focused) {
-          if (!focused) _endHold();
+          if (focused) {
+            _focusedStep = delta;
+          } else {
+            if (_focusedStep == delta) _focusedStep = 0;
+            _endHold();
+          }
         },
         child: _HoldButton(
+          key: _holdKeys[delta < 0 ? 0 : 1],
           onStep: enabled ? () => _step(delta) : null,
           onHoldStart: () => _held = true,
           onHoldEnd: _endHold,
@@ -377,6 +412,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
 /// callback, where a held key repeats by itself.
 class _HoldButton extends StatefulWidget {
   const _HoldButton({
+    super.key,
     required this.onStep,
     required this.onHoldStart,
     required this.onHoldEnd,
