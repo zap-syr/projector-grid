@@ -14,6 +14,7 @@ import '../../../../core/services/web_server_service.dart';
 import '../../../../core/services/web_static_handler.dart';
 import '../../domain/log_event.dart';
 import '../../domain/panel_send.dart';
+import '../../domain/panel_support.dart';
 import '../../domain/projector_node.dart';
 import '../../domain/web_actions.dart';
 import '../../domain/web_alignment.dart';
@@ -68,8 +69,8 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
   List<Json> _sentProjectors = const [];
   List<Json> _sentGroups = const [];
 
-  /// The panel as the pages last learnt it changed: a projector added or
-  /// renamed moves the support counts without touching the panel.
+  /// The panel as the pages last learnt it changed: a projector added, removed
+  /// or renamed changes its series without touching the panel.
   Json _sentPanel = const {};
 
   @override
@@ -82,7 +83,7 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
     });
     ref.listen(workspaceProvider, (_, nodes) {
       _pushGroups();
-      _pushPanelCounts();
+      _pushPanelSeries();
       _previews.refresh();
     });
     // Every edit, and a dropdown pick the app remembers.
@@ -272,9 +273,10 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
     _hub.broadcast((name: WebEvents.panel, data: const <String, Object?>{}));
   }
 
-  // The panel itself is unchanged, so only a changed count is worth a refetch;
-  // every poll tick lands here.
-  void _pushPanelCounts() {
+  // The panel itself is unchanged, so only a changed series of a projector (one
+  // added, removed or of another model) is worth a refetch; every poll tick
+  // lands here.
+  void _pushPanelSeries() {
     if (_hub.clientCount == 0) return;
     final next = panel();
     if (samePanelJson(_sentPanel, next)) return;
@@ -359,7 +361,7 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
 
   @override
   Json panel() => panelJson(ref.read(commandPanelProvider), [
-    for (final n in ref.read(workspaceProvider)) n.name,
+    for (final n in ref.read(workspaceProvider)) (id: n.id, model: n.name),
   ]);
 
   @override
@@ -563,7 +565,12 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
             return null;
           case PanelSendStale():
             throw const WebConflict();
-          case PanelSendResolved(:final command, :final label):
+          case PanelSendResolved(
+            :final command,
+            :final label,
+            :final entry,
+            :final option,
+          ):
             // A step is dropped while the last one of this item is still
             // going, per projector, as a lens step is.
             if (step != null) {
@@ -576,10 +583,18 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
             _stepBusy.addAll(busy);
             try {
               // The same funnel as every other action, so a lens memory load
-              // skips a locked lens like the lens buttons do.
+              // skips a locked lens like the lens buttons do, and a projector
+              // that does not take the item is skipped as on the desktop.
               final result = await ref
                   .read(workspaceProvider.notifier)
-                  .sendCommandToNodes(ids, command, source: source);
+                  .sendCommandToNodes(
+                    ids,
+                    command,
+                    source: source,
+                    takes: entry == null
+                        ? null
+                        : (model) => projectorTakes(entry, model, option),
+                  );
               return panelDispatchResultJson(result, item: item, label: label);
             } finally {
               _stepBusy.removeAll(busy);

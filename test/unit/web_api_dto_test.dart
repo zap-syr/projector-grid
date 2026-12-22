@@ -425,8 +425,14 @@ void main() {
       );
     });
 
-    test('panel, with the support counts of the open project', () {
-      expectFixture('panel', panelJson(samplePanel, _modelNames));
+    test('panel, with the series of the open project', () {
+      expectFixture(
+        'panel',
+        panelJson(samplePanel, [
+          for (final (i, model) in _modelNames.indexed)
+            (id: _nodes[i].id, model: model),
+        ]),
+      );
     });
 
     test('dispatch result of a panel action', () {

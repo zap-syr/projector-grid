@@ -13,33 +13,55 @@ import 'command_panel.dart';
 import 'confirmation_policy.dart';
 import 'dispatch_result.dart';
 import 'panel_send.dart';
+import 'panel_support.dart';
 import 'projector_series.dart';
 import 'web_api_dto.dart' show dispatchResultJson;
 
-/// [panel] for the page; [modelNames] are the open project's projectors, which
-/// the support counts are taken over.
-Json panelJson(CommandPanel panel, List<String> modelNames) => {
-  'page': panel.currentPage.id,
-  'pages': [
-    for (final page in panel.pages)
-      {
-        'id': page.id,
-        'name': page.name,
-        'cards': [
-          for (final card in page.cards)
-            {
-              'id': card.id,
-              'title': card.title,
-              'icon': card.icon,
-              'collapsed': card.collapsed,
-              'items': [for (final i in card.items) _itemJson(i, modelNames)],
-            },
-        ],
-      },
-  ],
-};
+/// A projector of the open project as the page's support lines see it.
+typedef PanelProjector = ({String id, String model});
 
-Json _itemJson(PanelItem item, List<String> modelNames) {
+/// [panel] for the page; [projectors] are the open project's. The page knows
+/// its own selection, so it gets each projector's series and, for every item
+/// and option, the series that are not sent it: it only looks them up, and
+/// [projectorTakes] alone decides.
+Json panelJson(CommandPanel panel, List<PanelProjector> projectors) {
+  final series = {for (final p in projectors) p.id: seriesOf(p.model)};
+  // One model of each series stands for it: nothing else of a model counts.
+  final models = {for (final p in projectors) ?series[p.id]: p.model};
+  final keys = models.keys.toList()..sort();
+  List<String> notOn(LibraryEntry? entry, [LibraryOption? option]) => [
+    // Raw and unknown items are not checked against a model list.
+    if (entry != null)
+      for (final key in keys)
+        if (!projectorTakes(entry, models[key]!, option)) key,
+  ];
+  return {
+    'page': panel.currentPage.id,
+    'series': series,
+    'pages': [
+      for (final page in panel.pages)
+        {
+          'id': page.id,
+          'name': page.name,
+          'cards': [
+            for (final card in page.cards)
+              {
+                'id': card.id,
+                'title': card.title,
+                'icon': card.icon,
+                'collapsed': card.collapsed,
+                'items': [for (final i in card.items) _itemJson(i, notOn)],
+              },
+          ],
+        },
+    ],
+  };
+}
+
+Json _itemJson(
+  PanelItem item,
+  List<String> Function(LibraryEntry? entry, [LibraryOption? option]) notOn,
+) {
   final entry = item.libraryEntry;
   final kind = entry?.kind;
   final choice = kind is ChoiceKind ? kind : null;
@@ -61,7 +83,8 @@ Json _itemJson(PanelItem item, List<String> modelNames) {
     },
     'label': panelItemLabel(item),
     'options': [
-      for (final o in options) {'id': o.id, 'label': o.label},
+      for (final o in options)
+        {'id': o.id, 'label': o.label, 'notOn': notOn(entry, o)},
     ],
     // What the app draws: Buttons stored for more than ten options go out as
     // a dropdown with every option.
@@ -78,11 +101,7 @@ Json _itemJson(PanelItem item, List<String> modelNames) {
         : null,
     'confirm': (entry?.confirm ?? ConfirmGroup.customCommands).name,
     'dangerous': entry?.dangerous ?? false,
-    // Raw and unknown items are not checked against a model list.
-    'supported': entry == null
-        ? modelNames.length
-        : supportCount(entry, modelNames),
-    'total': modelNames.length,
+    'notOn': notOn(entry),
   };
 }
 

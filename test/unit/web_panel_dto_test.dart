@@ -13,8 +13,13 @@ import '../helpers/provider_harness.dart';
 import '../helpers/sample_panel.dart';
 
 void main() {
-  const models = ['PT-RQ35K', 'PT-RQ35K', 'PT-RZ970', 'Mystery'];
-  final json = panelJson(samplePanel, models);
+  List<PanelProjector> projectorsOf(List<String> models) => [
+    for (final (i, model) in models.indexed) (id: '${i + 1}', model: model),
+  ];
+  final json = panelJson(
+    samplePanel,
+    projectorsOf(['PT-RQ35K', 'PT-RQ35K', 'PT-RZ970', 'Mystery']),
+  );
 
   List<Json> maps(Object? list) => [for (final e in list! as List) e as Json];
   List<Json> pages() => maps(json['pages']);
@@ -62,7 +67,7 @@ void main() {
         page: 'p-9',
         pages: [PanelPage(id: 'p-1', name: 'A')],
       );
-      expect(panelJson(gone, const [])['page'], 'p-1');
+      expect(panelJson(gone, const <PanelProjector>[])['page'], 'p-1');
     });
   });
 
@@ -94,7 +99,11 @@ void main() {
     test('a dropdown lists every option and says which the app picked', () {
       final i = item('i-1');
       expect(i['show'], 'dropdown');
-      expect(maps(i['options']).first, {'id': 'dynamic', 'label': 'Dynamic'});
+      expect(maps(i['options']).first, {
+        'id': 'dynamic',
+        'label': 'Dynamic',
+        'notOn': isEmpty,
+      });
       final all = libraryEntryById('picture-mode')!.kind as ChoiceKind;
       expect(maps(i['options']), hasLength(all.options.length));
       expect(i['pick'], 'cinema');
@@ -104,10 +113,10 @@ void main() {
     test('buttons list the stored subset, in order, without a gone id', () {
       final i = item('i-4');
       expect(i['show'], 'buttons');
-      expect(maps(i['options']), [
-        {'id': 'memory-1', 'label': 'Memory 1'},
-        {'id': 'memory-2', 'label': 'Memory 2'},
-      ]);
+      expect(
+        [for (final o in maps(i['options'])) (o['id'], o['label'])],
+        [('memory-1', 'Memory 1'), ('memory-2', 'Memory 2')],
+      );
       expect(i['sendLabel'], 'Load');
     });
 
@@ -240,28 +249,76 @@ void main() {
     });
   });
 
-  group('support counts', () {
-    test('an entry the series list leaves out counts the other models', () {
-      // Quad Pixel Drive is on the RQ35K, not on the RZ970; "Mystery" is not
-      // a known model, which counts as supported.
-      expect((item('i-2')['supported'], item('i-2')['total']), (3, 4));
+  group('who is not sent what', () {
+    Object? optionNotOn(String itemId, String optionId) =>
+        maps(item(itemId)['options'])
+            .firstWhere((o) => o['id'] == optionId)['notOn'];
+
+    test('the series of each projector, null for a model not known', () {
+      expect(json['series'], {
+        '1': 'RQ35K',
+        '2': 'RQ35K',
+        '3': 'RZ970',
+        '4': null,
+      });
     });
 
-    test('an entry every series lists is supported by all', () {
-      expect((item('i-1')['supported'], item('i-1')['total']), (4, 4));
+    test('an entry names the series of the project that do not take it', () {
+      // Quad Pixel Drive is on the RQ35K, not on the RZ970.
+      expect(item('i-2')['notOn'], ['RZ970']);
+      expect(item('i-4')['notOn'], ['RZ970']);
+      expect(item('i-1')['notOn'], isEmpty);
+    });
+
+    test('an option names its own, with the entry\'s in them', () {
+      expect(optionNotOn('i-1', 'cinema'), isEmpty);
+      expect(optionNotOn('i-1', 'rec-709'), ['RQ35K']);
+      expect(optionNotOn('i-1', 'digital-art'), ['RQ35K', 'RZ970']);
+      expect(optionNotOn('i-4', 'memory-1'), ['RZ970']);
+    });
+
+    test('an option a series may work with is not one it is not sent', () {
+      // Picture mode User: the RZ970 is sent it, though the Library does not
+      // count it.
+      expect(optionNotOn('i-1', 'user'), isEmpty);
+    });
+
+    test('a series with a partial list is never named', () {
+      final partial = panelJson(
+        samplePanel,
+        projectorsOf([
+          'PT-RZ990',
+          'PT-FRQ60',
+          'PT-FRQ50',
+          'PT-FRZ60',
+          'PT-FRZ55',
+        ]),
+      );
+      expect(partial['series'], {
+        '1': 'RZ990',
+        '2': 'FRQ60',
+        '3': 'FRQ50',
+        '4': 'FRZ60',
+        '5': 'FRZ55',
+      });
+      final named = RegExp(r'"notOn":\[[^\]]+\]');
+      expect(jsonEncode(partial), isNot(matches(named)));
+      // The check finds a named one where there is one.
+      expect(jsonEncode(json), matches(named));
     });
 
     test('a raw and an unknown item are not checked', () {
-      expect((item('i-8')['supported'], item('i-8')['total']), (4, 4));
-      expect((item('i-9')['supported'], item('i-9')['total']), (4, 4));
+      expect(item('i-8')['notOn'], isEmpty);
+      expect(item('i-9')['notOn'], isEmpty);
     });
 
-    test('an empty project: 0 of 0', () {
+    test('an empty project names nothing', () {
       final empty = panelJson(samplePanel, const []);
+      expect(empty['series'], isEmpty);
       final first = maps(
         maps(maps(empty['pages']).first['cards']).first['items'],
       ).first;
-      expect((first['supported'], first['total']), (0, 0));
+      expect(first['notOn'], isEmpty);
     });
   });
 
@@ -316,13 +373,17 @@ void main() {
     });
   });
 
-  test('a change to the support counts alone is a change', () {
-    final before = panelJson(samplePanel, const ['PT-RQ35K']);
-    final after = panelJson(samplePanel, const ['PT-RQ35K', 'PT-RZ970']);
+  test('a change to the projectors\' series alone is a change', () {
+    Json of(List<String> models) =>
+        panelJson(samplePanel, projectorsOf(models));
+    expect(samePanelJson(of(['PT-RQ35K']), of(['PT-RQ35K'])), isTrue);
     expect(
-      samePanelJson(before, panelJson(samplePanel, const ['PT-RQ35K'])),
-      isTrue,
+      samePanelJson(of(['PT-RQ35K']), of(['PT-RQ35K', 'PT-RZ970'])),
+      isFalse,
     );
-    expect(samePanelJson(before, after), isFalse);
+    // The model of a projector that was not known yet, and another model of
+    // the same series.
+    expect(samePanelJson(of(['-']), of(['PT-RZ970'])), isFalse);
+    expect(samePanelJson(of(['PT-RZ970']), of(['PT-RZ770'])), isFalse);
   });
 }

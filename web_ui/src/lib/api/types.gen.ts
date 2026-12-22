@@ -891,7 +891,7 @@ export interface paths {
          *     | `alignment` | `Alignment` | after `snapshot`, and whenever Alignment mode changes (from the app or any page) |
          *     | `alerts` | `Alerts` | after `alignment`, and whenever an alert is raised, changes, clears or is acknowledged |
          *     | `confirmations` | `Confirmations` | after `alerts` (so a page that was away is current again on every reconnect), and whenever the app's confirmation choices for the page change |
-         *     | `panel` | `PanelEvent` | after `confirmations`, and whenever the app's panel changes (an edit, a dropdown pick, a projector that moves the support counts); an operator's page fetches `GET /api/panel` again, a viewer's has nothing to fetch |
+         *     | `panel` | `PanelEvent` | after `confirmations`, and whenever the app's panel changes (an edit, a dropdown pick, a projector added or removed, or a changed model); an operator's page fetches `GET /api/panel` again, a viewer's has nothing to fetch |
          *     | `access` | `Access` | this session was unlocked / locked (in another tab too), or *Allow control* was switched |
          *     | `signedOut` | `SignedOutEvent` | the session ended (PIN changed, *Sign out all clients*, Web Access off); the stream then closes |
          */
@@ -1481,6 +1481,11 @@ export interface components {
         PanelOption: {
             id: string;
             label: string;
+            /**
+             * @description The series keys (values of `Panel.series`) of the open project that are not sent
+             *     this option; the item's own `notOn` is part of it.
+             */
+            notOn: string[];
         };
         /** @description The numbers of a `value` item. */
         PanelRange: {
@@ -1547,12 +1552,11 @@ export interface components {
             /** @description Changes the installation; always asks, with a red button. */
             dangerous: boolean;
             /**
-             * @description How many of the open project's projectors list the item; one whose model is not
-             *     known counts as listing it.
+             * @description The series keys (values of `Panel.series`) of the open project that are not sent
+             *     this item: the app skips them, and the page says so for its own selection. Empty
+             *     for a raw or unknown item. A projector whose series is null takes everything.
              */
-            supported: number;
-            /** @description The open project's projectors. */
-            total: number;
+            notOn: string[];
         };
         PanelCard: {
             id: string;
@@ -1572,6 +1576,13 @@ export interface components {
         Panel: {
             /** @description The id of the page the app shows. A page starts from it and keeps its own. */
             page: string;
+            /**
+             * @description The series key of each of the open project's projectors, by projector id; null
+             *     while its model is not known. The `notOn` lists name these keys.
+             */
+            series: {
+                [key: string]: string | null;
+            };
             pages: components["schemas"]["PanelPage"][];
         };
         /** @description No data. The page fetches `GET /api/panel` again. */
