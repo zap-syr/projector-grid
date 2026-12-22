@@ -274,7 +274,7 @@
     <div class="find-in">
       <div class="fbar">
         <div class="field">
-          <Icon name="search" size={16} />
+          <span class="si"><Icon name="search" size={18} /></span>
           <input
             bind:this={field}
             bind:value={query}
@@ -292,7 +292,7 @@
             <i aria-hidden="true">8888 results</i><b>{countText}</b>
           </span>
           <button class="fx" aria-label="Close search" title="Close search" onclick={closeSearch}
-            ><Icon name="close" size={14} /></button
+            ><Icon name="close" size={18} /></button
           >
         </div>
       </div>
@@ -414,10 +414,11 @@
     cursor: pointer;
   }
 
+  /* The header's round buttons: 32 px, an 18 px glyph (a finger's 44 px on touch). */
   .sb {
-    width: 36px;
-    height: 36px;
-    margin-left: auto;
+    width: 32px;
+    height: 32px;
+    margin: 2px 0 2px auto;
   }
 
   .sb:hover:not(:disabled),
@@ -462,12 +463,19 @@
     height: 36px;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 0 4px 0 12px;
+    padding: 0 2px 0 0;
     border: 1px solid var(--field-line);
     border-radius: 999px;
     background: var(--field);
     color: var(--muted);
+  }
+
+  /* The search glyph (18 px) is centred in a 39 px slot. */
+  .si {
+    flex: none;
+    width: 39px;
+    display: flex;
+    justify-content: center;
   }
 
   .field:focus-within {
@@ -483,7 +491,7 @@
     flex: 1;
     min-width: 0;
     height: 100%;
-    padding: 0;
+    padding: 0 0 0 2px;
     border: 0;
     outline: none;
     background: none;
@@ -501,15 +509,17 @@
     flex: none;
     display: grid;
     justify-items: end;
-    color: var(--muted);
-    font-size: 12px;
+    margin: 0 2px 0 8px;
+    color: var(--faint);
+    font-size: 11.5px;
+    font-weight: 500;
     white-space: nowrap;
   }
 
   .cnt > * {
     grid-area: 1 / 1;
     font-style: normal;
-    font-weight: 400;
+    font-weight: 500;
   }
 
   .cnt i {
@@ -517,13 +527,16 @@
   }
 
   .fx {
-    width: 28px;
-    height: 28px;
+    width: 32px;
+    height: 32px;
   }
 
   .touch .sb {
     width: 44px;
     height: 44px;
+    margin: 0 0 0 auto;
+    background: var(--hover);
+    color: var(--text);
   }
 
   .touch .field {
@@ -579,7 +592,7 @@
     padding: 0 1px;
     border-radius: 3px;
     background: color-mix(in srgb, var(--accent) 22%, transparent);
-    color: inherit;
+    color: var(--text);
   }
 
   /* The closed page field: the app's 36 px pill; the real select sits invisibly over it. */

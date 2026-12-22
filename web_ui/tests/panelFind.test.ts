@@ -133,6 +133,14 @@ describe('opening and closing', () => {
     expect(document.querySelector('.find.open')).not.toBeNull();
   });
 
+  test('the glyphs are 18 px: the search slot, the close button and the header button', async () => {
+    await openPanel();
+    const side = (el: Element | null) => el?.querySelector('svg')?.getAttribute('width');
+    expect(side(searchButton())).toBe('18');
+    expect(side(document.querySelector('.field .si'))).toBe('18');
+    expect(side(close())).toBe('18');
+  });
+
   test('a panel with no card has the button off', async () => {
     const bare: Panel = {
       ...PANEL,
