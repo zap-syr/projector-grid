@@ -526,6 +526,9 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
   /// Projectors with a lens step from the web still in flight.
   final Set<String> _lensBusy = {};
 
+  /// The same for the Step items of the panel: (projector, item).
+  final Set<(String, String)> _stepBusy = {};
+
   @override
   Future<Json?> dispatch(Object? body, WebSession session) async {
     final request = parseWebActionRequest(body);
@@ -542,11 +545,18 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
     final source = CommandSource.web(ip: session.ip, role: session.role.name);
     final action = request.action;
     switch (action) {
-      case WebPanelAction(:final item, :final option):
+      case WebPanelAction(
+        :final item,
+        :final option,
+        :final value,
+        :final step,
+      ):
         final resolved = resolvePanelSend(
           ref.read(commandPanelProvider),
           item,
           option,
+          value: value,
+          step: step,
         );
         switch (resolved) {
           case PanelSendMalformed():
@@ -554,12 +564,26 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
           case PanelSendStale():
             throw const WebConflict();
           case PanelSendResolved(:final command, :final label):
-            // The same funnel as every other action, so a lens memory load
-            // skips a locked lens like the lens buttons do.
-            final result = await ref
-                .read(workspaceProvider.notifier)
-                .sendCommandToNodes(ids, command, source: source);
-            return panelDispatchResultJson(result, item: item, label: label);
+            // A step is dropped while the last one of this item is still
+            // going, per projector, as a lens step is.
+            if (step != null) {
+              ids = ids.where((id) => !_stepBusy.contains((id, item))).toList();
+            }
+            final busy = [
+              if (step != null)
+                for (final id in ids) (id, item),
+            ];
+            _stepBusy.addAll(busy);
+            try {
+              // The same funnel as every other action, so a lens memory load
+              // skips a locked lens like the lens buttons do.
+              final result = await ref
+                  .read(workspaceProvider.notifier)
+                  .sendCommandToNodes(ids, command, source: source);
+              return panelDispatchResultJson(result, item: item, label: label);
+            } finally {
+              _stepBusy.removeAll(busy);
+            }
         }
       case WebLensLockAction(:final locked):
         final known = {for (final n in nodes) n.id};

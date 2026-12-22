@@ -10,7 +10,15 @@
   import { tick } from 'svelte';
 
   import type { PanelItem } from '../../api/types';
-  import { itemCount, itemsText, showsAsButtons, TOGGLE_OFF, TOGGLE_ON } from '../../logic/panel';
+  import {
+    itemCount,
+    itemsText,
+    type PanelPress,
+    showsAsButtons,
+    stepWord,
+    TOGGLE_OFF,
+    TOGGLE_ON,
+  } from '../../logic/panel';
   import {
     markPieces,
     panelSearchCount,
@@ -24,6 +32,7 @@
   import OptionRow from './OptionRow.svelte';
   import PanelButtons from './PanelButtons.svelte';
   import PanelIcon from './PanelIcon.svelte';
+  import PanelValueRow from './PanelValueRow.svelte';
 
   let { touch = false }: { touch?: boolean } = $props();
 
@@ -81,8 +90,13 @@
 
   // Nothing is disabled with no selection: a press then sends nothing, as on
   // the Control tab.
-  const press = (item: PanelItem, option?: string) => () => {
-    control.requestPanel(item, option);
+  const press = (item: PanelItem, what?: PanelPress) => () => {
+    control.requestPanel(item, what);
+  };
+
+  // One press of a step is one command: a held key must not repeat it.
+  const noRepeat = (e: KeyboardEvent) => {
+    if (e.repeat) e.preventDefault();
   };
 
   const pickPage = (id: string) => {
@@ -97,7 +111,9 @@
     if (menuOpen) {
       e.preventDefault();
       menuOpen = false;
-    } else if (searching && e.target instanceof Node && root?.contains(e.target)) {
+    } else if (searching && e.target instanceof Element && root?.contains(e.target)) {
+      // A value field takes its own first: it restores its number.
+      if (e.target.hasAttribute('data-own-escape')) return;
       // From the field, the close button or a control in the results.
       e.preventDefault();
       e.stopPropagation();
@@ -161,6 +177,23 @@
   </div>
 {/snippet}
 
+{#snippet step(item: PanelItem)}
+  <div class="row">
+    <span class="l" title={item.label}>{@render marked(item.label)}</span>
+    <!-- Icons only: the tooltip and the screen reader name the direction. -->
+    {#each ['-', '+'] as const as dir (dir)}
+      <button
+        class="ab icon"
+        title={stepWord(item, dir)}
+        aria-label="{item.label}: {stepWord(item, dir)}"
+        onkeydown={noRepeat}
+        onclick={press(item, { step: dir })}
+        ><Icon name={dir === '-' ? 'minus' : 'plus'} size={18} /></button
+      >
+    {/each}
+  </div>
+{/snippet}
+
 {#snippet choice(item: PanelItem)}
   {#if showsAsButtons(item)}
     <PanelButtons {item} {touch} onpress={(option) => control.requestPanel(item, option)} />
@@ -183,6 +216,12 @@
     {@render toggle(item)}
   {:else if item.kind === 'choice'}
     {@render choice(item)}
+  {:else if item.kind === 'value'}
+    <PanelValueRow {item} {touch} onsend={(value) => control.requestPanel(item, { value })}>
+      {#snippet caption()}{@render marked(item.label)}{/snippet}
+    </PanelValueRow>
+  {:else if item.kind === 'step'}
+    {@render step(item)}
   {:else if item.kind === 'raw'}
     <div class="row">
       <span class="l wide" title={item.label}>{@render marked(item.label)}</span>
@@ -918,6 +957,12 @@
 
   .ab:hover {
     background: var(--hover);
+  }
+
+  .ab.icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .run {

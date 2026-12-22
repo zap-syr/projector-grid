@@ -1432,8 +1432,9 @@ export interface components {
          *     Lens `dir`: `+` = right / up / far / in. `lensLock` is the app's own
          *     Lens lock and sends nothing to the projectors. `panel` runs one item of the
          *     app's command panel (`GET /api/panel`): the server looks the command up in the
-         *     stored panel, the page never sends one. `option` is `on` / `off` for a toggle,
-         *     an option id for a choice, and is left out for an action or a raw item.
+         *     stored panel, the page never sends one. A toggle takes `option` `on` / `off`, a
+         *     choice `option` with an option id, a value `value` with its number, a step `step`
+         *     with `-` or `+`; an action or a raw item takes none of the three.
          */
         Action: {
             lensLock: boolean;
@@ -1441,6 +1442,10 @@ export interface components {
             panel: {
                 item: string;
                 option?: string;
+                /** @description One of the item's `range`, on its step. */
+                value?: number;
+                /** @enum {string} */
+                step?: "-" | "+";
             };
         } | {
             /** @enum {string} */
@@ -1477,6 +1482,27 @@ export interface components {
             id: string;
             label: string;
         };
+        /** @description The numbers of a `value` item. */
+        PanelRange: {
+            min: number;
+            max: number;
+            /** @description One press of - or +, `1` or `0.01`. */
+            step: number;
+            /** @description How many decimal places a number is written with. */
+            decimals: number;
+            /** @description Where the first - or + lands while there is no number yet. */
+            start: number;
+            /**
+             * @description The number the app's item shows, a start for the page's own; null while the
+             *     app has none. The page never writes it back.
+             */
+            value: number | null;
+        };
+        /** @description The words of a `step` item's two directions, `Near` / `Far` or `Down` / `Up`. */
+        PanelSteps: {
+            minus: string;
+            plus: string;
+        };
         /**
          * @description One row of a card. Never carries a command string, a raw item's included: the page
          *     shows the `label` and sends the `id` back (`Action.panel`).
@@ -1485,11 +1511,13 @@ export interface components {
             id: string;
             /**
              * @description `action`: one button. `toggle`: an On / Off pair. `choice`: `options`, as a
-             *     dropdown or as buttons. `raw`: a command of the user's own, a button with
-             *     the label. `unknown`: an entry a newer version made, shown inert and never sent.
+             *     dropdown or as buttons. `value`: a number of `range`, with - and + and a send
+             *     button. `step`: a - and a + button, each one command. `raw`: a command of the
+             *     user's own, a button with the label. `unknown`: an entry a newer version made,
+             *     shown inert and never sent.
              * @enum {string}
              */
-            kind: "action" | "toggle" | "choice" | "raw" | "unknown";
+            kind: "action" | "toggle" | "choice" | "value" | "step" | "raw" | "unknown";
             /** @description The item's own label, else the name of its entry. */
             label: string;
             /** @description A choice's options in the order to show them; empty for any other kind. */
@@ -1501,8 +1529,15 @@ export interface components {
             show: "dropdown" | "buttons" | null;
             /** @description The option the app has picked in the dropdown, a start for the page's own. */
             pick: string | null;
-            /** @description The word on a choice's send button (*Set*, *Load*, *Save*); null for any other kind. */
+            /**
+             * @description The word on a choice's or a value's send button (*Set*, *Load*, *Save*); null
+             *     for any other kind.
+             */
             sendLabel: string | null;
+            /** @description A value's numbers; null for any other kind. */
+            range: components["schemas"]["PanelRange"] | null;
+            /** @description A step's two words; null for any other kind. */
+            steps: components["schemas"]["PanelSteps"] | null;
             /**
              * @description The `Confirmations` group that decides whether the page asks before sending.
              *     A dangerous item asks whatever the group says.

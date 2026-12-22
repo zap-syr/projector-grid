@@ -78,6 +78,9 @@ describe('fixtures match openapi.yaml', () => {
       act.panel('i-1', 'cinema'),
       act.panel('i-2', 'on'),
       act.panel('i-3'),
+      act.panel('i-10', { value: -1.5 }),
+      act.panel('i-12', { step: '-' }),
+      act.panel('i-12', { step: '+' }),
     ];
     for (const action of actions) {
       for (const targets of [['a', 'b'], { group: 'g1' }, 'all']) {
@@ -87,6 +90,15 @@ describe('fixtures match openapi.yaml', () => {
     expect(validate({ targets: [], action: act.power(true) })).toBe(false);
     expect(validate({ targets: 'all', action: { raw: 'VXX:RSTS1=+00001' } })).toBe(false);
     // A press names the item; a command string is not part of it.
+    // At most one of option, value and step, each in its own form.
+    for (const panel of [
+      { item: 'i-10', value: '40' },
+      { item: 'i-12', step: 'up' },
+      { item: 'i-10', value: 1, step: '+' },
+      { item: 'i-1', option: 'cinema', value: 1 },
+    ]) {
+      expect(validate({ targets: 'all', action: { panel } }), JSON.stringify(panel)).toBe(false);
+    }
     expect(validate({ targets: 'all', action: { panel: { command: 'VPM:CIN' } } })).toBe(false);
     expect(
       validate({ targets: 'all', action: { panel: { item: 'i-1', command: 'VPM:CIN' } } }),

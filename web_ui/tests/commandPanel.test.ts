@@ -308,7 +308,7 @@ describe('pages', () => {
       within(list)
         .getAllByRole('option')
         .map((o) => o.textContent?.replace(/\s+/g, ' ').trim()),
-    ).toEqual(['Show 6 items', 'Setup 3 items']);
+    ).toEqual(['Show 6 items', 'Setup 6 items']);
     await fireEvent.click(within(list).getByRole('button', { name: /Show/ }));
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(screen.getByText('Picture')).toBeTruthy();
@@ -896,6 +896,322 @@ describe('asking first', () => {
   });
 });
 
+/** An item of the fixture panel, or of [panel]. */
+const itemOf = (id: string, panel: Panel = PANEL) =>
+  panel.pages
+    .flatMap((p) => p.cards)
+    .flatMap((c) => c.items)
+    .find((i) => i.id === id) as PanelItem;
+
+// The fixture's Levels card, on the page the app shows: Contrast (1 to 63, the
+// app has 40), HDR HLG system gamma (1.00 to 1.62, no number) and Periphery
+// focus (a step).
+describe('a value item', () => {
+  const field = (name = 'Contrast') => screen.getByRole('textbox', { name }) as HTMLInputElement;
+  const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+  const minus = (name = 'Contrast') => button(`${name}: Decrease`);
+  const plus = (name = 'Contrast') => button(`${name}: Increase`);
+  const gamma = 'HDR HLG system gamma';
+  /** The Set of the row whose field is [name]: a dropdown on the page has one too. */
+  const set = (name = 'Contrast') =>
+    within(field(name).parentElement as HTMLElement).getByRole('button', {
+      name: 'Set',
+    }) as HTMLButtonElement;
+  const type = async (input: HTMLInputElement, value: string) => {
+    input.focus();
+    await fireEvent.input(input, { target: { value } });
+  };
+
+  test('starts on the app number; only Set sends it', async () => {
+    const t = await openPanel();
+    expect(field().value).toBe('40');
+    await fireEvent.click(plus());
+    await fireEvent.click(plus());
+    await fireEvent.click(minus());
+    expect(field().value).toBe('41');
+    expect(t.actPost).not.toHaveBeenCalled();
+
+    t.actPost.mockResolvedValue({ ...OK, label: 'Contrast: 41', ok: 1, total: 1 });
+    await fireEvent.click(set());
+    expect(t.actPost.mock.calls.map((c) => c[0])).toEqual([
+      { targets: ['1'], action: { panel: { item: 'i-10', value: 41 } } },
+    ]);
+    await waitFor(() => expect(t.control.toast?.text).toBe('Contrast 41: 1/1 OK'));
+  });
+
+  test('without a number: the range as placeholder, Set off, - or + gives the start', async () => {
+    await openPanel();
+    for (const press of [plus, minus]) {
+      commandPanel.reset();
+      await commandPanel.refresh();
+      flushSync();
+      expect(field(gamma).value).toBe('');
+      expect(field(gamma).placeholder).toBe('1.00 to 1.62');
+      expect(set(gamma).disabled).toBe(true);
+      await fireEvent.click(press(gamma));
+      expect(field(gamma).value).toBe('1.20');
+      expect(set(gamma).disabled).toBe(false);
+    }
+  });
+
+  test('a step of hundredths stays exact and stops at the limit', async () => {
+    const t = await openPanel();
+    await type(field(gamma), '1.02');
+    await fireEvent.click(minus(gamma));
+    expect(field(gamma).value).toBe('1.01');
+    await fireEvent.click(minus(gamma));
+    expect(field(gamma).value).toBe('1.00');
+    expect(minus(gamma).disabled).toBe(true);
+    await fireEvent.click(set(gamma));
+    expect(t.actPost.mock.calls[0]?.[0].action).toEqual(act.panel('i-11', { value: 1 }));
+  });
+
+  test('takes digits, a comma for a point, and holds the number to the range', async () => {
+    const t = await openPanel();
+    // Contrast has no minus sign and no decimals.
+    for (const refused of ['4a', '-1', '4.5', '400']) {
+      await type(field(), refused);
+      expect(field().value, refused).toBe('40');
+    }
+    await type(field(gamma), '1,5');
+    await fireEvent.blur(field(gamma));
+    expect(field(gamma).value).toBe('1.50');
+
+    await type(field(), '99');
+    await fireEvent.click(set());
+    expect(field().value).toBe('63');
+    expect(t.actPost.mock.calls[0]?.[0].action).toEqual(act.panel('i-10', { value: 63 }));
+  });
+
+  test('text that is no number brings the last one back; without one it stays empty', async () => {
+    await openPanel();
+    await type(field(), '');
+    expect(set().disabled).toBe(true);
+    await fireEvent.blur(field());
+    expect(field().value).toBe('40');
+
+    await type(field(gamma), '1.');
+    await type(field(gamma), '');
+    await fireEvent.blur(field(gamma));
+    expect(field(gamma).value).toBe('');
+  });
+
+  test('Up and Down step, Enter keeps and sends nothing', async () => {
+    const t = await openPanel();
+    field().focus();
+    // Handled here: the arrows must not reach the page's lens keys.
+    expect(await fireEvent.keyDown(field(), { key: 'ArrowUp' })).toBe(false);
+    await fireEvent.keyDown(field(), { key: 'ArrowUp', repeat: true });
+    await fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    expect(field().value).toBe('41');
+    await type(field(), '12');
+    await fireEvent.keyDown(field(), { key: 'Enter' });
+    await fireEvent.keyDown(field(), { key: 'Escape' });
+    expect(field().value).toBe('12');
+    expect(t.actPost).not.toHaveBeenCalled();
+  });
+
+  test('Escape brings back the number the edit started with and leaves the field only', async () => {
+    const t = await openPanel();
+    field().focus();
+    await fireEvent.keyDown(field(), { key: 'ArrowUp' });
+    await fireEvent.input(field(), { target: { value: '7' } });
+    // The sheet or drawer around the panel closes on an Escape that reaches the window.
+    const around = vi.fn();
+    window.addEventListener('keydown', around);
+    expect(await fireEvent.keyDown(field(), { key: 'Escape' })).toBe(false);
+    window.removeEventListener('keydown', around);
+    expect(around).not.toHaveBeenCalled();
+    expect(field().value).toBe('40');
+    expect(document.activeElement).not.toBe(field());
+    // The tab follows the app again.
+    const next = structuredClone(PANEL);
+    (itemOf('i-10', next).range as { value: number }).value = 50;
+    t.panelGet.mockResolvedValue(next);
+    await t.commandPanel.refresh();
+    flushSync();
+    expect(field().value).toBe('50');
+  });
+
+  test('a held - or + repeats after 400 ms until it is let go, and sends nothing', async () => {
+    const t = await openPanel();
+    vi.useFakeTimers();
+    try {
+      await fireEvent.pointerDown(plus(), { button: 0 });
+      expect(field().value).toBe('41');
+      await vi.advanceTimersByTimeAsync(399);
+      expect(field().value).toBe('41');
+      await vi.advanceTimersByTimeAsync(151);
+      expect(field().value).toBe('44');
+      await fireEvent.pointerUp(plus(), { button: 0 });
+      // The click that follows a press of the pointer adds nothing.
+      await fireEvent.click(plus(), { detail: 1 });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(field().value).toBe('44');
+
+      await fireEvent.pointerDown(plus(), { button: 0 });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(field().value).toBe('63');
+      expect(plus().disabled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(t.actPost).not.toHaveBeenCalled();
+  });
+
+  test('a window that loses focus ends a held step', async () => {
+    await openPanel();
+    vi.useFakeTimers();
+    try {
+      await fireEvent.pointerDown(plus(), { button: 0 });
+      await fireEvent.blur(window);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(field().value).toBe('41');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('the number is this tab own: it outlives a page change and a new app number', async () => {
+    const t = await openPanel();
+    await fireEvent.click(plus());
+    // Typed and not taken yet when the page changes under the field.
+    await type(field(gamma), '1.3');
+    const pageSelect = screen.getByRole('combobox', { name: 'Page' });
+    await fireEvent.change(pageSelect, { target: { value: 'p-1' } });
+    expect(screen.queryByRole('textbox', { name: 'Contrast' })).toBeNull();
+    await fireEvent.change(pageSelect, { target: { value: 'p-2' } });
+    expect(field().value).toBe('41');
+    expect(field(gamma).value).toBe('1.30');
+
+    const next = structuredClone(PANEL);
+    (itemOf('i-10', next).range as { value: number }).value = 5;
+    t.panelGet.mockResolvedValue(next);
+    await t.commandPanel.refresh();
+    flushSync();
+    expect(field().value).toBe('41');
+    expect(t.actPost).not.toHaveBeenCalled();
+
+    // Signing out forgets it.
+    commandPanel.reset();
+    await commandPanel.refresh();
+    flushSync();
+    expect(field().value).toBe('5');
+  });
+
+  test('a tab that only looked goes on following the app', async () => {
+    const t = await openPanel();
+    field().focus();
+    await fireEvent.blur(field());
+    const next = structuredClone(PANEL);
+    (itemOf('i-10', next).range as { value: number }).value = 5;
+    t.panelGet.mockResolvedValue(next);
+    await t.commandPanel.refresh();
+    flushSync();
+    expect(field().value).toBe('5');
+  });
+
+  test('a panel fetched again leaves a number being typed alone', async () => {
+    const t = await openPanel();
+    await type(field(), '12');
+    await t.commandPanel.refresh();
+    flushSync();
+    expect(field().value).toBe('12');
+    await fireEvent.blur(field());
+    expect(field().value).toBe('12');
+  });
+
+  test('asks with the number, on Set', async () => {
+    const t = await openPanel(undefined, 'operator', PANEL, ['1', '2']);
+    await fireEvent.click(set());
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog.querySelector('h4')?.textContent).toBe('Contrast: 40 on 2 projectors?');
+    expect(within(dialog).getByRole('button', { name: 'Set' })).toBeTruthy();
+    expect(t.actPost).not.toHaveBeenCalled();
+  });
+
+  test('a find result sends too, and Escape there is the field first', async () => {
+    const t = await openPanel('p-1');
+    await fireEvent.click(screen.getByRole('button', { name: 'Search panel' }));
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Search all pages' }), {
+      target: { value: 'contrast' },
+    });
+    field().focus();
+    await fireEvent.keyDown(field(), { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Close search' })).toBeTruthy();
+    expect(field().value).toBe('40');
+    await fireEvent.click(set());
+    expect(t.actPost.mock.calls[0]?.[0].action).toEqual(act.panel('i-10', { value: 40 }));
+  });
+});
+
+describe('a step item', () => {
+  const near = () => screen.getByRole('button', { name: 'Periphery focus: Near' });
+  const far = () => screen.getByRole('button', { name: 'Periphery focus: Far' });
+  const actions = (t: Awaited<ReturnType<typeof open>>) =>
+    t.actPost.mock.calls.map((c) => c[0].action);
+
+  test('two icon buttons without words, each naming its direction', async () => {
+    await openPanel();
+    expect([near(), far()].map((b) => b.textContent?.trim())).toEqual(['', '']);
+    expect([near(), far()].map((b) => b.getAttribute('title'))).toEqual(['Near', 'Far']);
+    expect([near(), far()].map((b) => b.querySelector('svg')?.getAttribute('width'))).toEqual([
+      '18',
+      '18',
+    ]);
+  });
+
+  test('one press is one command, and a held key does not repeat it', async () => {
+    const t = await openPanel();
+    await fireEvent.click(near());
+    await fireEvent.click(far());
+    expect(actions(t)).toEqual([
+      { panel: { item: 'i-12', step: '-' } },
+      { panel: { item: 'i-12', step: '+' } },
+    ]);
+    // A browser clicks again for every repeat of Enter unless the key is cancelled.
+    expect(await fireEvent.keyDown(near(), { key: 'Enter' })).toBe(true);
+    expect(await fireEvent.keyDown(near(), { key: 'Enter', repeat: true })).toBe(false);
+  });
+
+  test('the toast keeps the word; a press dropped everywhere says nothing', async () => {
+    const t = await openPanel();
+    t.actPost.mockResolvedValue({ ...OK, label: 'Periphery focus: Near', ok: 12, total: 12 });
+    await fireEvent.click(near());
+    await waitFor(() => expect(t.control.toast?.text).toBe('Periphery focus Near: 12/12 OK'));
+
+    t.control.toast = null;
+    t.actPost.mockResolvedValue({ ...OK, label: 'Periphery focus: Far', ok: 0, total: 0 });
+    await fireEvent.click(far());
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(t.control.toast).toBeNull();
+  });
+
+  test('a lens step item asks by the lens group, once for a set of targets', async () => {
+    const t = await openPanel(undefined, 'operator', PANEL, ['1', '2']);
+    t.confirmations.fromStream(policy({ lensSteps: 'always' }));
+    await fireEvent.click(near());
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog.querySelector('h4')?.textContent).toBe('Periphery focus: Near on 2 projectors?');
+    expect(within(dialog).getByText('The lens will move.')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Near' })).toBeTruthy();
+    t.control.confirm();
+    flushSync();
+
+    await fireEvent.click(far());
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(actions(t)).toEqual([
+      act.panel('i-12', { step: '-' }),
+      act.panel('i-12', { step: '+' }),
+    ]);
+
+    selection.set(new Set(['1']));
+    await fireEvent.click(far());
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+  });
+});
+
 describe('when a choice is drawn as buttons', () => {
   const choice = (show: 'buttons' | 'dropdown', count: number): PanelItem =>
     ({
@@ -1067,6 +1383,13 @@ describe('how a press is named in the toast', () => {
     expect(panelToastLabel(find('i-3'), undefined)).toBe('Status screen');
     expect(panelToastLabel(find('i-8'), undefined)).toBe('House look');
   });
+
+  test('a value with its number, a step with the word of its direction', () => {
+    expect(panelToastLabel(find('i-10'), { value: 40 })).toBe('Contrast 40');
+    expect(panelToastLabel(find('i-11'), { value: 1.2 })).toBe('HDR HLG system gamma 1.20');
+    expect(panelToastLabel(find('i-12'), { step: '-' })).toBe('Periphery focus Near');
+    expect(panelToastLabel(find('i-12'), { step: '+' })).toBe('Periphery focus Far');
+  });
 });
 
 describe('does a press still mean something on this panel', () => {
@@ -1084,6 +1407,26 @@ describe('does a press still mean something on this panel', () => {
     expect(panelPressValid(PANEL, 'i-2', undefined)).toBe(false);
     expect(panelPressValid(PANEL, 'i-3', undefined)).toBe(true);
     expect(panelPressValid(PANEL, 'i-8', undefined)).toBe(true);
+  });
+
+  test('a value needs a number of its range, a step a direction', () => {
+    expect(panelPressValid(PANEL, 'i-10', { value: 63 })).toBe(true);
+    expect(panelPressValid(PANEL, 'i-10', { value: 64 })).toBe(false);
+    expect(panelPressValid(PANEL, 'i-10', { value: 1.5 })).toBe(false);
+    expect(panelPressValid(PANEL, 'i-11', { value: 1.01 })).toBe(true);
+    expect(panelPressValid(PANEL, 'i-12', { step: '+' })).toBe(true);
+  });
+
+  test('an item whose kind changed does not', () => {
+    // Each press against an item of another kind.
+    expect(panelPressValid(PANEL, 'i-10', 'cinema')).toBe(false);
+    expect(panelPressValid(PANEL, 'i-10', undefined)).toBe(false);
+    expect(panelPressValid(PANEL, 'i-12', undefined)).toBe(false);
+    expect(panelPressValid(PANEL, 'i-12', { value: 1 })).toBe(false);
+    expect(panelPressValid(PANEL, 'i-1', { value: 1 })).toBe(false);
+    expect(panelPressValid(PANEL, 'i-2', { step: '+' })).toBe(false);
+    expect(panelPressValid(PANEL, 'i-3', { step: '+' })).toBe(false);
+    expect(panelPressValid(PANEL, 'i-8', { value: 1 })).toBe(false);
   });
 
   test('an item that is gone, or is one this version cannot send, does not', () => {

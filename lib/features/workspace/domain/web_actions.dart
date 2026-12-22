@@ -5,6 +5,7 @@ library;
 
 import 'control_options.dart';
 import 'lens_commands.dart';
+import 'panel_send.dart';
 import 'test_patterns.dart';
 
 sealed class WebTargets {
@@ -49,14 +50,21 @@ class WebLensLockAction extends WebAction {
 
 /// `{"panel": {"item": id, "option": id}}`: one item of the app's panel, as
 /// it was when the page drew it. The command comes from the stored panel
-/// (`panel_send.dart`), never from the page.
+/// (`panel_send.dart`), never from the page. At most one of [option], [value]
+/// and [step] is set.
 class WebPanelAction extends WebAction {
   final String item;
 
   /// `on` / `off` for a Toggle, an option id for a Choice, null otherwise.
   final String? option;
 
-  const WebPanelAction(this.item, this.option);
+  /// The number of a Value, as a person reads it.
+  final num? value;
+
+  /// The direction of a Step, `-` or `+`.
+  final String? step;
+
+  const WebPanelAction(this.item, {this.option, this.value, this.step});
 }
 
 typedef WebActionRequest = ({WebTargets targets, WebAction action});
@@ -90,16 +98,22 @@ const _lensAxes = {
 };
 
 WebPanelAction? _parsePanelAction(Object? json) {
-  if (json is! Map || json.keys.any((k) => k != 'item' && k != 'option')) {
-    return null;
-  }
+  // The item and at most one thing to do with it.
+  if (json is! Map || json.length > 2) return null;
   final item = json['item'];
-  final option = json['option'];
   if (item is! String || item.isEmpty) return null;
-  if (json.containsKey('option') && (option is! String || option.isEmpty)) {
-    return null;
+  if (json.length == 1) return WebPanelAction(item);
+  final option = json['option'];
+  final value = json['value'];
+  final step = json['step'];
+  if (option is String && option.isNotEmpty) {
+    return WebPanelAction(item, option: option);
   }
-  return WebPanelAction(item, option as String?);
+  if (value is num) return WebPanelAction(item, value: value);
+  if (step == kStepMinus || step == kStepPlus) {
+    return WebPanelAction(item, step: step as String);
+  }
+  return null;
 }
 
 /// One action object → its NTCONTROL command; null for anything outside

@@ -6,7 +6,7 @@ import type {
   LensAxis,
   PanelItem,
 } from '../api/types';
-import { panelSendText } from './panel';
+import { type PanelPress, panelSendText } from './panel';
 
 export type LensSpeed = 'slow' | 'normal' | 'fast';
 
@@ -16,9 +16,14 @@ export type PanelAction = Extract<Action, { panel: unknown }>;
 export type ControlAction = Exclude<Action, PanelAction>;
 
 export const act = {
-  /** [option]: `on` / `off` for a toggle, an option id for a choice, none for an action or raw item. */
-  panel: (item: string, option?: string): PanelAction => ({
-    panel: option === undefined ? { item } : { item, option },
+  /** [press]: what the item is given, by its kind; none for an action or a raw item. */
+  panel: (item: string, press?: PanelPress): PanelAction => ({
+    panel:
+      press === undefined
+        ? { item }
+        : typeof press === 'string'
+          ? { item, option: press }
+          : { item, ...press },
   }),
   power: (on: boolean): ControlAction => ({ power: on ? 'on' : 'off' }),
   shutter: (open: boolean): ControlAction => ({ shutter: open ? 'open' : 'close' }),
@@ -37,6 +42,13 @@ export const act = {
     speed,
   }),
 };
+
+/** What [a] gave its item: the way back from [act.panel]. */
+export function pressOf(a: PanelAction): PanelPress {
+  const { option, value, step } = a.panel;
+  if (value !== undefined) return { value };
+  return step !== undefined ? { step } : option;
+}
 
 export const isLensStep = (a: Action): boolean => 'dir' in a;
 
@@ -152,22 +164,22 @@ export function confirmationFor(
 }
 
 /**
- * The dialog for pressing [item] ([option] is the toggle word or option id)
- * on [count] projectors, or null when the policy says to send. The item's
- * group decides, as for the control panel's own commands; a dangerous item
- * asks whatever the group says, with a red button. The question names the
- * item and the choice: `Picture mode: Cinema on 12 projectors?`.
+ * The dialog for pressing [item] with [press] on [count] projectors, or null
+ * when the policy says to send. The item's group decides, as for the control
+ * panel's own commands; a dangerous item asks whatever the group says, with a
+ * red button. The question names the item and what it is given:
+ * `Picture mode: Cinema on 12 projectors?`.
  */
 export function panelConfirmationFor(
   item: PanelItem,
-  option: string | undefined,
+  press: PanelPress,
   count: number,
   hidden: readonly string[],
   policy: Confirmations,
 ): Confirmation | null {
   const when = item.dangerous ? 'always' : policy[item.confirm];
   if (!shouldConfirm(when, count, hidden.length, policy.askWhenHidden)) return null;
-  const { what, confirmLabel } = panelSendText(item, option);
+  const { what, confirmLabel } = panelSendText(item, press);
   const moves = item.confirm === 'lensHome' || item.confirm === 'lensSteps';
   return {
     question: `${what}${count > 1 ? ` on ${count} projectors` : ''}?`,

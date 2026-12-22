@@ -8,8 +8,9 @@ import {
   dispatchToast,
   isLensStep,
   panelConfirmationFor,
+  pressOf,
 } from '../logic/actions';
-import { panelItem, panelPressValid, panelToastLabel } from '../logic/panel';
+import { panelItem, type PanelPress, panelPressValid, panelToastLabel } from '../logic/panel';
 import { projectorLabel } from '../logic/preview';
 import { commandPanel } from './commandPanel.svelte';
 import { confirmations } from './confirmations.svelte';
@@ -24,6 +25,8 @@ interface Pending {
   confirmation: Confirmation;
   /** Model and address of the one projector the dialog is about; null for several. */
   projector: string | null;
+  /** A lens step: approving it lets the next ones for these targets go unasked. */
+  arms: boolean;
 }
 
 const PANEL_CHANGED = 'Not sent, the panel has changed';
@@ -61,26 +64,30 @@ class ControlState {
   }
 
   /**
-   * Presses a panel [item] for the selection ([option]: `on` / `off` for a
-   * toggle, an option id for a choice), asking first by the item's group, or
-   * always for a dangerous one.
+   * Presses a panel [item] for the selection with [press] (by the item's
+   * kind), asking first by the item's group, or always for a dangerous one.
+   * An item of the lens step group asks once per set of targets, as the lens
+   * buttons do and as the app does.
    */
-  requestPanel(item: PanelItem, option?: string): boolean {
-    return this.#ask(act.panel(item.id, option), (count, hidden) =>
-      panelConfirmationFor(item, option, count, hidden, confirmations.value),
+  requestPanel(item: PanelItem, press?: PanelPress): boolean {
+    return this.#ask(
+      act.panel(item.id, press),
+      (count, hidden) => panelConfirmationFor(item, press, count, hidden, confirmations.value),
+      item.confirm === 'lensSteps' && !item.dangerous,
     );
   }
 
   #ask(
     action: Action,
     confirmationOf: (count: number, hidden: readonly string[]) => Confirmation | null,
+    arms = isLensStep(action),
   ): boolean {
     // One question at a time: a held lens button keeps pressing behind it.
     if (this.pending) return false;
     const selected = selection.projectors;
     const ids = selected.map((p) => p.id);
     if (ids.length === 0) return false;
-    if (isLensStep(action) && this.#isArmed(ids)) {
+    if (arms && this.#isArmed(ids)) {
       void this.#send(action, ids);
       return true;
     }
@@ -96,6 +103,7 @@ class ControlState {
       ids,
       confirmation,
       projector: one ? projectorLabel(one.name, one.ip) : null,
+      arms,
     };
     return false;
   }
@@ -106,7 +114,7 @@ class ControlState {
     if (!p) return;
     // The step of the press that opened the dialog goes out once; the next
     // ones, for the same targets, no longer ask.
-    if (isLensStep(p.action)) this.#armed = { key: setKey(p.ids), version: confirmations.version };
+    if (p.arms) this.#armed = { key: setKey(p.ids), version: confirmations.version };
     void this.#send(p.action, p.ids);
   }
 
@@ -132,7 +140,7 @@ class ControlState {
   panelFetched(panel: Panel): void {
     const a = this.pending?.action;
     if (!a || !('panel' in a)) return;
-    if (panelPressValid(panel, a.panel.item, a.panel.option)) return;
+    if (panelPressValid(panel, a.panel.item, pressOf(a))) return;
     this.pending = null;
     this.notify({ text: PANEL_CHANGED, ok: false });
   }
@@ -144,6 +152,11 @@ class ControlState {
     const locked = new Set(
       live.projectors.filter((p) => sent.has(p.id) && p.lensLocked).map((p) => p.id),
     );
+    // Also before it: the item as the page showed it when it was pressed.
+    const pressed =
+      'panel' in action && commandPanel.data
+        ? panelItem(commandPanel.data, action.panel.item)
+        : undefined;
     let result: DispatchResult;
     try {
       result = await api.act({ targets: ids, action });
@@ -165,9 +178,11 @@ class ControlState {
     // toast names the press by what this page showed, like the other toasts
     // (`QPD On: 21/21 OK`).
     let label = result.label;
-    if ('panel' in action && commandPanel.data) {
-      const pressed = panelItem(commandPanel.data, action.panel.item);
-      if (pressed) label = panelToastLabel(pressed, action.panel.option);
+    if ('panel' in action) {
+      // A step the server dropped on every projector, the last one still
+      // going: nothing went out, so nothing is said, as for a lens step.
+      if (action.panel.step !== undefined && result.total === 0) return;
+      if (pressed) label = panelToastLabel(pressed, pressOf(action));
     }
     const toast = dispatchToast({ ...result, label }, (id) => locked.has(id));
     // A held lens button fires every few hundred ms; only a problem is worth

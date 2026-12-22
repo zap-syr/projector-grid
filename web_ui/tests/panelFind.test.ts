@@ -200,8 +200,8 @@ describe('the results', () => {
     await openPanel();
     await fireEvent.click(searchButton());
     await type('setup');
-    expect(headers()).toEqual(['Show / Signal', 'Setup / Display']);
-    expect(status()).toBe('4 results');
+    expect(headers()).toEqual(['Show / Signal', 'Setup / Display', 'Setup / Levels']);
+    expect(status()).toBe('7 results');
   });
 
   test('hide the page field while there are results, and bring it back on close', async () => {
