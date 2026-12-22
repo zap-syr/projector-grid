@@ -10,6 +10,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/command
 import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/projector_workspace.dart';
 
@@ -369,6 +370,81 @@ void main() {
     await poll(tester, 1, 'PT-RZ970');
 
     expect(focused(), 'panel-item-v');
+  });
+
+  /// What [ring] paints, from its own corner: the outer edge and the corner
+  /// radius of its line.
+  (Rect, double) painted(WidgetTester tester, Finder ring) {
+    final paint = tester.widget<CustomPaint>(
+      find.descendant(of: ring, matching: find.byType(CustomPaint)).first,
+    );
+    final canvas = TestRecordingCanvas();
+    paint.foregroundPainter!.paint(canvas, tester.getSize(ring));
+    final line =
+        canvas.invocations.single.invocation.positionalArguments.first as RRect;
+    return (line.outerRect.inflate(FocusRing.width / 2), line.tlRadiusX);
+  }
+
+  Finder firstRing(Finder of) =>
+      find.descendant(of: of, matching: find.byType(FocusRing)).first;
+
+  const ringItems = [
+    PanelItem(id: 't', entry: 'quad-pixel-drive', osc: 'qpd'),
+    PanelItem(id: 'a', entry: 'auto-setup', osc: 'auto-setup'),
+    PanelItem(id: 'u', entry: 'quad-pixel-drive', osc: 'qpd-2'),
+  ];
+
+  for (final found in [false, true]) {
+    testWidgets('the ring around a switched-off item stays in its card'
+        '${found ? ', in a find result' : ''}', (tester) async {
+      await open(tester, items: ringItems);
+      final card = found ? 'panel-found-card-c-1' : 'panel-card-c-1';
+      if (found) {
+        await click(tester, byKey('panel-menu'));
+        await click(tester, byKey('panel-menu-search'));
+        await tester.enterText(byKey('panel-find-field'), 'quad');
+        await tester.pumpAndSettle();
+      }
+
+      // The first and the last item of the card.
+      for (final id in ['t', 'u']) {
+        await choose(tester, {'1'});
+        await tabTo(tester, 'panel-on-$id');
+        await choose(tester, {'2'});
+        expect(focused(), 'panel-item-$id');
+
+        final item = find.descendant(
+          of: byKey(card),
+          matching: byKey('panel-item-$id'),
+        );
+        final ring = firstRing(item);
+        final box = tester.getRect(ring);
+        final (local, radius) = painted(tester, ring);
+        // 2 px away and 2 px wide, 3 px more at the two ends.
+        expect(local, Rect.fromLTRB(-7, -4, box.width + 7, box.height + 4));
+        expect(radius, 8 + 3);
+        final line = local.shift(box.topLeft);
+        final around = tester.getRect(byKey(card));
+        // The card's box includes its 1 px border: 5 px stay inside it.
+        expect(line.left - around.left, 6);
+        expect(around.right - line.right, 6);
+        expect(line.bottom, lessThan(around.bottom));
+      }
+    });
+  }
+
+  testWidgets('the ring around a switched-off Action is the button\'s own', (
+    tester,
+  ) async {
+    await open(tester, select: {'2'}, items: ringItems);
+    await tabTo(tester, 'panel-action-a');
+    final own = painted(tester, firstRing(byKey('panel-action-a')));
+
+    await choose(tester, {'1'});
+
+    expect(focused(), 'panel-item-a');
+    expect(painted(tester, firstRing(byKey('panel-item-a'))), own);
+    expect(own.$2, commandButtonRadius + 3);
   });
 
   for (final MapEntry(key: target, value: id) in _targets.entries) {

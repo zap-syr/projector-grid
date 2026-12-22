@@ -7,6 +7,7 @@ import '../common/app_dropdown.dart';
 import '../common/focus_ring.dart';
 import '../common/ring_focus.dart';
 import 'answer_guard.dart';
+import 'control_bar_parts.dart' show commandButtonRadius;
 
 /// Keeps the keyboard at a panel item when the control of it that has the focus
 /// turns off or is built anew: the item itself takes it, sends nothing and does
@@ -19,12 +20,21 @@ import 'answer_guard.dart';
 /// view. A list or a field the pointer went to, with no key used since, is
 /// only a visit: the focus goes back to what had it before, such as the canvas.
 class PanelFocusHold extends StatefulWidget {
-  const PanelFocusHold({super.key, required this.change, required this.child});
+  const PanelFocusHold({
+    super.key,
+    required this.change,
+    required this.pill,
+    required this.child,
+  });
 
   /// What can, from outside the item, turn one of its controls off or build it
   /// anew, compared by value. A pick made in the item's own list is not such a
   /// change: the list then keeps the focus itself.
   final Object change;
+
+  /// The control is one button, so the ring around the item is the button's
+  /// own; else it frames the rows, with room at both ends.
+  final bool pill;
   final Widget child;
 
   @override
@@ -145,7 +155,8 @@ class _PanelFocusHoldState extends State<PanelFocusHold> {
 
   @override
   Widget build(BuildContext context) => RingFocus(
-    radius: 8,
+    radius: widget.pill ? commandButtonRadius : 8,
+    horizontalOutset: widget.pill ? 0 : 3,
     ownFocusOnly: true,
     child: Focus(focusNode: _node, child: widget.child),
   );

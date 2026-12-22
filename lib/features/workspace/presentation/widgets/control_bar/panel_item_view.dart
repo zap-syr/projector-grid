@@ -168,6 +168,7 @@ class PanelItemView extends ConsumerWidget {
             (support.deadOptions.toList()..sort()).join(' '),
             item.value,
           ),
+          pill: entry.kind is ActionKind,
           child: control,
         ),
         if (note != null) PanelSupportLine(note: note),
