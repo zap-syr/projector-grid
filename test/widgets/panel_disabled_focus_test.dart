@@ -46,15 +46,15 @@ void main() {
 
   late ProviderContainer container;
 
-  /// The app with an RZ970 ('1') and an RQ35K ('2'), the Panel tab open. The
-  /// RZ970 has neither Quad Pixel Drive nor the `user` picture mode.
+  /// The app with an RZ570 ('1') and an RQ35K ('2'), the Panel tab open. The
+  /// RZ570 has neither Quad Pixel Drive nor the `user` picture mode.
   Future<void> open(WidgetTester tester, {required Set<String> select}) async {
     final fake = FakeProtocolService()
       // Alignment mode reads the shutter before it takes a projector.
       ..rawResponses['QSH'] = '0'
       ..pollResults['10.0.0.1'] = (
         ProbeResult.online,
-        telemetry(modelName: 'PT-RZ970'),
+        telemetry(modelName: 'PT-RZ570'),
       )
       ..pollResults['10.0.0.2'] = (
         ProbeResult.online,
@@ -63,7 +63,7 @@ void main() {
     await pumpApp(tester, fake);
     container = appContainer(tester);
     container.read(workspaceProvider.notifier).setNodes([
-      node('1').copyWith(name: 'PT-RZ970'),
+      node('1').copyWith(name: 'PT-RZ570'),
       node('2').copyWith(name: 'PT-RQ35K'),
     ]);
     container.read(selectionProvider.notifier).set(select);
@@ -166,7 +166,7 @@ void main() {
     await open(tester, select: {});
     await tabTo(tester, 'panel-on-t');
 
-    // It selects the first projector, the RZ970.
+    // It selects the first projector, the RZ570.
     await chord(tester, LogicalKeyboardKey.keyL);
 
     expect(container.read(selectionProvider), {'1'});

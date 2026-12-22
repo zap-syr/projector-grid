@@ -15,7 +15,7 @@ const _bar = CommandSource.controlBar;
 const _qpdOn = 'VXX:QPDI1=+00001';
 const _memory1 = 'VXX:LNMI1=+00000';
 const _rq = 'PT-RQ35K';
-const _rz = 'PT-RZ970';
+const _rz = 'PT-RZ570';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -134,6 +134,24 @@ void main() {
     final c = makeContainer(fake);
     final ws = c.read(workspaceProvider.notifier);
     ws.setNodes([projector('1', _rq), projector('2', _rz)]);
+    final mode = libraryEntryById('picture-mode')!;
+    final user = (mode.kind as ChoiceKind).optionById('user')!;
+
+    await ws.sendCommandToNodes(
+      ['1', '2'],
+      user.command,
+      source: _bar,
+      takes: (model) => projectorTakes(mode, model, user),
+    );
+
+    expect(fake.sentCommands, [('10.0.0.1', user.command)]);
+    c.dispose();
+  });
+
+  testWidgets('Picture mode User is sent to a PT-RZ770', (tester) async {
+    final c = makeContainer(fake);
+    final ws = c.read(workspaceProvider.notifier);
+    ws.setNodes([projector('1', 'PT-RZ770'), projector('2', _rz)]);
     final mode = libraryEntryById('picture-mode')!;
     final user = (mode.kind as ChoiceKind).optionById('user')!;
 

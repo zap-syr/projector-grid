@@ -493,6 +493,41 @@ void main() {
       }
     });
 
+    test(
+      'a series is listed or may work, never both, and every key is one',
+      () {
+        void check(Set<String> listed, Set<String> may, String where) {
+          expect(listed.intersection(may), isEmpty, reason: where);
+          expect(
+            // The keys the catalog's `_t` accepts: a series that shares its
+            // names with another has no model of its own.
+            listed.union(may).difference({
+              ...kTableSeries,
+              ...kNamedOnlySeries,
+            }),
+            isEmpty,
+            reason: where,
+          );
+        }
+
+        for (final e in kLibraryCatalog) {
+          check(e.series, e.maySeries, e.id);
+          // Without a list every series has it, so none is left that may.
+          if (e.series.isEmpty) {
+            expect(e.maySeries, isEmpty, reason: e.id);
+          }
+          final kind = e.kind;
+          if (kind is! ChoiceKind) continue;
+          for (final o in kind.options) {
+            check(o.series ?? const {}, o.maySeries, '${e.id} ${o.id}');
+            if (o.series == null) {
+              expect(o.maySeries, isEmpty, reason: '${e.id} ${o.id}');
+            }
+          }
+        }
+      },
+    );
+
     test('no entry lists the RZ990 series', () {
       for (final e in kLibraryCatalog) {
         expect(e.series, isNot(contains('RZ990')), reason: e.id);

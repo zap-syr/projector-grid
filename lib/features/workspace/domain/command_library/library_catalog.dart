@@ -4,7 +4,8 @@
 ///
 /// Every command string is protocol data. An entry's `series` lists the
 /// projector series whose command list has it; an option's `series` is set
-/// only where the options of one entry differ between series.
+/// only where the options of one entry differ between series. `maySeries`, on
+/// either, adds series the panel still sends to.
 library;
 
 import '../projector_series.dart';
@@ -48,8 +49,13 @@ Set<String> _not(String spec) => kTableSeries.difference(_t(spec));
 /// [base] without the series in [spec].
 Set<String> _less(Set<String> base, String spec) => base.difference(_t(spec));
 
-LibraryOption _o(String id, String label, String command, [Set<String>? s]) =>
-    LibraryOption(id, label, command, series: s);
+LibraryOption _o(
+  String id,
+  String label,
+  String command, [
+  Set<String>? s,
+  Set<String> may = const {},
+]) => LibraryOption(id, label, command, series: s, maySeries: may);
 
 /// Memory 1 to 10 of a lens memory command: memory n is `+0000(n-1)`.
 List<LibraryOption> _memories(String key) => [
@@ -133,6 +139,7 @@ final List<LibraryEntry> kLibraryCatalog = [
         _t(
           'rq45k rq35k rq25k RQ50K RZ14K rq32k rq22k rq13k MZ20K DZ13K DZ21K2',
         ),
+        _t('rz970'),
       ),
       _o(
         'rec-709',

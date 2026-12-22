@@ -11,19 +11,23 @@ import 'panel_send.dart';
 import 'projector_series.dart';
 
 /// Whether a command of [entry] goes to the projector named [model]: its
-/// series lists the entry and, for a Choice, [option]. A model that is not in
-/// the series table takes everything: "not checked" is never "unsupported".
+/// series has the entry and, for a Choice, [option], listed or as one it may
+/// work on (`maySeries`). A model that is not in the series table takes
+/// everything: "not checked" is never "unsupported".
 ///
 /// So does a series of [kNamedOnlySeries]. Its list is partial, so an entry
 /// that does not name it says nothing about it, and skipping on that would
-/// hold back a command the projector has. This is where the answer differs
-/// from [entrySupportsModel]: the Library tells what is listed for a model,
-/// this decides what is not sent.
+/// hold back a command the projector has.
+///
+/// In both ways the answer differs from [entrySupportsModel]: the Library
+/// tells what is listed for a model, this decides what is not sent.
 bool projectorTakes(LibraryEntry entry, String model, [LibraryOption? option]) {
   final series = seriesOf(model);
-  if (kNamedOnlySeries.contains(series)) return true;
-  return entry.supportsSeries(series) &&
-      (option == null || option.supportsSeries(series));
+  if (series == null || kNamedOnlySeries.contains(series)) return true;
+  return (entry.supportsSeries(series) || entry.maySeries.contains(series)) &&
+      (option == null ||
+          option.supportsSeries(series) ||
+          option.maySeries.contains(series));
 }
 
 /// A selected projector as the panel's items see it.

@@ -6,10 +6,13 @@ import 'package:projector_grid/features/workspace/domain/custom_command.dart';
 import 'package:projector_grid/features/workspace/domain/panel_support.dart';
 import 'package:projector_grid/features/workspace/domain/projector_series.dart';
 
-/// RQ35K has Quad Pixel Drive and lens memory, RZ970 has neither. Of the
-/// picture modes, only the RQ35K has `user` and only the RZ970 `rec-709`.
+/// RQ35K has Quad Pixel Drive and lens memory, RZ570 has neither. Of the
+/// picture modes, only the RQ35K has `user` and only the RZ570 `rec-709`.
 const _rq = 'PT-RQ35K';
-const _rz = 'PT-RZ970';
+const _rz = 'PT-RZ570';
+
+/// The model of the series the made-up entries below may work on.
+const _may = 'PT-RZ970';
 
 /// One model of each series whose command list is partial.
 const _partialLists = [
@@ -69,6 +72,54 @@ void main() {
           isTrue,
         );
       }
+    });
+
+    test('a PT-RZ770 may take Picture mode User, listed or not', () {
+      final mode = entry('picture-mode');
+      final user = option('picture-mode', 'user');
+      expect(user.supportsSeries('RZ770'), isFalse);
+      expect(projectorTakes(mode, 'PT-RZ770', user), isTrue);
+      for (final model in const ['PT-RZ970', 'PT-RZ670']) {
+        expect(projectorTakes(mode, model, user), isTrue, reason: model);
+      }
+      expect(projectorTakes(mode, 'PT-RZ570', user), isFalse);
+    });
+
+    test('may work: the panel sends, the Library does not count it', () {
+      const listedAndMay = LibraryEntry(
+        id: 'x',
+        name: 'X',
+        description: 'X.',
+        category: LibraryCategory.picture,
+        series: {'RQ35K'},
+        maySeries: {'RZ970'},
+        kind: ChoiceKind([
+          LibraryOption('a', 'A', 'A', series: {'RQ35K'}, maySeries: {'RZ970'}),
+          LibraryOption('b', 'B', 'B', series: {'RQ35K'}),
+          LibraryOption('c', 'C', 'C'),
+        ]),
+      );
+      final [a, b, c] = (listedAndMay.kind as ChoiceKind).options;
+      expect(projectorTakes(listedAndMay, _may), isTrue);
+      expect(projectorTakes(listedAndMay, _may, a), isTrue);
+      expect(projectorTakes(listedAndMay, _may, b), isFalse);
+      expect(projectorTakes(listedAndMay, _may, c), isTrue);
+      expect(projectorTakes(listedAndMay, _rz), isFalse);
+
+      // The entry part has to hold as well.
+      const other = LibraryEntry(
+        id: 'y',
+        name: 'Y',
+        description: 'Y.',
+        category: LibraryCategory.picture,
+        series: {'RQ35K'},
+        kind: ActionKind('Y'),
+      );
+      expect(projectorTakes(other, _may, a), isFalse);
+
+      // What the Library's badge and lines ask.
+      expect(entrySupportsModel(listedAndMay, _may), isFalse);
+      expect(supportCount(listedAndMay, const [_may, _rq]), 1);
     });
 
     for (final model in _partialLists) {

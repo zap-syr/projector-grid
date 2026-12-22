@@ -79,6 +79,9 @@ const _panel = CommandPanel(
 /// has not. The RZ970 has none of the others.
 const _rq7 = 'PT-RQ7';
 const _rz = 'PT-RZ970';
+
+/// Has the `rec-709` picture mode and not `user`.
+const _noUser = 'PT-RZ570';
 const _rq45 = 'PT-RQ45K';
 
 /// For each kind: a model that takes it and one that does not.
@@ -409,7 +412,7 @@ void main() {
             .widget<CommandButton>(byKey('panel-option-m-$option'))
             .onPressed !=
         null;
-    await open(tester, panel: panel, models: ['PT-RQ35K', _rz]);
+    await open(tester, panel: panel, models: ['PT-RQ35K', _noUser]);
     expect(lineText(tester, 'm'), 'Some options not on 2 of 2 projectors');
     expect([on('standard'), on('user'), on('rec-709')], [true, true, true]);
     final places = [
@@ -417,7 +420,7 @@ void main() {
         tester.getRect(byKey('panel-option-m-$o')),
     ];
 
-    await select(tester, [_rz]);
+    await select(tester, [_noUser]);
     expect(lineText(tester, 'm'), 'Some options not on the selected projector');
     expect([on('standard'), on('user'), on('rec-709')], [true, false, true]);
     expect([
@@ -466,7 +469,7 @@ void main() {
     final context = tester.element(item('m'));
     final on = labelColor();
 
-    await select(tester, [_rz, _rz]);
+    await select(tester, [_noUser, _noUser]);
     expect(lineText(tester, 'm'), 'Not supported by the selected projectors');
     expect(enabled(tester, 'panel-option-m-user'), isFalse);
     expect(labelColor(), isNot(on));
@@ -496,12 +499,12 @@ void main() {
       expect(rq, contains('User'));
       expect(rq, isNot(contains('Rec.709')));
 
-      await select(tester, [_rz]);
+      await select(tester, [_noUser]);
       final rz = await menu(tester);
       expect(rz, contains('Rec.709'));
       expect(rz, isNot(contains('User')));
 
-      await select(tester, ['PT-RQ35K', _rz]);
+      await select(tester, ['PT-RQ35K', _noUser]);
       final both = await menu(tester);
       expect(both, containsAllInOrder(['Standard', 'User', 'Rec.709']));
 
@@ -509,6 +512,24 @@ void main() {
       await select(tester, const []);
       expect((await menu(tester)).length, greaterThanOrEqualTo(both.length));
     });
+
+    testWidgets(
+      'lists and sends a mode the series may work with, with no line',
+      (tester) async {
+        await open(
+          tester,
+          panel: _modes(pick: 'user'),
+          models: ['PT-RZ770'],
+        );
+
+        expect([
+          for (final e in dropdownOf(tester, 'm').items) e.label,
+        ], contains('User'));
+        expect(line('m'), findsNothing);
+        await h.tap(tester, sendOf('m'));
+        expect(h.sent(), ['VPM:USR']);
+      },
+    );
 
     testWidgets('lists every mode for a series with a partial list, with no '
         'line', (tester) async {
@@ -526,7 +547,7 @@ void main() {
       await open(
         tester,
         panel: _modes(pick: 'user'),
-        models: [_rz],
+        models: [_noUser],
       );
 
       expect(dropdownOf(tester, 'm').value, 'user');
@@ -591,7 +612,7 @@ void main() {
       );
       expect(find.widgetWithText(MenuItemButton, 'User'), findsWidgets);
 
-      await select(tester, [_rz]);
+      await select(tester, [_noUser]);
       expect(tester.takeException(), isNull);
       expect(findPanelItem(h.panel, 'm')!.pick, isNull);
       expect(h.sent(), isEmpty);
