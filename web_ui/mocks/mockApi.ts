@@ -28,6 +28,7 @@ import type {
   ErrorItem,
   Group,
   Panel,
+  PanelItem,
   Problem,
   Projector,
   Role,
@@ -41,6 +42,64 @@ const load = <T>(name: string): T =>
   JSON.parse(readFileSync(resolve(FIXTURES, `${name}.json`), 'utf8')) as T;
 
 const GROUPS: Group[] = [...load<Group[]>('groups'), { id: 'g3', name: 'Lobby', color: '#12B5CB' }];
+
+/** A choice item as the app sends it, its options skipped on the series [notOn]. */
+function choiceItem(
+  id: string,
+  label: string,
+  show: 'buttons' | 'dropdown',
+  notOn: string[],
+  options: [string, string][],
+): PanelItem {
+  return {
+    id,
+    kind: 'choice',
+    label,
+    options: options.map(([option, text]) => ({ id: option, label: text, notOn })),
+    show,
+    pick: null,
+    sendLabel: 'Set',
+    range: null,
+    steps: null,
+    confirm: 'customCommands',
+    dangerous: false,
+    notOn,
+  };
+}
+
+/** The lens type as a dropdown and the lens throw type as buttons. */
+function withLensItems(panel: Panel): Panel {
+  const items = [
+    choiceItem(
+      'i-13',
+      'Lens type',
+      'dropdown',
+      ['RZ970'],
+      ['6', '8', '10', '20', '30', '40', '50', '90', '95'].map((n) => [
+        `et-d75le${n}`,
+        `ET-D75LE${n}`,
+      ]),
+    ),
+    choiceItem(
+      'i-14',
+      'Lens throw type',
+      'buttons',
+      ['RQ35K'],
+      [
+        ['normal', 'Normal'],
+        ['ultra-short-throw', 'Ultra short throw'],
+        ['ultra-short-throw-zoom', 'Ultra short throw zoom'],
+      ],
+    ),
+  ];
+  return {
+    ...panel,
+    pages: panel.pages.map((p) => ({
+      ...p,
+      cards: p.cards.map((c) => (c.id === 'c-2' ? { ...c, items: [...c.items, ...items] } : c)),
+    })),
+  };
+}
 
 const ERROR_F011: ErrorItem = { code: 'F011', name: 'Shutter error', severity: 'critical' };
 const ERROR_F204: ErrorItem = { code: 'F204', name: 'Fan warning', severity: 'warning' };
@@ -317,9 +376,12 @@ export function mockApi(): Plugin {
   let alertList = seedAlerts(projectors);
   /** The app's default web policy; `POST /api/mock/confirmations` changes it, e.g. `{"power":"never"}`. */
   let confirmations = load<Config>('config').confirmations;
-  /** The app's command panel: the golden fixture's two pages; `POST /api/mock/panel` edits it. */
+  /**
+   * The app's command panel: the golden fixture's two pages with the lens
+   * type items on its Lens card; `POST /api/mock/panel` edits it.
+   */
   let commandPanel: Panel = {
-    ...load<Panel>('panel'),
+    ...withLensItems(load<Panel>('panel')),
     // A mixed project, by row of the wall: Balcony is a series that skips some
     // items (the panel's lines), and the ungrouped row's model is not known.
     series: Object.fromEntries(
@@ -657,8 +719,6 @@ export function mockApi(): Plugin {
         p.input = action.input.slice(4);
       } else if ('lensCalibration' in action) {
         label = 'Lens Calibration';
-      } else if ('lensType' in action) {
-        label = 'Lens Type';
       } else if (action.lens === 'home') {
         label = 'Lens Home';
       }

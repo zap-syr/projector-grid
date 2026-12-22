@@ -35,7 +35,6 @@ const DEFAULTS = fixture<Config>('config').confirmations;
 const config = {
   inputs: [],
   lensCalibrations: [],
-  lensTypes: [],
   testPatterns: [],
 } as unknown as Config;
 

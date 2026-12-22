@@ -33,7 +33,6 @@ const KEY = 'pg.commandPanel.v1';
 const config = {
   inputs: [],
   lensCalibrations: [],
-  lensTypes: [],
   testPatterns: [],
 } as unknown as Config;
 

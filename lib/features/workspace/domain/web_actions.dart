@@ -8,20 +8,6 @@ import 'lens_commands.dart';
 import 'panel_send.dart';
 import 'test_patterns.dart';
 
-/// The choices of the web page's Lens type row. The control bar has no such
-/// row: there the lens type is a Library command.
-const Map<String, String> kLensTypeOptions = {
-  'VXX:LNEI1=+00001': 'ET-D75LE6',
-  'VXX:LNEI1=+00002': 'ET-D75LE10',
-  'VXX:LNEI1=+00003': 'ET-D75LE20',
-  'VXX:LNEI1=+00004': 'ET-D75LE30',
-  'VXX:LNEI1=+00005': 'ET-D75LE40',
-  'VXX:LNEI1=+00009': 'ET-D75LE50',
-  'VXX:LNEI1=+00006': 'ET-D75LE8',
-  'VXX:LNEI1=+00007': 'ET-D75LE95',
-  'VXX:LNEI1=+00008': 'ET-D75LE90',
-};
-
 sealed class WebTargets {
   const WebTargets();
 }
@@ -192,7 +178,6 @@ WebAction? parseWebAction(Object? json) {
   for (final (key, options) in [
     ('input', kInputOptions),
     ('lensCalibration', kLensCalibrationOptions),
-    ('lensType', kLensTypeOptions),
   ]) {
     final code = json[key];
     if (json.length == 1 && code != null) {

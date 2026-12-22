@@ -18,23 +18,17 @@ void main() {
       expect(cmd({'testPattern': 'OTS:00'}), 'OTS:00');
     });
 
-    test(
-      'OSD, input, lens calibration and lens type from the app\'s lists',
-      () {
-        expect(cmd({'osd': 'on'}), 'OOS:1');
-        expect(cmd({'osd': 'off'}), 'OOS:0');
-        expect(cmd({'input': 'IIS:SD1'}), 'IIS:SD1');
-        expect(
-          cmd({'lensCalibration': 'VXX:LNSI0=+00012'}),
-          'VXX:LNSI0=+00012',
-        );
-        expect(cmd({'lensType': 'VXX:LNEI1=+00009'}), 'VXX:LNEI1=+00009');
-        expect(cmd({'input': 'IIS:XXX'}), isNull);
-        expect(cmd({'input': 'VXX:LNSI0=+00001'}), isNull);
-        expect(cmd({'lensType': 'VXX:LNEI1=+00099'}), isNull);
-        expect(cmd({'osd': true}), isNull);
-      },
-    );
+    test('OSD, input and lens calibration from the app\'s lists', () {
+      expect(cmd({'osd': 'on'}), 'OOS:1');
+      expect(cmd({'osd': 'off'}), 'OOS:0');
+      expect(cmd({'input': 'IIS:SD1'}), 'IIS:SD1');
+      expect(cmd({'lensCalibration': 'VXX:LNSI0=+00012'}), 'VXX:LNSI0=+00012');
+      expect(cmd({'input': 'IIS:XXX'}), isNull);
+      expect(cmd({'input': 'VXX:LNSI0=+00001'}), isNull);
+      // The lens type is a panel command now, not an action of its own.
+      expect(cmd({'lensType': 'VXX:LNEI1=+00009'}), isNull);
+      expect(cmd({'osd': true}), isNull);
+    });
 
     test('lens steps and home', () {
       final step = command({'lens': 'shiftV', 'dir': '+', 'speed': 'fast'});

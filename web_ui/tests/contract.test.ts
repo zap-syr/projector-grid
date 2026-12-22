@@ -72,7 +72,6 @@ describe('fixtures match openapi.yaml', () => {
       act.osd(true),
       act.input('IIS:HD1'),
       act.lensCalibration('VXX:LNSI0=+00001'),
-      act.lensType('VXX:LNEI1=+00001'),
       act.lensStep('shiftH', true, 'slow'),
       act.lensStep('zoom', false, 'fast'),
       act.panel('i-1', 'cinema'),

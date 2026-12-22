@@ -1,9 +1,8 @@
 <!--
   A dropdown + Set, like the control bar's _DropdownRow (input, lens
-  calibration, lens type, test pattern); [showLabel] puts the label above, as
-  the app does for the rows that share a block. The list itself is the
-  system's; with [swatch] the closed field shows the chosen pattern's
-  thumbnail beside its name.
+  calibration, test pattern); [showLabel] puts the label above, as the app
+  does. The list itself is the system's; with [swatch] the closed field shows
+  the chosen pattern's thumbnail beside its name.
 -->
 <script lang="ts">
   import { noRepeat } from '../../logic/panel';

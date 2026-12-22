@@ -123,24 +123,6 @@ describe('the rule table', () => {
     }
   }
 
-  test('lens type never asks without hidden targets', () => {
-    const everything = policy({
-      power: 'always',
-      shutter: 'always',
-      lensHome: 'always',
-      lensSteps: 'always',
-      testPattern: 'always',
-      input: 'always',
-    });
-    expect(confirmGroupOf(act.lensType('VXX:LNEI1=+00001'))).toBeNull();
-    expect(confirmationFor(act.lensType('VXX:LNEI1=+00001'), 1, label, [], everything)).toBeNull();
-    expect(confirmationFor(act.lensType('VXX:LNEI1=+00001'), 6, label, [], everything)).toBeNull();
-    expect(
-      confirmationFor(act.lensType('VXX:LNEI1=+00001'), 6, label, ['10.0.0.9'], everything)
-        ?.question,
-    ).toBe('Set the lens type to VXX:LNEI1=+00001 on 6 projectors?');
-  });
-
   test('OSD and lens lock ask only for hidden targets with the switch on', () => {
     for (const a of [act.osd(true), act.osd(false), act.lensLock(true), act.lensLock(false)]) {
       const everything = policy({ power: 'always', shutter: 'always', input: 'always' });
@@ -248,14 +230,6 @@ describe('the dialog strings', () => {
         null,
       ],
       [
-        act.lensType('VXX:LNEI1=+00001'),
-        'Set the lens type to VXX:LNEI1=+00001?',
-        'Set the lens type to VXX:LNEI1=+00001 on 3 projectors?',
-        'Set',
-        false,
-        null,
-      ],
-      [
         act.osd(true),
         'Turn the OSD on?',
         'Turn the OSD on on 3 projectors?',
@@ -282,7 +256,7 @@ describe('the dialog strings', () => {
       ],
     ];
     for (const [a, one, many, button, danger, warning] of rows) {
-      // OSD, lens lock and lens type ask only for hidden targets; ASK_EVERYTHING has none.
+      // OSD and lens lock ask only for hidden targets; ASK_EVERYTHING has none.
       const hidden = ['10.0.0.9'];
       const c1 = confirmationFor(a, 1, label, hidden, ASK_EVERYTHING);
       const c3 = confirmationFor(a, 3, label, hidden, ASK_EVERYTHING);
