@@ -15,6 +15,7 @@ import 'control_bar_parts.dart';
 import 'panel_choice_buttons.dart';
 import 'panel_cut_text.dart';
 import 'panel_edit_scope.dart';
+import 'panel_mark.dart';
 
 /// One item of a card as it looks outside Edit mode: an Action is a tonal
 /// button, a Toggle an On / Off pair, a Choice a dropdown with its send
@@ -41,6 +42,7 @@ class PanelItemView extends ConsumerWidget {
         label: name,
         tonal: true,
         tooltipWhenCut: true,
+        markWords: PanelMarkScope.of(context),
         inert: inert,
         onPressed: () => _send(context, ref, entry, command, what: name),
       ),
@@ -242,8 +244,11 @@ class _RawRow extends ConsumerWidget {
                     height: 20 / 14,
                   ),
                 ),
+                // A search finds a raw item by its name, so the command
+                // string is never tinted.
                 PanelCutText(
                   raw.command,
+                  marked: false,
                   style: t.monoSmall.copyWith(height: 16 / 12),
                 ),
               ],

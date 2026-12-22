@@ -9,7 +9,19 @@ import 'package:flutter/widgets.dart';
 /// const or a top-level final. Binding only the platform's own modifier keeps
 /// Ctrl+A (line start) free on macOS and the Windows key out of the app's
 /// shortcuts.
-SingleActivator primaryShortcut(LogicalKeyboardKey key, {bool shift = false}) {
+///
+/// [includeRepeats] false makes a held key act once.
+SingleActivator primaryShortcut(
+  LogicalKeyboardKey key, {
+  bool shift = false,
+  bool includeRepeats = true,
+}) {
   final mac = defaultTargetPlatform == TargetPlatform.macOS;
-  return SingleActivator(key, meta: mac, control: !mac, shift: shift);
+  return SingleActivator(
+    key,
+    meta: mac,
+    control: !mac,
+    shift: shift,
+    includeRepeats: includeRepeats,
+  );
 }

@@ -25,12 +25,17 @@ import 'library_target_field.dart';
 
 /// Opens the Command Library. [cardId] is the card `Add to panel` adds to
 /// until the user picks another; without one it is the first card of the page
-/// the panel shows.
-Future<void> showCommandLibrary(BuildContext context, {String? cardId}) =>
-    showDialog<void>(
-      context: context,
-      builder: (_) => CommandLibraryDialog(cardId: cardId),
-    );
+/// the panel shows. [initialQuery] is put in the search field when it opens
+/// (the find bar's query, when it found nothing on the panel).
+Future<void> showCommandLibrary(
+  BuildContext context, {
+  String? cardId,
+  String? initialQuery,
+}) => showDialog<void>(
+  context: context,
+  builder: (_) =>
+      CommandLibraryDialog(cardId: cardId, initialQuery: initialQuery),
+);
 
 /// The model names of the open project's projectors as one string, so a
 /// watcher rebuilds when a model changes and not on every telemetry tick.
@@ -47,9 +52,12 @@ List<String> _modelsOf(String key) {
 /// support switch, the detail pane with the preview, and the footer that adds
 /// the picked entry to a card of the panel. It stays open after an add.
 class CommandLibraryDialog extends ConsumerStatefulWidget {
-  const CommandLibraryDialog({super.key, this.cardId});
+  const CommandLibraryDialog({super.key, this.cardId, this.initialQuery});
 
   final String? cardId;
+
+  /// The text the search field starts with.
+  final String? initialQuery;
 
   /// The dialog's size; a smaller window shrinks it.
   static const double width = 980;
@@ -61,7 +69,7 @@ class CommandLibraryDialog extends ConsumerStatefulWidget {
 }
 
 class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
-  final _query = TextEditingController();
+  late final _query = TextEditingController(text: widget.initialQuery);
   late final FocusNode _searchFocus;
   late final FocusNode _listFocus;
   final _targetMenu = MenuController();

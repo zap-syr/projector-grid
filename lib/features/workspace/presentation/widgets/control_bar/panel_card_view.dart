@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/command_panel.dart';
 import '../../../domain/command_panel_edit.dart';
+import '../../../domain/panel_search.dart';
 import '../../providers/command_panel_provider.dart';
 import '../common/dialog_parts.dart';
 import '../common/ring_focus.dart';
@@ -18,16 +19,26 @@ import 'panel_item_view.dart';
 /// A card of the panel as it looks outside Edit mode: the control bar's card
 /// with the card's icon, its title and a fold chevron. A click on the header
 /// folds it to that row (saved in the panel) and sends nothing.
+///
+/// A card the find bar found ([PanelCardView.found]) is the same card with the
+/// page's name before its title, no fold chevron and only the items found.
 class PanelCardView extends ConsumerWidget {
-  const PanelCardView({super.key, required this.card});
+  const PanelCardView({super.key, required this.card}) : result = null;
+
+  /// A card of the find bar's results.
+  PanelCardView.found({super.key, required PanelSearchResult this.result})
+    : card = result.card;
 
   final PanelCard card;
+  final PanelSearchResult? result;
 
   /// The fold chevron is a 32 px circle in a 30 px header row.
   static const double chevronSize = 32;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final found = result;
+    if (found != null) return _foundCard(context, found);
     if (PanelEditScope.of(context)) return PanelEditCard(card: card);
     final t = AppText.of(context);
     void toggle() => ref
@@ -98,6 +109,54 @@ class PanelCardView extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// A card of the find bar's results: `Page / Card` in the header (the page in
+/// the secondary colour, the title in the primary one), the found items below.
+/// Its controls are the panel's own, so they send the same way.
+Widget _foundCard(BuildContext context, PanelSearchResult found) {
+  final t = AppText.of(context);
+  final card = found.card;
+  return DialogCard(
+    key: ValueKey('panel-found-card-${card.id}'),
+    padding: const EdgeInsets.all(ControlBarMetrics.cardPadding),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          height: _FoldHeaderState._height,
+          child: Row(
+            children: [
+              DialogIconTile(panelIconData(card.icon), size: 30),
+              const SizedBox(width: 10),
+              Expanded(
+                child: PanelCutText(
+                  card.title,
+                  key: ValueKey('panel-found-title-${card.id}'),
+                  style: t.cardTitle,
+                  lead: '${found.page.name} / ',
+                  leadStyle: TextStyle(
+                    fontWeight: FontWeight.w500,
+                    color: t.secondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: ControlBarMetrics.headerGap),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: ControlBarMetrics.settingGap,
+          children: [
+            for (final item in found.items)
+              PanelItemView(key: ValueKey('panel-item-${item.id}'), item: item),
+          ],
+        ),
+      ],
+    ),
+  );
 }
 
 /// The 30 px header row of a card: a click anywhere on it folds the card, and

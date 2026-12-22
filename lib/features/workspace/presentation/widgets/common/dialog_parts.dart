@@ -162,10 +162,14 @@ InputDecoration dialogFieldDecoration(
   /// field's rounded rectangle, with a wider icon slot so the icon and the
   /// text stay clear of the round end.
   bool pill = false,
+
+  /// The field's height, for a field that sits among 36 px controls (the
+  /// panel's find bar).
+  double height = dialogFieldHeight,
 }) {
   final cs = Theme.of(context).colorScheme;
   final surfaces = DialogSurfaces.of(context);
-  final radius = pill ? dialogFieldHeight / 2 : dialogFieldRadius;
+  final radius = pill ? height / 2 : dialogFieldRadius;
   OutlineInputBorder border(Color color, [double width = 1]) =>
       OutlineInputBorder(
         borderRadius: BorderRadius.circular(radius),
@@ -201,7 +205,7 @@ InputDecoration dialogFieldDecoration(
     suffixIcon: suffixIcon ?? const SizedBox(width: 12),
     suffixIconConstraints: BoxConstraints(
       minWidth: suffixIcon == null ? 12 : 36,
-      minHeight: dialogFieldHeight,
+      minHeight: height,
     ),
     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
     enabledBorder: border(idle),

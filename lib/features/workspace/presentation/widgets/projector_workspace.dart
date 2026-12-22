@@ -12,6 +12,7 @@ import '../../../../core/keyboard/primary_shortcut.dart';
 import '../providers/alignment_provider.dart';
 import '../providers/app_settings_provider.dart';
 import '../providers/canvas_reveal_provider.dart';
+import '../providers/panel_search_request_provider.dart';
 import '../providers/workspace_provider.dart';
 import '../providers/selection_provider.dart';
 import '../../domain/card_layout.dart';
@@ -868,6 +869,13 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                     const SingleActivator(LogicalKeyboardKey.keyF, shift: true):
                         const FocusOnNodesIntent(allProjectors: true),
 
+                    // Ctrl+F (Cmd+F on macOS): the control bar's find bar. A
+                    // held key opens it once.
+                    primaryShortcut(
+                      LogicalKeyboardKey.keyF,
+                      includeRepeats: false,
+                    ): const OpenPanelSearchIntent(),
+
                     // ── Alignment mode (only while it's on) ─────────────────
                     // `<` / `>` are Shift+comma / Shift+period; the bare keys
                     // work too so no modifier is needed.
@@ -988,6 +996,15 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                       RedoIntent: CallbackAction<RedoIntent>(
                         onInvoke: (intent) => notifier.redo(),
                       ),
+                      OpenPanelSearchIntent:
+                          CallbackAction<OpenPanelSearchIntent>(
+                            onInvoke: (intent) {
+                              ref
+                                  .read(panelSearchRequestProvider.notifier)
+                                  .request();
+                              return null;
+                            },
+                          ),
                       FocusOnNodesIntent: CallbackAction<FocusOnNodesIntent>(
                         onInvoke: (intent) {
                           final selectedIds = ref.read(selectionProvider);
@@ -1467,9 +1484,11 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                 Positioned(
                   bottom: 16,
                   left: 16,
-                  child: _ZoomControl(
-                    currentZoom: _currentZoom,
-                    onZoomChanged: (zoom) => _setZoom(zoom),
+                  child: _PanelSearchShortcut(
+                    child: _ZoomControl(
+                      currentZoom: _currentZoom,
+                      onZoomChanged: (zoom) => _setZoom(zoom),
+                    ),
                   ),
                 ),
               ],
@@ -1477,6 +1496,36 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
           ),
         );
       },
+    );
+  }
+}
+
+/// Ctrl+F (Cmd+F on macOS) anywhere in the canvas area, its zoom buttons
+/// included: asks the control bar to open the panel's find bar. A held key
+/// asks once.
+class _PanelSearchShortcut extends ConsumerWidget {
+  const _PanelSearchShortcut({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Shortcuts(
+      shortcuts: {
+        primaryShortcut(LogicalKeyboardKey.keyF, includeRepeats: false):
+            const OpenPanelSearchIntent(),
+      },
+      child: Actions(
+        actions: {
+          OpenPanelSearchIntent: CallbackAction<OpenPanelSearchIntent>(
+            onInvoke: (_) {
+              ref.read(panelSearchRequestProvider.notifier).request();
+              return null;
+            },
+          ),
+        },
+        child: child,
+      ),
     );
   }
 }
