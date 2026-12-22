@@ -54,7 +54,7 @@ final class CustomCommandsNotifierProvider
 }
 
 String _$customCommandsNotifierHash() =>
-    r'8ee546b22453f0ea39cc9a85cd22dfc97e1f2752';
+    r'a2562b49dfc8bce723f2595bb6fb6a2ed9a9929f';
 
 /// The raw commands of the panel as a flat list in panel order (pages, cards,
 /// items), with the API the custom commands always had, so OSC, schedules
