@@ -283,28 +283,26 @@ void main() {
       expect(optionNotOn('i-1', 'user'), isEmpty);
     });
 
-    test('a series with a partial list is never named', () {
-      final partial = panelJson(
+    test('the RZ990 and FRZ series are named where their lists lack it', () {
+      final wall = panelJson(
         samplePanel,
-        projectorsOf([
-          'PT-RZ990',
-          'PT-FRQ60',
-          'PT-FRQ50',
-          'PT-FRZ60',
-          'PT-FRZ55',
-        ]),
+        projectorsOf(['PT-RZ990', 'PT-FRZ55']),
       );
-      expect(partial['series'], {
-        '1': 'RZ990',
-        '2': 'FRQ60',
-        '3': 'FRQ50',
-        '4': 'FRZ60',
-        '5': 'FRZ55',
-      });
-      final named = RegExp(r'"notOn":\[[^\]]+\]');
-      expect(jsonEncode(partial), isNot(matches(named)));
-      // The check finds a named one where there is one.
-      expect(jsonEncode(json), matches(named));
+      final items = [
+        for (final page in maps(wall['pages']))
+          for (final card in maps(page['cards'])) ...maps(card['items']),
+      ];
+      Map<String, Object?> itemOf(String id) =>
+          items.firstWhere((i) => i['id'] == id);
+      Object? notOn(String itemId, String optionId) =>
+          maps(itemOf(itemId)['options'])
+              .firstWhere((o) => o['id'] == optionId)['notOn'];
+
+      expect(wall['series'], {'1': 'RZ990', '2': 'FRZ55'});
+      // Quad Pixel Drive is on neither.
+      expect(itemOf('i-2')['notOn'], ['FRZ55', 'RZ990']);
+      expect(notOn('i-1', 'cinema'), isEmpty);
+      expect(notOn('i-1', 'user'), ['FRZ55', 'RZ990']);
     });
 
     test('a raw and an unknown item are not checked', () {
