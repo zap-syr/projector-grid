@@ -10,6 +10,7 @@ import '../../providers/workspace_provider.dart';
 import '../common/dialog_parts.dart';
 import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
+import '../network_setup/activation_key_guard.dart';
 import 'confirm_send.dart';
 import 'control_bar_parts.dart';
 
@@ -361,25 +362,27 @@ class _LensCardState extends ConsumerState<LensCard> {
   Widget _setup({required bool locked}) {
     return Padding(
       padding: const EdgeInsets.only(top: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          DropdownSendRow<String>(
-            label: 'Calibration',
-            items: _calibrationItems,
-            value: _calibration,
-            onChanged: (v) => setState(() => _calibration = v),
-            onSend: locked ? null : () => _send(_calibration),
-          ),
-          const SizedBox(height: ControlBarMetrics.settingGap),
-          DropdownSendRow<String>(
-            label: 'Lens type',
-            items: _lensTypeItems,
-            value: _lensType,
-            onChanged: (v) => setState(() => _lensType = v),
-            onSend: () => sendToSelected(ref, _lensType),
-          ),
-        ],
+      child: OncePerPress(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DropdownSendRow<String>(
+              label: 'Calibration',
+              items: _calibrationItems,
+              value: _calibration,
+              onChanged: (v) => setState(() => _calibration = v),
+              onSend: locked ? null : () => _send(_calibration),
+            ),
+            const SizedBox(height: ControlBarMetrics.settingGap),
+            DropdownSendRow<String>(
+              label: 'Lens type',
+              items: _lensTypeItems,
+              value: _lensType,
+              onChanged: (v) => setState(() => _lensType = v),
+              onSend: () => sendToSelected(ref, _lensType),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -391,13 +394,16 @@ class _LensCardState extends ConsumerState<LensCard> {
     return ControlBarCard(
       icon: Icons.center_focus_weak,
       title: 'Lens shift',
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _lockButton(lock),
-          const SizedBox(width: 8),
-          _homeButton(locked: locked),
-        ],
+      // The header's buttons only: a key held on a step goes on stepping.
+      trailing: OncePerPress(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _lockButton(lock),
+            const SizedBox(width: 8),
+            _homeButton(locked: locked),
+          ],
+        ),
       ),
       headerGap: 6,
       child: Column(

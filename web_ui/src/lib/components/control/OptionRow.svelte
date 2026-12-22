@@ -58,11 +58,8 @@
       </select>
       <span class="chev"><Icon name="chevron" size={touch ? 18 : 16} /></span>
     </span>
-    <button
-      class="btn"
-      {disabled}
-      onkeydown={panel ? noRepeat : undefined}
-      onclick={() => onset(value)}>{action}</button
+    <button class="btn" {disabled} onkeydown={noRepeat} onclick={() => onset(value)}
+      >{action}</button
     >
   </span>
 </label>
