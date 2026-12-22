@@ -10,6 +10,7 @@ import '../common/dialog_parts.dart';
 import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
 import 'panel_cut_text.dart' show panelTextIsCut;
+import 'panel_mark.dart' show panelMarkedSpans;
 
 /// Spacing of the control bar, one set for every tab so the cards line up
 /// when switching.
@@ -202,9 +203,14 @@ class CommandButton extends StatelessWidget {
     this.height = ControlBarMetrics.commandButtonHeight,
     this.tooltipWhenCut = false,
     this.inert = false,
+    this.markWords = const [],
   });
 
   final String label;
+
+  /// Words of a search to tint in the label (a panel item found by the find
+  /// bar).
+  final List<String> markWords;
   final IconData? icon;
   final Color? iconColor;
   final VoidCallback? onPressed;
@@ -247,11 +253,13 @@ class CommandButton extends StatelessWidget {
 
   Widget _button(BuildContext context) {
     final widest = widestLabel;
-    final Widget text = Text(
-      label,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    );
+    final Widget text = markWords.isEmpty
+        ? Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)
+        : Text.rich(
+            TextSpan(children: panelMarkedSpans(context, label, markWords)),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          );
     final content = Row(
       mainAxisSize: alignStart ? MainAxisSize.max : MainAxisSize.min,
       mainAxisAlignment: alignStart

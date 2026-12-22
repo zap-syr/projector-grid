@@ -30,6 +30,8 @@ class ControlBarTabRow extends ConsumerWidget {
     required this.editing,
     required this.onEditingChanged,
     this.editFocusNode,
+    this.menuFocusNode,
+    this.onSearch,
   });
 
   final ControlBarTab selected;
@@ -41,6 +43,14 @@ class ControlBarTabRow extends ConsumerWidget {
 
   /// The Edit panel / Done button's focus node.
   final FocusNode? editFocusNode;
+
+  /// The panel menu button's focus node: the find bar gives the focus back to
+  /// it when it closes.
+  final FocusNode? menuFocusNode;
+
+  /// `Search Panel`: opens the find bar. The menu row works when the panel
+  /// has a card and Edit mode is off.
+  final VoidCallback? onSearch;
 
   /// Between the strip and the pencil.
   static const double tabsGap = 8;
@@ -81,7 +91,12 @@ class ControlBarTabRow extends ConsumerWidget {
             onPressed: () => onEditingChanged(!editing),
           ),
           const SizedBox(width: buttonGap),
-          _PanelMenu(onCommand: () => onChanged(ControlBarTab.panel)),
+          _PanelMenu(
+            editing: editing,
+            buttonFocusNode: menuFocusNode,
+            onSearch: onSearch,
+            onCommand: () => onChanged(ControlBarTab.panel),
+          ),
         ],
       ),
     );
@@ -183,15 +198,29 @@ class PanelRoundButton extends StatelessWidget {
 /// The panel menu: find and fold, then the page commands, then deleting a
 /// page. It works on both tabs; a command run from General shows the Panel.
 class _PanelMenu extends ConsumerWidget {
-  const _PanelMenu({required this.onCommand});
+  const _PanelMenu({
+    required this.editing,
+    required this.onCommand,
+    this.buttonFocusNode,
+    this.onSearch,
+  });
 
+  final bool editing;
   final VoidCallback onCommand;
+  final FocusNode? buttonFocusNode;
+  final VoidCallback? onSearch;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final panel = ref.watch(commandPanelProvider);
     final page = panel.currentPage;
     final hasCards = page.cards.isNotEmpty;
+    // The find bar looks at every page; Edit mode and search exclude each
+    // other.
+    final canSearch =
+        !editing &&
+        onSearch != null &&
+        panel.pages.any((p) => p.cards.isNotEmpty);
     final mac = defaultTargetPlatform == TargetPlatform.macOS;
     final notifier = ref.read(commandPanelProvider.notifier);
 
@@ -244,14 +273,19 @@ class _PanelMenu extends ConsumerWidget {
 
     return PanelMenu(
       keyPrefix: 'panel-menu',
-      // Search waits for its own change; every other row works.
-      firstFocusId: hasCards ? 'collapse' : 'new-page',
+      buttonFocusNode: buttonFocusNode,
+      firstFocusId: canSearch
+          ? 'search'
+          : hasCards
+          ? 'collapse'
+          : 'new-page',
       entries: [
         PanelMenuRow(
           id: 'search',
           icon: Icons.search,
           label: 'Search Panel',
           shortcut: mac ? 'Cmd+F' : 'Ctrl+F',
+          onPressed: canSearch ? onSearch : null,
         ),
         PanelMenuRow(
           id: 'collapse',

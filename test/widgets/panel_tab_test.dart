@@ -326,7 +326,9 @@ void main() {
   });
 
   group('the panel menu', () {
-    testWidgets('lists its items in order, only Search off', (tester) async {
+    testWidgets('lists its items in order, only Delete Page off', (
+      tester,
+    ) async {
       await pumpBar(tester);
       await openPanelMenu(tester);
 
@@ -351,9 +353,8 @@ void main() {
         final y = tester.getTopLeft(row).dy;
         expect(y, greaterThan(top), reason: key);
         top = y;
-        // Search waits for its own change; Delete Page is off with one page.
-        final enabled =
-            key != 'panel-menu-search' && key != 'panel-menu-delete-page';
+        // Delete Page is off with one page.
+        final enabled = key != 'panel-menu-delete-page';
         expect(
           tester.widget<MenuItemButton>(menuButton(key)).onPressed != null,
           enabled,
@@ -1186,9 +1187,12 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.text('Collapse All'), findsOneWidget);
-      expect(focusedIn(collapse), isTrue);
+      expect(
+        focusedIn(find.byKey(const ValueKey('panel-menu-search'))),
+        isTrue,
+      );
       // The key that opened it did not press the row it landed on.
-      expect(panelNow().currentPage.cards.first.collapsed, isFalse);
+      expect(find.byKey(const ValueKey('panel-find-field')), findsNothing);
     });
 
     testWidgets('the arrows move inside the menu and Tab stays in it', (
@@ -1198,6 +1202,9 @@ void main() {
       await tabOnto(tester, menuKey);
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(focusedIn(collapse), isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
       expect(focusedIn(expand), isTrue);
@@ -1238,6 +1245,8 @@ void main() {
       await tabOnto(tester, menuKey);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.text('Collapse All'), findsNothing);
