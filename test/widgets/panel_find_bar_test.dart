@@ -302,6 +302,68 @@ void main() {
   });
 
   group('the band', () {
+    testWidgets('the field is built to the board: icon slot, close face, '
+        'count', (tester) async {
+      await pump(tester);
+      await ctrlF(tester);
+      final box = tester.getRect(field);
+      expect(box.height, 36);
+      final icon = find.descendant(
+        of: field,
+        matching: find.byIcon(Icons.search),
+      );
+      // An 18 px glyph in a 39 px slot at the field's left edge.
+      expect(tester.widget<Icon>(icon).size, 18);
+      expect(tester.getSize(icon).width, 39);
+      expect(tester.getRect(icon).left - box.left, closeTo(0, 0.5));
+      final face = find.descendant(
+        of: close,
+        matching: find.byType(IconButton),
+      );
+      expect(tester.getSize(face), const Size(32, 32));
+      expect(
+        tester.getSize(
+          find.descendant(of: close, matching: find.byIcon(Icons.close)),
+        ),
+        const Size(18, 18),
+      );
+      // 1 px from the field's right edge; the count ends 2 px before it.
+      expect(box.right - tester.getRect(face).right, closeTo(1, 0.5));
+      expect(
+        tester.getRect(face).left - tester.getRect(count).right,
+        closeTo(2, 0.5),
+      );
+      // Caption role: 11.5, w500, tertiary.
+      final style = tester.widget<Text>(count).style!;
+      expect(style.fontSize, 11.5);
+      expect(style.fontWeight, FontWeight.w500);
+      expect(style.color, Theme.of(tester.element(field)).colorScheme.outline);
+    });
+
+    testWidgets('a result title keeps the page in secondary w500 and the '
+        'card in primary w600, a found word in primary', (tester) async {
+      await pump(tester);
+      await ctrlF(tester);
+      await typeQuery(tester, 'show lens');
+      final cs = Theme.of(tester.element(field)).colorScheme;
+      final title = tester.widget<PanelCutText>(
+        find.byKey(const ValueKey('panel-found-title-c-2')),
+      );
+      expect(title.leadStyle!.fontWeight, FontWeight.w500);
+      expect(title.leadStyle!.color, cs.onSurfaceVariant);
+      expect(title.style.fontWeight, FontWeight.w600);
+      expect(title.style.color, cs.onSurface);
+      final marked = find.descendant(
+        of: find.byKey(const ValueKey('panel-found-title-c-2')),
+        matching: find.byType(DecoratedBox),
+      );
+      expect(marked, findsWidgets);
+      final text = tester.widget<Text>(
+        find.descendant(of: marked.first, matching: find.byType(Text)),
+      );
+      expect(text.style!.color, cs.onSurface);
+    });
+
     testWidgets('the tab row never moves while the bar opens and closes', (
       tester,
     ) async {

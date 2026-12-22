@@ -69,7 +69,11 @@ List<InlineSpan> panelMarkedSpans(
               text.substring(start, end),
               maxLines: 1,
               softWrap: false,
-              style: style,
+              // A found word keeps the primary text colour, also inside a
+              // secondary-coloured lead-in.
+              style: (style ?? const TextStyle()).copyWith(
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
             ),
           ),
         ),

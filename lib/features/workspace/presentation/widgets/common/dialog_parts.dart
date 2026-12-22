@@ -83,6 +83,7 @@ class FieldSlotButton extends StatelessWidget {
     this.slotWidth = slot,
     this.slotHeight,
     this.iconSize = 16,
+    this.faceSize = face,
   });
 
   /// The clear button at the end of a search field (Monitoring's, the event
@@ -93,10 +94,14 @@ class FieldSlotButton extends StatelessWidget {
       color = null,
       slotWidth = slot,
       slotHeight = slot,
-      iconSize = 16;
+      iconSize = 16,
+      faceSize = face;
 
-  /// The face's diameter.
+  /// The default face diameter.
   static const double face = 24;
+
+  /// This button's face diameter (a field whose design asks for a bigger one).
+  final double faceSize;
 
   /// The default slot width, and the side of a square slot.
   static const double slot = 32;
@@ -120,9 +125,9 @@ class FieldSlotButton extends StatelessWidget {
       height: slotHeight,
       child: Center(
         child: SizedBox.square(
-          dimension: face,
+          dimension: faceSize,
           child: RingFocus(
-            radius: face / 2,
+            radius: faceSize / 2,
             child: IconButton(
               tooltip: tooltip,
               iconSize: iconSize,
@@ -166,6 +171,10 @@ InputDecoration dialogFieldDecoration(
   /// The field's height, for a field that sits among 36 px controls (the
   /// panel's find bar).
   double height = dialogFieldHeight,
+
+  /// The leading icon's slot width; null keeps the shared one ([fieldPrefixSlot],
+  /// or [pillPrefixSlot] for a pill).
+  double? prefixSlotWidth,
 }) {
   final cs = Theme.of(context).colorScheme;
   final surfaces = DialogSurfaces.of(context);
@@ -195,7 +204,7 @@ InputDecoration dialogFieldDecoration(
         ? null
         : Icon(prefixIcon, size: 18, color: cs.onSurfaceVariant),
     prefixIconConstraints: BoxConstraints(
-      minWidth: pill ? pillPrefixSlot : fieldPrefixSlot,
+      minWidth: prefixSlotWidth ?? (pill ? pillPrefixSlot : fieldPrefixSlot),
     ),
     // The suffix slot sets the height: a dense field's border follows its
     // text (about 32 px), and `constraints` only sizes the box around it,

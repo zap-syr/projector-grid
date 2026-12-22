@@ -32,6 +32,10 @@ class PanelFindBar extends StatelessWidget {
   static const double fieldHeight = 36;
   static const double _topGap = 8;
 
+  /// The search icon's slot, and the close button's round face (icons are 18).
+  static const double iconSlot = 39;
+  static const double closeFace = 32;
+
   /// The longest label the count can take, for the slot's width: a four digit
   /// count is as far as a panel goes.
   static const _widest = ['No results', '8888 results'];
@@ -65,8 +69,9 @@ class PanelFindBar extends StatelessWidget {
               prefixIcon: Icons.search,
               pill: true,
               height: fieldHeight,
+              prefixSlotWidth: iconSlot,
               suffixIcon: Padding(
-                padding: const EdgeInsets.only(right: 4),
+                padding: const EdgeInsets.only(right: 1),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -80,12 +85,15 @@ class PanelFindBar extends StatelessWidget {
                         style: t.caption,
                       ),
                     ),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 2),
                     FieldSlotButton(
                       key: const ValueKey('panel-find-close'),
                       tooltip: 'Close search',
                       icon: Icons.close,
-                      slotHeight: FieldSlotButton.slot,
+                      iconSize: 18,
+                      faceSize: closeFace,
+                      slotWidth: closeFace,
+                      slotHeight: fieldHeight,
                       onPressed: onClose,
                     ),
                   ],
