@@ -229,11 +229,12 @@ export const BUTTON_GAP = 8;
 /**
  * How many equal-width buttons stand in a row of [labels]: up to four, up to
  * five when every label is one or two characters, fewer when a label does not
- * fit its button, never fewer than two (one only for a single button). A
- * button never stands alone in a wider row than there are buttons: three
- * buttons share three columns, not four. [fits] says whether a label fits a
- * button when [perRow] share the row; the caller measures it in the real font
- * and width. The same rule as the app's.
+ * fit its button. When one does not fit at two in a row, every button takes a
+ * row of its own: a cut name can read like its neighbour's. A button never
+ * stands alone in a wider row than there are buttons: three buttons share
+ * three columns, not four. [fits] says whether a label fits a button when
+ * [perRow] share the row; the caller measures it in the real font and width.
+ * The same rule as the app's.
  */
 export function buttonsPerRow(
   labels: readonly string[],
@@ -242,7 +243,7 @@ export function buttonsPerRow(
   if (labels.length <= 1) return 1;
   const most = labels.every((l) => l.length <= 2) ? SHORT_PER_ROW : WORDS_PER_ROW;
   let perRow = Math.min(labels.length, most);
-  while (perRow > 2 && !labels.every((l) => fits(l, perRow))) perRow--;
+  while (perRow > 1 && !labels.every((l) => fits(l, perRow))) perRow--;
   return perRow;
 }
 
