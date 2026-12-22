@@ -433,7 +433,7 @@ String oscReferenceHtml(List<PanelOscLine> lines) =>
     </tbody>
   </table>
   <p class="example">Example: <code>/pgrid/all/panel/picture-mode/cinema</code> does the same as <code>/pgrid/all/panel/picture-mode</code> with the argument <code>cinema</code></p>
-  <p>While a command is still being sent, only the newest value waits; an up / down step or an action sent meanwhile is ignored.</p>
+  <p>While a command is still being sent, for one second at most, only the newest value waits; an up / down step or an action sent meanwhile is ignored.</p>
 
   <h3>On your panel</h3>
   ${_onYourPanel(lines)}

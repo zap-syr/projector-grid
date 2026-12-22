@@ -262,7 +262,7 @@ void main() {
       onFakeTime((async) {
         send('/pgrid/all/panel/contrast', [10]);
         for (final v in [20, 30, 40]) {
-          async.elapse(ms * 500);
+          async.elapse(ms * 200);
           send('/pgrid/all/panel/contrast', [v]);
         }
         expect(sent, ['VCN:010']);
@@ -364,6 +364,46 @@ void main() {
         answers.first.complete();
         async.elapse(ms * 500);
         expect(sent, ['VCN:010', 'VCN:030']);
+      });
+    });
+
+    test('a send that never ends holds its item for 1 s and no longer', () {
+      onFakeTime((async) {
+        send('/pgrid/all/panel/contrast', [10]);
+        send('/pgrid/all/panel/periphery-focus/up');
+        send('/pgrid/all/panel/contrast', [20]);
+        async.elapse(ms * 999);
+        send('/pgrid/all/panel/periphery-focus/up');
+        expect(sent, ['VCN:010', 'LPF']);
+        async.elapse(ms);
+        expect(sent, ['VCN:010', 'LPF', 'VCN:020']);
+        send('/pgrid/all/panel/periphery-focus/up');
+        expect(sent, ['VCN:010', 'LPF', 'VCN:020', 'LPF']);
+      });
+    });
+
+    test('the late end of an old send changes nothing', () {
+      onFakeTime((async) {
+        send('/pgrid/all/panel/contrast', [10]);
+        send('/pgrid/all/panel/contrast', [20]);
+        async.elapse(const Duration(seconds: 1));
+        send('/pgrid/all/panel/contrast', [30]);
+        answers.first.complete();
+        async.elapse(ms * 999);
+        expect(sent, ['VCN:010', 'VCN:020']);
+        async.elapse(ms);
+        expect(sent, ['VCN:010', 'VCN:020', 'VCN:030']);
+      });
+    });
+
+    test('stopping OSC within that time still drops what waits', () {
+      onFakeTime((async) {
+        send('/pgrid/all/panel/contrast', [10]);
+        send('/pgrid/all/panel/contrast', [20]);
+        async.elapse(ms * 500);
+        osc.stop();
+        async.elapse(const Duration(seconds: 5));
+        expect(sent, ['VCN:010']);
       });
     });
 

@@ -279,7 +279,8 @@ class OscService {
   OscPanelResolver? resolvePanelItem;
 
   /// Called when a `panel/` address is resolved. Its future ends when the send
-  /// has; the item's next message waits for it.
+  /// has; the item's next message waits for it, for
+  /// [OscPanelQueue.longestHold] at most.
   OscPanelCallback? onPanelCommand;
 
   /// Changes when another project is opened or started, so a `panel/` message

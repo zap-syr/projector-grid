@@ -25,10 +25,18 @@ class OscPanelMessage {
   final Future<void>? Function() send;
 }
 
-/// One send of an item at a time, over all its targets and both address forms.
-/// Items never wait for each other.
+/// One send of an item at a time, over all its targets and both address forms,
+/// for [longestHold] at most. Items never wait for each other.
 class OscPanelQueue {
   OscPanelQueue({required this.cooldown, required this.now});
+
+  /// How long a send holds its item when it has not ended. A healthy projector
+  /// answers well within 1 s, so sends still follow one another where their
+  /// order matters. One that just died answers only at its time-out, 5 to 14 s,
+  /// and in a show the next cue of the item, for the other projectors, cannot
+  /// come that late, nor steps be dropped that long. The price: a projector
+  /// slower than this may get two sends side by side.
+  static const Duration longestHold = Duration(seconds: 1);
 
   /// The shortest time between two runs of one address.
   final Duration cooldown;
@@ -60,17 +68,17 @@ class OscPanelQueue {
   /// move or repeat something.
   void offer(String item, OscPanelMessage message) {
     final queue = _items.putIfAbsent(item, _Item.new);
-    if (queue.sending || _left(message.address) > Duration.zero) return;
+    if (queue.holder != null || _left(message.address) > Duration.zero) return;
     _start(queue, message);
   }
 
-  /// Forgets what waits. A send under way still holds its item until it ends.
+  /// Forgets what waits. A send under way still holds its item, as before.
   void clear() {
     for (final queue in _items.values) {
       queue.stopTimer();
       queue.waiting.clear();
     }
-    _items.removeWhere((_, queue) => !queue.sending);
+    _items.removeWhere((_, queue) => queue.holder == null);
     _lastRuns.clear();
   }
 
@@ -85,7 +93,9 @@ class OscPanelQueue {
   }
 
   void _drain(_Item queue) {
-    while (!queue.sending && queue.timer == null && queue.waiting.isNotEmpty) {
+    while (queue.holder == null &&
+        queue.timer == null &&
+        queue.waiting.isNotEmpty) {
       final left = _left(queue.waiting.first.address);
       if (left == Duration.zero) {
         _start(queue, queue.waiting.removeAt(0));
@@ -104,26 +114,39 @@ class OscPanelQueue {
     final sending = message.send();
     if (sending == null) return;
     _lastRuns[message.address] = now();
-    queue.sending = true;
-    void ended() {
-      queue.sending = false;
-      _drain(queue);
-    }
+    final send = ++queue.sends;
+    queue.holder = send;
+    queue.limit?.cancel();
+    queue.limit = Timer(longestHold, () => _release(queue, send));
 
     unawaited(
       sending.then(
-        (_) => ended(),
+        (_) => _release(queue, send),
         onError: (Object e) {
           debugPrint('OSC command error: $e');
-          ended();
+          _release(queue, send);
         },
       ),
     );
   }
+
+  /// Ends the hold of send number [send], unless it holds the item no longer:
+  /// a late end must not free or disturb a newer send's hold.
+  void _release(_Item queue, int send) {
+    if (queue.holder != send) return;
+    queue.holder = null;
+    queue.limit?.cancel();
+    queue.limit = null;
+    _drain(queue);
+  }
 }
 
 class _Item {
-  bool sending = false;
+  /// The sends started so far; [holder] is the number of the one that holds
+  /// the item, null when none does, and [limit] ends its hold.
+  int sends = 0;
+  int? holder;
+  Timer? limit;
 
   /// Runs the first of [waiting] when its cooldown ends.
   Timer? timer;
