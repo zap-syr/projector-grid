@@ -566,7 +566,7 @@ final List<LibraryEntry> kLibraryCatalog = [
   LibraryEntry(
     id: 'digital-zoom',
     name: 'Digital zoom',
-    description: 'Enlarges the image when the lens cannot fill the screen.',
+    description: 'Enlarges or shrinks the image without moving the lens.',
     category: LibraryCategory.advanced,
     query: 'QZO',
     kind: const ValueKind.padded(
