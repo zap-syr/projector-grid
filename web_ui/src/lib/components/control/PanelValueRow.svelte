@@ -6,7 +6,7 @@
   as its placeholder, and Set waits for one.
 -->
 <script lang="ts">
-  import { onDestroy, type Snippet } from 'svelte';
+  import { onDestroy, untrack, type Snippet } from 'svelte';
 
   import type { PanelItem, PanelRange } from '../../api/types';
   import { noRepeat } from '../../logic/panel';
@@ -62,6 +62,17 @@
   /** The press that focused the field must not undo the selection. */
   let fresh = false;
 
+  // Another number from the app loses the selection of a focused field, and the
+  // next digit would add to it.
+  const appNumber = $derived(item.range?.value ?? null);
+  $effect(() => {
+    if (appNumber === null) return;
+    untrack(() => {
+      const followed = draft === null && commandPanel.ownNumber(item) === null;
+      if (followed && document.activeElement === field) field?.select();
+    });
+  });
+
   function show(n: number | null) {
     draft = null;
     pending = null;
@@ -111,9 +122,17 @@
     tick();
   }
 
-  /** A press from the keyboard (no click count); a held Enter repeats it by itself. */
-  function keyPress(e: MouseEvent, delta: 1 | -1) {
-    if (e.detail === 0) step(delta);
+  /**
+   * A press from the keyboard (no click count); a held Enter repeats it by
+   * itself. A focused button that reaches its limit turns disabled and would
+   * drop the focus to the page, so the field takes it. Never for a pointer: the
+   * focus would open a phone's keyboard.
+   */
+  function keyPress(e: MouseEvent & { currentTarget: HTMLButtonElement }, delta: 1 | -1) {
+    if (e.detail !== 0) return;
+    const focused = document.activeElement === e.currentTarget;
+    step(delta);
+    if (focused && atLimit(delta)) field?.focus();
   }
 
   function send() {
@@ -140,10 +159,15 @@
       e.preventDefault();
       step(e.key === 'ArrowUp' ? 1 : -1);
     } else if (e.key === 'Enter') {
-      // Keeps the number and sends nothing.
+      // Keeps the number and sends nothing. The repeats of a held key, which
+      // may have come from a button, change nothing.
       e.preventDefault();
+      if (e.repeat) return;
       commit();
       editStart = commandPanel.ownNumber(item);
+    } else if (e.key === ' ') {
+      // No number holds one, and refusing it as text would drop the selection.
+      e.preventDefault();
     } else if (e.key === 'Escape') {
       // The field's own: what is around it (a sheet, the find bar) stays.
       e.preventDefault();

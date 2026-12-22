@@ -1144,6 +1144,91 @@ describe('a value item', () => {
     expect(field().value).toBe('42');
   });
 
+  const selected = () => [field().selectionStart, field().selectionEnd];
+
+  test('a new app number in a focused field is selected, so typing replaces it', async () => {
+    const t = await openPanel();
+    field().focus();
+    await appNumber(t, 41);
+    expect(field().value).toBe('41');
+    expect(selected()).toEqual([0, 2]);
+  });
+
+  test('a new app number leaves the caret in typed text and in a field without focus', async () => {
+    const t = await openPanel();
+    await type(field(), '12');
+    field().setSelectionRange(1, 1);
+    await appNumber(t, 41);
+    expect(selected()).toEqual([1, 1]);
+
+    await fireEvent.keyDown(field(), { key: 'Escape' });
+    expect(document.activeElement).not.toBe(field());
+    await appNumber(t, 42);
+    expect(field().value).toBe('42');
+    expect(selected()).toEqual([2, 2]);
+  });
+
+  /** A press of a button that has the keyboard focus: a click with no click count. */
+  const pressFocused = async (b: HTMLButtonElement) => {
+    b.focus();
+    await fireEvent.click(b, { detail: 0 });
+    flushSync();
+  };
+
+  test('a focused - or + that reaches its limit hands the focus to the field', async () => {
+    const t = await openPanel();
+    for (const [from, press, limit] of [
+      ['62', plus, '63'],
+      ['2', minus, '1'],
+    ] as const) {
+      await type(field(), from);
+      field().blur();
+      await pressFocused(press());
+      expect(press().disabled).toBe(true);
+      expect(document.activeElement).toBe(field());
+      expect(field().value).toBe(limit);
+      expect(selected()).toEqual([0, limit.length]);
+
+      // What the field then gets of the same or a further press.
+      for (const init of [{ key: 'Enter', repeat: true }, { key: 'Enter' }, { key: ' ' }]) {
+        expect(await fireEvent.keyDown(field(), init), init.key).toBe(false);
+      }
+      expect(field().value).toBe(limit);
+    }
+    expect(t.actPost).not.toHaveBeenCalled();
+  });
+
+  test('the repeats of a held Enter leave what Escape brings back', async () => {
+    await openPanel();
+    field().focus();
+    await fireEvent.keyDown(field(), { key: 'ArrowUp' });
+    await fireEvent.keyDown(field(), { key: 'Enter', repeat: true });
+    await fireEvent.keyDown(field(), { key: 'Escape' });
+    expect(field().value).toBe('40');
+  });
+
+  test('a press that was not on a focused button leaves the focus alone', async () => {
+    await openPanel();
+    await type(field(), '62');
+    field().blur();
+    // A mouse or a finger: the focus would open a phone's keyboard.
+    plus().focus();
+    await fireEvent.pointerDown(plus(), { button: 0 });
+    await fireEvent.pointerUp(plus(), { button: 0 });
+    await fireEvent.click(plus(), { detail: 1 });
+    flushSync();
+    expect(plus().disabled).toBe(true);
+    expect(document.activeElement).not.toBe(field());
+
+    // A click that was not made from the button's own focus.
+    await type(field(), '62');
+    field().blur();
+    await fireEvent.click(plus(), { detail: 0 });
+    flushSync();
+    expect(field().value).toBe('63');
+    expect(document.activeElement).not.toBe(field());
+  });
+
   test('a number typed and not taken is not kept once signed out', async () => {
     await openPanel();
     await type(field(), '55');
