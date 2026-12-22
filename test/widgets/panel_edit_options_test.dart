@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -386,6 +387,79 @@ void main() {
       find.descendant(of: off, matching: find.byType(Checkbox)),
     );
     expect(box.onChanged, isNull, reason: 'no click, no focus');
+  });
+
+  testWidgets('the popover stays where it opened while a tick takes rows off '
+      'an item at the end of a scrolled bar', (tester) async {
+    await h.pump(
+      tester,
+      panel: CommandPanel(
+        page: 'p-1',
+        pages: [
+          PanelPage(
+            id: 'p-1',
+            name: 'Show',
+            cards: [
+              PanelCard(
+                id: 'c-1',
+                title: 'Fill',
+                items: [
+                  for (var i = 0; i < 14; i++)
+                    PanelItem(id: 'f-$i', entry: 'quad-pixel-drive'),
+                ],
+              ),
+              const PanelCard(
+                id: 'c-2',
+                title: 'Lens',
+                items: [
+                  // Three rows of one button; two buttons without the longest.
+                  PanelItem(
+                    id: 'i-5',
+                    entry: 'lens-throw-type',
+                    show: PanelShow.buttons,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    tester.view.physicalSize = const Size(800, 600);
+    await tester.pumpAndSettle();
+    await h.edit(tester);
+    final scroll = Scrollable.of(tester.element(key('panel-item-i-5')))
+        .position;
+    scroll.jumpTo(scroll.maxScrollExtent);
+    await tester.pumpAndSettle();
+    final extent = scroll.maxScrollExtent;
+    expect(extent, greaterThan(0));
+    final height = tester.getSize(key('panel-item-i-5')).height;
+
+    await openOptions(tester, 'i-5');
+    final form = tester.getRect(find.byType(PanelOptionsForm));
+    final row = tester.getCenter(
+      key('panel-options-tick-i-5-ultra-short-throw-zoom'),
+    );
+    await h.tap(tester, key('panel-options-tick-i-5-ultra-short-throw-zoom'));
+    expect(tester.getSize(key('panel-item-i-5')).height, lessThan(height));
+    expect(tester.getRect(find.byType(PanelOptionsForm)), form);
+    expect(scroll.pixels, extent);
+
+    // The same place still ticks the same option.
+    await tester.tapAt(row, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(find.byType(PanelOptionsForm), findsOneWidget);
+    expect(tester.getSize(key('panel-item-i-5')).height, height);
+
+    // Closed, the bar is as long as its cards again.
+    await tester.tapAt(row, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(PanelOptionsForm), findsNothing);
+    expect(scroll.maxScrollExtent, lessThan(extent));
+    expect(scroll.pixels, scroll.maxScrollExtent);
   });
 
   testWidgets('the hint is one caption line', (tester) async {
