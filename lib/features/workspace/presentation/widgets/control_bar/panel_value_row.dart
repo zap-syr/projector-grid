@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/command_library/library_entry.dart';
 import '../../../domain/command_panel.dart';
 import '../../providers/command_panel_provider.dart';
@@ -33,6 +34,7 @@ class PanelValueRow extends ConsumerStatefulWidget {
     required this.inert,
     required this.onSend,
     this.narrow = false,
+    this.enabled = true,
   });
 
   final PanelItem item;
@@ -45,6 +47,10 @@ class PanelValueRow extends ConsumerStatefulWidget {
   /// The row has less room than on the bar (the Library's narrow preview), so
   /// it takes the sizes of Edit mode.
   final bool narrow;
+
+  /// False draws the field and the buttons off (no selected projector takes
+  /// the entry); the number is kept.
+  final bool enabled;
 
   /// Called with the number to send, in the steps of [kind].
   final ValueChanged<int> onSend;
@@ -296,6 +302,8 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     final sendGap = small ? PanelValueRow._editGap : PanelValueRow._sendGap;
     final padding = small ? 0.0 : PanelValueRow._fieldPadding;
 
+    final enabled = widget.enabled;
+    final off = AppText.of(context).disabled;
     final field = Focus(
       canRequestFocus: false,
       skipTraversal: true,
@@ -305,6 +313,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
         controller: _controller,
         focusNode: _focus,
         groupId: this,
+        enabled: enabled,
         style: monoFieldStyle,
         textAlign: TextAlign.center,
         keyboardType: TextInputType.number,
@@ -325,6 +334,18 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
               suffixIconConstraints: BoxConstraints(
                 minWidth: padding,
                 minHeight: ControlBarMetrics.commandButtonHeight,
+              ),
+              // The placeholder dims with its field.
+              hintStyle: enabled ? null : TextStyle(color: off),
+              disabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(
+                  ControlBarMetrics.commandButtonHeight / 2,
+                ),
+                borderSide: BorderSide(
+                  color: commandDisabledBorderColor(
+                    Theme.of(context).colorScheme,
+                  ),
+                ),
               ),
             ),
         // Keeps the number and sends nothing; not the default, which would
@@ -377,6 +398,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
 
     return LabeledField(
       label: widget.name,
+      disabled: !enabled,
       labelBuilder: (label, style) => PanelCutText(label, style: style),
       child: Focus(
         focusNode: _left,
@@ -386,11 +408,17 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
             final current = _current;
             final row = Row(
               children: [
-                step(-1, enabled: current == null || current > _kind.min),
+                step(
+                  -1,
+                  enabled: enabled && (current == null || current > _kind.min),
+                ),
                 SizedBox(width: gap),
                 Expanded(child: inert ? IgnorePointer(child: field) : field),
                 SizedBox(width: gap),
-                step(1, enabled: current == null || current < _kind.max),
+                step(
+                  1,
+                  enabled: enabled && (current == null || current < _kind.max),
+                ),
                 SizedBox(width: sendGap),
                 own(
                   OncePerPress(
@@ -400,7 +428,9 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
                       widestLabel: DropdownSendRow.widestSendLabel,
                       tonal: true,
                       inert: inert,
-                      onPressed: _kind.parse(text.text) == null ? null : _send,
+                      onPressed: !enabled || _kind.parse(text.text) == null
+                          ? null
+                          : _send,
                     ),
                   ),
                 ),

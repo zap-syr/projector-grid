@@ -26,6 +26,11 @@ import 'answer_guard.dart';
 /// [panelWording] is the question of a panel item (`panelEntryWording`): it
 /// words the question by the item and asks by the item's group; one that
 /// [ConfirmWording.alwaysAsks] asks whatever the choice for its group says.
+///
+/// [takes] says whether a projector of the given model can run [cmd]. The
+/// question counts and names only those that can; the others stay in the send,
+/// which skips them and logs why, also one that can by the time the question is
+/// answered. When none can, nothing is asked.
 Future<void> sendWithConfirmation(
   BuildContext context,
   WidgetRef ref,
@@ -33,16 +38,30 @@ Future<void> sendWithConfirmation(
   required CommandSource source,
   String? customName,
   ConfirmWording? panelWording,
+  bool Function(String model)? takes,
 }) async {
   final workspace = ref.read(workspaceProvider.notifier);
   final selected = ref.read(selectionProvider);
-  final nodes = [
+  final all = [
     for (final n in ref.read(workspaceProvider))
       if (selected.contains(n.id)) n,
   ];
-  if (nodes.isEmpty) return;
-  final ids = [for (final n in nodes) n.id];
-  Future<void> send() => workspace.sendCommandToNodes(ids, cmd, source: source);
+  if (all.isEmpty) return;
+  final ids = [for (final n in all) n.id];
+  Future<void> send({Set<String>? named}) => workspace.sendCommandToNodes(
+    ids,
+    cmd,
+    source: source,
+    takes: takes,
+    named: named,
+  );
+  final nodes = takes == null
+      ? all
+      : [
+          for (final n in all)
+            if (takes(n.name)) n,
+        ];
+  if (nodes.isEmpty) return send();
 
   final wording =
       panelWording ?? confirmWordingFor(cmd, customName: customName);
@@ -82,7 +101,9 @@ Future<void> sendWithConfirmation(
   if (!ask) return send();
 
   final one = nodes.length == 1;
-  final idSet = ids.toSet();
+  // Of the projectors named only: a locked one that is skipped anyway must
+  // not tag the one the question is about.
+  final idSet = {for (final n in nodes) n.id};
   final open = ref.read(confirmOpenProvider.notifier);
   final arming = ref.read(lensStepArmingProvider.notifier);
   open.set(open: true);
@@ -160,7 +181,7 @@ Future<void> sendWithConfirmation(
   if (ok != true) return;
   // The step that opened the question runs once, and the set is armed.
   if (group == ConfirmGroup.lensSteps) arming.arm(targetKeys);
-  return send();
+  return send(named: idSet);
 }
 
 IconData _icon(ConfirmKind kind) => switch (kind) {

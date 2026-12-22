@@ -15,5 +15,8 @@
       "name": "PJ-04"
     }
   ],
+  "lensLocked": [
+    "n4"
+  ],
   "summary": "Shutter Close - 2/4 OK, 1 failed, 1 skipped. Failed: PJ-03. Skipped: PJ-04"
 }

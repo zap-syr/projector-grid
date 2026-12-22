@@ -253,6 +253,7 @@ describe('pages', () => {
   test('a panel with no cards says so, and offers nothing', async () => {
     const empty: Panel = {
       page: 'p-1',
+      series: {},
       pages: [{ id: 'p-1', name: 'Show', cards: [] }],
     };
     await openPanel(undefined, 'operator', empty);
@@ -269,6 +270,7 @@ describe('pages', () => {
   test('an empty page among others says so, and the panel is not called empty', async () => {
     const some: Panel = {
       page: 'p-2',
+      series: {},
       pages: [
         { id: 'p-1', name: 'Show', cards: PANEL.pages[0]?.cards ?? [] },
         { id: 'p-2', name: 'Spare', cards: [] },
@@ -288,6 +290,7 @@ describe('pages', () => {
   test('pages with no card anywhere are an empty panel, with the dropdown still there', async () => {
     const none: Panel = {
       page: 'p-1',
+      series: {},
       pages: [
         { id: 'p-1', name: 'Show', cards: [] },
         { id: 'p-2', name: 'Spare', cards: [] },
@@ -560,7 +563,7 @@ describe('what each kind sends', () => {
     const [load, save] = many.pages[0]?.cards[1]?.items ?? [];
     const options = [
       ...((save as PanelItem).options ?? []),
-      { id: 'memory-11', label: 'Memory 11' },
+      { id: 'memory-11', label: 'Memory 11', notOn: [] },
     ];
     expect(options).toHaveLength(11);
     // An older app sends the stored `buttons` with every option.
@@ -1390,8 +1393,7 @@ describe('a step item', () => {
     },
     {
       name: 'a locked lens',
-      result: { ok: 1, total: 2, skipped: [ref('1')] },
-      locked: true,
+      result: { ok: 1, total: 2, skipped: [ref('1')], lensLocked: ['1'] },
       text: 'Periphery focus Near: 1/2 OK, 1 lens locked',
     },
   ];
@@ -1399,7 +1401,6 @@ describe('a step item', () => {
   for (const p of problems) {
     test(`${p.name} of a step is still said`, async () => {
       const t = await openPanel();
-      if (p.locked) live.projectors = live.projectors.map((x) => ({ ...x, lensLocked: true }));
       t.actPost.mockResolvedValue({ ...OK, label: 'Periphery focus: Near', ...p.result });
       await fireEvent.click(near());
       await answered();
@@ -1537,7 +1538,7 @@ describe('the buttons row rule', () => {
     const withButtons = (labels: string[]): Panel => {
       const p = structuredClone(PANEL);
       const load = p.pages[0]?.cards[1]?.items[0] as PanelItem;
-      load.options = labels.map((l, i) => ({ id: `o-${i}`, label: l }));
+      load.options = labels.map((l, i) => ({ id: `o-${i}`, label: l, notOn: [] }));
       return p;
     };
     const cols = () =>

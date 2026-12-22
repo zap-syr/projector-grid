@@ -4,7 +4,8 @@
 ///
 /// Every command string is protocol data. An entry's `series` lists the
 /// projector series whose command list has it; an option's `series` is set
-/// only where the options of one entry differ between series.
+/// only where the options of one entry differ between series. `maySeries`, on
+/// either, adds series the panel still sends to.
 library;
 
 import '../projector_series.dart';
@@ -48,8 +49,13 @@ Set<String> _not(String spec) => kTableSeries.difference(_t(spec));
 /// [base] without the series in [spec].
 Set<String> _less(Set<String> base, String spec) => base.difference(_t(spec));
 
-LibraryOption _o(String id, String label, String command, [Set<String>? s]) =>
-    LibraryOption(id, label, command, series: s);
+LibraryOption _o(
+  String id,
+  String label,
+  String command, [
+  Set<String>? s,
+  Set<String> may = const {},
+]) => LibraryOption(id, label, command, series: s, maySeries: may);
 
 /// Memory 1 to 10 of a lens memory command: memory n is `+0000(n-1)`.
 List<LibraryOption> _memories(String key) => [
@@ -133,6 +139,7 @@ final List<LibraryEntry> kLibraryCatalog = [
         _t(
           'rq45k rq35k rq25k RQ50K RZ14K rq32k rq22k rq13k MZ20K DZ13K DZ21K2',
         ),
+        _t('rz970'),
       ),
       _o(
         'rec-709',
@@ -157,6 +164,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     category: LibraryCategory.picture,
     query: 'QVX:DPMS1',
     series: _t('rq7 req rez mz rcq'),
+    maySeries: _t('HTQ20'),
     kind: ChoiceKind([
       _o('auto', 'Auto', 'VXX:DPMS1=AUT'),
       _o('standard', 'Standard', 'VXX:DPMS1=STD'),
@@ -228,20 +236,20 @@ final List<LibraryEntry> kLibraryCatalog = [
           g.replaceAll('.', '-'),
           g,
           'VGA:$g',
-          _not('mz rz570 dz rz970 rcq req rez rq7'),
+          _not('mz rz570 DZ780 DZ870 rz970 rcq req rez rq7'),
         ),
       _o('user-1', 'User 1', 'VGA:US1', _not('mz rz570 DZ780 DZ870 RZ670')),
       _o(
         'user-2',
         'User 2',
         'VGA:US2',
-        _not('mz rz570 dz rz970 rcq req rez rq7'),
+        _not('mz rz570 DZ780 DZ870 rz970 rcq req rez rq7'),
       ),
       _o(
         'dicom',
         'DICOM',
         'VGA:DIC',
-        _not('mz rz570 dz rz970 rcq req rez rq7'),
+        _not('mz rz570 DZ780 DZ870 rz970 rcq req rez rq7'),
       ),
       _o(
         'hlg',
@@ -270,10 +278,12 @@ final List<LibraryEntry> kLibraryCatalog = [
     category: LibraryCategory.picture,
     query: 'QAI',
     series: _not('DZ780 RZ570'),
+    maySeries: _t('RZ570 DZ780'),
     kind: ChoiceKind([
       _o('off', 'Off', 'OAI:0'),
       _o('mode-1', '1', 'OAI:1'),
-      _o('mode-2', '2', 'OAI:2'),
+      // The two series that may work with the entry have no mode 2.
+      _o('mode-2', '2', 'OAI:2', _not('DZ780 RZ570')),
       _o('mode-3', '3', 'OAI:3', _not('MZ670 DZ780 RZ570')),
       _o('user', 'User', 'OAI:4', _not('MZ670 DZ780 RZ570')),
     ]),
@@ -297,6 +307,7 @@ final List<LibraryEntry> kLibraryCatalog = [
               : i <= 6
               ? _not('RZ570 MZ670')
               : _t('rq7 req rez'),
+          i <= 6 ? const {} : _t('HTQ20'),
         ),
     ]),
   ),
@@ -312,7 +323,13 @@ final List<LibraryEntry> kLibraryCatalog = [
       _o('level-2', '2', 'VNS:2'),
       _o('level-3', '3', 'VNS:3'),
       for (var i = 4; i <= 6; i++)
-        _o('level-$i', '$i', 'VNS:$i', _t('RS20K RZ16K RZ21K')),
+        _o(
+          'level-$i',
+          '$i',
+          'VNS:$i',
+          _t('RS20K RZ16K RZ21K'),
+          _t('rq45k rq35k rq25k RQ50K RZ14K RQ22K rq7 req rez HTQ20'),
+        ),
     ]),
   ),
   LibraryEntry(
@@ -437,6 +454,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     category: LibraryCategory.advanced,
     query: 'QMC',
     series: _t('rq7 req rez mz rcq rz970 rz570 DZ780 DZ870'),
+    maySeries: _t('HTQ20'),
     kind: ChoiceKind([_o('off', 'Off', 'VCM:0'), _o('user', 'User', 'VCM:1')]),
   ),
   LibraryEntry(
@@ -513,6 +531,7 @@ final List<LibraryEntry> kLibraryCatalog = [
         'PC',
         'VXX:UFMI1=+00001',
         _t('rq32k rq13k mz rz970 dz RCQ10 RCQ80 RZ120 RZ570'),
+        _t('RQ22K'),
       ),
       _o(
         'pre',
@@ -596,7 +615,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     kind: ChoiceKind([
       _o('blue', 'Blue', 'OBC:0'),
       _o('black', 'Black', 'OBC:1'),
-      _o('user-logo', 'User logo', 'OBC:2', _userLogoSeries),
+      _o('user-logo', 'User logo', 'OBC:2', _userLogoSeries, _t('rq45k REZ12')),
       _o('default-logo', 'Default logo', 'OBC:3'),
       for (var i = 1; i <= 4; i++)
         _o('user-image-$i', 'User image $i', 'OBC:1$i', _userImageSeries),
@@ -610,7 +629,13 @@ final List<LibraryEntry> kLibraryCatalog = [
     query: 'QLO',
     kind: ChoiceKind([
       _o('off', 'Off', 'MLO:0'),
-      _o('user-logo', 'User logo', 'MLO:1', _startupUserLogoSeries),
+      _o(
+        'user-logo',
+        'User logo',
+        'MLO:1',
+        _startupUserLogoSeries,
+        _t('rq45k'),
+      ),
       _o('default-logo', 'Default logo', 'MLO:2'),
       for (var i = 1; i <= 4; i++)
         _o('user-image-$i', 'User image $i', 'MLO:1$i', _userImageSeries),
@@ -990,6 +1015,7 @@ final List<LibraryEntry> kLibraryCatalog = [
         'DisplayPort',
         'VXX:SINS1=DP1',
         _t('rq25k req rez RZ14K'),
+        _t('rq45k rq7'),
       ),
     ]),
   ),
@@ -1042,6 +1068,7 @@ final List<LibraryEntry> kLibraryCatalog = [
         'SDI 1',
         'VXX:SISS1=SD1',
         _not('rq45k rq25k rq7 req rez rz570 HTQ20 RDQ11 RQ35K RQ50K RZ14K'),
+        _t('rq45k HTQ20 RZ570'),
       ),
       _o(
         'sdi-2',
@@ -1049,7 +1076,13 @@ final List<LibraryEntry> kLibraryCatalog = [
         'VXX:SISS1=SD2',
         _t('rq32k rq22k rq13k DZ13K DZ21K2'),
       ),
-      _o('last-used', 'Last used', 'VXX:SISS1=LSU', _not('rq7 req rez')),
+      _o(
+        'last-used',
+        'Last used',
+        'VXX:SISS1=LSU',
+        _not('rq7 req rez'),
+        _t('rq7 req rez'),
+      ),
       _o(
         'digital-link',
         'Digital Link',
@@ -1061,6 +1094,7 @@ final List<LibraryEntry> kLibraryCatalog = [
         'DisplayPort',
         'VXX:SISS1=DP1',
         _t('rq25k req rez RZ14K'),
+        _t('rq7'),
       ),
       _o('application', 'Application', 'VXX:SISS1=PA1', _t('MZ670')),
       _o('mirroring', 'Mirroring', 'VXX:SISS1=MC1', _t('MZ670')),
@@ -1106,6 +1140,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     category: LibraryCategory.inputAndSignal,
     query: 'QVX:DPLI1',
     series: _t('rq25k req rez RZ14K'),
+    maySeries: _t('rq45k'),
     kind: ChoiceKind([
       _o('auto', 'Auto', 'VXX:DPLI1=+00000'),
       _o('enhanced', 'Enhanced (0-1023)', 'VXX:DPLI1=+00001'),
@@ -1132,6 +1167,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     category: LibraryCategory.inputAndSignal,
     query: 'QVX:SSLI1',
     series: _not('rq45k rq25k rq7 req rez rz570 HTQ20 RDQ11 RQ35K RQ50K RZ14K'),
+    maySeries: _t('rq45k HTQ20'),
     kind: ChoiceKind([
       _o('range-64-940', '64-940', 'VXX:SSLI1=+00000'),
       _o('range-4-1019', '4-1019', 'VXX:SSLI1=+00001'),
@@ -1155,6 +1191,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     category: LibraryCategory.inputAndSignal,
     query: 'QVX:HACI1',
     series: _t('rq45k rq25k rq7 req rez HTQ20 RDQ11 RZ14K'),
+    maySeries: _t('rq35k'),
     kind: const ToggleKind(on: 'VXX:HACI1=+00001', off: 'VXX:HACI1=+00000'),
   ),
   LibraryEntry(
@@ -1164,6 +1201,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     category: LibraryCategory.inputAndSignal,
     query: 'QVX:HAGI1',
     series: _t('rq45k rq25k rq7 req rez HTQ20 RDQ11 RZ14K'),
+    maySeries: _t('rq35k'),
     kind: const ToggleKind(on: 'VXX:HAGI1=+00001', off: 'VXX:HAGI1=+00000'),
   ),
   LibraryEntry(
@@ -1265,6 +1303,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     category: LibraryCategory.inputAndSignal,
     query: 'QVX:DKMI1',
     series: _not('rq45k rq25k rq7 req rez DZ13K HTQ20 RZ14K'),
+    maySeries: _t('rq7'),
     dangerous: true,
     risk: 'A wrong mode drops the picture from the Digital Link input.',
     kind: ChoiceKind([
@@ -1276,6 +1315,7 @@ final List<LibraryEntry> kLibraryCatalog = [
         'Long reach',
         'VXX:DKMI1=+00004',
         _not('rq45k rq25k rq7 req rez DZ13K HTQ20 RZ14K DZ870 RZ670'),
+        _t('rq7 RZ670'),
       ),
     ]),
   ),
@@ -1418,7 +1458,7 @@ final List<LibraryEntry> kLibraryCatalog = [
       _o('16-9', '16:9', 'VSF:1'),
       _o('4-3', '4:3', 'VSF:2'),
       _o('17-9', '17:9', 'VSF:3', _t('RQ50K')),
-      _o('21-9', '21:9', 'VSF:4', _t('rq7 REQ15 REZ15')),
+      _o('21-9', '21:9', 'VSF:4', _t('rq7 REQ15 REZ15'), _t('HTQ20')),
     ]),
   ),
   LibraryEntry(
@@ -1430,6 +1470,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     series: _t(
       'mz rz970 DZ21K2 RS11K RS20K RS30K RZ120 RZ12K RZ16K RZ21K RZ31K',
     ),
+    maySeries: _t('RZ570'),
     dangerous: true,
     risk: 'The picture turns on {targets} until it is set back.',
     kind: ChoiceKind([
@@ -1476,6 +1517,7 @@ final List<LibraryEntry> kLibraryCatalog = [
     category: LibraryCategory.installationAndSystem,
     query: 'QVX:ISMI1',
     series: _t('rq7 req rez RQ35K RS11K RS20K RZ120 RZ12K RZ21K'),
+    maySeries: _t('HTQ20'),
     kind: ChoiceKind([
       _o('off', 'Off', 'VXX:ISMI1=+00000'),
       _o('normal', 'Normal', 'VXX:ISMI1=+00001'),
@@ -1725,12 +1767,19 @@ final List<LibraryEntry> kLibraryCatalog = [
       _o('computer-1', 'Computer 1', 'MSI:RG1'),
       _o('computer-2', 'Computer 2', 'MSI:RG2'),
       _o('video', 'Video', 'MSI:VID', _t('DZ13K DZ870 RZ570')),
-      _o('dvi-d', 'DVI-D', 'MSI:DVI', _less(_pipSeries, 'RS11K RZ12K')),
+      _o(
+        'dvi-d',
+        'DVI-D',
+        'MSI:DVI',
+        _less(_pipSeries, 'RS11K RZ12K'),
+        _t('RZ12K'),
+      ),
       _o(
         'sdi-1',
         'SDI 1',
         'MSI:SD1',
         _less(_pipSeries, 'DZ780 DZ870 RZ570 RZ670'),
+        _t('RZ670'),
       ),
       _o(
         'sdi-2',
@@ -1764,6 +1813,7 @@ final List<LibraryEntry> kLibraryCatalog = [
         'SDI 1',
         'SIS:SD1',
         _less(_pipSeries, 'DZ780 DZ870 RZ570 RZ670'),
+        _t('RZ670'),
       ),
       _o(
         'sdi-2',

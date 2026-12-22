@@ -318,7 +318,14 @@ export function mockApi(): Plugin {
   /** The app's default web policy; `POST /api/mock/confirmations` changes it, e.g. `{"power":"never"}`. */
   let confirmations = load<Config>('config').confirmations;
   /** The app's command panel: the golden fixture's two pages; `POST /api/mock/panel` edits it. */
-  let commandPanel = load<Panel>('panel');
+  let commandPanel: Panel = {
+    ...load<Panel>('panel'),
+    // A mixed project, by row of the wall: Balcony is a series that skips some
+    // items (the panel's lines), and the ungrouped row's model is not known.
+    series: Object.fromEntries(
+      projectors.map((p, i) => [p.id, ['RQ35K', 'RZ970', 'RQ35K'][Math.floor(i / 6)] ?? null]),
+    ),
+  };
   for (const p of projectors) p.status = statusOf(p, alertList);
   const alertsJson = () => ({ now: new Date().toISOString(), alerts: alertList });
   /** A projector's event, with its status worked out again like the app's. */
@@ -556,7 +563,11 @@ export function mockApi(): Plugin {
    * projectors are reached the way any other action reaches them. A number the
    * item does not take is null as well (the app answers 400).
    */
-  function pressPanel(press: Extract<Action, { panel: unknown }>['panel'], targets: Projector[]) {
+  function pressPanel(
+    press: Extract<Action, { panel: unknown }>['panel'],
+    targets: Projector[],
+    named?: string[],
+  ) {
     const { item, option, value, step } = press;
     const found = commandPanel.pages
       .flatMap((p) => p.cards)
@@ -576,8 +587,17 @@ export function mockApi(): Plugin {
     const label = ['choice', 'toggle', 'value', 'step'].includes(found.kind)
       ? `${found.label}: ${words()}`
       : found.label;
+    const notOn = choice?.notOn ?? found.notOn;
+    const supported = (p: Projector) =>
+      (named === undefined || named.includes(p.id)) &&
+      !notOn.includes(commandPanel.series[p.id] ?? '');
+    // The mock panel's items of the lens groups are its lens motion commands.
+    const locked = (p: Projector) => found.confirm.startsWith('lens') && p.lensLocked;
     const reachable = targets.filter(
-      (p) => p.connection === 'connected' || p.connection === 'unprotected',
+      (p) =>
+        (p.connection === 'connected' || p.connection === 'unprotected') &&
+        supported(p) &&
+        !locked(p),
     );
     const skipped = targets.filter((p) => !reachable.includes(p));
     return {
@@ -587,6 +607,7 @@ export function mockApi(): Plugin {
       total: targets.length,
       failed: [],
       skipped: skipped.map((p) => ({ id: p.id, name: p.name })),
+      lensLocked: targets.filter((p) => supported(p) && locked(p)).map((p) => p.id),
       summary: `${label} - ${reachable.length}/${targets.length} OK`,
     };
   }
@@ -658,6 +679,7 @@ export function mockApi(): Plugin {
       total: targets.length,
       failed: [],
       skipped: skipped.map(ref),
+      lensLocked: skipped.filter((p) => lensMotion && p.lensLocked).map((p) => p.id),
       summary: `${label} — ${counts}${skippedNames}`,
     };
   }
@@ -736,7 +758,7 @@ export function mockApi(): Plugin {
               ? projectors.filter((p) => (body.targets as string[]).includes(p.id))
               : projectors.filter((p) => p.groupId === (body.targets as { group: string }).group);
         if ('panel' in body.action) {
-          const pressed = pressPanel(body.action.panel, targets);
+          const pressed = pressPanel(body.action.panel, targets, body.named);
           return pressed ? send(res, 200, pressed) : send(res, 409, { error: 'conflict' });
         }
         return send(res, 200, applyAction(body.action, targets));

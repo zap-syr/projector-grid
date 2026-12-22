@@ -13,6 +13,7 @@ import 'control_bar/control_bar_parts.dart';
 import 'control_bar/control_bar_tab_row.dart';
 import 'control_bar/general_tab.dart';
 import 'control_bar/panel_edit_scope.dart';
+import 'control_bar/panel_focus_hold.dart';
 import 'control_bar/panel_tab.dart';
 
 export 'control_bar/control_bar_tab_row.dart' show ControlBarTab;
@@ -41,7 +42,7 @@ class _ControlBarState extends ConsumerState<ControlBar> {
   int _searchRequest = 0;
 
   /// What had the focus when the bar opened: it gets it back when the bar
-  /// closes, if it is still there.
+  /// closes, if it can still take it.
   FocusNode? _searchOpener;
 
   /// The Edit panel / Done button. Starting Edit mode puts the focus on it, so
@@ -77,8 +78,9 @@ class _ControlBarState extends ConsumerState<ControlBar> {
     }
   }
 
-  /// Closes the find bar and gives the focus back to what opened it, else to
-  /// the panel menu's button; the Controls shortcuts need a focus somewhere.
+  /// Closes the find bar and gives the focus back to what opened it (to its
+  /// panel item if that control is off now), else to the panel menu's button;
+  /// the Controls shortcuts need a focus somewhere.
   void _closeSearch({bool refocus = true}) {
     if (!_searching) return;
     final opener = _searchOpener;
@@ -87,10 +89,8 @@ class _ControlBarState extends ConsumerState<ControlBar> {
     if (!refocus) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final back = opener != null && opener.context != null
-          ? opener
-          : _menuButton;
-      restoreFocusInPlace(back);
+      final back = opener == null ? null : PanelFocusHold.returnTarget(opener);
+      restoreFocusInPlace(back ?? _menuButton);
     });
   }
 

@@ -121,13 +121,10 @@ export interface DispatchToast {
 /**
  * `Lens Shift H: 1/6 OK, 5 lens locked`, `Shutter Close: 3/4 OK, 1 skipped`,
  * and for a panel item `QPD On: 21/21 OK`.
- * [lensLocked] tells a skip for Lens lock from one for offline or a wrong login.
+ * The app names the skips for Lens lock; the rest are not supported or not connected.
  */
-export function dispatchToast(
-  r: DispatchResult,
-  lensLocked: (id: string) => boolean,
-): DispatchToast {
-  const locked = r.skipped.filter((p) => lensLocked(p.id)).length;
+export function dispatchToast(r: DispatchResult): DispatchToast {
+  const locked = r.lensLocked?.length ?? 0;
   const other = r.skipped.length - locked;
   const parts = [`${r.ok}/${r.total} OK`];
   if (r.failed.length > 0) parts.push(`${r.failed.length} failed`);

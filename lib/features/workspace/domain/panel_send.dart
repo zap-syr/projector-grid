@@ -66,7 +66,13 @@ class PanelSendResolved extends PanelSendResolution {
   final String command;
   final String label;
 
-  const PanelSendResolved(this.command, this.label);
+  /// The Library entry and, for a Choice, the option that [command] is of, so
+  /// the sender can skip the projectors that do not take them; null for a raw
+  /// item.
+  final LibraryEntry? entry;
+  final LibraryOption? option;
+
+  const PanelSendResolved(this.command, this.label, {this.entry, this.option});
 }
 
 /// The request cannot be right for any panel: an option on an Action item, a
@@ -107,7 +113,8 @@ PanelSendResolution resolvePanelSend(
   }
   if (given > 1) return const PanelSendMalformed();
 
-  final kind = item.libraryEntry!.kind;
+  final entry = item.libraryEntry!;
+  final kind = entry.kind;
   // Only a Value takes a number, only a Step a direction.
   if ((value != null && kind is! ValueKind) ||
       (step != null && kind is! StepKind)) {
@@ -116,12 +123,12 @@ PanelSendResolution resolvePanelSend(
   switch (kind) {
     case ActionKind(:final command):
       return optionId == null
-          ? PanelSendResolved(command, label)
+          ? PanelSendResolved(command, label, entry: entry)
           : const PanelSendMalformed();
     case ToggleKind(:final on, :final off):
       return switch (optionId) {
-        kToggleOn => PanelSendResolved(on, '$label: On'),
-        kToggleOff => PanelSendResolved(off, '$label: Off'),
+        kToggleOn => PanelSendResolved(on, '$label: On', entry: entry),
+        kToggleOff => PanelSendResolved(off, '$label: Off', entry: entry),
         _ => const PanelSendMalformed(),
       };
     case final ChoiceKind choice:
@@ -132,7 +139,12 @@ PanelSendResolution resolvePanelSend(
       ).where((o) => o.id == optionId).firstOrNull;
       return option == null
           ? const PanelSendStale()
-          : PanelSendResolved(option.command, '$label: ${option.label}');
+          : PanelSendResolved(
+              option.command,
+              '$label: ${option.label}',
+              entry: entry,
+              option: option,
+            );
     case final ValueKind number:
       final steps = number.stepsOf(value);
       return steps == null
@@ -140,6 +152,7 @@ PanelSendResolution resolvePanelSend(
           : PanelSendResolved(
               number.command(steps),
               '$label: ${number.text(steps)}',
+              entry: entry,
             );
     case StepKind(:final minus, :final plus):
       final chosen = switch (step) {
@@ -149,7 +162,11 @@ PanelSendResolution resolvePanelSend(
       };
       return chosen == null
           ? const PanelSendMalformed()
-          : PanelSendResolved(chosen.command, '$label: ${chosen.word}');
+          : PanelSendResolved(
+              chosen.command,
+              '$label: ${chosen.word}',
+              entry: entry,
+            );
   }
 }
 

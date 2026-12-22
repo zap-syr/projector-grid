@@ -21,6 +21,7 @@ class RingFocus extends StatefulWidget {
     this.distance = 2,
     this.outside = true,
     this.ownFocusOnly = false,
+    this.horizontalOutset = 0,
   });
 
   /// The corner radius of a standard dialog button: half its 32 px face on
@@ -41,6 +42,9 @@ class RingFocus extends StatefulWidget {
   /// parts of its own, which then show their own ring. False (the default)
   /// rings while anything inside has the focus.
   final bool ownFocusOnly;
+
+  /// See [FocusRing.horizontalOutset].
+  final double horizontalOutset;
   final double radius;
   final Widget child;
 
@@ -131,6 +135,7 @@ class _RingFocusState extends State<RingFocus> {
       focused: _focused,
       outside: widget.outside,
       distance: widget.distance,
+      horizontalOutset: widget.horizontalOutset,
       radius: widget.radius,
       child: Focus(
         focusNode: _node,

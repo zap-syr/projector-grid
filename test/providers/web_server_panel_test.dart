@@ -89,8 +89,9 @@ void main() {
       expect(text, isNot(contains('VXX:LOPI2')));
       expect(text, isNot(contains('VPM:CIN')));
       // The nodes of the harness are named `Proj n`, models the table does not
-      // know: everything counts as supported.
-      expect(text, contains('"supported":2,"total":2'));
+      // know: no series, and everything is sent to them.
+      expect(json['series'], {'1': null, '2': null});
+      expect(text, contains('"notOn":[]'));
     });
 
     test('the snapshot of a new page carries the panel event', () {
@@ -126,7 +127,35 @@ void main() {
       expect(page.panelEvents, before + 1);
     });
 
-    test('a project change that moves a support count sends it', () async {
+    test('a changed model sends it', () async {
+      final page = _Page(web, web.snapshotEvents());
+      addTearDown(page.close);
+      await pumpEventQueue();
+      final before = page.panelEvents;
+
+      c.read(workspaceProvider.notifier).setNodes([
+        node('1').copyWith(name: 'PT-RZ970'),
+        node('2'),
+      ]);
+      await pumpEventQueue();
+
+      expect(page.panelEvents, before + 1);
+      expect(web.panel()['series'], {'1': 'RZ970', '2': null});
+    });
+
+    test('a removed projector sends it', () async {
+      final page = _Page(web, web.snapshotEvents());
+      addTearDown(page.close);
+      await pumpEventQueue();
+      final before = page.panelEvents;
+
+      c.read(workspaceProvider.notifier).setNodes([node('1')]);
+      await pumpEventQueue();
+
+      expect(page.panelEvents, before + 1);
+    });
+
+    test('an added projector sends it', () async {
       final page = _Page(web, web.snapshotEvents());
       addTearDown(page.close);
       await pumpEventQueue();
@@ -207,6 +236,62 @@ void main() {
       expect(lines(), ['Picture mode: Cinema', 'Picture mode: Cinema']);
     });
 
+    test(
+      'a projector that does not take the item is skipped, as on the desktop',
+      () async {
+        // Quad Pixel Drive is not on the RZ570; `Proj 2` is not checked.
+        c.read(workspaceProvider.notifier).setNodes([
+          node('1').copyWith(name: 'PT-RZ570', lensLocked: true),
+          node('2'),
+        ]);
+
+        final result = await dispatch(_request('i-2', option: 'on'));
+
+        expect(fake.sentCommands, [('10.0.0.2', 'VXX:QPDI1=+00001')]);
+        expect(result, containsPair('ok', 1));
+        expect(result, containsPair('total', 2));
+        expect((result!['skipped']! as List).single, containsPair('id', '1'));
+        // Its lens is locked, which is not why it was left out.
+        expect(result, isNot(contains('lensLocked')));
+      },
+    );
+
+    test('only the targets the page\'s question named get it', () async {
+      // Both take it, but the question was about the second alone.
+      final result = await dispatch({
+        ..._request('i-2', option: 'on'),
+        'named': ['2'],
+      });
+
+      expect(fake.sentCommands, [('10.0.0.2', 'VXX:QPDI1=+00001')]);
+      expect(result, containsPair('total', 2));
+      expect((result!['skipped']! as List).single, containsPair('id', '1'));
+      expect(
+        [
+          for (final e in c.read(eventLogProvider))
+            if (e.message == 'Skipped: not supported') e.nodeId,
+        ],
+        ['1'],
+      );
+    });
+
+    test('a choice is checked by the option pressed', () async {
+      c.read(workspaceProvider.notifier).setNodes([
+        node('1').copyWith(name: 'PT-RQ35K'),
+        node('2').copyWith(name: 'PT-RZ770'),
+      ]);
+      final rec709 = await dispatch(_request('i-1', option: 'rec-709'));
+      expect(fake.sentCommands, [('10.0.0.2', 'VPM:709')]);
+      expect((rec709!['skipped']! as List).single, containsPair('id', '1'));
+
+      fake.sentCommands.clear();
+      await dispatch(_request('i-1', option: 'user'));
+      expect(fake.sentCommands, [
+        ('10.0.0.1', 'VPM:USR'),
+        ('10.0.0.2', 'VPM:USR'),
+      ]);
+    });
+
     test('a toggle sends on and off', () async {
       await dispatch(_request('i-2', option: 'on', targets: ['1']));
       await dispatch(_request('i-2', option: 'off', targets: ['1']));
@@ -273,6 +358,7 @@ void main() {
       expect(fake.sentCommands, [('10.0.0.2', 'VXX:LNMI1=+00001')]);
       expect(load, containsPair('ok', 1));
       expect((load!['skipped']! as List).single, containsPair('id', '1'));
+      expect(load, containsPair('lensLocked', ['1']));
 
       fake.sentCommands.clear();
       await dispatch(_request('i-5', option: 'memory-9', targets: ['1']));

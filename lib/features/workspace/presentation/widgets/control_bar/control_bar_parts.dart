@@ -151,12 +151,17 @@ ButtonStyle commandButtonStyle(
     side: WidgetStateProperty.resolveWith(
       (states) => BorderSide(
         color: states.contains(WidgetState.disabled)
-            ? idle.withValues(alpha: 0.3)
+            ? commandDisabledBorderColor(cs)
             : idle,
       ),
     ),
   );
 }
+
+/// The border of a switched-off button of the bar, and of a field that stands
+/// between such buttons.
+Color commandDisabledBorderColor(ColorScheme cs) =>
+    cs.outline.withValues(alpha: 0.3);
 
 /// The tonal style of the send buttons (*Set*, *Show*, *Run*): they send what
 /// is picked next to them, so they stand out from the outlined On / Off
@@ -275,7 +280,14 @@ class CommandButton extends StatelessWidget {
     final Widget text = markWords.isEmpty
         ? Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)
         : Text.rich(
-            TextSpan(children: panelMarkedSpans(context, label, markWords)),
+            TextSpan(
+              children: panelMarkedSpans(
+                context,
+                label,
+                markWords,
+                off: onPressed == null,
+              ),
+            ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           );
@@ -433,7 +445,9 @@ class DropdownSendRow<T> extends StatelessWidget {
   final bool inert;
   final List<AppDropdownItem<T>> items;
   final T value;
-  final ValueChanged<T> onChanged;
+
+  /// Null disables the dropdown, and the label dims with it.
+  final ValueChanged<T>? onChanged;
 
   /// Null disables the send button (Calibration on a lens-locked selection).
   final VoidCallback? onSend;
@@ -470,7 +484,12 @@ class DropdownSendRow<T> extends StatelessWidget {
     final label = this.label;
     return label == null
         ? row
-        : LabeledField(label: label, labelBuilder: labelBuilder, child: row);
+        : LabeledField(
+            label: label,
+            labelBuilder: labelBuilder,
+            disabled: onChanged == null,
+            child: row,
+          );
   }
 }
 

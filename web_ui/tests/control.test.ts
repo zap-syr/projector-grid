@@ -112,13 +112,14 @@ describe('dispatch toast', () => {
       skipped: ['1', '2', '3', '4', '5'].map((id) => ({ id, name: 'PT-RQ35K2' })),
       summary: '',
     };
-    const t = dispatchToast(r, (id) => id !== '5');
+    const t = dispatchToast({ ...r, lensLocked: ['1', '2', '3', '4'] });
     expect(t).toEqual({
       text: 'Lens Shift H: 1/6 OK, 1 skipped, 4 lens locked',
       ok: false,
       onlyLensLocked: false,
     });
-    expect(dispatchToast(r, () => true).onlyLensLocked).toBe(true);
+    const all = r.skipped.map((p) => p.id);
+    expect(dispatchToast({ ...r, lensLocked: all }).onlyLensLocked).toBe(true);
   });
 });
 
@@ -131,7 +132,26 @@ describe('sending', () => {
     vi.restoreAllMocks();
   });
 
-  test('lens-locked skips count from the projectors sent, not the selection now', async () => {
+  test('a locked projector skipped for another reason is not called lens locked', async () => {
+    live.projectors = [pj('1'), pj('2', { lensLocked: true })];
+    vi.spyOn(api, 'act').mockResolvedValue({
+      command: 'PON',
+      label: 'Power On',
+      ok: 1,
+      total: 2,
+      failed: [],
+      skipped: [{ id: '2', name: 'PT-RZ970' }],
+      summary: '',
+    });
+    selection.set(new Set(['1', '2']));
+    control.request(act.power(true), (c) => c);
+    control.confirm();
+
+    await vi.waitFor(() => expect(control.toast).not.toBeNull());
+    expect(control.toast?.text).toBe('Power On: 1/2 OK, 1 skipped');
+  });
+
+  test('a send goes to the projectors asked about, its lock skips as the app names them', async () => {
     live.projectors = [pj('1', { lensLocked: true }), pj('2', { lensLocked: true }), pj('3')];
     const sent = vi.spyOn(api, 'act').mockResolvedValue({
       command: 'VXX:LNSI1=+00000',
@@ -140,6 +160,7 @@ describe('sending', () => {
       total: 2,
       failed: [],
       skipped: ['1', '2'].map((id) => ({ id, name: 'PT-RQ35K2' })),
+      lensLocked: ['1', '2'],
       summary: '',
     });
     selection.set(new Set(['1', '2']));

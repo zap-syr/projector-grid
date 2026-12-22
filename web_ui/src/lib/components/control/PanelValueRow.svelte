@@ -25,12 +25,15 @@
   let {
     item,
     touch = false,
+    disabled = false,
     caption,
     onsend,
   }: {
     /** A `value` item: its `range` is set. */
     item: PanelItem;
     touch?: boolean;
+    /** No selected projector takes the item: the whole row is off. */
+    disabled?: boolean;
     /** The item's name as the panel draws it (the find bar tints its matches). */
     caption: Snippet;
     onsend: (value: number) => void;
@@ -108,6 +111,11 @@
     clearTimeout(delay);
     clearInterval(repeat);
   }
+
+  // Nor may one that the selection turns off under the finger.
+  $effect(() => {
+    if (disabled) stop();
+  });
 
   function hold(e: PointerEvent, delta: 1 | -1) {
     if (e.button !== 0) return;
@@ -198,7 +206,7 @@
     class="st"
     aria-label="{item.label}: {word}"
     title={word}
-    disabled={atLimit(delta)}
+    disabled={disabled || atLimit(delta)}
     onpointerdown={(e) => hold(e, delta)}
     onpointerup={stop}
     onpointercancel={stop}
@@ -212,7 +220,7 @@
 {/snippet}
 
 <div class="vr" class:touch>
-  <span class="cap" title={item.label}>{@render caption()}</span>
+  <span class="cap" class:off={disabled} title={item.label}>{@render caption()}</span>
   <div class="row">
     {@render stepButton(-1)}
     <input
@@ -222,6 +230,7 @@
       value={text}
       placeholder={rangeText(range)}
       aria-label={item.label}
+      {disabled}
       autocomplete="off"
       spellcheck="false"
       data-own-escape
@@ -245,7 +254,7 @@
     <button
       type="button"
       class="set"
-      disabled={typed === null}
+      disabled={disabled || typed === null}
       onmousedown={keepFocus}
       onkeydown={noRepeat}
       onclick={send}>{item.sendLabel ?? 'Set'}</button
@@ -314,9 +323,14 @@
   }
 
   .st:disabled,
-  .set:disabled {
+  .set:disabled,
+  input:disabled {
     opacity: 0.45;
     cursor: default;
+  }
+
+  .cap.off {
+    color: var(--disabled);
   }
 
   input {

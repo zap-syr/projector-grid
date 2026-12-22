@@ -906,19 +906,26 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     );
   }
 
-  /// Sends [cmd] to the projectors with [ids] (the Web API's targets, a
-  /// retry's failed projectors); ids no longer in the workspace are left
-  /// out.
+  /// Sends [cmd] to the projectors with [ids] (the control bar's and the Web
+  /// API's targets, a retry's failed projectors); ids no longer in the
+  /// workspace are left out. [takes] says whether a projector of the given
+  /// model can run [cmd]; one it rejects is skipped as not supported. So is
+  /// one of [ids] that is not in [named], the projectors a question named: a
+  /// model read while it was open adds nobody to the answer.
   Future<DispatchResult> sendCommandToNodes(
     Iterable<String> ids,
     String cmd, {
     required CommandSource source,
+    bool Function(String model)? takes,
+    Set<String>? named,
   }) {
     final wanted = ids.toSet();
     return _dispatchToNodes(
       state.where((n) => wanted.contains(n.id)),
       cmd,
       source: source,
+      takes: takes,
+      named: named,
     );
   }
 
@@ -956,6 +963,8 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     Iterable<ProjectorNode> nodes,
     String cmd, {
     required CommandSource source,
+    bool Function(String model)? takes,
+    Set<String>? named,
   }) async {
     final all = nodes.toList();
     final targets = <ProjectorNode>[];
@@ -964,11 +973,18 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     // Web page, a schedule or a custom command can't move a locked lens.
     final lensMotion = isLensMotionCommand(cmd);
     bool lensBlocked(ProjectorNode n) => lensMotion && n.lensLocked;
-    String skipReason(ProjectorNode n) => lensBlocked(n)
+    // Asked of the model the node has now, not the one a question was asked
+    // about.
+    bool unsupported(ProjectorNode n) =>
+        (named != null && !named.contains(n.id)) ||
+        (takes != null && !takes(n.name));
+    String skipReason(ProjectorNode n) => unsupported(n)
+        ? notSupportedSkipReason
+        : lensBlocked(n)
         ? lensLockedSkipReason
         : commandSkipReason(n.connectionStatus);
     for (final n in all) {
-      if (lensBlocked(n)) {
+      if (unsupported(n) || lensBlocked(n)) {
         skipped.add(n);
       } else if (n.connectionStatus == ConnectionStatus.connected ||
           n.connectionStatus == ConnectionStatus.unprotected) {
@@ -1088,6 +1104,11 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           if (failedIds.contains(n.id)) n,
       ],
       skipped: skipped,
+      // The same order of reasons as [skipReason].
+      lensLocked: [
+        for (final n in skipped)
+          if (!unsupported(n) && lensBlocked(n)) n,
+      ],
     );
     if (batch != null && ref.mounted) {
       _logEvent(

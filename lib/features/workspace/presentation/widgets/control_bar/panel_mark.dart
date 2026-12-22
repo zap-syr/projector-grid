@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/library_search.dart' show libraryMatchRanges;
 
 /// The words of the find bar's query, for the names under it to tint. Only
@@ -38,16 +39,27 @@ Color panelMarkColor(BuildContext context) {
 /// [text] as spans, the parts that hold one of [words] on a rounded tint. The
 /// parts are inline widgets so the tint has its corners; the text colour and
 /// size are the surrounding ones.
+///
+/// A switched-off name stays dimmed as a whole: a label says so by the
+/// disabled colour in [style], a button, which colours its own text, by [off].
 List<InlineSpan> panelMarkedSpans(
   BuildContext context,
   String text,
   List<String> words, {
   TextStyle? style,
+  bool off = false,
 }) {
   if (words.isEmpty || text.isEmpty) {
     return [TextSpan(text: text, style: style)];
   }
   final color = panelMarkColor(context);
+  // Else a found word takes the primary text colour, also inside a
+  // secondary-coloured lead-in.
+  final found = off || style?.color == AppText.of(context).disabled
+      ? style
+      : (style ?? const TextStyle()).copyWith(
+          color: Theme.of(context).colorScheme.onSurface,
+        );
   final spans = <InlineSpan>[];
   var from = 0;
   for (final (start, end) in libraryMatchRanges(text, words)) {
@@ -69,11 +81,7 @@ List<InlineSpan> panelMarkedSpans(
               text.substring(start, end),
               maxLines: 1,
               softWrap: false,
-              // A found word keeps the primary text colour, also inside a
-              // secondary-coloured lead-in.
-              style: (style ?? const TextStyle()).copyWith(
-                color: Theme.of(context).colorScheme.onSurface,
-              ),
+              style: found,
             ),
           ),
         ),

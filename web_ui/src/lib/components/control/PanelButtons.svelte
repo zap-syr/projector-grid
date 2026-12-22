@@ -19,10 +19,16 @@
   let {
     item,
     touch = false,
+    dead = new Set(),
+    off = false,
     onpress,
   }: {
     item: PanelItem;
     touch?: boolean;
+    /** The options no selected projector takes: their buttons are off. */
+    dead?: ReadonlySet<string>;
+    /** None of the buttons works: the name dims too. */
+    off?: boolean;
     /** The id of the option pressed. */
     onpress: (option: string) => void;
   } = $props();
@@ -60,13 +66,14 @@
 </script>
 
 <div class="group" class:touch role="group" aria-label={item.label}>
-  <span class="cap">{item.label}</span>
+  <span class="cap" class:off>{item.label}</span>
   <div class="grid" style:--cols={cols} bind:this={grid} bind:clientWidth={width}>
     {#each opts as o (o.id)}
       <button
         class="ob"
         title={o.label}
         aria-label={o.label}
+        disabled={dead.has(o.id)}
         onkeydown={noRepeat}
         onclick={() => onpress(o.id)}><span>{o.text}</span></button
       >
@@ -106,8 +113,17 @@
     cursor: pointer;
   }
 
-  .ob:hover {
+  .ob:hover:not(:disabled) {
     background: var(--hover);
+  }
+
+  .ob:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .cap.off {
+    color: var(--disabled);
   }
 
   .ob span {

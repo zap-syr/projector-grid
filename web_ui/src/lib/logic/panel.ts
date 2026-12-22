@@ -1,5 +1,6 @@
 import type { Panel, PanelItem, PanelOption, PanelPage } from '../api/types';
 import { formatNumber, rangeHolds } from './panelValue';
+import { projectorLabel } from './preview';
 
 /** The two directions of a step item; the server reads the same signs. */
 export type PanelStep = '-' | '+';
@@ -49,6 +50,139 @@ export const showsAsButtons = (item: PanelItem): boolean =>
  */
 export function buttonLabel(optionLabel: string): string {
   return /^Memory (\d+)$/.exec(optionLabel)?.[1] ?? optionLabel;
+}
+
+// Who of the selection a panel item reaches, and what the page says about the
+// others: the app's own rules, over the `notOn` series the app worked out.
+
+/** A selected projector as the support lines see it. */
+export interface PanelTarget {
+  id: string;
+  model: string;
+  ip: string;
+}
+
+/**
+ * Whether projector [id] is sent what names [notOn]. One whose series isn't
+ * known takes everything.
+ */
+export function takesPanel(series: Panel['series'], id: string, notOn: readonly string[]): boolean {
+  const key = series[id];
+  return key == null || !notOn.includes(key);
+}
+
+/** The series that are not sent this press: of the option pressed, else of the item. */
+export const pressNotOn = (item: PanelItem, press: PanelPress): readonly string[] =>
+  (item.kind === 'choice' ? item.options.find((o) => o.id === press)?.notOn : undefined) ??
+  item.notOn;
+
+/** How many projectors the line's list names before it counts the rest. */
+const SKIPPED_LISTED = 10;
+
+/** The line under an item and the list its tooltip shows. */
+export interface PanelSupportNote {
+  line: string;
+  heading: string;
+  /** The projectors in the selection's order, the first ten, then the rest counted. */
+  names: readonly string[];
+}
+
+/** How a panel item stands with the selected projectors. */
+export interface PanelItemSupport {
+  /** Null while every selected projector takes what the item would send. */
+  note: PanelSupportNote | null;
+  /** None of them takes the item, or any of its buttons: the whole control is off. */
+  disabled: boolean;
+  /** The ids of the options none of them takes. */
+  deadOptions: ReadonlySet<string>;
+}
+
+/** The ids of the options of [item] that no projector of [targets] takes. */
+export function deadOptions(
+  item: PanelItem,
+  targets: readonly PanelTarget[],
+  series: Panel['series'],
+): ReadonlySet<string> {
+  if (targets.length === 0) return new Set();
+  return new Set(
+    item.options
+      .filter((o) => targets.every((t) => !takesPanel(series, t.id, o.notOn)))
+      .map((o) => o.id),
+  );
+}
+
+/** A model as the lines name it: without the `PT-` the projector answers with. */
+const modelLabel = (model: string): string => model.trim().replace(/^PT-/i, '');
+
+function cappedNote(
+  line: string,
+  heading: string,
+  skipped: readonly PanelTarget[],
+): PanelSupportNote {
+  const names = skipped
+    .slice(0, SKIPPED_LISTED)
+    .map((t) => projectorLabel(modelLabel(t.model), t.ip));
+  const more = skipped.length - names.length;
+  return { line, heading, names: more > 0 ? [...names, `and ${more} more`] : names };
+}
+
+/** The note of an item [skipped] of [selected] projectors do not take; null for none. */
+function notSupportedNote(
+  skipped: readonly PanelTarget[],
+  selected: number,
+): PanelSupportNote | null {
+  if (skipped.length === 0) return null;
+  const all = skipped.length === selected;
+  const line = !all
+    ? `Not supported by ${skipped.length} of ${selected} projectors`
+    : `Not supported by the selected projector${selected === 1 ? '' : 's'}`;
+  const heading = all ? 'Skipped on:' : `Sent to ${selected - skipped.length}; skipped on:`;
+  return cappedNote(line, heading, skipped);
+}
+
+/** The note of buttons every projector has, while [lacking] miss some of them. */
+function someOptionsNote(lacking: readonly PanelTarget[], selected: number): PanelSupportNote {
+  const line =
+    lacking.length < selected
+      ? `Some options not on ${lacking.length} of ${selected} projectors`
+      : selected === 1
+        ? 'Some options not on the selected projector'
+        : 'Some options not on the selected projectors';
+  return cappedNote(line, 'Some options skipped on:', lacking);
+}
+
+/**
+ * How [item] stands with [targets]; [picked] is the option its dropdown
+ * shows. With no selection nothing is said and nothing is off.
+ */
+export function panelItemSupport(
+  item: PanelItem,
+  targets: readonly PanelTarget[],
+  series: Panel['series'],
+  picked: string,
+): PanelItemSupport {
+  const n = targets.length;
+  if (n === 0) return { note: null, disabled: false, deadOptions: new Set() };
+  const without = (notOn: readonly string[]) =>
+    targets.filter((t) => !takesPanel(series, t.id, notOn));
+  const lacking = without(item.notOn);
+  const disabled = lacking.length === n;
+  const dead = deadOptions(item, targets, series);
+  const of = (note: PanelSupportNote | null): PanelItemSupport => ({
+    note,
+    disabled,
+    deadOptions: dead,
+  });
+  if (item.kind !== 'choice') return of(notSupportedNote(lacking, n));
+  // A dropdown's line is about what its send button would send.
+  if (!showsAsButtons(item)) return of(notSupportedNote(without(pressNotOn(item, picked)), n));
+  // With no button left that works, nothing of the item reaches anyone.
+  if (dead.size === item.options.length) {
+    return { note: notSupportedNote(targets, n), disabled: true, deadOptions: dead };
+  }
+  if (lacking.length > 0) return of(notSupportedNote(lacking, n));
+  const some = targets.filter((t) => item.options.some((o) => !takesPanel(series, t.id, o.notOn)));
+  return of(some.length > 0 ? someOptionsNote(some, n) : null);
 }
 
 /** The item [itemId] on any page of [panel], if it is still there. */

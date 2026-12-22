@@ -3,6 +3,7 @@ import 'package:projector_grid/features/workspace/domain/command_library/library
 import 'package:projector_grid/features/workspace/domain/command_library/library_confirm.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_entry.dart';
 import 'package:projector_grid/features/workspace/domain/confirmation_policy.dart';
+import 'package:projector_grid/features/workspace/domain/panel_support.dart';
 import 'package:projector_grid/features/workspace/domain/projector_series.dart';
 
 /// How many of the 40 command lists each entry is in; entries with no series
@@ -493,6 +494,41 @@ void main() {
       }
     });
 
+    test(
+      'a series is listed or may work, never both, and every key is one',
+      () {
+        void check(Set<String> listed, Set<String> may, String where) {
+          expect(listed.intersection(may), isEmpty, reason: where);
+          expect(
+            // The keys the catalog's `_t` accepts: a series that shares its
+            // names with another has no model of its own.
+            listed.union(may).difference({
+              ...kTableSeries,
+              ...kNamedOnlySeries,
+            }),
+            isEmpty,
+            reason: where,
+          );
+        }
+
+        for (final e in kLibraryCatalog) {
+          check(e.series, e.maySeries, e.id);
+          // Without a list every series has it, so none is left that may.
+          if (e.series.isEmpty) {
+            expect(e.maySeries, isEmpty, reason: e.id);
+          }
+          final kind = e.kind;
+          if (kind is! ChoiceKind) continue;
+          for (final o in kind.options) {
+            check(o.series ?? const {}, o.maySeries, '${e.id} ${o.id}');
+            if (o.series == null) {
+              expect(o.maySeries, isEmpty, reason: '${e.id} ${o.id}');
+            }
+          }
+        }
+      },
+    );
+
     test('no entry lists the RZ990 series', () {
       for (final e in kLibraryCatalog) {
         expect(e.series, isNot(contains('RZ990')), reason: e.id);
@@ -537,6 +573,130 @@ void main() {
     test('libraryEntryById finds an entry and not an unknown id', () {
       expect(libraryEntryById('gamma')!.name, 'Gamma');
       expect(libraryEntryById('no-such-entry'), isNull);
+    });
+  });
+
+  group('the series a command may work on', () {
+    // By entry id, or `entry/option`: the whole of every list.
+    const rq45 = 'RQ45K RZ44K';
+    const noise =
+        'RQ45K RZ44K RQ35K RZ34K RQ25K RZ24K RQ50K RZ14K RQ22K RQ7 RZ7 '
+        'REQ12 REQ15 REZ12 REZ15 HTQ20';
+    const lists = {
+      'displayport-signal-level': rq45,
+      'sdi-signal-level': '$rq45 HTQ20',
+      'hdmi-auto-color-space': 'RQ35K RZ34K',
+      'hdmi-auto-gamma': 'RQ35K RZ34K',
+      'digital-link-mode': 'RQ7 RZ7',
+      'digital-link-mode/long-reach': 'RQ7 RZ7 RZ670',
+      'default-picture-mode': 'HTQ20',
+      'color-correction-6axis': 'HTQ20',
+      'indicator-mode': 'HTQ20',
+      'image-rotation': 'RZ570',
+      'dynamic-contrast': 'RZ570 DZ780',
+      'picture-mode/user': 'RZ970 RZ770 RZ670',
+      'noise-reduction/level-4': noise,
+      'noise-reduction/level-5': noise,
+      'noise-reduction/level-6': noise,
+      'uniformity-correction/pc': 'RQ22K',
+      'back-color/user-logo': '$rq45 REZ12',
+      'startup-logo/user-logo': rq45,
+      'no-signal-secondary-input/displayport': '$rq45 RQ7 RZ7',
+      'startup-input/sdi-1': '$rq45 HTQ20 RZ570',
+      'startup-input/last-used': 'RQ7 RZ7 REQ12 REQ15 REZ12 REZ15',
+      'startup-input/displayport': 'RQ7 RZ7',
+      'pip-main-source/dvi-d': 'RZ12K',
+      'pip-main-source/sdi-1': 'RZ670',
+      'pip-sub-source/sdi-1': 'RZ670',
+      'daylight-view/level-7': 'HTQ20',
+      'daylight-view/level-8': 'HTQ20',
+      'daylight-view/level-9': 'HTQ20',
+      'screen-setting/21-9': 'HTQ20',
+    };
+    final expected = {
+      for (final MapEntry(:key, :value) in lists.entries)
+        key: value.split(' ').toSet(),
+    };
+
+    LibraryOption option(String id, String optionId) =>
+        (libraryEntryById(id)!.kind as ChoiceKind).optionById(optionId)!;
+
+    test('are these, and no other entry or option has any', () {
+      final actual = <String, Set<String>>{};
+      for (final e in kLibraryCatalog) {
+        if (e.maySeries.isNotEmpty) actual[e.id] = e.maySeries;
+        final kind = e.kind;
+        if (kind is! ChoiceKind) continue;
+        for (final o in kind.options) {
+          if (o.maySeries.isNotEmpty) actual['${e.id}/${o.id}'] = o.maySeries;
+        }
+      }
+      expect(actual, expected);
+    });
+
+    test('each is sent the command, and an entry\'s badge does not count '
+        'it', () {
+      for (final MapEntry(:key, :value) in expected.entries) {
+        final [id, ...rest] = key.split('/');
+        final entry = libraryEntryById(id)!;
+        for (final series in value) {
+          final model = 'PT-$series';
+          expect(seriesOf(model), series, reason: key);
+          expect(
+            projectorTakes(
+              entry,
+              model,
+              rest.isEmpty ? null : option(id, rest.single),
+            ),
+            isTrue,
+            reason: '$key on $series',
+          );
+          if (rest.isEmpty) {
+            expect(entrySupportsModel(entry, model), isFalse, reason: key);
+          }
+        }
+      }
+    });
+
+    test('Dynamic contrast has no mode 2 on the two that may work', () {
+      final entry = libraryEntryById('dynamic-contrast')!;
+      bool takes(String series, String optionId) => projectorTakes(
+        entry,
+        'PT-$series',
+        option('dynamic-contrast', optionId),
+      );
+      for (final series in const ['RZ570', 'DZ780']) {
+        expect(takes(series, 'off'), isTrue, reason: series);
+        expect(takes(series, 'mode-1'), isTrue, reason: series);
+        for (final id in const ['mode-2', 'mode-3', 'user']) {
+          expect(takes(series, id), isFalse, reason: '$series $id');
+        }
+      }
+      for (final series in kTableSeries.difference({'RZ570', 'DZ780'})) {
+        expect(takes(series, 'mode-2'), isTrue, reason: series);
+      }
+    });
+
+    test('the DZ13K and DZ21K2 have the upper gamma curves', () {
+      for (final id in const [
+        '2-1',
+        '2-3',
+        '2-4',
+        '2-5',
+        '2-6',
+        '2-7',
+        '2-8',
+        'user-2',
+        'dicom',
+      ]) {
+        final curve = option('gamma', id);
+        for (final series in const ['DZ13K', 'DZ21K2']) {
+          expect(curve.supportsSeries(series), isTrue, reason: '$id $series');
+        }
+        for (final series in const ['DZ780', 'DZ870']) {
+          expect(curve.supportsSeries(series), isFalse, reason: '$id $series');
+        }
+      }
     });
   });
 }

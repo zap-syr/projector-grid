@@ -7,7 +7,9 @@ import '../../../domain/command_panel.dart';
 import '../../../domain/command_source.dart';
 import '../../../domain/confirm_wording.dart';
 import '../../../domain/panel_send.dart';
+import '../../../domain/panel_support.dart';
 import '../../providers/command_panel_provider.dart';
+import '../../providers/panel_targets_provider.dart';
 import '../common/app_dropdown.dart';
 import '../common/dialog_parts.dart';
 import '../network_setup/activation_key_guard.dart';
@@ -16,7 +18,9 @@ import 'control_bar_parts.dart';
 import 'panel_choice_buttons.dart';
 import 'panel_cut_text.dart';
 import 'panel_edit_scope.dart';
+import 'panel_focus_hold.dart';
 import 'panel_mark.dart';
+import 'panel_support_line.dart';
 import 'panel_value_row.dart';
 
 /// One item of a card as it looks outside Edit mode: an Action is a tonal
@@ -24,13 +28,25 @@ import 'panel_value_row.dart';
 /// button or a group of buttons, a Value a number with its send button, a
 /// Step a - and + pair, a raw command its name, its command and Run. Every
 /// send goes through [sendWithConfirmation].
+///
+/// While a selected projector does not take a Library item, a line under the
+/// control says so, and a control none of them takes is disabled. Edit mode
+/// and the Library's [preview] show the item whatever is selected.
 class PanelItemView extends ConsumerWidget {
-  const PanelItemView({super.key, required this.item, this.narrow = false});
+  const PanelItemView({
+    super.key,
+    required this.item,
+    this.narrow = false,
+    this.preview = false,
+  });
 
   final PanelItem item;
 
   /// Drawn where there is less room than on the bar.
   final bool narrow;
+
+  /// Drawn as the Library's preview, which stands for no selection.
+  final bool preview;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -42,7 +58,16 @@ class PanelItemView extends ConsumerWidget {
     // The controls do not answer the pointer in Edit mode; the names still do,
     // for the tooltip of one that is cut.
     final inert = PanelEditScope.of(context);
-    return switch (entry.kind) {
+    final checked = !preview && !inert;
+    // Only this item's own answer, so another selection that changes nothing
+    // here does not rebuild it.
+    final support = checked
+        ? ref.watch(
+            panelTargetsProvider.select((t) => panelItemSupport(item, t)),
+          )
+        : PanelItemSupport.supported;
+    final disabled = support.disabled;
+    final control = switch (entry.kind) {
       ActionKind(:final command) => OncePerPress(
         child: CommandButton(
           key: ValueKey('panel-action-${item.id}'),
@@ -51,7 +76,9 @@ class PanelItemView extends ConsumerWidget {
           tooltipWhenCut: true,
           markWords: PanelMarkScope.of(context),
           inert: inert,
-          onPressed: () => _send(context, ref, entry, command, what: name),
+          onPressed: disabled
+              ? null
+              : () => _send(context, ref, entry, command, what: name),
         ),
       ),
       ToggleKind(:final on, :final off) => OncePerPress(
@@ -59,6 +86,7 @@ class PanelItemView extends ConsumerWidget {
           item: item,
           name: name,
           inert: inert,
+          disabled: disabled,
           onOn: () => _send(context, ref, entry, on, what: '$name: On'),
           onOff: () => _send(context, ref, entry, off, what: '$name: Off'),
         ),
@@ -67,12 +95,14 @@ class PanelItemView extends ConsumerWidget {
           when effectivePanelShow(item, kind) == PanelShow.buttons =>
         LabeledField(
           label: name,
+          disabled: disabled,
           labelBuilder: _cutLabel,
           child: OncePerPress(
             child: PanelChoiceButtons(
               itemId: item.id,
               inert: inert,
               options: buttonOptionsOf(item, kind),
+              disabled: support.deadOptions,
               onSend: (o) => _sendOption(context, ref, entry, name, o),
             ),
           ),
@@ -83,6 +113,8 @@ class PanelItemView extends ConsumerWidget {
           name: name,
           kind: kind,
           inert: inert,
+          disabled: disabled,
+          deadOptions: support.deadOptions,
           onSend: (o) => _sendOption(context, ref, entry, name, o),
         ),
       ),
@@ -94,6 +126,7 @@ class PanelItemView extends ConsumerWidget {
         kind: kind,
         inert: inert,
         narrow: narrow,
+        enabled: !disabled,
         onSend: (number) => _send(
           context,
           ref,
@@ -110,6 +143,7 @@ class PanelItemView extends ConsumerWidget {
         minus: minus,
         plus: plus,
         inert: inert,
+        disabled: disabled,
         onStep: (step) => _send(
           context,
           ref,
@@ -120,6 +154,26 @@ class PanelItemView extends ConsumerWidget {
         ),
       ),
     };
+    if (!checked) return control;
+    final note = support.note;
+    // Always the same Column, so the control keeps its state (a typed
+    // number) when the line comes or goes.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PanelFocusHold(
+          change: (
+            disabled,
+            (support.deadOptions.toList()..sort()).join(' '),
+            item.value,
+          ),
+          pill: entry.kind is ActionKind,
+          child: control,
+        ),
+        if (note != null) PanelSupportLine(note: note),
+      ],
+    );
   }
 
   Future<void> _sendOption(
@@ -135,7 +189,7 @@ class PanelItemView extends ConsumerWidget {
     option.command,
     what: '$name: ${option.label}',
     button: (entry.kind as ChoiceKind).sendLabel,
-    option: option.label,
+    option: option,
   );
 
   Future<void> _send(
@@ -145,17 +199,18 @@ class PanelItemView extends ConsumerWidget {
     String command, {
     required String what,
     String? button,
-    String? option,
+    LibraryOption? option,
   }) => sendWithConfirmation(
     context,
     ref,
     command,
     source: CommandSource.controlBar,
+    takes: (model) => projectorTakes(entry, model, option),
     panelWording: panelEntryWording(
       entry: entry,
       what: what,
       button: button ?? _confirmLabel(entry, command),
-      option: option,
+      option: option?.label,
     ),
   );
 
@@ -178,6 +233,7 @@ class _ToggleRow extends StatelessWidget {
     required this.item,
     required this.name,
     required this.inert,
+    required this.disabled,
     required this.onOn,
     required this.onOff,
   });
@@ -185,23 +241,25 @@ class _ToggleRow extends StatelessWidget {
   final PanelItem item;
   final String name;
   final bool inert;
+  final bool disabled;
   final VoidCallback onOn;
   final VoidCallback onOff;
 
   @override
   Widget build(BuildContext context) => _PairRow(
     name: name,
+    disabled: disabled,
     first: CommandButton(
       key: ValueKey('panel-on-${item.id}'),
       label: 'On',
       inert: inert,
-      onPressed: onOn,
+      onPressed: disabled ? null : onOn,
     ),
     second: CommandButton(
       key: ValueKey('panel-off-${item.id}'),
       label: 'Off',
       inert: inert,
-      onPressed: onOff,
+      onPressed: disabled ? null : onOff,
     ),
   );
 }
@@ -218,6 +276,7 @@ class _StepRow extends ConsumerWidget {
     required this.minus,
     required this.plus,
     required this.inert,
+    required this.disabled,
     required this.onStep,
   });
 
@@ -226,6 +285,7 @@ class _StepRow extends ConsumerWidget {
   final LibraryStep minus;
   final LibraryStep plus;
   final bool inert;
+  final bool disabled;
   final Future<void> Function(LibraryStep step) onStep;
 
   @override
@@ -238,13 +298,16 @@ class _StepRow extends ConsumerWidget {
         icon: icon,
         iconOnly: true,
         inert: inert,
-        onPressed: () => ref
-            .read(commandPanelProvider.notifier)
-            .step(item.id, () => onStep(step)),
+        onPressed: disabled
+            ? null
+            : () => ref
+                  .read(commandPanelProvider.notifier)
+                  .step(item.id, () => onStep(step)),
       ),
     );
     return _PairRow(
       name: name,
+      disabled: disabled,
       first: button('minus', Icons.remove, minus),
       second: button('plus', Icons.add, plus),
     );
@@ -255,11 +318,15 @@ class _StepRow extends ConsumerWidget {
 class _PairRow extends StatelessWidget {
   const _PairRow({
     required this.name,
+    required this.disabled,
     required this.first,
     required this.second,
   });
 
   final String name;
+
+  /// Both buttons are off, so the label dims with them.
+  final bool disabled;
   final Widget first;
   final Widget second;
 
@@ -279,7 +346,12 @@ class _PairRow extends StatelessWidget {
       labelWidth: PanelEditScope.of(context) ? editLabelWidth : labelWidth,
       labelGap: labelGap,
       height: ControlBarMetrics.commandButtonHeight,
-      labelBuilder: (label, style) => PanelCutText(label, style: style),
+      labelBuilder: (label, style) => PanelCutText(
+        label,
+        style: disabled
+            ? style.copyWith(color: AppText.of(context).disabled)
+            : style,
+      ),
       first: first,
       second: second,
     );
@@ -294,6 +366,8 @@ class _ChoiceDropdownRow extends ConsumerWidget {
     required this.name,
     required this.kind,
     required this.inert,
+    required this.disabled,
+    required this.deadOptions,
     required this.onSend,
   });
 
@@ -301,14 +375,16 @@ class _ChoiceDropdownRow extends ConsumerWidget {
   final String name;
   final ChoiceKind kind;
   final bool inert;
+  final bool disabled;
+
+  /// The options no selected projector takes: left out of the list, except
+  /// the picked one, which stays shown and cannot be sent.
+  final Set<String> deadOptions;
   final ValueChanged<LibraryOption> onSend;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // A stored pick this version does not list reads as the first option.
-    final picked =
-        (item.pick == null ? null : kind.optionById(item.pick!)) ??
-        kind.options.first;
+    final picked = panelPickedOption(item, kind, deadOptions);
     return DropdownSendRow<String>(
       key: ValueKey('panel-choice-${item.id}'),
       label: name,
@@ -317,13 +393,16 @@ class _ChoiceDropdownRow extends ConsumerWidget {
       sendLabel: kind.sendLabel,
       items: [
         for (final o in kind.options)
-          AppDropdownItem(value: o.id, label: o.label),
+          if (o.id == picked.id || !deadOptions.contains(o.id))
+            AppDropdownItem(value: o.id, label: o.label),
       ],
       value: picked.id,
       menuHeight: kind.options.length > 6 ? 300 : 260,
-      onChanged: (id) =>
-          ref.read(commandPanelProvider.notifier).setPick(item.id, id),
-      onSend: () => onSend(picked),
+      onChanged: disabled
+          ? null
+          : (id) =>
+                ref.read(commandPanelProvider.notifier).setPick(item.id, id),
+      onSend: deadOptions.contains(picked.id) ? null : () => onSend(picked),
     );
   }
 }

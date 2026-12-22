@@ -52,8 +52,10 @@ const Set<String> kTableSeries = {
   'DZ870',
 };
 
-/// Series that are not one of [kTableSeries]: an entry lists them only where
-/// it names them, so for any other entry they read as unsupported.
+/// Series that are not one of [kTableSeries], with a partial list: an entry
+/// names them only where it is known to. The Library reads an entry that does
+/// not name one as not listed (badge, "Not on" line); a panel send never skips
+/// them (`projectorTakes`).
 const Set<String> kNamedOnlySeries = {
   'RZ990',
   'FRQ60',
@@ -179,7 +181,14 @@ final RegExp _installWrapper = RegExp(r'^[SF](.+?)(?:CB|C)$');
 
 /// The series key of the model [modelName] (the projector's `QID` answer, with
 /// or without `PT-`), or null when it is not in the table: "not checked".
-String? seriesOf(String modelName) {
+String? seriesOf(String modelName) =>
+    _seriesByName.putIfAbsent(modelName, () => _lookUpSeries(modelName));
+
+/// A wall repeats a few model names, and the panel asks about each of them for
+/// every item and option.
+final Map<String, String?> _seriesByName = {};
+
+String? _lookUpSeries(String modelName) {
   var text = modelName.trim().toUpperCase();
   if (text.startsWith('PT-')) text = text.substring(3);
   for (final candidate in _candidates(text)) {

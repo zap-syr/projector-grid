@@ -217,7 +217,17 @@ class LibraryOption {
   /// that lists the entry lists it too.
   final Set<String>? series;
 
-  const LibraryOption(this.id, this.label, this.command, {this.series});
+  /// Series on which the command may also work. The panel sends to them; the
+  /// Library's badge does not count them.
+  final Set<String> maySeries;
+
+  const LibraryOption(
+    this.id,
+    this.label,
+    this.command, {
+    this.series,
+    this.maySeries = const {},
+  });
 
   /// An unknown series (a model not in the map) counts as supported.
   bool supportsSeries(String? seriesKey) =>
@@ -239,6 +249,10 @@ class LibraryEntry {
   /// The projector series whose command list has the entry; empty means all.
   final Set<String> series;
 
+  /// Series on which the command may also work. The panel sends to them; the
+  /// Library's badge does not count them.
+  final Set<String> maySeries;
+
   /// Changes the installation or overwrites a stored value: always asks, with
   /// a red button.
   final bool dangerous;
@@ -259,6 +273,7 @@ class LibraryEntry {
     required this.category,
     required this.kind,
     this.series = const {},
+    this.maySeries = const {},
     this.dangerous = false,
     this.risk,
     this.query,
