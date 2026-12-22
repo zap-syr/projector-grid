@@ -1602,8 +1602,10 @@ export interface components {
             ok: number;
             total: number;
             failed: components["schemas"]["ProjectorRef"][];
-            /** @description Not connected (offline / auth error), or a lens command to a lens-locked projector — never sent. */
+            /** @description Never sent. Not supported by the model, a lens command to a lens-locked projector, or not connected (offline / auth error). */
             skipped: components["schemas"]["ProjectorRef"][];
+            /** @description The ids of those in `skipped` left out for Lens lock; absent when there are none. */
+            lensLocked?: string[];
             /** @description The Event Log's line, e.g. "Shutter Close — 4/4 OK". */
             summary: string;
         };

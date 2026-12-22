@@ -330,6 +330,8 @@ Json dispatchResultJson(DispatchResult r) {
     'total': r.total,
     'failed': r.failed.map(ref).toList(),
     'skipped': r.skipped.map(ref).toList(),
+    if (r.lensLocked.isNotEmpty)
+      'lensLocked': [for (final n in r.lensLocked) n.id],
     'summary': dispatchSummary(r),
   };
 }

@@ -12,11 +12,15 @@ class DispatchResult {
   /// does not list the command.
   final List<ProjectorNode> skipped;
 
+  /// Those of [skipped] whose reason is Lens lock, for who counts them apart.
+  final List<ProjectorNode> lensLocked;
+
   const DispatchResult({
     required this.command,
     required this.ok,
     this.failed = const [],
     this.skipped = const [],
+    this.lensLocked = const [],
   });
 
   int get total => ok + failed.length + skipped.length;

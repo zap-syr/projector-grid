@@ -1097,6 +1097,11 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           if (failedIds.contains(n.id)) n,
       ],
       skipped: skipped,
+      // The same order of reasons as [skipReason].
+      lensLocked: [
+        for (final n in skipped)
+          if (!unsupported(n) && lensBlocked(n)) n,
+      ],
     );
     if (batch != null && ref.mounted) {
       _logEvent(

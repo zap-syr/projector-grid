@@ -584,10 +584,14 @@ export function mockApi(): Plugin {
       ? `${found.label}: ${words()}`
       : found.label;
     const notOn = choice?.notOn ?? found.notOn;
+    const supported = (p: Projector) => !notOn.includes(commandPanel.series[p.id] ?? '');
+    // The mock panel's items of the lens groups are its lens motion commands.
+    const locked = (p: Projector) => found.confirm.startsWith('lens') && p.lensLocked;
     const reachable = targets.filter(
       (p) =>
         (p.connection === 'connected' || p.connection === 'unprotected') &&
-        !notOn.includes(commandPanel.series[p.id] ?? ''),
+        supported(p) &&
+        !locked(p),
     );
     const skipped = targets.filter((p) => !reachable.includes(p));
     return {
@@ -597,6 +601,7 @@ export function mockApi(): Plugin {
       total: targets.length,
       failed: [],
       skipped: skipped.map((p) => ({ id: p.id, name: p.name })),
+      lensLocked: targets.filter((p) => supported(p) && locked(p)).map((p) => p.id),
       summary: `${label} - ${reachable.length}/${targets.length} OK`,
     };
   }
@@ -668,6 +673,7 @@ export function mockApi(): Plugin {
       total: targets.length,
       failed: [],
       skipped: skipped.map(ref),
+      lensLocked: skipped.filter((p) => lensMotion && p.lensLocked).map((p) => p.id),
       summary: `${label} — ${counts}${skippedNames}`,
     };
   }

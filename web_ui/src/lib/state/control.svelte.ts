@@ -21,7 +21,6 @@ import {
 import { projectorLabel } from '../logic/preview';
 import { commandPanel } from './commandPanel.svelte';
 import { confirmations } from './confirmations.svelte';
-import { live } from './live.svelte';
 import { selection } from './selection.svelte';
 import { session } from './session.svelte';
 import { view } from './view.svelte';
@@ -163,13 +162,7 @@ class ControlState {
   }
 
   async #send(action: Action, ids: string[]): Promise<void> {
-    // Read before the await: the lock may change while the request is out.
-    // From [ids], not the selection: it can change while a confirm is open.
-    const sent = new Set(ids);
-    const locked = new Set(
-      live.projectors.filter((p) => sent.has(p.id) && p.lensLocked).map((p) => p.id),
-    );
-    // Also before it: the item as the page showed it when it was pressed.
+    // Read before the await: the item as the page showed it when it was pressed.
     const pressed =
       'panel' in action && commandPanel.data
         ? panelItem(commandPanel.data, action.panel.item)
@@ -203,7 +196,7 @@ class ControlState {
       if (step && result.total === 0) return;
       if (pressed) label = panelToastLabel(pressed, pressOf(action));
     }
-    const toast = dispatchToast({ ...result, label }, (id) => locked.has(id));
+    const toast = dispatchToast({ ...result, label });
     // A step is pressed again and again: only a problem is worth a toast, a
     // lens locked projector included.
     if (step && toast.ok) return;

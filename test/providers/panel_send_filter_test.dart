@@ -89,7 +89,7 @@ void main() {
       projector('6', _rq),
     ]);
 
-    await ws.sendCommandToNodes(
+    final result = await ws.sendCommandToNodes(
       ['1', '2', '3', '4', '5', '6'],
       _memory1,
       source: _bar,
@@ -97,6 +97,8 @@ void main() {
     );
 
     expect(fake.sentCommands, [('10.0.0.6', _memory1)]);
+    // Only those whose reason it is, not every locked one among the skipped.
+    expect(result.lensLocked.map((n) => n.id), ['3', '5']);
     expect(lines(c.read(eventLogProvider)), {
       '1': 'Skipped: not supported',
       '2': 'Skipped: not supported',

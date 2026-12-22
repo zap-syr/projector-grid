@@ -420,6 +420,7 @@ void main() {
             ok: 2,
             failed: [_nodes[2]],
             skipped: [_nodes[3]],
+            lensLocked: [_nodes[3]],
           ),
         ),
       );

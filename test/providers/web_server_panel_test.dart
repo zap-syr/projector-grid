@@ -241,7 +241,7 @@ void main() {
       () async {
         // Quad Pixel Drive is not on the RZ570; `Proj 2` is not checked.
         c.read(workspaceProvider.notifier).setNodes([
-          node('1').copyWith(name: 'PT-RZ570'),
+          node('1').copyWith(name: 'PT-RZ570', lensLocked: true),
           node('2'),
         ]);
 
@@ -251,6 +251,8 @@ void main() {
         expect(result, containsPair('ok', 1));
         expect(result, containsPair('total', 2));
         expect((result!['skipped']! as List).single, containsPair('id', '1'));
+        // Its lens is locked, which is not why it was left out.
+        expect(result, isNot(contains('lensLocked')));
       },
     );
 
@@ -337,6 +339,7 @@ void main() {
       expect(fake.sentCommands, [('10.0.0.2', 'VXX:LNMI1=+00001')]);
       expect(load, containsPair('ok', 1));
       expect((load!['skipped']! as List).single, containsPair('id', '1'));
+      expect(load, containsPair('lensLocked', ['1']));
 
       fake.sentCommands.clear();
       await dispatch(_request('i-5', option: 'memory-9', targets: ['1']));

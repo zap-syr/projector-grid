@@ -1393,8 +1393,7 @@ describe('a step item', () => {
     },
     {
       name: 'a locked lens',
-      result: { ok: 1, total: 2, skipped: [ref('1')] },
-      locked: true,
+      result: { ok: 1, total: 2, skipped: [ref('1')], lensLocked: ['1'] },
       text: 'Periphery focus Near: 1/2 OK, 1 lens locked',
     },
   ];
@@ -1402,7 +1401,6 @@ describe('a step item', () => {
   for (const p of problems) {
     test(`${p.name} of a step is still said`, async () => {
       const t = await openPanel();
-      if (p.locked) live.projectors = live.projectors.map((x) => ({ ...x, lensLocked: true }));
       t.actPost.mockResolvedValue({ ...OK, label: 'Periphery focus: Near', ...p.result });
       await fireEvent.click(near());
       await answered();

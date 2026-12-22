@@ -1064,9 +1064,14 @@ components:
             $ref: '#/components/schemas/ProjectorRef'
         skipped:
           type: array
-          description: Not connected (offline / auth error), or a lens command to a lens-locked projector — never sent.
+          description: Never sent. Not supported by the model, a lens command to a lens-locked projector, or not connected (offline / auth error).
           items:
             $ref: '#/components/schemas/ProjectorRef'
+        lensLocked:
+          type: array
+          description: The ids of those in `skipped` left out for Lens lock; absent when there are none.
+          items:
+            type: string
         summary:
           type: string
           description: The Event Log's line, e.g. "Shutter Close — 4/4 OK".
