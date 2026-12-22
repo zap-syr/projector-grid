@@ -37,6 +37,7 @@ const WIN: KeyContext = {
   alignBusy: false,
   detailsOpen: false,
   map: false,
+  panelFocus: false,
 };
 const MAC: KeyContext = { ...WIN, mac: true };
 
@@ -189,6 +190,21 @@ describe.each([
     expect(run(key('ArrowLeft', { repeat: true, ...withPrimary(c) }), c)).toMatchObject({
       speed: 'slow',
     });
+  });
+
+  test('keyboard focus on the control panel: no step at any speed, the browser keeps the key', () => {
+    const focused = { ...c, panelFocus: true };
+    for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+      for (const extra of [{}, { shiftKey: true }, withPrimary(c), { repeat: true }]) {
+        expect(run(key(k, extra), focused)).toBeNull();
+      }
+    }
+  });
+
+  test('keyboard focus on the control panel leaves the other keys as they were', () => {
+    const focused = { ...c, panelFocus: true };
+    expect(run(key('i'), focused)).toEqual({ kind: 'shutter', open: true });
+    expect(run(key('Escape'), focused)).toEqual({ kind: 'clearSelection' });
   });
 
   test('nothing selected: the arrows scroll the page as before', () => {

@@ -7,8 +7,10 @@ import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } 
 
 import { api } from '../src/lib/api/client';
 import type { Confirmations, Config, DispatchResult, Group, Projector } from '../src/lib/api/types';
+import ControlPanel from '../src/lib/components/control/ControlPanel.svelte';
 import ConfirmDialog from '../src/lib/components/shell/ConfirmDialog.svelte';
 import ShortcutsDialog from '../src/lib/components/shell/ShortcutsDialog.svelte';
+import { commandPanel } from '../src/lib/state/commandPanel.svelte';
 import { confirmations } from '../src/lib/state/confirmations.svelte';
 import { control } from '../src/lib/state/control.svelte';
 import { details } from '../src/lib/state/details.svelte';
@@ -237,6 +239,121 @@ describe('where a key does not act', () => {
     document.body.innerHTML = '<div role="dialog" aria-label="Projector 10.0.0.1"></div>';
     press({ key: 'i' });
     expect(act).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the arrows and the focus on the control panel', () => {
+  const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+  const SPEEDS: KeyboardEventInit[] = [{}, { shiftKey: true }, { ctrlKey: true }];
+
+  beforeEach(() => {
+    selection.set(new Set(['1']));
+  });
+
+  afterEach(() => {
+    live.alignment = null;
+    commandPanel.reset();
+  });
+
+  const panel = () =>
+    render(ControlPanel, { config: fixture<Config>('config'), onclose: () => {} });
+  const button = (name: string) => screen.getByRole('button', { name });
+
+  /** Tab moving the focus to [el]: the key goes down where the focus still is. */
+  function tabTo(el: HTMLElement) {
+    press({ key: 'Tab' }, document.activeElement ?? document.body);
+    el.focus();
+  }
+
+  /** A mouse press on [el]; [takesFocus] is false where the button keeps the focus where it was. */
+  function mousePress(el: Element, takesFocus = true) {
+    const e = new Event('pointerdown', { bubbles: true }) as PointerEvent;
+    Object.defineProperty(e, 'target', { value: el });
+    onPagePointerdown(e);
+    if (takesFocus) (el.closest('button') as HTMLElement).focus();
+  }
+
+  /** Every arrow at every speed; the lens steps sent and the keys kept from the browser. */
+  function pressArrows(target: EventTarget) {
+    act.mockClear();
+    let prevented = 0;
+    for (const speed of SPEEDS) {
+      for (const key of ARROWS) {
+        if (press({ key, ...speed }, target).defaultPrevented) prevented++;
+      }
+    }
+    return { sent: act.mock.calls.length, prevented };
+  }
+  const NONE = { sent: 0, prevented: 0 };
+  const ALL = { sent: 12, prevented: 12 };
+
+  test.each(['Open', 'Control', 'Panel', 'Home position', 'Shift up, slow', 'Lens setup'])(
+    'keyboard focus on %s: the arrows send nothing and are left to the browser',
+    (name) => {
+      panel();
+      const el = name === 'Lens setup' ? button('Lens setup') : button(name);
+      tabTo(el);
+      expect(document.activeElement).toBe(el);
+      expect(pressArrows(el)).toEqual(NONE);
+    },
+  );
+
+  test('after a mouse click on the same button the arrows step the lens, again and again', () => {
+    panel();
+    const open = button('Open');
+    mousePress(open.querySelector('svg') as Element);
+    expect(document.activeElement).toBe(open);
+    expect(pressArrows(open)).toEqual(ALL);
+    expect(pressArrows(open)).toEqual(ALL);
+  });
+
+  test('Tab after a click takes the arrows away, a click after Tab gives them back', () => {
+    panel();
+    const open = button('Open');
+    mousePress(open);
+    tabTo(button('Close'));
+    tabTo(open);
+    expect(pressArrows(open)).toEqual(NONE);
+    mousePress(open);
+    expect(pressArrows(open)).toEqual(ALL);
+  });
+
+  test('a press that leaves the focus on the Tabbed button keeps the arrows off the lens', () => {
+    panel();
+    const open = button('Open');
+    tabTo(open);
+    mousePress(button('Shift up, slow'), false);
+    expect(document.activeElement).toBe(open);
+    expect(pressArrows(open)).toEqual(NONE);
+  });
+
+  test('a clicked button still steps after its question was answered by another click', () => {
+    panel();
+    const open = button('Open');
+    mousePress(open);
+    const answer = document.createElement('button');
+    document.body.append(answer);
+    mousePress(answer);
+    open.focus();
+    expect(pressArrows(open)).toEqual(ALL);
+  });
+
+  test('keyboard focus on the body or in the list: the arrows step the lens', () => {
+    panel();
+    press({ key: 'Tab' });
+    expect(pressArrows(document.body)).toEqual(ALL);
+    const row = document.createElement('button');
+    document.body.append(row);
+    tabTo(row);
+    expect(pressArrows(row)).toEqual(ALL);
+  });
+
+  test('the Alignment lens keeps the arrows on its buttons', () => {
+    live.alignment = { active: true, busy: false } as typeof live.alignment;
+    panel();
+    const home = button('Home position');
+    tabTo(home);
+    expect(pressArrows(home)).toEqual(ALL);
   });
 });
 

@@ -119,6 +119,16 @@ export const LIST_AREA = '[data-list-area]';
 const OWN_FOCUS =
   'input, textarea, select, button:not([data-id]), a[href], [contenteditable="true"]';
 
+/** Marked by the control panel, except while it is the Alignment lens. */
+const CONTROL_PANEL = '[data-control-panel]';
+
+/**
+ * What a mouse or finger has pressed (with its ancestors) since the last Tab: a focus there is the
+ * press's, not the keyboard's. `:focus-visible` cannot tell, as a browser turns it on for a
+ * clicked button at the next key press, the arrow itself included.
+ */
+let pressed = new WeakSet<Element>();
+
 /**
  * A press on the list takes the focus out of a text field (the search), as a click on the app's
  * canvas does, so the next key reaches the shortcuts instead of the field. A press on another
@@ -127,6 +137,7 @@ const OWN_FOCUS =
 export function onPagePointerdown(e: PointerEvent): void {
   const active = document.activeElement;
   const t = e.target;
+  for (let el = t instanceof Element ? t : null; el; el = el.parentElement) pressed.add(el);
   if (!(t instanceof Element) || !isTextTarget(active) || !(active instanceof HTMLElement)) return;
   if (!t.closest(LIST_AREA) || t.closest(OWN_FOCUS)) return;
   active.blur();
@@ -138,6 +149,7 @@ export function onPagePointerdown(e: PointerEvent): void {
  */
 export function onPageKeydown(e: KeyboardEvent): void {
   const target = e.target;
+  if (e.key === 'Tab') pressed = new WeakSet();
   const cmd = keyCommand(e, {
     mac: browserIsMac(),
     operator: session.role === 'operator',
@@ -148,6 +160,8 @@ export function onPageKeydown(e: KeyboardEvent): void {
     alignBusy: alignment.busy,
     detailsOpen: details.id !== null,
     map: listMode.value === 'map',
+    panelFocus:
+      target instanceof Element && target.closest(CONTROL_PANEL) !== null && !pressed.has(target),
   });
   if (!cmd) return;
   e.preventDefault();
