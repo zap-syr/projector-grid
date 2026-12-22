@@ -563,7 +563,11 @@ export function mockApi(): Plugin {
    * projectors are reached the way any other action reaches them. A number the
    * item does not take is null as well (the app answers 400).
    */
-  function pressPanel(press: Extract<Action, { panel: unknown }>['panel'], targets: Projector[]) {
+  function pressPanel(
+    press: Extract<Action, { panel: unknown }>['panel'],
+    targets: Projector[],
+    named?: string[],
+  ) {
     const { item, option, value, step } = press;
     const found = commandPanel.pages
       .flatMap((p) => p.cards)
@@ -584,7 +588,9 @@ export function mockApi(): Plugin {
       ? `${found.label}: ${words()}`
       : found.label;
     const notOn = choice?.notOn ?? found.notOn;
-    const supported = (p: Projector) => !notOn.includes(commandPanel.series[p.id] ?? '');
+    const supported = (p: Projector) =>
+      (named === undefined || named.includes(p.id)) &&
+      !notOn.includes(commandPanel.series[p.id] ?? '');
     // The mock panel's items of the lens groups are its lens motion commands.
     const locked = (p: Projector) => found.confirm.startsWith('lens') && p.lensLocked;
     const reachable = targets.filter(
@@ -752,7 +758,7 @@ export function mockApi(): Plugin {
               ? projectors.filter((p) => (body.targets as string[]).includes(p.id))
               : projectors.filter((p) => p.groupId === (body.targets as { group: string }).group);
         if ('panel' in body.action) {
-          const pressed = pressPanel(body.action.panel, targets);
+          const pressed = pressPanel(body.action.panel, targets, body.named);
           return pressed ? send(res, 200, pressed) : send(res, 409, { error: 'conflict' });
         }
         return send(res, 200, applyAction(body.action, targets));

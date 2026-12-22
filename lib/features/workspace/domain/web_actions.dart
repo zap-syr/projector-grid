@@ -67,15 +67,31 @@ class WebPanelAction extends WebAction {
   const WebPanelAction(this.item, {this.option, this.value, this.step});
 }
 
-typedef WebActionRequest = ({WebTargets targets, WebAction action});
+/// [named] holds the targets the page's question named, when that was not all
+/// of them: only they get the command.
+typedef WebActionRequest = ({
+  WebTargets targets,
+  WebAction action,
+  Set<String>? named,
+});
 
-/// `{"targets": …, "action": …}`; null when anything is off.
+/// `{"targets": …, "action": …, "named": [ids]}`, the last optional; null when
+/// anything is off.
 WebActionRequest? parseWebActionRequest(Object? json) {
   if (json is! Map) return null;
   final targets = _parseTargets(json['targets']);
   final action = parseWebAction(json['action']);
   if (targets == null || action == null) return null;
-  return (targets: targets, action: action);
+  final named = json['named'];
+  if (json.containsKey('named') &&
+      !(named is List && named.every((e) => e is String))) {
+    return null;
+  }
+  return (
+    targets: targets,
+    action: action,
+    named: named == null ? null : (named as List).cast<String>().toSet(),
+  );
 }
 
 /// `[ids]`, `{"group": id}` or `"all"`.

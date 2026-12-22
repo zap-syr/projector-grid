@@ -909,12 +909,15 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   /// Sends [cmd] to the projectors with [ids] (the control bar's and the Web
   /// API's targets, a retry's failed projectors); ids no longer in the
   /// workspace are left out. [takes] says whether a projector of the given
-  /// model can run [cmd]; one it rejects is skipped as not supported.
+  /// model can run [cmd]; one it rejects is skipped as not supported. So is
+  /// one of [ids] that is not in [named], the projectors a question named: a
+  /// model read while it was open adds nobody to the answer.
   Future<DispatchResult> sendCommandToNodes(
     Iterable<String> ids,
     String cmd, {
     required CommandSource source,
     bool Function(String model)? takes,
+    Set<String>? named,
   }) {
     final wanted = ids.toSet();
     return _dispatchToNodes(
@@ -922,6 +925,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
       cmd,
       source: source,
       takes: takes,
+      named: named,
     );
   }
 
@@ -960,6 +964,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     String cmd, {
     required CommandSource source,
     bool Function(String model)? takes,
+    Set<String>? named,
   }) async {
     final all = nodes.toList();
     final targets = <ProjectorNode>[];
@@ -970,7 +975,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     bool lensBlocked(ProjectorNode n) => lensMotion && n.lensLocked;
     // Asked of the model the node has now, not the one a question was asked
     // about.
-    bool unsupported(ProjectorNode n) => takes != null && !takes(n.name);
+    bool unsupported(ProjectorNode n) =>
+        (named != null && !named.contains(n.id)) ||
+        (takes != null && !takes(n.name));
     String skipReason(ProjectorNode n) => unsupported(n)
         ? notSupportedSkipReason
         : lensBlocked(n)

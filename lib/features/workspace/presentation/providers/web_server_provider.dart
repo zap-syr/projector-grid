@@ -594,6 +594,7 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
                     takes: entry == null
                         ? null
                         : (model) => projectorTakes(entry, model, option),
+                    named: request.named,
                   );
               return panelDispatchResultJson(result, item: item, label: label);
             } finally {
@@ -618,7 +619,12 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
         try {
           final result = await ref
               .read(workspaceProvider.notifier)
-              .sendCommandToNodes(ids, command, source: source);
+              .sendCommandToNodes(
+                ids,
+                command,
+                source: source,
+                named: request.named,
+              );
           return dispatchResultJson(result);
         } finally {
           if (isLensStep) _lensBusy.removeAll(ids);

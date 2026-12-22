@@ -131,7 +131,9 @@ class ControlState {
     // The step of the press that opened the dialog goes out once; the next
     // ones, for the same targets, no longer ask.
     if (p.arms) this.#armed = { key: setKey(p.takers), version: confirmations.version };
-    void this.#send(p.action, p.ids);
+    // Only those the dialog named get it: a model read while it was open may
+    // have made another one take the item.
+    void this.#send(p.action, p.ids, p.takers.length < p.ids.length ? p.takers : undefined);
   }
 
   /** Signed out: a dialog left open and an approval belong to that sign-in only. */
@@ -161,7 +163,7 @@ class ControlState {
     this.notify({ text: PANEL_CHANGED, ok: false });
   }
 
-  async #send(action: Action, ids: string[]): Promise<void> {
+  async #send(action: Action, ids: string[], named?: string[]): Promise<void> {
     // Read before the await: the item as the page showed it when it was pressed.
     const pressed =
       'panel' in action && commandPanel.data
@@ -169,7 +171,7 @@ class ControlState {
         : undefined;
     let result: DispatchResult;
     try {
-      result = await api.act({ targets: ids, action });
+      result = await api.act({ targets: ids, action, ...(named && { named }) });
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
       if (e.status === 409) {

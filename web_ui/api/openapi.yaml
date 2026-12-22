@@ -1033,6 +1033,14 @@ components:
           $ref: '#/components/schemas/Targets'
         action:
           $ref: '#/components/schemas/Action'
+        named:
+          type: array
+          items:
+            type: string
+          description: |
+            The ids the page's confirmation named, sent when those were not all the
+            targets: only they get the command, the other targets are skipped as not
+            supported.
 
     ProjectorRef:
       type: object

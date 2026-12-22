@@ -663,6 +663,44 @@ void main() {
       );
     });
 
+    /// A poll that reads [model] at projector 2.
+    Future<void> pollSecond(WidgetTester tester, String model) async {
+      h.fake.pollResults['10.0.0.2'] = (
+        ProbeResult.online,
+        telemetry(modelName: model),
+      );
+      await h.container.read(workspaceProvider.notifier).refreshNode('2');
+      await tester.pumpAndSettle();
+    }
+
+    for (final (what, models, later) in [
+      ('one it did not name takes it by then', [_rq7, _rz], _rq7),
+      ('one it named stops taking it', [_rq7, _rq7], _rz),
+    ]) {
+      testWidgets('$what: the answer leaves it out', (tester) async {
+        await open(tester, models: models);
+        askAlways();
+        await h.tap(tester, byKey('panel-on-t'));
+        await pollSecond(tester, later);
+        await h.tap(
+          tester,
+          find.descendant(
+            of: find.byType(ConfirmDialog<bool>),
+            matching: find.text('On'),
+          ),
+        );
+
+        expect([for (final (ip, _) in h.fake.sentCommands) ip], ['10.0.0.1']);
+        expect(
+          [
+            for (final e in h.container.read(eventLogProvider))
+              if (e.message == 'Skipped: not supported') e.projectorIp,
+          ],
+          ['10.0.0.2'],
+        );
+      });
+    }
+
     testWidgets('one that takes it is asked about as one projector', (
       tester,
     ) async {

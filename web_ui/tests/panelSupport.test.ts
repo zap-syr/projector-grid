@@ -423,13 +423,25 @@ describe('the Panel tab', () => {
 });
 
 describe('the question', () => {
-  test('counts only the projectors the press reaches, and all get the send', async () => {
+  test('counts only the projectors the press reaches, and names them in the send', async () => {
     const t = await open('p-1', ['n1', 'n2', 'n3']);
     await fireEvent.click(button('QPD On'));
     expect(screen.getByRole('heading', { name: 'QPD: On on 2 projectors?' })).toBeTruthy();
     control.confirm();
+    // All three stay targets, so the app can log the one left out.
     expect(t.actPost).toHaveBeenCalledWith({
       targets: ['n1', 'n2', 'n3'],
+      action: { panel: { item: 'i-2', option: 'on' } },
+      named: ['n1', 'n2'],
+    });
+  });
+
+  test('a question about every target names nobody apart', async () => {
+    const t = await open('p-1', ['n1', 'n2']);
+    await fireEvent.click(button('QPD On'));
+    control.confirm();
+    expect(t.actPost).toHaveBeenCalledWith({
+      targets: ['n1', 'n2'],
       action: { panel: { item: 'i-2', option: 'on' } },
     });
   });

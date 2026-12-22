@@ -188,6 +188,26 @@ void main() {
       );
     });
 
+    test('the targets a question named, when the page sends them', () {
+      final base = {'targets': 'all', 'action': power};
+      expect(parseWebActionRequest(base)!.named, isNull);
+      expect(
+        parseWebActionRequest({
+          ...base,
+          'named': ['a'],
+        })!.named,
+        {'a'},
+      );
+      for (final bad in <Object?>[
+        null,
+        'a',
+        [1],
+      ]) {
+        final request = {...base, 'named': bad};
+        expect(parseWebActionRequest(request), isNull, reason: '$bad');
+      }
+    });
+
     test('bad targets or action → null', () {
       for (final bad in <Object?>[
         {'targets': <String>[], 'action': power},

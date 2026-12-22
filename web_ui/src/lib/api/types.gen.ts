@@ -1590,6 +1590,12 @@ export interface components {
         ActionRequest: {
             targets: components["schemas"]["Targets"];
             action: components["schemas"]["Action"];
+            /**
+             * @description The ids the page's confirmation named, sent when those were not all the
+             *     targets: only they get the command, the other targets are skipped as not
+             *     supported.
+             */
+            named?: string[];
         };
         ProjectorRef: {
             id: string;

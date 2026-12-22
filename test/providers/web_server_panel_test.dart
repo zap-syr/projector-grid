@@ -256,6 +256,25 @@ void main() {
       },
     );
 
+    test('only the targets the page\'s question named get it', () async {
+      // Both take it, but the question was about the second alone.
+      final result = await dispatch({
+        ..._request('i-2', option: 'on'),
+        'named': ['2'],
+      });
+
+      expect(fake.sentCommands, [('10.0.0.2', 'VXX:QPDI1=+00001')]);
+      expect(result, containsPair('total', 2));
+      expect((result!['skipped']! as List).single, containsPair('id', '1'));
+      expect(
+        [
+          for (final e in c.read(eventLogProvider))
+            if (e.message == 'Skipped: not supported') e.nodeId,
+        ],
+        ['1'],
+      );
+    });
+
     test('a choice is checked by the option pressed', () async {
       c.read(workspaceProvider.notifier).setNodes([
         node('1').copyWith(name: 'PT-RQ35K'),

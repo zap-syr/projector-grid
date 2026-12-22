@@ -29,7 +29,8 @@ import 'answer_guard.dart';
 ///
 /// [takes] says whether a projector of the given model can run [cmd]. The
 /// question counts and names only those that can; the others stay in the send,
-/// which skips them and logs why. When none can, nothing is asked.
+/// which skips them and logs why, also one that can by the time the question is
+/// answered. When none can, nothing is asked.
 Future<void> sendWithConfirmation(
   BuildContext context,
   WidgetRef ref,
@@ -47,8 +48,13 @@ Future<void> sendWithConfirmation(
   ];
   if (all.isEmpty) return;
   final ids = [for (final n in all) n.id];
-  Future<void> send() =>
-      workspace.sendCommandToNodes(ids, cmd, source: source, takes: takes);
+  Future<void> send({Set<String>? named}) => workspace.sendCommandToNodes(
+    ids,
+    cmd,
+    source: source,
+    takes: takes,
+    named: named,
+  );
   final nodes = takes == null
       ? all
       : [
@@ -175,7 +181,7 @@ Future<void> sendWithConfirmation(
   if (ok != true) return;
   // The step that opened the question runs once, and the set is armed.
   if (group == ConfirmGroup.lensSteps) arming.arm(targetKeys);
-  return send();
+  return send(named: idSet);
 }
 
 IconData _icon(ConfirmKind kind) => switch (kind) {
