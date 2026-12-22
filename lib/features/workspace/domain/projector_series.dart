@@ -181,7 +181,14 @@ final RegExp _installWrapper = RegExp(r'^[SF](.+?)(?:CB|C)$');
 
 /// The series key of the model [modelName] (the projector's `QID` answer, with
 /// or without `PT-`), or null when it is not in the table: "not checked".
-String? seriesOf(String modelName) {
+String? seriesOf(String modelName) =>
+    _seriesByName.putIfAbsent(modelName, () => _lookUpSeries(modelName));
+
+/// A wall repeats a few model names, and the panel asks about each of them for
+/// every item and option.
+final Map<String, String?> _seriesByName = {};
+
+String? _lookUpSeries(String modelName) {
   var text = modelName.trim().toUpperCase();
   if (text.startsWith('PT-')) text = text.substring(3);
   for (final candidate in _candidates(text)) {
