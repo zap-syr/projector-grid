@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -38,6 +40,20 @@ class FocusClearOfFade extends StatefulWidget {
 
   @override
   State<FocusClearOfFade> createState() => _FocusClearOfFadeState();
+
+  /// The node [restoreFocusInPlace] is handing the focus to.
+  static FocusNode? _restoring;
+}
+
+/// Puts the focus back on [node] after a popup that took it away (a menu or a
+/// popover closing): the control was in view when the popup opened, so the
+/// scroll view around it must not move to clear it of the fades.
+void restoreFocusInPlace(FocusNode node) {
+  FocusClearOfFade._restoring = node;
+  node.requestFocus();
+  // The focus change is told to the listeners in a microtask scheduled by the
+  // request: this one runs after it.
+  scheduleMicrotask(() => FocusClearOfFade._restoring = null);
 }
 
 class _FocusClearOfFadeState extends State<FocusClearOfFade> {
@@ -71,6 +87,7 @@ class _FocusClearOfFadeState extends State<FocusClearOfFade> {
   void _onFocusChange() {
     final node = FocusManager.instance.primaryFocus;
     if (node == null || node.context == null) return;
+    if (identical(node, FocusClearOfFade._restoring)) return;
     if (!FocusRing.keyboardDriven || !node.ancestors.contains(_scope)) return;
     // After the traversal's own scroll and this frame's layout.
     SchedulerBinding.instance.addPostFrameCallback((_) {

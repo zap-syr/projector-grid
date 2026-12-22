@@ -11,6 +11,8 @@ import '../custom_tooltip.dart';
 import '../panel/panel_icon_data.dart';
 import 'control_bar_parts.dart';
 import 'panel_cut_text.dart';
+import 'panel_edit_card.dart';
+import 'panel_edit_scope.dart';
 import 'panel_item_view.dart';
 
 /// A card of the panel as it looks outside Edit mode: the control bar's card
@@ -26,6 +28,7 @@ class PanelCardView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (PanelEditScope.of(context)) return PanelEditCard(card: card);
     final t = AppText.of(context);
     void toggle() => ref
         .read(commandPanelProvider.notifier)
@@ -60,7 +63,7 @@ class PanelCardView extends ConsumerWidget {
                   width: chevronSize,
                   child: OverflowBox(
                     maxHeight: chevronSize,
-                    child: _FoldButton(
+                    child: PanelFoldButton(
                       key: ValueKey('panel-chevron-${card.id}'),
                       folded: card.collapsed,
                       onPressed: toggle,
@@ -157,8 +160,12 @@ class _FoldHeaderState extends State<_FoldHeader> {
 
 /// The chevron at the right of a card header: up while the card is open,
 /// turned down once it is folded.
-class _FoldButton extends StatelessWidget {
-  const _FoldButton({super.key, required this.folded, required this.onPressed});
+class PanelFoldButton extends StatelessWidget {
+  const PanelFoldButton({
+    super.key,
+    required this.folded,
+    required this.onPressed,
+  });
 
   final bool folded;
   final VoidCallback onPressed;

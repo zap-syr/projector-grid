@@ -61,7 +61,9 @@ Json _itemJson(PanelItem item, List<String> modelNames) {
     'options': [
       for (final o in options) {'id': o.id, 'label': o.label},
     ],
-    'show': choice == null ? null : item.show.name,
+    // What the app draws: Buttons stored for more than ten options go out as
+    // a dropdown with every option.
+    'show': choice == null ? null : effectivePanelShow(item, choice).name,
     // A pick the entry no longer has is no pick.
     'pick': choice != null && pick != null && choice.optionById(pick) != null
         ? pick

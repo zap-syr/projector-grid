@@ -1,0 +1,271 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_dropdown.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_tab_row.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_item_view.dart';
+
+import '../helpers/app_fonts.dart';
+import '../helpers/panel_edit_harness.dart';
+import '../helpers/test_config_dir.dart';
+
+void main() {
+  final configDir = useTempConfigDir();
+  setUpAll(loadAppFonts);
+  late PanelEditHarness h;
+  setUp(() => h = PanelEditHarness(configDir));
+
+  Finder key(String k) => find.byKey(ValueKey(k));
+
+  group('entering and leaving Edit mode', () {
+    testWidgets('the pencil becomes a filled Done check and back', (
+      tester,
+    ) async {
+      await h.pump(tester);
+      var pencil = tester.widget<PanelRoundButton>(key('panel-edit'));
+      expect(pencil.icon, Icons.edit_outlined);
+      expect(pencil.filled, isFalse);
+      expect(pencil.tooltip, 'Edit panel');
+
+      await h.edit(tester);
+      pencil = tester.widget<PanelRoundButton>(key('panel-edit'));
+      expect(pencil.icon, Icons.check);
+      expect(pencil.filled, isTrue);
+      expect(pencil.tooltip, 'Done');
+      expect(key('panel-card-handle-c-1'), findsOneWidget);
+
+      await h.edit(tester);
+      pencil = tester.widget<PanelRoundButton>(key('panel-edit'));
+      expect(pencil.icon, Icons.edit_outlined);
+      expect(key('panel-card-handle-c-1'), findsNothing);
+    });
+
+    testWidgets('the pencil on General opens the Panel in Edit mode', (
+      tester,
+    ) async {
+      await h.pump(tester, openPanelTab: false);
+      expect(key('panel-card-c-1'), findsNothing, reason: 'General is shown');
+      await h.edit(tester);
+      expect(key('panel-card-c-1'), findsOneWidget, reason: 'Panel is shown');
+      expect(key('panel-card-handle-c-1'), findsOneWidget);
+    });
+
+    testWidgets('Edit mode is not saved: a fresh bar opens outside it', (
+      tester,
+    ) async {
+      await h.pump(tester);
+      await h.edit(tester);
+      expect(h.saved().containsKey('editing'), isFalse);
+      await tester.pumpWidget(const SizedBox());
+      await h.pump(tester);
+      expect(key('panel-card-handle-c-1'), findsNothing);
+    });
+
+    testWidgets('the tab row keeps its place and size in Edit mode', (
+      tester,
+    ) async {
+      await h.pump(tester);
+      final keys = [
+        key('control-bar-tabs'),
+        key('panel-edit'),
+        key('panel-menu'),
+      ];
+      List<(Offset, Size)> places() => [
+        for (final k in keys) (tester.getTopLeft(k), tester.getSize(k)),
+      ];
+      final normal = places();
+      await h.edit(tester);
+      expect(places(), normal, reason: 'Panel, Edit mode');
+      await h.tap(tester, find.text('General'));
+      expect(places(), normal, reason: 'General, Edit mode');
+      await h.tap(tester, find.text('Panel'));
+      await h.edit(tester);
+      expect(places(), normal, reason: 'Panel, Edit mode left');
+      await h.tap(tester, find.text('General'));
+      expect(places(), normal, reason: 'General, Edit mode left');
+    });
+
+    testWidgets('Done, Escape and the General tab each end Edit mode', (
+      tester,
+    ) async {
+      await h.pump(tester);
+      Future<void> inEdit() async {
+        await h.edit(tester);
+        expect(key('panel-card-handle-c-1'), findsOneWidget);
+      }
+
+      await inEdit();
+      await h.edit(tester);
+      expect(key('panel-card-handle-c-1'), findsNothing, reason: 'Done');
+
+      await inEdit();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(key('panel-card-handle-c-1'), findsNothing, reason: 'Escape');
+
+      await inEdit();
+      await h.tap(tester, find.text('General'));
+      await h.tap(tester, find.text('Panel'));
+      expect(
+        key('panel-card-handle-c-1'),
+        findsNothing,
+        reason: 'the General tab',
+      );
+    });
+
+    testWidgets('Escape in a name field only puts the name back', (
+      tester,
+    ) async {
+      await h.pump(tester);
+      await h.edit(tester);
+      await h.tap(tester, key('panel-card-title-c-1'));
+      await tester.enterText(key('panel-card-title-c-1'), 'Changed');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(key('panel-card-handle-c-1'), findsOneWidget);
+      expect(h.panel.pages.first.cards.first.title, 'Picture');
+    });
+
+    testWidgets('Escape in an open menu only closes the menu', (tester) async {
+      await h.pump(tester);
+      await h.edit(tester);
+      await h.tap(tester, key('panel-card-menu-c-1'));
+      expect(key('panel-card-menu-c-1-rename'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(key('panel-card-menu-c-1-rename'), findsNothing);
+      expect(key('panel-card-handle-c-1'), findsOneWidget);
+    });
+  });
+
+  group('the commands are inert in Edit mode', () {
+    Future<void> pressEverything(WidgetTester tester) async {
+      for (final k in [
+        'panel-action-i-4',
+        'panel-on-i-2',
+        'panel-off-i-2',
+        'panel-option-i-3-memory-1',
+        'run-1734',
+      ]) {
+        await h.tapInert(tester, key(k));
+      }
+      // The dropdown does not even open.
+      await h.tapInert(
+        tester,
+        find.descendant(
+          of: key('panel-choice-i-1'),
+          matching: find.byType(AppDropdown<String>),
+        ),
+      );
+      expect(find.byType(MenuItemButton), findsNothing);
+      await h.tapInert(
+        tester,
+        find.descendant(
+          of: key('panel-choice-i-1'),
+          matching: find.widgetWithText(FilledButton, 'Set'),
+        ),
+      );
+    }
+
+    testWidgets('nothing sends in Edit mode, and Done brings sending back', (
+      tester,
+    ) async {
+      await h.pump(tester);
+      await h.edit(tester);
+      await pressEverything(tester);
+      expect(h.sent(), isEmpty);
+
+      // Not by the keyboard either.
+      for (var i = 0; i < 40; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        final primary = FocusManager.instance.primaryFocus?.context;
+        expect(
+          primary?.findAncestorWidgetOfExactType<PanelItemView>(),
+          isNull,
+          reason: 'Tab stop $i is in an item',
+        );
+      }
+
+      await h.edit(tester);
+      await h.tap(tester, key('panel-action-i-4'));
+      expect(h.sent(), isNotEmpty);
+    });
+
+    testWidgets('the control sits at 72 percent opacity', (tester) async {
+      await h.pump(tester);
+      await h.edit(tester);
+      final opacity = tester.widget<Opacity>(
+        find
+            .ancestor(
+              of: key('panel-action-i-4'),
+              matching: find.byType(Opacity),
+            )
+            .first,
+      );
+      expect(opacity.opacity, 0.72);
+    });
+
+    testWidgets(
+      'an item has its handle at the left and its menu at the right',
+      (tester) async {
+        await h.pump(tester);
+        await h.edit(tester);
+        for (final id in ['i-1', 'i-2', 'i-3', 'i-4', 'i-5']) {
+          final item = tester.getRect(key('panel-item-$id'));
+          final handle = tester.getRect(key('panel-item-handle-$id'));
+          final more = tester.getRect(key('panel-item-menu-$id'));
+          expect(handle.left, item.left, reason: id);
+          expect(handle.width, 24, reason: id);
+          expect(more.right, item.right, reason: id);
+          expect(more.width, 32, reason: id);
+          final control = tester.getRect(
+            find
+                .descendant(
+                  of: key('panel-item-$id'),
+                  // The inert control, not the item's own drag dimming.
+                  matching: find.byWidgetPredicate(
+                    (w) => w is Opacity && w.opacity == 0.72,
+                  ),
+                )
+                .first,
+          );
+          expect(control.left, greaterThan(handle.right), reason: id);
+          expect(control.right, lessThan(more.left), reason: id);
+        }
+      },
+    );
+  });
+
+  group('the card header', () {
+    testWidgets('holds the handle, icon, title, chevron and menu', (
+      tester,
+    ) async {
+      await h.pump(tester);
+      await h.edit(tester);
+      final card = tester.getRect(key('panel-card-c-1'));
+      final handle = tester.getRect(key('panel-card-handle-c-1'));
+      final tile = tester.getRect(key('panel-card-icon-c-1'));
+      final title = tester.getRect(key('panel-card-title-c-1'));
+      final chevron = tester.getRect(key('panel-chevron-c-1'));
+      final more = tester.getRect(key('panel-card-menu-c-1'));
+      expect(handle.width, 24);
+      expect(tile.size, const Size(30, 30));
+      expect(title.height, 32);
+      expect(chevron.size, const Size(32, 32));
+      expect(more.size, const Size(32, 32));
+      expect(handle.right, lessThanOrEqualTo(tile.left));
+      expect(tile.right, lessThan(title.left));
+      expect(title.right, lessThan(chevron.left));
+      expect(chevron.right, lessThan(more.left));
+      expect(more.right, lessThan(card.right));
+    });
+
+    testWidgets('the chevron still folds the card', (tester) async {
+      await h.pump(tester);
+      await h.edit(tester);
+      await h.tap(tester, key('panel-chevron-c-1'));
+      expect(h.panel.currentPage.cards.first.collapsed, isTrue);
+      expect(key('panel-item-i-1'), findsNothing);
+    });
+  });
+}

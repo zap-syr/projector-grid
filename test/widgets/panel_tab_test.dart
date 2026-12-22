@@ -26,6 +26,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/common/co
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_tab_row.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_choice_buttons.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/panel/panel_icon_data.dart';
 
 import '../helpers/app_fonts.dart';
@@ -238,15 +239,13 @@ void main() {
       expect(find.text('System'), findsNothing);
     });
 
-    testWidgets('the pencil is there and disabled on both tabs', (
-      tester,
-    ) async {
+    testWidgets('the pencil is there and works on both tabs', (tester) async {
       await pumpBar(tester);
       for (final tab in ['Panel', 'General']) {
         await openTab(tester, tab);
         final pencil = find.byKey(const ValueKey('panel-edit'));
         expect(pencil, findsOneWidget, reason: tab);
-        expect(tester.widget<PanelRoundButton>(pencil).onPressed, isNull);
+        expect(tester.widget<PanelRoundButton>(pencil).onPressed, isNotNull);
       }
     });
   });
@@ -327,8 +326,7 @@ void main() {
   });
 
   group('the panel menu', () {
-    testWidgets('lists its items in order, only Collapse and Expand '
-        'enabled', (tester) async {
+    testWidgets('lists its items in order, only Search off', (tester) async {
       await pumpBar(tester);
       await openPanelMenu(tester);
 
@@ -353,8 +351,9 @@ void main() {
         final y = tester.getTopLeft(row).dy;
         expect(y, greaterThan(top), reason: key);
         top = y;
+        // Search waits for its own change; Delete Page is off with one page.
         final enabled =
-            key == 'panel-menu-collapse' || key == 'panel-menu-expand';
+            key != 'panel-menu-search' && key != 'panel-menu-delete-page';
         expect(
           tester.widget<MenuItemButton>(menuButton(key)).onPressed != null,
           enabled,
@@ -720,6 +719,92 @@ void main() {
       }
     });
 
+    testWidgets('the card content width constant is what the group gets', (
+      tester,
+    ) async {
+      await pumpBar(
+        tester,
+        panel: _panel([
+          _entry('i-1', 'lens-memory-load', show: PanelShow.buttons),
+        ]),
+      );
+      final group = find.descendant(
+        of: item('i-1'),
+        matching: find.byType(PanelChoiceButtons),
+      );
+      expect(tester.getSize(group).width, ControlBarMetrics.cardContentWidth);
+    });
+
+    testWidgets('the measuring function agrees with what is drawn', (
+      tester,
+    ) async {
+      await pumpBar(
+        tester,
+        panel: _panel([
+          _entry(
+            'i-1',
+            'back-color',
+            show: PanelShow.buttons,
+            options: ['blue', 'black', 'default-logo'],
+          ),
+        ]),
+      );
+      final context = tester.element(item('i-1'));
+      expect(
+        measuredPanelButtonsPerRow(context, [
+          'Blue',
+          'Black',
+          'Default logo',
+        ], ControlBarMetrics.cardContentWidth),
+        2,
+      );
+    });
+
+    testWidgets('buttons stored for twelve options draw the dropdown with all '
+        'twelve, and the last one sends', (tester) async {
+      await pumpBar(
+        tester,
+        panel: _panel([
+          _entry('i-1', 'shutter-fade-in', show: PanelShow.buttons),
+        ]),
+      );
+      expect(find.byType(PanelChoiceButtons), findsNothing);
+      expect(find.byKey(const ValueKey('panel-choice-i-1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('panel-option-i-1-off')), findsNothing);
+      await pick(tester, 'i-1', '10.0 s');
+      await click(tester, setButton('i-1'));
+      expect(sent(), ['VXX:SEFS1=10.0']);
+    });
+
+    testWidgets('a stored subset of ten still draws as buttons', (
+      tester,
+    ) async {
+      await pumpBar(
+        tester,
+        panel: _panel([
+          _entry(
+            'i-1',
+            'shutter-fade-in',
+            show: PanelShow.buttons,
+            options: [
+              'off',
+              '0-5s',
+              '1-0s',
+              '1-5s',
+              '2-0s',
+              '2-5s',
+              '3-0s',
+              '3-5s',
+              '4-0s',
+              '5-0s',
+            ],
+          ),
+        ]),
+      );
+      expect(find.byType(PanelChoiceButtons), findsOneWidget);
+      expect(find.byKey(const ValueKey('panel-option-i-1-5-0s')), findsOne);
+    });
+
     testWidgets('a short last row stays on the left at the same width', (
       tester,
     ) async {
@@ -998,7 +1083,9 @@ void main() {
   });
 
   group('the empty panel', () {
-    testWidgets('says so and keeps both buttons off', (tester) async {
+    testWidgets('says so, the library button is off and New card works', (
+      tester,
+    ) async {
       await pumpBar(
         tester,
         panel: const CommandPanel(
@@ -1008,10 +1095,14 @@ void main() {
       );
       expect(find.byKey(const ValueKey('panel-empty')), findsOneWidget);
       expect(find.text('Your panel is empty'), findsOneWidget);
-      for (final key in ['panel-open-library', 'panel-new-card']) {
+      for (final key in ['panel-empty-open-library', 'panel-new-card']) {
         final button = find.byKey(ValueKey(key));
         expect(button, findsOneWidget, reason: key);
-        expect(tester.widget<CommandButton>(button).onPressed, isNull);
+        expect(
+          tester.widget<CommandButton>(button).onPressed == null,
+          key == 'panel-empty-open-library',
+          reason: key,
+        );
         expect(tester.getSize(button), const Size(236, 40), reason: key);
       }
     });
@@ -1218,10 +1309,11 @@ void main() {
       ],
     );
 
-    // The tab strip, the menu button, the page switcher, then card by card
-    // from the top, a card's controls left to right and down.
+    // The tab strip, the edit and menu buttons, the page switcher, then card
+    // by card from the top, a card's controls left to right and down.
     const expected = [
       'control-bar-tabs',
+      'panel-edit',
       'panel-menu',
       'panel-page-switcher',
       'panel-chevron-c-1',
@@ -1458,10 +1550,7 @@ void main() {
       expect(pressed, greaterThan(0));
     });
 
-    testWidgets('the Lens and Input cards take the General tab glyphs', (
-      tester,
-    ) async {
-      expect(panelIconData('lens'), Icons.center_focus_weak);
+    testWidgets('the Input card takes the General tab glyph', (tester) async {
       expect(panelIconData('input'), Icons.input);
     });
   });

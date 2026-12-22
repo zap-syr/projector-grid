@@ -5,6 +5,43 @@ import '../../../domain/command_library/library_entry.dart';
 import '../../../domain/panel_button_layout.dart';
 import 'control_bar_parts.dart';
 
+/// What a button's face takes besides its label: 12 px of air on each side, as
+/// the board measures the longest label.
+const double _faceExtra = 24;
+
+/// How many buttons stand in a row for [labels] (as `panelButtonLabel` reads
+/// them) in a row [rowWidth] wide, measured with the real font and text scale
+/// of [context]. The panel and the Library's preview both ask this, so they
+/// agree on the layout.
+int measuredPanelButtonsPerRow(
+  BuildContext context,
+  List<String> labels,
+  double rowWidth,
+) {
+  final style = DefaultTextStyle.of(context).style
+      .merge(AppText.of(context).body.copyWith(fontWeight: FontWeight.w500));
+  final scaler = MediaQuery.textScalerOf(context);
+  final direction = Directionality.of(context);
+  double widthOf(String label) {
+    final p = TextPainter(
+      text: TextSpan(text: label, style: style),
+      maxLines: 1,
+      textDirection: direction,
+      textScaler: scaler,
+    )..layout();
+    final w = p.width;
+    p.dispose();
+    return w;
+  }
+
+  return panelButtonsPerRow(
+    labels,
+    (label, perRow) =>
+        widthOf(label) + _faceExtra <=
+        (rowWidth - PanelChoiceButtons.gap * (perRow - 1)) / perRow,
+  );
+}
+
 /// The options of a Choice item shown as buttons: equal-width outlined
 /// buttons in rows (`panelButtonsPerRow` picks how many), the last row left
 /// aligned at the same width. Each button sends its own option.
@@ -14,44 +51,29 @@ class PanelChoiceButtons extends StatelessWidget {
     required this.itemId,
     required this.options,
     required this.onSend,
+    this.inert = false,
   });
 
   final String itemId;
   final List<LibraryOption> options;
   final ValueChanged<LibraryOption> onSend;
 
+  /// The pointer passes through the buttons (Edit mode); a cut label still
+  /// says itself in a tooltip.
+  final bool inert;
+
   /// Between two buttons, across and down: the On / Off pair's gap.
   static const double gap = 8;
 
-  /// What a button's face takes besides its label: 12 px of air on each side,
-  /// as the board measures the longest label.
-  static const double _faceExtra = 24;
-
   @override
   Widget build(BuildContext context) {
-    final style = DefaultTextStyle.of(context).style
-        .merge(AppText.of(context).body.copyWith(fontWeight: FontWeight.w500));
-    final scaler = MediaQuery.textScalerOf(context);
     final labels = [for (final o in options) panelButtonLabel(o.label)];
     return LayoutBuilder(
       builder: (context, constraints) {
-        double widthOf(String label) {
-          final p = TextPainter(
-            text: TextSpan(text: label, style: style),
-            maxLines: 1,
-            textDirection: Directionality.of(context),
-            textScaler: scaler,
-          )..layout();
-          final w = p.width;
-          p.dispose();
-          return w;
-        }
-
-        final perRow = panelButtonsPerRow(
+        final perRow = measuredPanelButtonsPerRow(
+          context,
           labels,
-          (label, perRow) =>
-              widthOf(label) + _faceExtra <=
-              (constraints.maxWidth - gap * (perRow - 1)) / perRow,
+          constraints.maxWidth,
         );
         final rows = <List<int>>[
           for (var i = 0; i < options.length; i += perRow)
@@ -73,6 +95,8 @@ class PanelChoiceButtons extends StatelessWidget {
                                 'panel-option-$itemId-${options[row[c]].id}',
                               ),
                               label: labels[row[c]],
+                              tooltipWhenCut: true,
+                              inert: inert,
                               onPressed: () => onSend(options[row[c]]),
                             )
                           : const SizedBox.shrink(),

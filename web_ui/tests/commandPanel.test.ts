@@ -24,10 +24,13 @@ import ConfirmDialog from '../src/lib/components/shell/ConfirmDialog.svelte';
 import { act, ASK_EVERYTHING, panelConfirmationFor } from '../src/lib/logic/actions';
 import {
   buttonLabel,
+  buttonOptions,
   buttonsPerRow,
   itemsText,
+  MAX_BUTTONS,
   panelPressValid,
   panelToastLabel,
+  showsAsButtons,
 } from '../src/lib/logic/panel';
 import { panelIconPath, PANEL_ICON_PATHS } from '../src/lib/logic/panelIconPaths';
 import { commandPanel } from '../src/lib/state/commandPanel.svelte';
@@ -418,12 +421,21 @@ describe('cards', () => {
   });
 
   test('every card icon key the app can store has a glyph, and an unknown key reads as tune', async () => {
-    const keys = `image light shutter blend geometry palette lens input tune star desktop
-      visibility_off code settings power brightness contrast color text language audio mute video
-      movie slideshow aspect crop zoom focus grid flip rotate sync link timer schedule lock build
-      bolt eco view_3d pip cable cast sensors sun theater home`.split(/\s+/);
+    // The picker's 48 keys, in its order (`kPanelIcons`).
+    const keys = `image palette brightness contrast blur filter tune blend grid crop aspect focus
+      movie theater comedy festival stadium slideshow video star flag bookmark label music light
+      bolt lens visible visibility_off flip timer schedule power settings build rotate input
+      cable cast desktop lan wifi sync link audio mic home code`.split(/\s+/);
     expect(keys).toHaveLength(48);
     for (const key of keys) expect(PANEL_ICON_PATHS[key], key).toMatch(/^[Mm]/);
+    // Every glyph is its own drawing.
+    expect(new Set(keys.map((k) => PANEL_ICON_PATHS[k])).size).toBe(48);
+    // Keys an older version stored keep drawing: on their own or as the key they became.
+    const legacy = 'shutter text language mute zoom lock eco view_3d pip sensors'.split(' ');
+    for (const key of legacy) expect(PANEL_ICON_PATHS[key], key).toMatch(/^[Mm]/);
+    expect(panelIconPath('geometry')).toBe(PANEL_ICON_PATHS.grid);
+    expect(panelIconPath('color')).toBe(PANEL_ICON_PATHS.palette);
+    expect(panelIconPath('sun')).toBe(PANEL_ICON_PATHS.brightness);
     expect(panelIconPath('no-such-icon')).toBe(PANEL_ICON_PATHS.tune);
     expect(panelIconPath('constructor')).toBe(PANEL_ICON_PATHS.tune);
 
@@ -432,10 +444,12 @@ describe('cards', () => {
     expect(unknown?.getAttribute('d')).toBe(PANEL_ICON_PATHS.tune);
   });
 
-  test('lens is the ring inside corner brackets, and input is the plain input glyph', () => {
-    // Brackets are four sub-paths besides the ring: a plain circle has one.
-    expect(PANEL_ICON_PATHS.lens?.match(/[Mm]/g)?.length).toBeGreaterThan(2);
-    expect(PANEL_ICON_PATHS.lens).toContain('M5 15H3v4');
+  test('lens is a thin ring around a small one, apart from focus, and input is the plain input glyph', () => {
+    // Lens is two sub-paths for the ring and one for the inner circle; focus is a ring
+    // inside four corner brackets, which takes more.
+    expect(PANEL_ICON_PATHS.lens?.match(/[Mm]/g)).toHaveLength(3);
+    expect(PANEL_ICON_PATHS.focus?.match(/[Mm]/g)?.length).toBeGreaterThan(3);
+    expect(PANEL_ICON_PATHS.lens).not.toBe(PANEL_ICON_PATHS.focus);
     expect(PANEL_ICON_PATHS.input).toBe(
       'M21 3.01H3c-1.1 0-2 .9-2 2V9h2V4.99h18v14.03H3V15H1v4.01c0 1.1.9 1.98 2 1.98h18c1.1 0 2-.88 2-1.98v-14a2 2 0 0 0-2-2zM11 16l4-4-4-4v3H1v2h10v3z',
     );
@@ -538,6 +552,23 @@ describe('what each kind sends', () => {
     ).toEqual(Array.from({ length: 10 }, (_, i) => String(i + 1)));
     const grid = group.querySelector('.grid') as HTMLElement;
     expect(grid.style.getPropertyValue('--cols')).toBe('5');
+  });
+
+  test('buttons with eleven options draw the dropdown with all eleven, not ten buttons', async () => {
+    const many = structuredClone(PANEL);
+    const [load, save] = many.pages[0]?.cards[1]?.items ?? [];
+    const options = [
+      ...((save as PanelItem).options ?? []),
+      { id: 'memory-11', label: 'Memory 11' },
+    ];
+    expect(options).toHaveLength(11);
+    // An older app sends the stored `buttons` with every option.
+    (load as PanelItem).options = options;
+    (load as PanelItem).show = 'buttons';
+    await openPanel('p-1', 'operator', many);
+    expect(screen.queryByRole('group', { name: 'Lens memory load' })).toBeNull();
+    const select = screen.getByRole('combobox', { name: 'Lens memory load' });
+    expect(within(select).getAllByRole('option')).toHaveLength(11);
   });
 
   // The send button's 64 px is the stylesheet's `.panel .btn`; the test checks
@@ -862,6 +893,32 @@ describe('asking first', () => {
     expect(
       panelConfirmationFor(item, undefined, 1, [], { ...DEFAULTS, customCommands: 'always' }),
     ).not.toBeNull();
+  });
+});
+
+describe('when a choice is drawn as buttons', () => {
+  const choice = (show: 'buttons' | 'dropdown', count: number): PanelItem =>
+    ({
+      id: 'i',
+      kind: 'choice',
+      label: 'Choice',
+      show,
+      options: Array.from({ length: count }, (_, i) => ({ id: `o${i}`, label: `Option ${i}` })),
+    }) as unknown as PanelItem;
+
+  test('up to ten options, only when stored as buttons', () => {
+    expect(MAX_BUTTONS).toBe(10);
+    expect(showsAsButtons(choice('buttons', 1))).toBe(true);
+    expect(showsAsButtons(choice('buttons', 10))).toBe(true);
+    expect(showsAsButtons(choice('dropdown', 4))).toBe(false);
+  });
+
+  test('more than ten options are a dropdown', () => {
+    expect(showsAsButtons(choice('buttons', 11))).toBe(false);
+  });
+
+  test('no option is dropped', () => {
+    expect(buttonOptions(choice('buttons', 11))).toHaveLength(11);
   });
 });
 

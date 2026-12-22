@@ -111,6 +111,46 @@ void main() {
       expect(i['sendLabel'], 'Load');
     });
 
+    test('buttons stored for twelve options go out as a dropdown with all '
+        'twelve', () {
+      const twelve = CommandPanel(
+        page: 'p-1',
+        pages: [
+          PanelPage(
+            id: 'p-1',
+            name: 'A',
+            cards: [
+              PanelCard(
+                id: 'c-1',
+                title: 'T',
+                items: [
+                  PanelItem(
+                    id: 'i-1',
+                    entry: 'shutter-fade-in',
+                    show: PanelShow.buttons,
+                  ),
+                  PanelItem(
+                    id: 'i-2',
+                    entry: 'shutter-fade-in',
+                    show: PanelShow.buttons,
+                    options: ['off', '0-5s'],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+      final items = maps(
+        maps(maps(panelJson(twelve, const [])['pages']).single['cards'])
+            .single['items'],
+      );
+      expect(items[0]['show'], 'dropdown');
+      expect(maps(items[0]['options']), hasLength(12));
+      // A small stored subset stays buttons.
+      expect(items[1]['show'], 'buttons');
+    });
+
     test('a pick the entry no longer has is no pick', () {
       expect(item('i-5')['pick'], 'memory-9');
       const stale = CommandPanel(

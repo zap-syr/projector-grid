@@ -8,7 +8,7 @@
 -->
 <script lang="ts">
   import type { PanelItem } from '../../api/types';
-  import { itemCount, itemsText, TOGGLE_OFF, TOGGLE_ON } from '../../logic/panel';
+  import { itemCount, itemsText, showsAsButtons, TOGGLE_OFF, TOGGLE_ON } from '../../logic/panel';
   import { commandPanel } from '../../state/commandPanel.svelte';
   import { control } from '../../state/control.svelte';
   import Icon from '../Icon.svelte';
@@ -100,7 +100,7 @@
 {/snippet}
 
 {#snippet choice(item: PanelItem)}
-  {#if item.show === 'buttons'}
+  {#if showsAsButtons(item)}
     <PanelButtons {item} {touch} onpress={(option) => control.requestPanel(item, option)} />
   {:else}
     <OptionRow

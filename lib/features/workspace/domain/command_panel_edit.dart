@@ -404,6 +404,10 @@ CommandPanel moveRawToIndex(CommandPanel panel, String rawId, int newIndex) {
 
 // ---- Helpers ----
 
+/// The item [itemId] on any page, or null when it is gone.
+PanelItem? findPanelItem(CommandPanel panel, String itemId) =>
+    _findItem(panel, itemId);
+
 PanelItem? _findItem(CommandPanel panel, String itemId) {
   for (final p in panel.pages) {
     for (final c in p.cards) {

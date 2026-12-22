@@ -12,6 +12,16 @@ const int _wordsPerRow = 4;
 /// (`1` to `10`).
 const int _shortPerRow = 5;
 
+/// Whether a Choice may be shown as [count] buttons when they fall [perRow] to
+/// a row (what `panelButtonsPerRow` returns for them at the card's width).
+///
+/// Buttons are offered for one to [kMaxPanelButtons] options, and only when
+/// they stay a short block: six or fewer always do (two rows of three at
+/// worst), more only when at least three share a row, so ten word labels that
+/// fall to two a row (five rows) are not offered. Anything else is a Dropdown.
+bool panelButtonsOffered(int count, int perRow) =>
+    count >= 1 && count <= kMaxPanelButtons && (count <= 6 || perRow >= 3);
+
 /// What a button reads: the number alone for `Memory 3`, so the ten lens
 /// memories fit in two rows; the option's own label otherwise.
 String panelButtonLabel(String optionLabel) {

@@ -85,6 +85,43 @@ void main() {
     });
   });
 
+  group('panelButtonsOffered', () {
+    test('six words at two a row are offered', () {
+      expect(panelButtonsOffered(6, 2), isTrue);
+    });
+
+    test('seven words at two a row are not', () {
+      expect(panelButtonsOffered(7, 2), isFalse);
+    });
+
+    test('more than six need three or more in a row', () {
+      expect(panelButtonsOffered(7, 3), isTrue);
+      expect(panelButtonsOffered(9, 4), isTrue);
+    });
+
+    test('ten short labels at five a row are offered', () {
+      expect(panelButtonsOffered(10, 5), isTrue);
+    });
+
+    test('ten word labels that fall to two a row are not', () {
+      expect(panelButtonsOffered(10, 2), isFalse);
+    });
+
+    test('eleven are never offered', () {
+      expect(panelButtonsOffered(11, 5), isFalse);
+      expect(panelButtonsOffered(11, 3), isFalse);
+      expect(panelButtonsOffered(kMaxPanelButtons + 1, 5), isFalse);
+    });
+
+    test('none are not offered', () {
+      expect(panelButtonsOffered(0, 4), isFalse);
+    });
+
+    test('one is offered', () {
+      expect(panelButtonsOffered(1, 1), isTrue);
+    });
+  });
+
   group('the Library entries the panel shows as buttons', () {
     test('lens memory load has ten options and a Load button', () {
       final e = libraryEntryById('lens-memory-load')!;

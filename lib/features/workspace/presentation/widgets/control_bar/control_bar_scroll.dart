@@ -13,9 +13,12 @@ import 'control_bar_parts.dart';
 /// open the zoom buttons then land between two cards. Tab keeps the reading
 /// order of the screen.
 class ControlBarScroll extends StatelessWidget {
-  const ControlBarScroll({super.key, required this.children});
+  const ControlBarScroll({super.key, required this.children, this.controller});
 
   final List<Widget> children;
+
+  /// The caller's own controller, for a tab that moves the scroll offset itself.
+  final ScrollController? controller;
 
   static const padding = EdgeInsets.fromLTRB(
     ControlBarMetrics.gutter,
@@ -28,6 +31,7 @@ class ControlBarScroll extends StatelessWidget {
   Widget build(BuildContext context) {
     return DialogScrollBody(
       padding: padding,
+      controller: controller,
       child: FocusClearOfFade(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

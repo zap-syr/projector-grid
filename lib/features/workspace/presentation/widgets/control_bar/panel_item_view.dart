@@ -6,7 +6,7 @@ import '../../../domain/command_library/library_entry.dart';
 import '../../../domain/command_panel.dart';
 import '../../../domain/command_source.dart';
 import '../../../domain/confirm_wording.dart';
-import '../../../domain/panel_button_layout.dart';
+import '../../../domain/panel_send.dart';
 import '../../providers/command_panel_provider.dart';
 import '../common/app_dropdown.dart';
 import '../common/dialog_parts.dart';
@@ -14,6 +14,7 @@ import 'confirm_send.dart';
 import 'control_bar_parts.dart';
 import 'panel_choice_buttons.dart';
 import 'panel_cut_text.dart';
+import 'panel_edit_scope.dart';
 
 /// One item of a card as it looks outside Edit mode: an Action is a tonal
 /// button, a Toggle an On / Off pair, a Choice a dropdown with its send
@@ -31,49 +32,45 @@ class PanelItemView extends ConsumerWidget {
     final entry = item.libraryEntry;
     if (entry == null) return _UnknownRow(item: item);
     final name = item.label ?? entry.name;
+    // The controls do not answer the pointer in Edit mode; the names still do,
+    // for the tooltip of one that is cut.
+    final inert = PanelEditScope.of(context);
     return switch (entry.kind) {
       ActionKind(:final command) => CommandButton(
         key: ValueKey('panel-action-${item.id}'),
         label: name,
         tonal: true,
+        tooltipWhenCut: true,
+        inert: inert,
         onPressed: () => _send(context, ref, entry, command, what: name),
       ),
       ToggleKind(:final on, :final off) => _ToggleRow(
         item: item,
         name: name,
+        inert: inert,
         onOn: () => _send(context, ref, entry, on, what: '$name: On'),
         onOff: () => _send(context, ref, entry, off, what: '$name: Off'),
       ),
-      final ChoiceKind kind when item.show == PanelShow.buttons => LabeledField(
-        label: name,
-        child: PanelChoiceButtons(
-          itemId: item.id,
-          options: _buttonOptions(item, kind),
-          onSend: (o) => _sendOption(context, ref, entry, name, o),
+      final ChoiceKind kind
+          when effectivePanelShow(item, kind) == PanelShow.buttons =>
+        LabeledField(
+          label: name,
+          labelBuilder: _cutLabel,
+          child: PanelChoiceButtons(
+            itemId: item.id,
+            inert: inert,
+            options: buttonOptionsOf(item, kind),
+            onSend: (o) => _sendOption(context, ref, entry, name, o),
+          ),
         ),
-      ),
       final ChoiceKind kind => _ChoiceDropdownRow(
         item: item,
         name: name,
         kind: kind,
+        inert: inert,
         onSend: (o) => _sendOption(context, ref, entry, name, o),
       ),
     };
-  }
-
-  /// The options that get a button: the ones the item stores, else all, and
-  /// never more than [kMaxPanelButtons].
-  static List<LibraryOption> _buttonOptions(PanelItem item, ChoiceKind kind) {
-    final stored = item.options;
-    final chosen = stored == null
-        ? kind.options
-        : [
-            for (final o in kind.options)
-              if (stored.contains(o.id)) o,
-          ];
-    return (chosen.isEmpty ? kind.options : chosen)
-        .take(kMaxPanelButtons)
-        .toList();
   }
 
   Future<void> _sendOption(
@@ -113,6 +110,10 @@ class PanelItemView extends ConsumerWidget {
     ),
   );
 
+  /// A name above a control: one line, cut with the whole of it in a tooltip.
+  static Widget _cutLabel(String label, TextStyle style) =>
+      PanelCutText(label, style: style);
+
   /// The label of the confirm button of an Action or Toggle, which have no
   /// send label of their own.
   static String _confirmLabel(LibraryEntry entry, String command) =>
@@ -127,12 +128,14 @@ class _ToggleRow extends StatelessWidget {
   const _ToggleRow({
     required this.item,
     required this.name,
+    required this.inert,
     required this.onOn,
     required this.onOff,
   });
 
   final PanelItem item;
   final String name;
+  final bool inert;
   final VoidCallback onOn;
   final VoidCallback onOff;
 
@@ -141,22 +144,28 @@ class _ToggleRow extends StatelessWidget {
   static const double labelWidth = 128;
   static const double labelGap = 8;
 
+  /// In Edit mode the handle and the menu button take 64 px from the row, so
+  /// the label gives 32 of its own back and On / Off stay wide enough.
+  static const double editLabelWidth = 96;
+
   @override
   Widget build(BuildContext context) {
     return CommandRow(
       label: name,
-      labelWidth: labelWidth,
+      labelWidth: PanelEditScope.of(context) ? editLabelWidth : labelWidth,
       labelGap: labelGap,
       height: ControlBarMetrics.commandButtonHeight,
       labelBuilder: (label, style) => PanelCutText(label, style: style),
       first: CommandButton(
         key: ValueKey('panel-on-${item.id}'),
         label: 'On',
+        inert: inert,
         onPressed: onOn,
       ),
       second: CommandButton(
         key: ValueKey('panel-off-${item.id}'),
         label: 'Off',
+        inert: inert,
         onPressed: onOff,
       ),
     );
@@ -170,12 +179,14 @@ class _ChoiceDropdownRow extends ConsumerWidget {
     required this.item,
     required this.name,
     required this.kind,
+    required this.inert,
     required this.onSend,
   });
 
   final PanelItem item;
   final String name;
   final ChoiceKind kind;
+  final bool inert;
   final ValueChanged<LibraryOption> onSend;
 
   @override
@@ -187,6 +198,8 @@ class _ChoiceDropdownRow extends ConsumerWidget {
     return DropdownSendRow<String>(
       key: ValueKey('panel-choice-${item.id}'),
       label: name,
+      labelBuilder: PanelItemView._cutLabel,
+      inert: inert,
       sendLabel: kind.sendLabel,
       items: [
         for (final o in kind.options)
@@ -241,6 +254,7 @@ class _RawRow extends ConsumerWidget {
             label: 'Run',
             icon: Icons.play_arrow,
             tonal: true,
+            inert: PanelEditScope.of(context),
             // Asked about by the Panel commands choice, whatever the command
             // says.
             onPressed: () => sendWithConfirmation(
