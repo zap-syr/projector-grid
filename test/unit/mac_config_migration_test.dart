@@ -183,7 +183,8 @@ void main() {
         // The app goes on and starts using its own folder.
         write(newDir, 'app_settings.json', '{"theme":"fresh"}');
         release.complete();
-        // Let the cancelled copy wake up and clean up.
+        // Stays: gives the cancelled copy time to wake up, to prove it then
+        // writes nothing into the folder the app has started using.
         await Future<void>.delayed(const Duration(milliseconds: 300));
 
         expect(snapshot(newDir), {'app_settings.json': '{"theme":"fresh"}'});
@@ -209,6 +210,7 @@ void main() {
         expect(result.outcome, ConfigMigrationOutcome.timedOut);
 
         release.complete();
+        // Stays: proves the late copy never creates the folder.
         await Future<void>.delayed(const Duration(milliseconds: 300));
 
         expect(Directory(newDir).existsSync(), isFalse);

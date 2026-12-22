@@ -264,7 +264,8 @@ void main() {
     await tester.pump();
   }
 
-  /// Real time passes too: the preview gap is measured with the real clock.
+  /// Real time passes too: the preview gap is measured with the real clock,
+  /// so the wait stays (it lets the throttle elapse on purpose).
   Future<void> flush(WidgetTester tester) async {
     for (var i = 0; i < 3; i++) {
       await tester.runAsync(

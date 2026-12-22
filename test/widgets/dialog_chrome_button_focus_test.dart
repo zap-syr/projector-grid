@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +23,7 @@ import '../helpers/dialog_button_ring.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/focus_clear_probe.dart' show tabOnce;
 import '../helpers/focus_ring_probe.dart';
+import '../helpers/poll.dart';
 import '../helpers/test_config_dir.dart';
 
 class _RunningWeb extends WebServerNotifier {
@@ -276,16 +279,26 @@ void main() {
 
     testWidgets('Copy on the link field is a 28 px circle', (tester) async {
       await pumpPrefs(tester, running: true);
-      // The machine's own addresses come from the OS, outside the test clock.
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      // The machine's own addresses come from the OS, outside the test clock:
+      // ask the OS the same question, then wait for the dialog to show it.
+      final interfaces = await tester.runAsync(
+        () => NetworkInterface.list(
+          includeLoopback: false,
+          includeLinkLocal: false,
+          type: InternetAddressType.IPv4,
+        ),
       );
-      await openSection(tester, 'Web Access');
-      final copy = _iconButton('Copy');
-      if (copy.evaluate().isEmpty) {
+      if (interfaces!.every((i) => i.addresses.isEmpty)) {
         markTestSkipped('this machine has no network address to link to');
         return;
       }
+      await openSection(tester, 'Web Access');
+      final copy = _iconButton('Copy');
+      await pollUntilPumped(
+        tester,
+        () => copy.evaluate().isNotEmpty,
+        reason: 'the Copy button of the link field to show',
+      );
       await expectRingedButton(
         tester,
         copy,

@@ -17,6 +17,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/project_f
 import '../helpers/app_fonts.dart';
 import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/poll.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -85,21 +86,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Waits in real time (pumping frames between checks) until [done] is true,
-  /// for at most [limit]. A slow runner then takes longer instead of failing;
-  /// if it never comes, the caller's own expectation fails with its message.
-  Future<void> waitUntil(
-    WidgetTester tester,
-    bool Function() done, {
-    Duration limit = const Duration(seconds: 10),
-  }) async {
-    final end = DateTime.now().add(limit);
-    while (!done() && DateTime.now().isBefore(end)) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump(const Duration(milliseconds: 20));
-    }
+  /// Waits for [text] to be on screen, then settles the frames.
+  Future<void> waitForText(WidgetTester tester, String text) async {
+    await pollUntilPumped(
+      tester,
+      () => find.text(text).evaluate().isNotEmpty,
+      reason: 'the text "$text" to show',
+    );
+    await tester.pumpAndSettle();
   }
 
   Future<void> mouseTap(WidgetTester tester, Finder finder) async {
@@ -112,7 +106,7 @@ void main() {
     saveAnswers = [path ?? unwritablePath()];
     makeDirty();
     unawaited(container.read(projectStateProvider.notifier).saveProjectAs());
-    await settle(tester);
+    await waitForText(tester, 'Project not saved');
   }
 
   setUp(() => saveAnswers = []);
@@ -257,9 +251,10 @@ void main() {
     saveAnswers = [saveAnswers.first, good];
 
     await mouseTap(tester, find.text('Save As...'));
-    await waitUntil(
+    await pollUntilPumped(
       tester,
       () => container.read(projectStateProvider).currentFilePath == good,
+      reason: 'the project to be saved as the new file',
     );
 
     expect(saveCalls, 2);
@@ -278,9 +273,10 @@ void main() {
     saveAnswers = [saveAnswers.first, second];
 
     await mouseTap(tester, find.text('Save As...'));
-    await waitUntil(
+    await pollUntilPumped(
       tester,
       () => find.text(pathBreakingAtSeparators(second)).evaluate().isNotEmpty,
+      reason: 'the dialog to show the second path',
     );
 
     expect(find.text('Project not saved'), findsOneWidget);
@@ -310,7 +306,7 @@ void main() {
 
     await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
     unawaited(container.read(projectStateProvider.notifier).saveProjectAs());
-    await settle(tester);
+    await waitForText(tester, 'Project not saved');
     await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
 
@@ -335,7 +331,7 @@ void main() {
       unawaited(
         container.read(projectStateProvider.notifier).openProject(path),
       );
-      await settle(tester);
+      await waitForText(tester, 'Project not opened');
 
       expect(find.text('Project not opened'), findsOneWidget);
       expect(find.text(pathBreakingAtSeparators(path)), findsOneWidget);
@@ -357,7 +353,7 @@ void main() {
       unawaited(
         container.read(projectStateProvider.notifier).openProject(bad.path),
       );
-      await settle(tester);
+      await waitForText(tester, 'Project not opened');
 
       expect(find.text('Project not opened'), findsOneWidget);
       expect(find.text(pathBreakingAtSeparators(bad.path)), findsOneWidget);
@@ -375,6 +371,7 @@ void main() {
       unawaited(
         container.read(projectStateProvider.notifier).openProject(good.path),
       );
+      // Stays: proves no dialog appears once the open has finished.
       await settle(tester);
 
       expect(find.byType(Dialog), findsNothing);
@@ -391,10 +388,7 @@ void main() {
       await sendWindowEvent(tester, 'close');
       expect(find.text('Unsaved changes'), findsOneWidget);
       await mouseTap(tester, find.text('Save'));
-      await waitUntil(
-        tester,
-        () => find.text('Project not saved').evaluate().isNotEmpty,
-      );
+      await waitForText(tester, 'Project not saved');
 
       expect(find.text('Project not saved'), findsOneWidget);
       expect(windowCalls, isNot(contains('destroy')));
@@ -415,14 +409,12 @@ void main() {
 
       await sendWindowEvent(tester, 'close');
       await mouseTap(tester, find.text('Save'));
-      await waitUntil(
-        tester,
-        () => find.text('Save As...').evaluate().isNotEmpty,
-      );
+      await waitForText(tester, 'Save As...');
       await mouseTap(tester, find.text('Save As...'));
-      await waitUntil(
+      await pollUntilPumped(
         tester,
         () => File(good).existsSync() && find.byType(Dialog).evaluate().isEmpty,
+        reason: 'the file to be saved and the dialog to close',
       );
 
       expect(File(good).existsSync(), isTrue);
@@ -438,7 +430,11 @@ void main() {
 
       await sendWindowEvent(tester, 'close');
       await mouseTap(tester, find.text('Save'));
-      await waitUntil(tester, () => windowCalls.contains('destroy'));
+      await pollUntilPumped(
+        tester,
+        () => windowCalls.contains('destroy'),
+        reason: 'the window to be destroyed',
+      );
 
       expect(windowCalls, contains('destroy'));
     });

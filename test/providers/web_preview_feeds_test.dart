@@ -14,6 +14,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/web_pre
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/poll.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -152,7 +153,10 @@ void main() {
     await b.leave();
     await settle();
     expect(feeds().isOpen('1'), isTrue);
-    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await pollUntil(
+      () => !feeds().isOpen('1'),
+      reason: 'the feed to close after the grace period',
+    );
     await settle();
     expect(feeds().isOpen('1'), isFalse);
     expect(_FakePreview.closed, ['10.0.0.1']);
@@ -162,6 +166,7 @@ void main() {
     await _Page(feeds().subscribe('t', '1')!).leave();
     await settle();
     final again = _Page(feeds().subscribe('t', '1')!);
+    // Stays: waits past the 50 ms grace period to prove the feed stays open.
     await Future<void>.delayed(const Duration(milliseconds: 80));
     expect(_FakePreview.opened, ['10.0.0.1']);
     expect(_FakePreview.closed, isEmpty);

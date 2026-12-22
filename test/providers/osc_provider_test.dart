@@ -13,6 +13,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/osc_pro
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/poll.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -145,14 +146,6 @@ void main() {
       port,
     );
 
-    Future<void> until(bool Function() done) async {
-      final deadline = DateTime.now().add(const Duration(seconds: 5));
-      while (!done()) {
-        if (DateTime.now().isAfter(deadline)) fail('timed out');
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
-    }
-
     Set<String> sentTo(String cmd) => {
       for (final (ip, sent) in fake.sentCommands)
         if (sent == cmd) ip,
@@ -165,7 +158,10 @@ void main() {
 
     test('an unreadable packet is a warning in the event log', () async {
       sender.send([0x41, 0x42, 0, 0], InternetAddress.loopbackIPv4, port);
-      await until(() => c.read(eventLogProvider).isNotEmpty);
+      await pollUntil(
+        () => c.read(eventLogProvider).isNotEmpty,
+        reason: 'the unreadable packet to be logged',
+      );
       final e = c.read(eventLogProvider).single;
       expect(e.severity, LogSeverity.warning);
       expect(e.type, LogEventType.osc);
@@ -175,22 +171,37 @@ void main() {
 
     test('a command reaches its group, or every projector', () async {
       send('/pgrid/group/stage/shutter/close');
-      await until(() => sentTo('OSH:1').length >= 2);
+      await pollUntil(
+        () => sentTo('OSH:1').length >= 2,
+        reason: 'OSH:1 sent to the two group projectors',
+      );
       send('/pgrid/all/shutter/open');
-      await until(() => sentTo('OSH:0').length >= 4);
+      await pollUntil(
+        () => sentTo('OSH:0').length >= 4,
+        reason: 'OSH:0 sent to all four projectors',
+      );
       expect(sentTo('OSH:1'), {'10.0.0.1', '10.0.0.2'});
       expect(sentTo('OSH:0'), {'10.0.0.1', '10.0.0.2', '10.0.0.3', '10.0.0.4'});
     });
 
     test('Lens lock targets the same projectors as a command', () async {
       send('/pgrid/group/stage/lens/lock');
-      await until(() => locked().isNotEmpty);
+      await pollUntil(
+        () => locked().isNotEmpty,
+        reason: 'the group lens lock to land',
+      );
       expect(locked(), {'1', '2'});
 
       send('/pgrid/all/lens/lock');
-      await until(() => locked().length == 4);
+      await pollUntil(
+        () => locked().length == 4,
+        reason: 'all four projectors lens locked',
+      );
       send('/pgrid/group/side/lens/unlock');
-      await until(() => locked().length == 3);
+      await pollUntil(
+        () => locked().length == 3,
+        reason: 'the side group lens unlocked',
+      );
       expect(locked(), {'1', '2', '4'});
     });
   });
