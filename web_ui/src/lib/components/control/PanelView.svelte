@@ -703,6 +703,12 @@
     color: var(--text);
   }
 
+  /* A switched-off name stays dimmed as a whole. A switched-off button dims by
+     its opacity, which the found letters share already. */
+  :global(.pv :is(.l, .cap).off mark) {
+    color: inherit;
+  }
+
   /* The closed page field: the app's 36 px pill; the real select sits invisibly over it. */
   .pill {
     position: relative;

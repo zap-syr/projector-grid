@@ -861,6 +861,78 @@ void main() {
     );
   });
 
+  /// The colours one found name is drawn in: its found letters, and the rest.
+  (Color, Color) nameColors(WidgetTester tester, String id) {
+    final name = find.descendant(
+      of: find.descendant(
+        of: byKey('panel-found-card-c-1'),
+        matching: item(id),
+      ),
+      matching: find.byWidgetPredicate((w) {
+        if (w is! RichText) return false;
+        var marked = false;
+        w.text.visitChildren((span) => !(marked = span is WidgetSpan));
+        return marked;
+      }),
+    );
+    final mark = tester.widget<RichText>(
+      find
+          .descendant(
+            of: find.descendant(
+              of: name.first,
+              matching: find.byType(DecoratedBox),
+            ),
+            matching: find.byType(RichText),
+          )
+          .first,
+    );
+    Color? rest;
+    void walk(InlineSpan span, TextStyle above) {
+      if (span is! TextSpan) return;
+      final own = above.merge(span.style);
+      if ((span.text ?? '').isNotEmpty) rest ??= own.color;
+      for (final child in span.children ?? const <InlineSpan>[]) {
+        walk(child, own);
+      }
+    }
+
+    walk(tester.widget<RichText>(name.first).text, const TextStyle());
+    return (mark.text.style!.color!, rest!);
+  }
+
+  for (final theme in [AppTheme.darkTheme, AppTheme.lightTheme]) {
+    testWidgets('a find result dims the found letters of a switched-off name '
+        'with the rest of it, in the ${theme.brightness.name} theme', (
+      tester,
+    ) async {
+      await open(tester, models: [_rz], theme: theme);
+      await h.tap(tester, byKey('panel-menu'));
+      await h.tap(tester, byKey('panel-menu-search'));
+      // A letter every name here has.
+      await tester.enterText(byKey('panel-find-field'), 'e');
+      await tester.pumpAndSettle();
+      final found = theme.colorScheme.onSurface;
+
+      // Every kind an RZ970 lacks: a toggle, buttons, a dropdown, a number
+      // and a step.
+      for (final id in ['t', 'b', 'd', 'v', 's']) {
+        final (mark, rest) = nameColors(tester, id);
+        expect(mark, rest, reason: id);
+        expect(mark, isNot(found), reason: id);
+      }
+      // What works keeps them bright.
+      for (final id in ['a', 'r']) {
+        expect(nameColors(tester, id).$1, found, reason: id);
+      }
+
+      // An RQ45K lacks Auto setup: a name on a button.
+      await select(tester, [_rq45]);
+      final (mark, rest) = nameColors(tester, 'a');
+      expect(mark, rest);
+      expect(mark, isNot(found));
+    });
+  }
+
   testWidgets('a change of selection rebuilds only the items it changes', (
     tester,
   ) async {

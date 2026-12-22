@@ -280,7 +280,14 @@ class CommandButton extends StatelessWidget {
     final Widget text = markWords.isEmpty
         ? Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)
         : Text.rich(
-            TextSpan(children: panelMarkedSpans(context, label, markWords)),
+            TextSpan(
+              children: panelMarkedSpans(
+                context,
+                label,
+                markWords,
+                off: onPressed == null,
+              ),
+            ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           );
