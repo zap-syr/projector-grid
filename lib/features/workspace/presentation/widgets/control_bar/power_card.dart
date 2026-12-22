@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/command_source.dart';
+import '../network_setup/activation_key_guard.dart';
 import 'confirm_send.dart';
 import 'control_bar_parts.dart';
 
@@ -34,31 +35,33 @@ class PowerCard extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(
         horizontal: ControlBarMetrics.cardPadding,
       ),
-      child: Column(
-        children: [
-          CommandRow(
-            label: 'Power',
-            first: button('On', Icons.power_settings_new, 'PON', on),
-            second: button('Standby', Icons.bedtime_outlined, 'POF', off),
-          ),
-          const CardRowDivider(),
-          CommandRow(
-            label: 'Shutter',
-            first: button('Open', Icons.visibility_outlined, 'OSH:0', on),
-            second: button(
-              'Close',
-              Icons.visibility_off_outlined,
-              'OSH:1',
-              off,
+      child: OncePerPress(
+        child: Column(
+          children: [
+            CommandRow(
+              label: 'Power',
+              first: button('On', Icons.power_settings_new, 'PON', on),
+              second: button('Standby', Icons.bedtime_outlined, 'POF', off),
             ),
-          ),
-          const CardRowDivider(),
-          CommandRow(
-            label: 'OSD',
-            first: button('On', Icons.subtitles_outlined, 'OOS:1', on),
-            second: button('Off', Icons.subtitles_off_outlined, 'OOS:0', off),
-          ),
-        ],
+            const CardRowDivider(),
+            CommandRow(
+              label: 'Shutter',
+              first: button('Open', Icons.visibility_outlined, 'OSH:0', on),
+              second: button(
+                'Close',
+                Icons.visibility_off_outlined,
+                'OSH:1',
+                off,
+              ),
+            ),
+            const CardRowDivider(),
+            CommandRow(
+              label: 'OSD',
+              first: button('On', Icons.subtitles_outlined, 'OOS:1', on),
+              second: button('Off', Icons.subtitles_off_outlined, 'OOS:0', off),
+            ),
+          ],
+        ),
       ),
     );
   }

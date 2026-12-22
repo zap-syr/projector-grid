@@ -13,6 +13,7 @@ import '../../../domain/test_patterns.dart';
 import '../common/dashed_border.dart';
 import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
+import '../network_setup/activation_key_guard.dart';
 import 'confirm_send.dart';
 import 'control_bar_parts.dart';
 
@@ -110,53 +111,55 @@ class _TestPatternCardState extends ConsumerState<TestPatternCard> {
     return ControlBarCard(
       icon: Icons.grid_on,
       title: 'Test pattern',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            height: TestPatternCard.rowHeight,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: CommandButton(
-                    key: const ValueKey('test-pattern-off'),
-                    label: 'Off',
-                    icon: Icons.grid_off,
-                    iconColor: Theme.of(context).colorScheme.error,
-                    height: TestPatternCard.rowHeight,
-                    onPressed: () => _send(kTestPatternOff),
-                  ),
-                ),
-                for (int i = 0; i < _favorites.length; i++) ...[
-                  const SizedBox(width: 6),
-                  SizedBox(
-                    key: ValueKey('favorite-slot-$i'),
-                    width: TestPatternCard.slotWidth,
-                    child: _FavoriteSlot(
-                      code: _favorites[i],
-                      selectedLabel: kTestPatternLabels[_selected],
-                      onShow: () => _send(_favorites[i]!),
-                      onAdd: _favorites[i] == null && canAddSelected
-                          ? () => _addFavorite(i)
-                          : null,
-                      onClear: () => _clearFavorite(i),
+      child: OncePerPress(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: TestPatternCard.rowHeight,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: CommandButton(
+                      key: const ValueKey('test-pattern-off'),
+                      label: 'Off',
+                      icon: Icons.grid_off,
+                      iconColor: Theme.of(context).colorScheme.error,
+                      height: TestPatternCard.rowHeight,
+                      onPressed: () => _send(kTestPatternOff),
                     ),
                   ),
+                  for (int i = 0; i < _favorites.length; i++) ...[
+                    const SizedBox(width: 6),
+                    SizedBox(
+                      key: ValueKey('favorite-slot-$i'),
+                      width: TestPatternCard.slotWidth,
+                      child: _FavoriteSlot(
+                        code: _favorites[i],
+                        selectedLabel: kTestPatternLabels[_selected],
+                        onShow: () => _send(_favorites[i]!),
+                        onAdd: _favorites[i] == null && canAddSelected
+                            ? () => _addFavorite(i)
+                            : null,
+                        onClear: () => _clearFavorite(i),
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          const SizedBox(height: 10),
-          DropdownSendRow<String>(
-            items: _items,
-            value: _selected,
-            sendLabel: 'Show',
-            menuHeight: 300,
-            onChanged: (v) => setState(() => _selected = v),
-            onSend: () => _send(_selected),
-          ),
-        ],
+            const SizedBox(height: 10),
+            DropdownSendRow<String>(
+              items: _items,
+              value: _selected,
+              sendLabel: 'Show',
+              menuHeight: 300,
+              onChanged: (v) => setState(() => _selected = v),
+              onSend: () => _send(_selected),
+            ),
+          ],
+        ),
       ),
     );
   }

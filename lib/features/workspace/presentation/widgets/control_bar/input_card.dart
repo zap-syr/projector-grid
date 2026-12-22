@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/command_source.dart';
 import '../../../domain/control_options.dart';
+import '../network_setup/activation_key_guard.dart';
 import 'confirm_send.dart';
 import 'control_bar_parts.dart';
 
@@ -22,15 +23,17 @@ class _InputCardState extends ConsumerState<InputCard> {
     return ControlBarCard(
       icon: Icons.input,
       title: 'Input',
-      child: DropdownSendRow<String>(
-        items: _items,
-        value: _input,
-        onChanged: (v) => setState(() => _input = v),
-        onSend: () => sendWithConfirmation(
-          context,
-          ref,
-          _input,
-          source: CommandSource.controlBar,
+      child: OncePerPress(
+        child: DropdownSendRow<String>(
+          items: _items,
+          value: _input,
+          onChanged: (v) => setState(() => _input = v),
+          onSend: () => sendWithConfirmation(
+            context,
+            ref,
+            _input,
+            source: CommandSource.controlBar,
+          ),
         ),
       ),
     );
