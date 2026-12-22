@@ -22,6 +22,15 @@ export const MAX_BUTTONS = 10;
 export const TOGGLE_ON = 'on';
 export const TOGGLE_OFF = 'off';
 
+/**
+ * The `keydown` of a button that sends: a browser clicks again with every
+ * repeat of a held Enter or Space unless the key is cancelled, and one press
+ * is one send.
+ */
+export function noRepeat(e: KeyboardEvent): void {
+  if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
+}
+
 /** The options a choice item shows as buttons, in the order the app stored them. */
 export const buttonOptions = (item: PanelItem): readonly PanelOption[] => item.options;
 

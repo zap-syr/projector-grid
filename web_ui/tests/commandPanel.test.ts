@@ -584,6 +584,39 @@ describe('what each kind sends', () => {
     expect(document.querySelector('.wrap.panel')).toBeNull();
   });
 
+  test('a button that sends cancels the repeats of a held Enter or Space', async () => {
+    await openPanel('p-1');
+    const set = () => screen.getAllByRole('button', { name: 'Set' });
+    const sends = [
+      // The dropdown's Set, the toggle pair, the action and an option button.
+      ...set().slice(0, 1),
+      screen.getByRole('button', { name: 'QPD On' }),
+      screen.getByRole('button', { name: 'QPD Off' }),
+      screen.getByRole('button', { name: 'Status screen' }),
+      screen.getByRole('button', { name: 'Memory 1' }),
+    ];
+    const held = async (button: HTMLElement) => {
+      for (const key of ['Enter', ' ']) {
+        // The first press clicks; its repeats must not.
+        expect(await fireEvent.keyDown(button, { key }), button.textContent).toBe(true);
+        expect(await fireEvent.keyDown(button, { key, repeat: true }), button.textContent).toBe(
+          false,
+        );
+      }
+      // A held Tab goes on moving the focus.
+      expect(await fireEvent.keyDown(button, { key: 'Tab', repeat: true })).toBe(true);
+    };
+    for (const button of sends) await held(button);
+
+    await fireEvent.change(screen.getByRole('combobox', { name: 'Page' }), {
+      target: { value: 'p-2' },
+    });
+    const value = screen.getByRole('textbox', { name: 'Contrast' }).parentElement as HTMLElement;
+    await held(within(value).getByRole('button', { name: 'Set' }));
+    await held(screen.getByRole('button', { name: 'Run' }));
+    await held(screen.getByRole('button', { name: 'Periphery focus: Near' }));
+  });
+
   test('a raw item shows its label and Run, never its command, and sends the item alone', async () => {
     const t = await openPanel('p-2');
     expect(screen.getByText('House look')).toBeTruthy();

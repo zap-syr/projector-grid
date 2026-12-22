@@ -385,13 +385,15 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
                 step(1, enabled: current == null || current < _kind.max),
                 SizedBox(width: sendGap),
                 own(
-                  CommandButton(
-                    key: ValueKey('panel-value-set-${widget.item.id}'),
-                    label: _kind.sendLabel,
-                    widestLabel: DropdownSendRow.widestSendLabel,
-                    tonal: true,
-                    inert: inert,
-                    onPressed: _kind.parse(text.text) == null ? null : _send,
+                  OncePerPress(
+                    child: CommandButton(
+                      key: ValueKey('panel-value-set-${widget.item.id}'),
+                      label: _kind.sendLabel,
+                      widestLabel: DropdownSendRow.widestSendLabel,
+                      tonal: true,
+                      inert: inert,
+                      onPressed: _kind.parse(text.text) == null ? null : _send,
+                    ),
                   ),
                 ),
               ],

@@ -76,6 +76,22 @@ class ActivationKeyGuard {
       : KeyEventResult.ignored;
 }
 
+/// [child] (a button, or a row of them) where a held Enter or Space presses
+/// once, not with every key repeat. Takes no focus itself.
+class OncePerPress extends StatelessWidget {
+  const OncePerPress({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onKeyEvent: ActivationKeyGuard.dropRepeats,
+    child: child,
+  );
+}
+
 /// [child] (a button) behind [guard]. Takes no focus itself.
 class ActivationKeyGuarded extends StatelessWidget {
   const ActivationKeyGuarded({

@@ -40,40 +40,48 @@ class PanelItemView extends ConsumerWidget {
     // for the tooltip of one that is cut.
     final inert = PanelEditScope.of(context);
     return switch (entry.kind) {
-      ActionKind(:final command) => CommandButton(
-        key: ValueKey('panel-action-${item.id}'),
-        label: name,
-        tonal: true,
-        tooltipWhenCut: true,
-        markWords: PanelMarkScope.of(context),
-        inert: inert,
-        onPressed: () => _send(context, ref, entry, command, what: name),
+      ActionKind(:final command) => OncePerPress(
+        child: CommandButton(
+          key: ValueKey('panel-action-${item.id}'),
+          label: name,
+          tonal: true,
+          tooltipWhenCut: true,
+          markWords: PanelMarkScope.of(context),
+          inert: inert,
+          onPressed: () => _send(context, ref, entry, command, what: name),
+        ),
       ),
-      ToggleKind(:final on, :final off) => _ToggleRow(
-        item: item,
-        name: name,
-        inert: inert,
-        onOn: () => _send(context, ref, entry, on, what: '$name: On'),
-        onOff: () => _send(context, ref, entry, off, what: '$name: Off'),
+      ToggleKind(:final on, :final off) => OncePerPress(
+        child: _ToggleRow(
+          item: item,
+          name: name,
+          inert: inert,
+          onOn: () => _send(context, ref, entry, on, what: '$name: On'),
+          onOff: () => _send(context, ref, entry, off, what: '$name: Off'),
+        ),
       ),
       final ChoiceKind kind
           when effectivePanelShow(item, kind) == PanelShow.buttons =>
         LabeledField(
           label: name,
           labelBuilder: _cutLabel,
-          child: PanelChoiceButtons(
-            itemId: item.id,
-            inert: inert,
-            options: buttonOptionsOf(item, kind),
-            onSend: (o) => _sendOption(context, ref, entry, name, o),
+          child: OncePerPress(
+            child: PanelChoiceButtons(
+              itemId: item.id,
+              inert: inert,
+              options: buttonOptionsOf(item, kind),
+              onSend: (o) => _sendOption(context, ref, entry, name, o),
+            ),
           ),
         ),
-      final ChoiceKind kind => _ChoiceDropdownRow(
-        item: item,
-        name: name,
-        kind: kind,
-        inert: inert,
-        onSend: (o) => _sendOption(context, ref, entry, name, o),
+      final ChoiceKind kind => OncePerPress(
+        child: _ChoiceDropdownRow(
+          item: item,
+          name: name,
+          kind: kind,
+          inert: inert,
+          onSend: (o) => _sendOption(context, ref, entry, name, o),
+        ),
       ),
       final ValueKind kind => PanelValueRow(
         // The library's preview shows one entry after another in this place.
@@ -218,10 +226,7 @@ class _StepRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    Widget button(String side, IconData icon, LibraryStep step) => Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onKeyEvent: ActivationKeyGuard.dropRepeats,
+    Widget button(String side, IconData icon, LibraryStep step) => OncePerPress(
       child: CommandButton(
         key: ValueKey('panel-step-$side-${item.id}'),
         label: '$name: ${step.word}',
@@ -357,20 +362,22 @@ class _RawRow extends ConsumerWidget {
               ],
             ),
           ),
-          CommandButton(
-            key: ValueKey('run-${raw.id}'),
-            label: 'Run',
-            icon: Icons.play_arrow,
-            tonal: true,
-            inert: PanelEditScope.of(context),
-            // Asked about by the Panel commands choice, whatever the command
-            // says.
-            onPressed: () => sendWithConfirmation(
-              context,
-              ref,
-              raw.command,
-              source: CommandSource.controlBar,
-              customName: raw.name,
+          OncePerPress(
+            child: CommandButton(
+              key: ValueKey('run-${raw.id}'),
+              label: 'Run',
+              icon: Icons.play_arrow,
+              tonal: true,
+              inert: PanelEditScope.of(context),
+              // Asked about by the Panel commands choice, whatever the command
+              // says.
+              onPressed: () => sendWithConfirmation(
+                context,
+                ref,
+                raw.command,
+                source: CommandSource.controlBar,
+                customName: raw.name,
+              ),
             ),
           ),
         ],

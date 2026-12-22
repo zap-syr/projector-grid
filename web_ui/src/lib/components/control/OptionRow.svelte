@@ -6,6 +6,7 @@
   thumbnail beside its name.
 -->
 <script lang="ts">
+  import { noRepeat } from '../../logic/panel';
   import Icon from '../Icon.svelte';
 
   let {
@@ -57,7 +58,12 @@
       </select>
       <span class="chev"><Icon name="chevron" size={touch ? 18 : 16} /></span>
     </span>
-    <button class="btn" {disabled} onclick={() => onset(value)}>{action}</button>
+    <button
+      class="btn"
+      {disabled}
+      onkeydown={panel ? noRepeat : undefined}
+      onclick={() => onset(value)}>{action}</button
+    >
   </span>
 </label>
 

@@ -9,6 +9,7 @@
   import { onDestroy, type Snippet } from 'svelte';
 
   import type { PanelItem, PanelRange } from '../../api/types';
+  import { noRepeat } from '../../logic/panel';
   import {
     clampNumber,
     formatNumber,
@@ -218,6 +219,7 @@
       class="set"
       disabled={typed === null}
       onmousedown={keepFocus}
+      onkeydown={noRepeat}
       onclick={send}>{item.sendLabel ?? 'Set'}</button
     >
   </div>

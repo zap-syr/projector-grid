@@ -13,6 +13,7 @@
   import {
     itemCount,
     itemsText,
+    noRepeat,
     type PanelPress,
     showsAsButtons,
     stepWord,
@@ -94,11 +95,6 @@
     control.requestPanel(item, what);
   };
 
-  // One press of a step is one command: a held key must not repeat it.
-  const noRepeat = (e: KeyboardEvent) => {
-    if (e.repeat) e.preventDefault();
-  };
-
   const pickPage = (id: string) => {
     commandPanel.selectPage(id);
     menuOpen = false;
@@ -172,8 +168,18 @@
   <div class="row">
     <span class="l" title={item.label}>{@render marked(item.label)}</span>
     <!-- The pair's buttons say which item they are for to a screen reader. -->
-    <button class="ab" aria-label="{item.label} On" onclick={press(item, TOGGLE_ON)}>On</button>
-    <button class="ab" aria-label="{item.label} Off" onclick={press(item, TOGGLE_OFF)}>Off</button>
+    <button
+      class="ab"
+      aria-label="{item.label} On"
+      onkeydown={noRepeat}
+      onclick={press(item, TOGGLE_ON)}>On</button
+    >
+    <button
+      class="ab"
+      aria-label="{item.label} Off"
+      onkeydown={noRepeat}
+      onclick={press(item, TOGGLE_OFF)}>Off</button
+    >
   </div>
 {/snippet}
 
@@ -225,7 +231,7 @@
   {:else if item.kind === 'raw'}
     <div class="row">
       <span class="l wide" title={item.label}>{@render marked(item.label)}</span>
-      <button class="run" onclick={press(item)}>Run</button>
+      <button class="run" onkeydown={noRepeat} onclick={press(item)}>Run</button>
     </div>
   {:else if item.kind === 'unknown'}
     <div class="unknown">
@@ -233,7 +239,7 @@
       <small>Not available in this version</small>
     </div>
   {:else}
-    <button class="ab full" title={item.label} onclick={press(item)}
+    <button class="ab full" title={item.label} onkeydown={noRepeat} onclick={press(item)}
       >{@render marked(item.label)}</button
     >
   {/if}

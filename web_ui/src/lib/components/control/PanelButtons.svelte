@@ -12,6 +12,7 @@
     buttonLabel,
     buttonOptions,
     buttonsPerRow,
+    noRepeat,
   } from '../../logic/panel';
   import { textWidth } from '../../logic/textWidth';
 
@@ -62,8 +63,12 @@
   <span class="cap">{item.label}</span>
   <div class="grid" style:--cols={cols} bind:this={grid} bind:clientWidth={width}>
     {#each opts as o (o.id)}
-      <button class="ob" title={o.label} aria-label={o.label} onclick={() => onpress(o.id)}
-        ><span>{o.text}</span></button
+      <button
+        class="ob"
+        title={o.label}
+        aria-label={o.label}
+        onkeydown={noRepeat}
+        onclick={() => onpress(o.id)}><span>{o.text}</span></button
       >
     {/each}
   </div>
