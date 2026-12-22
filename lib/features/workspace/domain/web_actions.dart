@@ -75,8 +75,8 @@ typedef WebActionRequest = ({
   Set<String>? named,
 });
 
-/// `{"targets": …, "action": …, "named": [ids]}`, the last optional; null when
-/// anything is off.
+/// `{"targets": ..., "action": ..., "named": [ids]}`, the last optional; null
+/// when anything is off.
 WebActionRequest? parseWebActionRequest(Object? json) {
   if (json is! Map) return null;
   final targets = _parseTargets(json['targets']);
