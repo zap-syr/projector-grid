@@ -10,6 +10,7 @@ import '../../../domain/command_panel.dart';
 import '../../providers/command_panel_provider.dart';
 import '../common/dialog_parts.dart';
 import '../common/step_buttons.dart';
+import '../network_setup/activation_key_guard.dart';
 import 'answer_guard.dart';
 import 'control_bar_parts.dart';
 import 'panel_cut_text.dart';
@@ -19,6 +20,10 @@ import 'panel_cut_text.dart';
 /// Only Set sends. -, +, the Up and Down keys and typing change the number,
 /// which the panel remembers. An item that never had a number shows an empty
 /// field with the range as its hint, and Set waits for one.
+///
+/// The panel is told once per edit, not once per step: every change to it
+/// rebuilds the bar and sends each web page back to read it. So a held button
+/// or key changes the field alone and the number is stored when the hold ends.
 class PanelValueRow extends ConsumerStatefulWidget {
   const PanelValueRow({
     super.key,
@@ -66,6 +71,15 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   /// back.
   int? _editStart;
 
+  /// A - or +, or a key that steps, is down.
+  var _held = false;
+
+  /// Read while the row is there, for the number it may leave behind.
+  late final CommandPanelNotifier _panel;
+
+  /// A window that loses focus may never see the held key come up.
+  late final AppLifecycleListener _lifecycle;
+
   ValueKind get _kind => widget.kind;
 
   /// The number on the field: what is typed, else the one remembered. Not yet
@@ -77,6 +91,8 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   @override
   void initState() {
     super.initState();
+    _panel = ref.read(commandPanelProvider.notifier);
+    _lifecycle = AppLifecycleListener(onInactive: _endHold);
     _focus.addListener(_onFocus);
   }
 
@@ -91,11 +107,24 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
 
   @override
   void dispose() {
+    _keepUnstored();
+    _lifecycle.dispose();
     _focus.removeListener(_onFocus);
     _focus.dispose();
     _left.dispose();
     _controller.dispose();
     super.dispose();
+  }
+
+  /// A row that goes away (another page, a folded card, the find bar, Edit
+  /// mode) with a number still only in its field stores it after the frame: a
+  /// provider cannot change while the tree is torn down.
+  void _keepUnstored() {
+    final value = _kind.parse(_controller.text)?.clamp(_kind.min, _kind.max);
+    if (value == null || value == widget.item.value) return;
+    final panel = _panel;
+    final id = widget.item.id;
+    scheduleMicrotask(() => panel.setValue(id, value));
   }
 
   void _show(int? value) {
@@ -109,11 +138,18 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
 
   void _remember(int? value) {
     if (value == widget.item.value) return;
-    ref.read(commandPanelProvider.notifier).setValue(widget.item.id, value);
+    _panel.setValue(widget.item.id, value);
+  }
+
+  void _endHold() {
+    if (!_held) return;
+    _held = false;
+    _commit();
   }
 
   void _onFocus() {
     if (!_focus.hasFocus) {
+      _held = false;
       _commit();
       return;
     }
@@ -143,7 +179,8 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
         ? _kind.start
         : (current + delta).clamp(_kind.min, _kind.max);
     _show(next);
-    _remember(next);
+    // At a limit the hold has nothing left to change.
+    if (!_held || next == _kind.min || next == _kind.max) _remember(next);
     // Typing replaces the stepped number too.
     if (_focus.hasFocus) _selectAll();
   }
@@ -164,23 +201,35 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is KeyUpEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.arrowUp) {
-      _step(1);
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.arrowDown) {
-      _step(-1);
+    if (key == LogicalKeyboardKey.arrowUp ||
+        key == LogicalKeyboardKey.arrowDown) {
+      if (event is KeyUpEvent) {
+        _endHold();
+      } else {
+        _held = true;
+        _step(key == LogicalKeyboardKey.arrowUp ? 1 : -1);
+      }
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.escape && event is KeyDownEvent) {
+      _held = false;
       _show(_editStart);
       _remember(_editStart);
       // The key is down now: its repeats must not close what is around.
       swallowHeldAnswerKeys();
       _left.requestFocus();
       return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  /// A held Enter or Space on - or + steps with every repeat. The button does
+  /// the pressing; this only marks the hold.
+  KeyEventResult _onButtonKey(FocusNode node, KeyEvent event) {
+    if (ActivationKeyGuard.activationKeys.contains(event.logicalKey)) {
+      if (event is KeyDownEvent) _held = true;
+      if (event is KeyUpEvent) _endHold();
     }
     return KeyEventResult.ignored;
   }
@@ -253,20 +302,31 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     Widget own(Widget child) => TapRegion(groupId: this, child: child);
 
     Widget step(int delta, {required bool enabled}) => own(
-      _HoldButton(
-        onStep: enabled ? () => _step(delta) : null,
-        builder: (onPressed) => SizedBox(
-          width: stepSize,
-          child: CommandButton(
-            key: ValueKey(
-              'panel-value-${delta < 0 ? 'minus' : 'plus'}-${widget.item.id}',
+      Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _onButtonKey,
+        // The focus may leave with the key still down.
+        onFocusChange: (focused) {
+          if (!focused) _endHold();
+        },
+        child: _HoldButton(
+          onStep: enabled ? () => _step(delta) : null,
+          onHoldStart: () => _held = true,
+          onHoldEnd: _endHold,
+          builder: (onPressed) => SizedBox(
+            width: stepSize,
+            child: CommandButton(
+              key: ValueKey(
+                'panel-value-${delta < 0 ? 'minus' : 'plus'}-${widget.item.id}',
+              ),
+              label: '${widget.name}: ${delta < 0 ? 'Decrease' : 'Increase'}',
+              icon: delta < 0 ? Icons.remove : Icons.add,
+              iconOnly: true,
+              height: stepSize,
+              inert: inert,
+              onPressed: onPressed,
             ),
-            label: '${widget.name}: ${delta < 0 ? 'Decrease' : 'Increase'}',
-            icon: delta < 0 ? Icons.remove : Icons.add,
-            iconOnly: true,
-            height: stepSize,
-            inert: inert,
-            onPressed: onPressed,
           ),
         ),
       ),
@@ -316,10 +376,19 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
 /// the timing of [StepButton]. The keyboard presses it through [builder]'s
 /// callback, where a held key repeats by itself.
 class _HoldButton extends StatefulWidget {
-  const _HoldButton({required this.onStep, required this.builder});
+  const _HoldButton({
+    required this.onStep,
+    required this.onHoldStart,
+    required this.onHoldEnd,
+    required this.builder,
+  });
 
   /// Null disables the button.
   final VoidCallback? onStep;
+
+  /// Around one press of the pointer and all its steps.
+  final VoidCallback onHoldStart;
+  final VoidCallback onHoldEnd;
   final Widget Function(VoidCallback? onPressed) builder;
 
   @override
@@ -334,6 +403,19 @@ class _HoldButtonState extends State<_HoldButton> {
   // step again.
   var _pointerDown = false;
 
+  // A hold that has started and not ended. It outlasts the timers, which stop
+  // at a limit.
+  var _holding = false;
+
+  /// The release may never come to a window that lost focus.
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onInactive: _release);
+  }
+
   @override
   void didUpdateWidget(_HoldButton old) {
     super.didUpdateWidget(old);
@@ -343,6 +425,7 @@ class _HoldButtonState extends State<_HoldButton> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _stop();
     super.dispose();
   }
@@ -351,6 +434,8 @@ class _HoldButtonState extends State<_HoldButton> {
     final onStep = widget.onStep;
     if (onStep == null) return;
     _pointerDown = true;
+    _holding = true;
+    widget.onHoldStart();
     onStep();
     _delay = Timer(StepButton.holdDelay, () {
       _repeat = Timer.periodic(
@@ -365,6 +450,13 @@ class _HoldButtonState extends State<_HoldButton> {
     _repeat?.cancel();
   }
 
+  void _release() {
+    _stop();
+    if (!_holding) return;
+    _holding = false;
+    widget.onHoldEnd();
+  }
+
   @override
   Widget build(BuildContext context) {
     final onStep = widget.onStep;
@@ -373,12 +465,12 @@ class _HoldButtonState extends State<_HoldButton> {
         if (e.buttons == kPrimaryButton) _press();
       },
       onPointerUp: (_) {
-        _stop();
+        _release();
         // This sees the release before the button's tap fires.
         scheduleMicrotask(() => _pointerDown = false);
       },
       onPointerCancel: (_) {
-        _stop();
+        _release();
         _pointerDown = false;
       },
       child: widget.builder(

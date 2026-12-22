@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -8,9 +9,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
+import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
 import 'package:projector_grid/features/workspace/domain/confirmation_policy.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/web_server_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/step_buttons.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_parts.dart';
@@ -85,9 +88,7 @@ void main() {
       tester.widget<CommandButton>(button).onPressed != null;
   bool focused(WidgetTester tester, String id) =>
       tester.widget<TextField>(field(id)).focusNode!.hasFocus;
-  int? stored(String id) => h.panel.pages.single.cards.single.items
-      .firstWhere((i) => i.id == id)
-      .value;
+  int? stored(String id) => findPanelItem(h.panel, id)!.value;
 
   /// Types into the field as an operator does: a click, then the keys.
   Future<void> type(WidgetTester tester, String id, String value) async {
@@ -447,6 +448,240 @@ void main() {
         findsOneWidget,
       );
       expect(h.sent(), isEmpty);
+    });
+  });
+
+  group('a held step', () {
+    /// The changes of the panel from here on.
+    List<int?> watch(String id) {
+      final changes = <int?>[];
+      h.container.listen(
+        commandPanelProvider,
+        (_, _) => changes.add(stored(id)),
+      );
+      return changes;
+    }
+
+    Future<TestGesture> press(WidgetTester tester, Finder finder) async {
+      final gesture = await tester.startGesture(
+        tester.getCenter(finder),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      return gesture;
+    }
+
+    testWidgets('stores once, when a button is let go, and tells a page once', (
+      tester,
+    ) async {
+      await open(tester, panel: _withValue('v', 10));
+      final web = h.container.read(webServerProvider.notifier);
+      final received = StringBuffer();
+      final page = web.hub
+          .subscribe('token', const [])
+          .listen((bytes) => received.write(utf8.decode(bytes)));
+      addTearDown(page.cancel);
+      await tester.pump();
+      final changes = watch('v');
+
+      final hold = await press(tester, plus('v'));
+      await tester.pump(const Duration(seconds: 1));
+      expect(int.parse(text(tester, 'v')), greaterThan(20));
+      expect(changes, isEmpty);
+      await hold.up();
+      await tester.pumpAndSettle();
+
+      final number = int.parse(text(tester, 'v'));
+      expect(changes, [number]);
+      expect('event: panel'.allMatches(received.toString()), hasLength(1));
+    });
+
+    testWidgets('stores once, when an arrow key comes up', (tester) async {
+      await open(tester, panel: _withValue('v', 10));
+      await h.tap(tester, field('v'));
+      final changes = watch('v');
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
+      for (var i = 0; i < 5; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pump();
+      }
+      expect(text(tester, 'v'), '16');
+      expect(changes, isEmpty);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(changes, [16]);
+    });
+
+    testWidgets('stores once, when Enter on a button comes up', (tester) async {
+      await open(tester, panel: _withValue('v', 10));
+      final changes = watch('v');
+      Focus.of(
+        tester.element(
+          find.descendant(of: plus('v'), matching: find.byType(Icon)),
+        ),
+      ).requestFocus();
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+      }
+      expect(text(tester, 'v'), '14');
+      expect(changes, isEmpty);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(changes, [14]);
+    });
+
+    testWidgets('a click and a key press each store once', (tester) async {
+      await open(tester, panel: _withValue('v', 10));
+      final changes = watch('v');
+      await h.tap(tester, plus('v'));
+      expect(changes, [11]);
+      await h.tap(tester, field('v'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(changes, [11, 10]);
+    });
+
+    testWidgets('stores at the limit, where the button stops', (tester) async {
+      await open(tester, panel: _withValue('v', 60));
+      final changes = watch('v');
+      final hold = await press(tester, plus('v'));
+      await tester.pump(const Duration(seconds: 1));
+      expect(changes, [63]);
+      await hold.up();
+      await tester.pumpAndSettle();
+      expect(changes, [63]);
+    });
+
+    testWidgets('stores when the window loses focus, and stops', (
+      tester,
+    ) async {
+      await open(tester, panel: _withValue('v', 10));
+      final changes = watch('v');
+      void lose() => tester.binding.handleAppLifecycleStateChanged(
+        AppLifecycleState.inactive,
+      );
+      void regain() => tester.binding.handleAppLifecycleStateChanged(
+        AppLifecycleState.resumed,
+      );
+
+      // The pointer.
+      final hold = await press(tester, plus('v'));
+      await tester.pump(const Duration(seconds: 1));
+      lose();
+      await tester.pumpAndSettle();
+      final held = int.parse(text(tester, 'v'));
+      expect(changes, [held]);
+      await tester.pump(const Duration(seconds: 1));
+      expect(text(tester, 'v'), '$held');
+      await hold.up();
+      regain();
+      await tester.pumpAndSettle();
+
+      // A key that never comes up.
+      await h.tap(tester, field('v'));
+      changes.clear();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowUp);
+      lose();
+      await tester.pumpAndSettle();
+      expect(changes, [held + 2]);
+      regain();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
+    });
+
+    testWidgets('stores when the focus leaves with the key still down', (
+      tester,
+    ) async {
+      await open(tester, panel: _withValue('v', 10));
+      await h.tap(tester, field('v'));
+      final changes = watch('v');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
+      await leave(tester);
+      expect(changes, [11]);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
+    });
+  });
+
+  group('a number not stored yet', () {
+    final twoPages = CommandPanel(
+      page: 'p-1',
+      pages: [
+        _panel.pages.single,
+        const PanelPage(id: 'p-2', name: 'Other', cards: []),
+      ],
+    );
+
+    Future<void> change(
+      WidgetTester tester,
+      CommandPanel Function(CommandPanel) edit,
+    ) async {
+      h.container.read(commandPanelProvider.notifier).edit(edit);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('survives another page and back', (tester) async {
+      await open(tester, panel: twoPages);
+      await type(tester, 'v', '40');
+      expect(stored('v'), isNull);
+      await change(tester, (p) => showPage(p, 'p-2'));
+      expect(field('v'), findsNothing);
+      expect(stored('v'), 40);
+      await change(tester, (p) => showPage(p, 'p-1'));
+      expect(text(tester, 'v'), '40');
+    });
+
+    testWidgets('survives a folded card, held to the range', (tester) async {
+      await open(tester);
+      await type(tester, 'v', '99');
+      await change(tester, (p) => setCardCollapsed(p, 'c-1', true));
+      expect(field('v'), findsNothing);
+      expect(stored('v'), 63);
+    });
+
+    testWidgets('survives a page switch in the middle of a hold', (
+      tester,
+    ) async {
+      await open(tester, panel: twoPages);
+      final gesture = await tester.startGesture(
+        tester.getCenter(plus('v')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(const Duration(seconds: 1));
+      final number = int.parse(text(tester, 'v'));
+      // No time passes before the row goes, so no further step.
+      h.container
+          .read(commandPanelProvider.notifier)
+          .edit((p) => showPage(p, 'p-2'));
+      await tester.pump();
+      expect(field('v'), findsNothing);
+      expect(stored('v'), number);
+      await tester.pump(const Duration(seconds: 1));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(stored('v'), number);
+    });
+
+    testWidgets('survives the find bar', (tester) async {
+      await open(tester);
+      await type(tester, 'v', '40');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(byKey('panel-find-field'), findsOneWidget);
+      expect(stored('v'), 40);
+    });
+
+    testWidgets('that is no number leaves the last one', (tester) async {
+      await open(tester, panel: _withValue('b', 3));
+      await type(tester, 'b', '-');
+      await change(tester, (p) => setCardCollapsed(p, 'c-1', true));
+      expect(stored('b'), 3);
     });
   });
 

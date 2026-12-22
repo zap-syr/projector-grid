@@ -14,7 +14,7 @@ import 'package:material_ui/material_ui.dart';
 /// press passes.
 class ActivationKeyGuard {
   /// The keys that press a focused button.
-  static final _activationKeys = {
+  static final activationKeys = {
     LogicalKeyboardKey.enter,
     LogicalKeyboardKey.numpadEnter,
     LogicalKeyboardKey.space,
@@ -29,7 +29,7 @@ class ActivationKeyGuard {
 
   /// Notes the activation keys that are down now.
   void record() => _held.addAll(
-    HardwareKeyboard.instance.logicalKeysPressed.intersection(_activationKeys),
+    HardwareKeyboard.instance.logicalKeysPressed.intersection(activationKeys),
   );
 
   /// Notes that Escape is down: the press that closed a popover. Its repeats
@@ -48,7 +48,7 @@ class ActivationKeyGuard {
   /// Whether an activation key that [record] saw is still down. For an action
   /// that can be reached without the key event (a text field's done action),
   /// where [onKeyEvent] cannot drop the repeats.
-  bool get activationKeyHeld => _held.any(_activationKeys.contains);
+  bool get activationKeyHeld => _held.any(activationKeys.contains);
 
   bool _onHardwareKey(KeyEvent event) {
     if (event is KeyUpEvent) _held.remove(event.logicalKey);
@@ -56,7 +56,7 @@ class ActivationKeyGuard {
   }
 
   KeyEventResult onKeyEvent(FocusNode node, KeyEvent event) {
-    if (!_activationKeys.contains(event.logicalKey)) {
+    if (!activationKeys.contains(event.logicalKey)) {
       return KeyEventResult.ignored;
     }
     if (event is KeyRepeatEvent ||
@@ -71,7 +71,7 @@ class ActivationKeyGuard {
   /// held key must act once per press, not with every repeat. No state, so no
   /// [attach] is needed; put it on a `Focus` around the control.
   static KeyEventResult dropRepeats(FocusNode node, KeyEvent event) =>
-      event is KeyRepeatEvent && _activationKeys.contains(event.logicalKey)
+      event is KeyRepeatEvent && activationKeys.contains(event.logicalKey)
       ? KeyEventResult.handled
       : KeyEventResult.ignored;
 }

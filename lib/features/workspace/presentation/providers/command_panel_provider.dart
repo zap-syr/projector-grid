@@ -128,10 +128,15 @@ class CommandPanelNotifier extends _$CommandPanelNotifier {
   void setPick(String itemId, String? pick) =>
       _saveLater(setItemPick(state, itemId, pick));
 
-  /// Remembers the number of a Value item, written as late as a pick is: a
-  /// held - or + changes it many times a second.
-  void setValue(String itemId, int? value) =>
-      _saveLater(setItemValue(state, itemId, value));
+  /// Remembers the number of a Value item, written as late as a pick is. A
+  /// row that goes away reports its number after the frame, when the app may
+  /// be closing or the item gone; the number it already holds is no change.
+  void setValue(String itemId, int? value) {
+    if (!ref.mounted) return;
+    final item = findPanelItem(state, itemId);
+    if (item == null || item.value == value) return;
+    _saveLater(setItemValue(state, itemId, value));
+  }
 
   void _saveLater(CommandPanel next) {
     state = next;
