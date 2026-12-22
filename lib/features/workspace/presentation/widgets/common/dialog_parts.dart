@@ -84,6 +84,7 @@ class FieldSlotButton extends StatelessWidget {
     this.slotHeight,
     this.iconSize = 16,
     this.faceSize = face,
+    this.ringInside = false,
   });
 
   /// The clear button at the end of a search field (Monitoring's, the event
@@ -95,7 +96,12 @@ class FieldSlotButton extends StatelessWidget {
       slotWidth = slot,
       slotHeight = slot,
       iconSize = 16,
-      faceSize = face;
+      faceSize = face,
+      ringInside = false;
+
+  /// True draws the focus ring inside the face, for a button whose face nearly
+  /// fills a field: a ring outside would run over the field's outline.
+  final bool ringInside;
 
   /// The default face diameter.
   static const double face = 24;
@@ -128,6 +134,7 @@ class FieldSlotButton extends StatelessWidget {
           dimension: faceSize,
           child: RingFocus(
             radius: faceSize / 2,
+            outside: !ringInside,
             child: IconButton(
               tooltip: tooltip,
               iconSize: iconSize,

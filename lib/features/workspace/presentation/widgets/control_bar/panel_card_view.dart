@@ -135,6 +135,8 @@ Widget _foundCard(BuildContext context, PanelSearchResult found) {
                   card.title,
                   key: ValueKey('panel-found-title-${card.id}'),
                   style: t.cardTitle,
+                  // Above the first result it would cover the search field.
+                  placement: TooltipPlacement.bottom,
                   lead: '${found.page.name} / ',
                   leadStyle: TextStyle(
                     fontWeight: FontWeight.w500,

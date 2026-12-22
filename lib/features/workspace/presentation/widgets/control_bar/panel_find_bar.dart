@@ -92,6 +92,7 @@ class PanelFindBar extends StatelessWidget {
                       icon: Icons.close,
                       iconSize: 18,
                       faceSize: closeFace,
+                      ringInside: true,
                       slotWidth: closeFace,
                       slotHeight: fieldHeight,
                       onPressed: onClose,
@@ -112,9 +113,17 @@ class PanelFindBar extends StatelessWidget {
 /// does the same backwards. Nothing above it moves. Closed, the bar is not in
 /// the tree, so it has no focus stop.
 class PanelFindSlot extends StatefulWidget {
-  const PanelFindSlot({super.key, required this.open, required this.child});
+  const PanelFindSlot({
+    super.key,
+    required this.open,
+    required this.child,
+    this.onClosed,
+  });
 
   final bool open;
+
+  /// Called once the band has slid shut.
+  final VoidCallback? onClosed;
   final Widget child;
 
   /// How long the band takes to open or close.
@@ -146,6 +155,9 @@ class _PanelFindSlotState extends State<PanelFindSlot>
           status == AnimationStatus.dismissed ||
           status == AnimationStatus.completed;
       if (settled && mounted) setState(() {});
+      if (status == AnimationStatus.dismissed && mounted) {
+        widget.onClosed?.call();
+      }
     });
   }
 

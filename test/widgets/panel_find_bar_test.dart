@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/selecti
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/command_library/command_library_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_dropdown.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_cut_text.dart';
@@ -24,6 +26,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/projector
 
 import '../helpers/app_fonts.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/focus_ring_probe.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/sample_panel.dart';
 import '../helpers/test_config_dir.dart';
@@ -297,6 +300,102 @@ void main() {
             )
             .onPressed,
         isNull,
+      );
+    });
+  });
+
+  group('the polish', () {
+    testWidgets('the close button\'s focus ring stays inside the field and '
+        'clear of the count', (tester) async {
+      await pump(tester);
+      await ctrlF(tester);
+      await typeQuery(tester, 'lens');
+      await tab(tester);
+      final ring = shownFocusRing(tester, close);
+      expect(ring, isNotNull, reason: 'keyboard focus on the close button');
+      expect(ring!.outside, isFalse);
+      final box = tester.getRect(
+        find.descendant(of: close, matching: find.byType(FocusRing)),
+      );
+      final painted = ring.outside
+          ? box.inflate(ring.distance + FocusRing.width)
+          : box;
+      final fieldBox = tester.getRect(field);
+      expect(fieldBox.contains(painted.topLeft), isTrue);
+      expect(fieldBox.contains(painted.bottomRight), isTrue);
+      expect(painted.left, greaterThanOrEqualTo(tester.getRect(count).right));
+    });
+
+    testWidgets('a long page name is cut before the card name', (tester) async {
+      await pump(tester);
+      const longPage = 'Stage left projection wing, north';
+      container
+          .read(commandPanelProvider.notifier)
+          .edit((p) => renamePage(p, 'p-1', longPage));
+      await tester.pumpAndSettle();
+      await ctrlF(tester);
+      await typeQuery(tester, 'lens');
+      final title = find.byKey(const ValueKey('panel-found-title-c-2'));
+      final lead = tester.widget<PanelCutText>(title).lead;
+      expect(lead, '$longPage / ');
+      final texts = find.descendant(of: title, matching: find.byType(Text));
+      final leadBox = tester.getRect(texts.first);
+      final cardBox = tester.getRect(texts.last);
+      final whole = tester.getRect(title);
+      expect(leadBox.width, lessThanOrEqualTo(whole.width * 0.4 + 0.5));
+      // The card name fits in full: no ellipsis, and it takes its own width.
+      final cardText = tester.renderObject<RenderParagraph>(texts.last);
+      expect(cardText.didExceedMaxLines, isFalse);
+      expect(cardBox.width, greaterThanOrEqualTo(cardText.size.width - 0.5));
+      final tip = tester.widget<CustomTooltip>(
+        find.descendant(of: title, matching: find.byType(CustomTooltip)),
+      );
+      expect(tip.enabled, isTrue);
+      expect(tip.message, '$longPage / Lens');
+    });
+
+    testWidgets('the query stays in the field while the bar slides out', (
+      tester,
+    ) async {
+      await pump(tester);
+      await ctrlF(tester);
+      await typeQuery(tester, 'lens');
+      await tester.tap(close, kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(field, findsOneWidget);
+      expect(fieldWidget(tester).controller!.text, 'lens');
+      // The page is back at once.
+      expect(find.byKey(const ValueKey('panel-found-card-c-2')), findsNothing);
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      await ctrlF(tester);
+      expect(fieldWidget(tester).controller!.text, isEmpty);
+    });
+
+    testWidgets('the tooltip of a result title opens below it', (tester) async {
+      await pump(tester);
+      const longPage = 'Stage left projection wing, north';
+      container
+          .read(commandPanelProvider.notifier)
+          .edit((p) => renamePage(p, 'p-1', longPage));
+      await tester.pumpAndSettle();
+      await ctrlF(tester);
+      await typeQuery(tester, 'lens');
+      final title = find.byKey(const ValueKey('panel-found-title-c-2'));
+      final tip = tester.widget<CustomTooltip>(
+        find.descendant(of: title, matching: find.byType(CustomTooltip)),
+      );
+      expect(tip.placement, TooltipPlacement.bottom);
+      // The mouse is already on the screen from the earlier clicks.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.moveTo(tester.getCenter(title));
+      await tester.pump(const Duration(seconds: 2));
+      final bubble = find.text('$longPage / Lens');
+      expect(bubble, findsOneWidget);
+      expect(
+        tester.getRect(bubble).top,
+        greaterThanOrEqualTo(tester.getRect(title).bottom),
       );
     });
   });

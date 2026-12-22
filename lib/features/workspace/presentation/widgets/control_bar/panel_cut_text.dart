@@ -42,7 +42,11 @@ class PanelCutText extends StatelessWidget {
     this.marked = true,
     this.lead,
     this.leadStyle,
+    this.placement = TooltipPlacement.top,
   });
+
+  /// Where the tooltip opens (below, for a title under a search field).
+  final TooltipPlacement placement;
 
   final String text;
   final TextStyle style;
@@ -56,10 +60,67 @@ class PanelCutText extends StatelessWidget {
     final whole = '${lead ?? ''}$text';
     return LayoutBuilder(
       builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final leadText = lead;
+        if (leadText != null) {
+          // The lead-in is cut first, at [leadShare] of the width at most, so
+          // the name that follows it keeps the rest.
+          final ownLeadStyle = style.merge(leadStyle);
+          final leadMax = width * leadShare;
+          final leadWidth = _plainWidth(context, leadText, ownLeadStyle);
+          final cut =
+              leadWidth > leadMax ||
+              panelTextIsCut(
+                context,
+                text,
+                style,
+                width - leadWidth.clamp(0, leadMax),
+              );
+          return CustomTooltip(
+            message: whole,
+            placement: placement,
+            enabled: cut,
+            child: Row(
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: leadMax),
+                  child: Text.rich(
+                    TextSpan(
+                      children: panelMarkedSpans(
+                        context,
+                        leadText,
+                        words,
+                        style: ownLeadStyle,
+                      ),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      style: style,
+                      children: panelMarkedSpans(
+                        context,
+                        text,
+                        words,
+                        style: style,
+                      ),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
         return CustomTooltip(
           message: whole,
-          enabled: panelTextIsCut(context, whole, style, constraints.maxWidth),
-          child: lead == null && words.isEmpty
+          placement: placement,
+          enabled: panelTextIsCut(context, whole, style, width),
+          child: words.isEmpty
               ? Text(
                   text,
                   maxLines: 1,
@@ -69,16 +130,12 @@ class PanelCutText extends StatelessWidget {
               : Text.rich(
                   TextSpan(
                     style: style,
-                    children: [
-                      if (lead != null)
-                        ...panelMarkedSpans(
-                          context,
-                          lead!,
-                          words,
-                          style: style.merge(leadStyle),
-                        ),
-                      ...panelMarkedSpans(context, text, words, style: style),
-                    ],
+                    children: panelMarkedSpans(
+                      context,
+                      text,
+                      words,
+                      style: style,
+                    ),
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -86,5 +143,23 @@ class PanelCutText extends StatelessWidget {
         );
       },
     );
+  }
+
+  /// The most of the width a [lead] takes.
+  static const double leadShare = 0.4;
+
+  static double _plainWidth(BuildContext context, String s, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: s,
+        style: DefaultTextStyle.of(context).style.merge(style),
+      ),
+      maxLines: 1,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final w = painter.width;
+    painter.dispose();
+    return w;
   }
 }

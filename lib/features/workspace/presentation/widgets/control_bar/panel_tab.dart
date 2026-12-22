@@ -74,11 +74,15 @@ class _PanelTabState extends ConsumerState<PanelTab> {
     if (widget.searching && !old.searching) {
       _query.clear();
       _focusField();
-    } else if (!widget.searching && old.searching) {
-      _query.clear();
     } else if (widget.searching && widget.searchRequest != old.searchRequest) {
       _focusField(selectAll: true);
     }
+  }
+
+  /// The slide-out is over: only now does the field lose its text, so it never
+  /// shows its placeholder while it leaves.
+  void _onSlotClosed() {
+    if (!widget.searching) _query.clear();
   }
 
   /// Puts the focus in the field once the frame that built it, and the menu
@@ -205,6 +209,7 @@ class _PanelTabState extends ConsumerState<PanelTab> {
             order: const NumericFocusOrder(0),
             child: PanelFindSlot(
               open: widget.searching,
+              onClosed: _onSlotClosed,
               child: PanelFindBar(
                 controller: _query,
                 focusNode: _field,
