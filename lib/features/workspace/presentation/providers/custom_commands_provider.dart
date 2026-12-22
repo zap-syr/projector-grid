@@ -3,6 +3,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../domain/command_panel.dart';
 import '../../domain/command_panel_edit.dart';
 import '../../domain/custom_command.dart';
+import '../../domain/raw_command_id.dart';
 import 'command_panel_provider.dart';
 
 part 'custom_commands_provider.g.dart';
@@ -48,19 +49,9 @@ class CustomCommandsNotifier extends _$CustomCommandsNotifier {
   /// Adds the command to the panel's `Custom` card (created at the end of the
   /// first page when there is none). Returns true on success, false if the
   /// slug already exists.
-  bool add(String name, String command) =>
-      _apply((p) => addRawToCustomCard(p, name, command, rawId: _newRawId(p)));
-
-  // The clock alone can repeat on a coarse timer, and an id must name one
-  // command.
-  String _newRawId(CommandPanel panel) {
-    final taken = {for (final c in panel.rawCommands) c.id};
-    var n = DateTime.now().microsecondsSinceEpoch;
-    while (taken.contains('$n')) {
-      n++;
-    }
-    return '$n';
-  }
+  bool add(String name, String command) => _apply(
+    (p) => addRawToCustomCard(p, name, command, rawId: newRawCommandId(p)),
+  );
 
   /// Returns true on success, false if the slug already exists on another
   /// command.
