@@ -52,11 +52,16 @@ class PanelChoiceButtons extends StatelessWidget {
     required this.options,
     required this.onSend,
     this.inert = false,
+    this.disabled = const {},
   });
 
   final String itemId;
   final List<LibraryOption> options;
   final ValueChanged<LibraryOption> onSend;
+
+  /// The ids of the options no selected projector takes: their buttons keep
+  /// their places and are off.
+  final Set<String> disabled;
 
   /// The pointer passes through the buttons (Edit mode); a cut label still
   /// says itself in a tooltip.
@@ -97,7 +102,9 @@ class PanelChoiceButtons extends StatelessWidget {
                               label: labels[row[c]],
                               tooltipWhenCut: true,
                               inert: inert,
-                              onPressed: () => onSend(options[row[c]]),
+                              onPressed: disabled.contains(options[row[c]].id)
+                                  ? null
+                                  : () => onSend(options[row[c]]),
                             )
                           : const SizedBox.shrink(),
                     ),

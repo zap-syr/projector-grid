@@ -433,7 +433,9 @@ class DropdownSendRow<T> extends StatelessWidget {
   final bool inert;
   final List<AppDropdownItem<T>> items;
   final T value;
-  final ValueChanged<T> onChanged;
+
+  /// Null disables the dropdown, and the label dims with it.
+  final ValueChanged<T>? onChanged;
 
   /// Null disables the send button (Calibration on a lens-locked selection).
   final VoidCallback? onSend;
@@ -470,7 +472,12 @@ class DropdownSendRow<T> extends StatelessWidget {
     final label = this.label;
     return label == null
         ? row
-        : LabeledField(label: label, labelBuilder: labelBuilder, child: row);
+        : LabeledField(
+            label: label,
+            labelBuilder: labelBuilder,
+            disabled: onChanged == null,
+            child: row,
+          );
   }
 }
 

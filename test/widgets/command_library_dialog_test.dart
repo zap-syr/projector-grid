@@ -483,6 +483,55 @@ void main() {
       expect(byKey('library-on-panel-lens-memory-load'), findsNothing);
     });
 
+    for (final (name, models, line, icon, ok) in [
+      (
+        'none',
+        const ['PT-RZ970', 'PT-RZ970'],
+        '0 of 2 projectors in this project',
+        Icons.remove_circle_outline,
+        false,
+      ),
+      (
+        'some',
+        const ['PT-RZ970', 'PT-RZ34K'],
+        '1 of 2 projectors in this project',
+        Icons.check_circle_outline,
+        true,
+      ),
+      (
+        'all',
+        const ['PT-RZ34K', 'PT-RZ34K'],
+        'All 2 projectors in this project',
+        Icons.check_circle_outline,
+        true,
+      ),
+    ]) {
+      testWidgets('the project line when $name of them list the entry', (
+        tester,
+      ) async {
+        await open(tester, models: models);
+        await click(tester, byKey('library-support-switch'));
+        await pickEntry(tester, 'lens-memory-load', 'lens memory load');
+
+        expect(textIn(byKey('library-detail-project')), line);
+        final shown = tester.widget<Icon>(
+          find.descendant(
+            of: byKey('library-detail-project'),
+            matching: find.byType(Icon),
+          ),
+        );
+        final context = tester.element(byKey('library-detail-project'));
+        expect(shown.icon, icon);
+        expect(shown.size, 16);
+        expect(
+          shown.color,
+          ok
+              ? AppStatusColors.of(context).success
+              : Theme.of(context).colorScheme.outline,
+        );
+      });
+    }
+
     testWidgets('a dangerous entry has the mark and the note', (tester) async {
       await open(tester, models: _twelve);
       await pickEntry(tester, 'projection-method', 'projection method');

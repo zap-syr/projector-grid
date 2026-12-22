@@ -159,11 +159,14 @@ class LibraryDetail extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 4,
           children: [
+            // No check when no projector has it; the line below says which.
             if (projectLine != null)
               _Line(
                 key: const ValueKey('library-detail-project'),
-                icon: Icons.check_circle_outline,
-                color: status.success,
+                icon: support.supported == 0
+                    ? Icons.remove_circle_outline
+                    : Icons.check_circle_outline,
+                color: support.supported == 0 ? t.tertiary : status.success,
                 text: projectLine,
               ),
             if (notOn != null)
@@ -227,6 +230,7 @@ class LibraryDetail extends StatelessWidget {
                 child: PanelItemView(
                   item: libraryPreviewItem(entry, show),
                   narrow: width < boardWidth,
+                  preview: true,
                 ),
               ),
             ),
