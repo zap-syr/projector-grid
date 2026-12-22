@@ -887,6 +887,31 @@ void main() {
     });
   });
 
+  testWidgets('the narrow preview stacks the lens throw type as the bar does', (
+    tester,
+  ) async {
+    await open(tester, size: const Size(800, 600));
+    await pickEntry(tester, 'lens-throw-type', 'lens throw type');
+    await click(
+      tester,
+      find.descendant(
+        of: byKey('library-show-as'),
+        matching: find.text('Buttons'),
+      ),
+    );
+    final buttons = [
+      for (final id in [
+        'normal',
+        'ultra-short-throw',
+        'ultra-short-throw-zoom',
+      ])
+        tester.getRect(byKey('panel-option-library-preview-$id')),
+    ];
+    expect(buttons.map((r) => r.left).toSet(), hasLength(1));
+    expect(buttons.map((r) => r.top).toSet(), hasLength(3));
+    expect(buttons.first.width, lessThan(ControlBarMetrics.cardContentWidth));
+  });
+
   group('Add to panel', () {
     testWidgets('adds to the shown page\'s first card and stays open', (
       tester,
