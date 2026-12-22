@@ -348,6 +348,45 @@ describe('the arrows and the focus on the control panel', () => {
     expect(pressArrows(row)).toEqual(ALL);
   });
 
+  /** I, O and a held I; the shutter actions sent and the keys kept from the browser. */
+  function pressShutter(target: EventTarget) {
+    act.mockClear();
+    let prevented = 0;
+    for (const init of [{ key: 'i' }, { key: 'o' }, { key: 'i', repeat: true }]) {
+      if (press(init, target).defaultPrevented) prevented++;
+    }
+    return { sent: act.mock.calls.length, prevented };
+  }
+  /** The held key is kept from the browser but sends nothing. */
+  const SHUTTER = { sent: 2, prevented: 3 };
+
+  test.each(['Open', 'Control', 'Panel'])(
+    'keyboard focus on %s: I and O send nothing and are left to the browser',
+    (name) => {
+      panel();
+      const el = button(name);
+      tabTo(el);
+      expect(pressShutter(el)).toEqual(NONE);
+    },
+  );
+
+  test.each(['Open', 'Control', 'Panel'])('after a mouse click on %s: I and O send', (name) => {
+    panel();
+    const el = button(name);
+    mousePress(el);
+    expect(pressShutter(el)).toEqual(SHUTTER);
+  });
+
+  test('keyboard focus on the body or in the list: I and O send', () => {
+    panel();
+    press({ key: 'Tab' });
+    expect(pressShutter(document.body)).toEqual(SHUTTER);
+    const row = document.createElement('button');
+    document.body.append(row);
+    tabTo(row);
+    expect(pressShutter(row)).toEqual(SHUTTER);
+  });
+
   test('the Alignment lens keeps the arrows on its buttons', () => {
     live.alignment = { active: true, busy: false } as typeof live.alignment;
     panel();

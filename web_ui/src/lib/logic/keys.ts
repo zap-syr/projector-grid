@@ -36,7 +36,7 @@ export interface KeyContext {
   map: boolean;
   /**
    * The keyboard focus (not one a mouse press left) is on a control of the control panel: the
-   * arrows are not the lens's there, as on the app's control bar.
+   * arrows are not the lens's there, nor `I` / `O` the shutter's, as on the app's control bar.
    */
   panelFocus: boolean;
 }
@@ -183,7 +183,7 @@ function plainKey(e: KeyInput, c: KeyContext): KeyCommand | null {
   }
   const letter = letterOf(e);
   if (letter === 'i' || letter === 'o') {
-    if (e.shiftKey || c.selected === 0) return null;
+    if (e.shiftKey || c.selected === 0 || c.panelFocus) return null;
     return e.repeat ? IGNORE : { kind: 'shutter', open: letter === 'i' };
   }
   if (letter === 'f' && c.map) {
