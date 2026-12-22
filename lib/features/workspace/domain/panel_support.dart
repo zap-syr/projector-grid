@@ -141,7 +141,8 @@ class PanelItemSupport {
   /// Null while every selected projector takes what the item would send.
   final PanelSupportNote? note;
 
-  /// No selected projector has the entry: the whole control is disabled.
+  /// No selected projector has the entry, or takes any of the shown buttons:
+  /// the whole control is disabled and its label dims.
   final bool disabled;
 
   /// The ids of the options no selected projector takes.
@@ -205,6 +206,15 @@ PanelItemSupport panelItemSupport(PanelItem item, PanelTargets targets) {
     return PanelItemSupport(
       note: noteOf(without(panelPickedOption(item, kind, dead))),
       disabled: disabled,
+      deadOptions: dead,
+    );
+  }
+  // With no button left that works, nothing of the item reaches anyone: the
+  // same answer as for a missing entry, not "some options".
+  if (dead.length == shown.length) {
+    return PanelItemSupport(
+      note: noteOf(selected),
+      disabled: true,
       deadOptions: dead,
     );
   }

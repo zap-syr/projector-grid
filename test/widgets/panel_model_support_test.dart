@@ -429,6 +429,50 @@ void main() {
     expect(h.sent(), ['VPM:709']);
   });
 
+  testWidgets('buttons none of which works are off, with the label dimmed', (
+    tester,
+  ) async {
+    const panel = CommandPanel(
+      page: 'p-1',
+      pages: [
+        PanelPage(
+          id: 'p-1',
+          name: 'Show',
+          cards: [
+            PanelCard(
+              id: 'c-1',
+              title: 'Picture',
+              icon: 'image',
+              items: [
+                PanelItem(
+                  id: 'm',
+                  entry: 'picture-mode',
+                  show: PanelShow.buttons,
+                  options: ['user'],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    Color labelColor() => tester
+        .widget<Text>(
+          find.descendant(of: item('m'), matching: find.text('Picture mode')),
+        )
+        .style!
+        .color!;
+    await open(tester, panel: panel, models: ['PT-RQ35K']);
+    final context = tester.element(item('m'));
+    final on = labelColor();
+
+    await select(tester, [_rz, _rz]);
+    expect(lineText(tester, 'm'), 'Not supported by the selected projectors');
+    expect(enabled(tester, 'panel-option-m-user'), isFalse);
+    expect(labelColor(), isNot(on));
+    expect(labelColor(), AppText.of(context).disabled);
+  });
+
   group('a Choice dropdown', () {
     Future<List<String>> menu(WidgetTester tester) async {
       await h.tap(

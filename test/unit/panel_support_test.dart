@@ -259,6 +259,29 @@ void main() {
       );
     });
 
+    test('buttons none of which works read as not supported', () {
+      const item = PanelItem(
+        id: 'i',
+        entry: 'picture-mode',
+        show: PanelShow.buttons,
+        options: ['user'],
+      );
+      final two = of(item, const [_rz, _rz]);
+      expect(two.disabled, isTrue);
+      expect(two.deadOptions, {'user'});
+      expect(two.note!.line, 'Not supported by the selected projectors');
+      expect(two.note!.heading, 'Skipped on:');
+      expect(_ids(two.note!), ['1', '2']);
+
+      final one = of(item, const [_rz]);
+      expect(one.note!.line, 'Not supported by the selected projector');
+
+      // One button that works for somebody keeps the item on.
+      final part = of(item, const [_rq, _rz]);
+      expect(part.disabled, isFalse);
+      expect(part.note!.line, 'Some options not on 1 of 2 projectors');
+    });
+
     test('only the shown options count for buttons', () {
       const item = PanelItem(
         id: 'i',
