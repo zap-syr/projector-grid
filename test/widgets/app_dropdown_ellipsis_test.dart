@@ -491,6 +491,90 @@ void main() {
     });
   }
 
+  for (final (mode, theme) in [
+    ('dark', AppTheme.darkTheme),
+    ('light', AppTheme.lightTheme),
+  ]) {
+    testWidgets('a dropdown that is off paints its value once, in the disabled '
+        'colour, $mode', (tester) async {
+      const long = 'Ultra short throw zoom lens';
+      const items = <String, AppDropdownItem<String>>{
+        'ellipsis': AppDropdownItem(value: 'a', label: long),
+        'picture': AppDropdownItem(
+          value: 'a',
+          label: long,
+          leading: SizedBox(width: 20, height: 12),
+          leadingWidth: 20,
+        ),
+        'detail': AppDropdownItem(value: 'a', label: long, detail: '10.0.0.1'),
+        'prefix': AppDropdownItem(
+          value: 'a',
+          label: 'Page: Show',
+          fieldPrefix: 'Page: ',
+        ),
+        'short': AppDropdownItem(value: 'a', label: 'Short'),
+      };
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: Column(
+              children: [
+                for (final entry in items.entries)
+                  SizedBox(
+                    key: ValueKey(entry.key),
+                    width: 222,
+                    child: AppDropdown<String>(
+                      items: [entry.value],
+                      value: 'a',
+                      onChanged: null,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      for (final name in items.keys) {
+        final dropdown = find.byKey(ValueKey(name));
+        final off = AppText.of(tester.element(dropdown)).disabled;
+        final field = tester.widget<EditableText>(_editable(dropdown));
+        final drawn = tester
+            .widgetList<Text>(
+              find.descendant(
+                of: find.descendant(
+                  of: dropdown,
+                  matching: find.byType(Positioned),
+                ),
+                matching: find.byType(Text),
+              ),
+            )
+            .toList();
+        if (name == 'short') {
+          expect(drawn, isEmpty);
+          expect(field.style.color!.a, greaterThan(0));
+          continue;
+        }
+        expect(field.style.color!.a, 0, reason: name);
+        final colors = <Color?>[];
+        for (final text in drawn) {
+          if (text.textSpan case final span?) {
+            span.visitChildren((s) {
+              colors.add(s.style?.color);
+              return true;
+            });
+          } else {
+            colors.add(text.style?.color);
+          }
+        }
+        expect(colors, isNotEmpty, reason: name);
+        expect(colors.whereType<Color>().toSet(), {off}, reason: name);
+      }
+    });
+  }
+
   testWidgets('a window resize flips the ellipsis in the same frame', (
     tester,
   ) async {

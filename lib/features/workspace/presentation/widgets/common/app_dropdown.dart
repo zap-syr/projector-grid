@@ -372,10 +372,20 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
       plainFieldStyle,
     );
     final pickedLeadingWidth = hasLeading ? picked?.leadingWidth : null;
+    // Whether the closed value is drawn over the field's own text.
+    bool drawnOver(bool overflows) =>
+        overflows || pickedDetail != null || pickedPrefix != null;
     Widget buildField(bool overflows) => Focus(
       focusNode: _focusWatch,
       child: Theme(
         data: Theme.of(context).copyWith(
+          // A field that is off paints its text in the menu theme's disabled
+          // colour whatever its style says: a text that is drawn over has to
+          // be hidden there too.
+          dropdownMenuTheme: drawnOver(overflows)
+              ? Theme.of(context).dropdownMenuTheme
+                    .copyWith(disabledColor: Colors.transparent)
+              : null,
           materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           iconButtonTheme: IconButtonThemeData(
             style:
@@ -420,9 +430,9 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
           expandedInsets: EdgeInsets.zero,
           menuHeight: menuHeight,
           initialSelection: value,
-          textStyle: pickedDetail == null && !overflows && pickedPrefix == null
-              ? plainFieldStyle
-              : plainFieldStyle.copyWith(color: Colors.transparent),
+          textStyle: drawnOver(overflows)
+              ? plainFieldStyle.copyWith(color: Colors.transparent)
+              : plainFieldStyle,
           trailingIcon: const UnconstrainedBox(
             child: Icon(Icons.expand_more, size: 20),
           ),
@@ -502,7 +512,12 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
                             ),
                           ),
                           const SizedBox(width: 10),
-                          Text(pickedDetail, style: t.monoSmall),
+                          Text(
+                            pickedDetail,
+                            style: onChanged == null
+                                ? t.monoSmall.copyWith(color: t.disabled)
+                                : t.monoSmall,
+                          ),
                         ],
                       ),
                     ),
