@@ -31,7 +31,15 @@ class LibraryListHeader extends StatelessWidget {
     super.key,
     required this.onlySupported,
     required this.onChanged,
+    this.compact = false,
   });
+
+  static const String fullLabel = 'Show only commands my projectors support';
+
+  /// The short label of a narrow dialog, the full sentence in its tooltip.
+  static const String shortLabel = 'Only supported commands';
+
+  final bool compact;
 
   static const double height = 44;
 
@@ -54,12 +62,24 @@ class LibraryListHeader extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
           Flexible(
-            child: Text(
-              'Show only commands my projectors support',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: t.description,
-            ),
+            child: compact
+                ? CustomTooltip(
+                    message: fullLabel,
+                    child: Text(
+                      shortLabel,
+                      key: const ValueKey('library-support-label'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.description,
+                    ),
+                  )
+                : Text(
+                    fullLabel,
+                    key: const ValueKey('library-support-label'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.description,
+                  ),
           ),
           const SizedBox(width: 10),
           AppSwitch(
@@ -93,12 +113,17 @@ class LibraryList extends StatefulWidget {
     required this.pickedId,
     required this.added,
     required this.hiddenCount,
+    required this.emptyTitle,
     required this.listFocus,
     required this.onPick,
     required this.onShowAll,
   });
 
   final List<LibraryEntry> rows;
+
+  /// The title of the empty state when the switch alone empties the list:
+  /// `No supported commands in Lens`.
+  final String emptyTitle;
 
   /// A search is on: the rows stand under their category's header.
   final bool grouped;
@@ -166,14 +191,14 @@ class _LibraryListState extends State<LibraryList> {
   @override
   Widget build(BuildContext context) {
     final children = <Widget>[];
-    // A search that leaves nothing has its own state, with the way back; a
-    // category the switch has emptied keeps the `N hidden` line instead.
-    final noMatch =
-        widget.rows.isEmpty && (widget.hiddenCount == 0 || widget.searching);
+    // No rows is the empty state: a search that finds nothing, or a category
+    // the switch has emptied, each with the way back.
+    final noMatch = widget.rows.isEmpty;
     if (noMatch) {
       children.add(
         _NoMatch(
           searching: widget.searching,
+          emptyTitle: widget.emptyTitle,
           hiddenCount: widget.hiddenCount,
           onClearSearch: widget.onClearSearch,
           onShowAll: widget.onShowAll,
@@ -219,18 +244,21 @@ class _LibraryListState extends State<LibraryList> {
   }
 }
 
-/// The list when a search finds nothing: the app's empty state (icon tile,
-/// a title, a line, text buttons), with `Show all` too when the switch is
-/// what hides the matches.
+/// The list with no rows: the app's empty state (icon tile, a title, a line,
+/// text buttons). A search that finds nothing offers `Clear search`; `Show
+/// all` too when the switch is what hides the matches, or alone when it
+/// empties a category with no search.
 class _NoMatch extends StatelessWidget {
   const _NoMatch({
     required this.searching,
+    required this.emptyTitle,
     required this.hiddenCount,
     required this.onClearSearch,
     required this.onShowAll,
   });
 
   final bool searching;
+  final String emptyTitle;
   final int hiddenCount;
   final VoidCallback onClearSearch;
   final VoidCallback onShowAll;
@@ -256,7 +284,7 @@ class _NoMatch extends StatelessWidget {
           const DialogIconTile(Icons.search_off, size: 48),
           const SizedBox(height: 14),
           Text(
-            'No commands match',
+            searching ? 'No commands match' : emptyTitle,
             key: const ValueKey('library-empty'),
             style: t.cardTitle,
           ),

@@ -374,12 +374,19 @@ void main() {
         // Lens memory load and save are not on the RZ970.
         expect(row('lens-memory-load'), findsNothing);
         expect(row('lens-memory-save'), findsNothing);
+        // All four are hidden, so the category is the empty state: the tile,
+        // the title, the hidden line as its second line and Show all.
+        expect(textIn(byKey('library-empty')), 'No supported commands in Lens');
+        expect(find.byIcon(Icons.search_off), findsOneWidget);
         expect(
-          textIn(byKey('library-hidden-line')),
-          '4 hidden: no projector in this project supports them',
+          find.text('4 hidden: no projector in this project supports them'),
+          findsOneWidget,
         );
+        expect(byKey('library-hidden-line'), findsNothing);
+        expect(byKey('library-clear-search'), findsNothing);
         await click(tester, byKey('library-show-all'));
         expect(row('lens-memory-load'), findsOneWidget);
+        expect(byKey('library-empty'), findsNothing);
         expect(byKey('library-hidden-line'), findsNothing);
         expect(
           tester.widget<Switch>(byKey('library-support-switch')).value,
@@ -1493,6 +1500,74 @@ void main() {
       expect(tester.widget<CustomTooltip>(tip).message, 'Picture');
     });
 
+    testWidgets('the icon and the count each keep one edge in every item', (
+      tester,
+    ) async {
+      await open(tester, models: _twelve, size: narrow);
+      final counts = railCounts();
+      final one = counts.entries.firstWhere((e) => e.value.length == 1).key;
+      final two = counts.entries.firstWhere((e) => e.value.length == 2).key;
+      double iconX(String key) => tester
+          .getTopLeft(
+            find.descendant(
+              of: byKey('library-rail-$key'),
+              matching: find.byType(Icon),
+            ),
+          )
+          .dx;
+      double countRight(String key) => tester
+          .getTopRight(
+            find.descendant(
+              of: byKey('library-rail-$key'),
+              matching: find.byType(Text),
+            ),
+          )
+          .dx;
+      expect(iconX(one), iconX(two));
+      expect(countRight(one), closeTo(countRight(two), 0.01));
+      // The count sits at the pill's right, not next to the icon.
+      expect(
+        tester.getTopRight(byKey('library-rail-$one')).dx - countRight(one),
+        lessThan(10),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the switch reads the short label, the sentence in a tooltip', (
+      tester,
+    ) async {
+      await open(tester, models: _twelve, size: narrow);
+      final label = byKey('library-support-label');
+      expect(textIn(label), 'Only supported commands');
+      final text = tester.widget<Text>(label);
+      final natural = (TextPainter(
+        text: TextSpan(text: text.data, style: text.style),
+        textDirection: TextDirection.ltr,
+      )..layout()).width;
+      expect(tester.getSize(label).width, greaterThanOrEqualTo(natural - 0.5));
+      final tip = find.ancestor(
+        of: label,
+        matching: find.byType(CustomTooltip),
+      );
+      expect(tip, findsOneWidget);
+      expect(
+        tester.widget<CustomTooltip>(tip).message,
+        'Show only commands my projectors support',
+      );
+    });
+
+    testWidgets('the wide dialog keeps the full sentence, no tooltip', (
+      tester,
+    ) async {
+      await open(tester, models: _twelve);
+      final label = byKey('library-support-label');
+      expect(textIn(label), 'Show only commands my projectors support');
+      expect(
+        find.ancestor(of: label, matching: find.byType(CustomTooltip)),
+        findsNothing,
+      );
+    });
+
     testWidgets('the list keeps its room: no name is cut, nothing overflows', (
       tester,
     ) async {
@@ -1630,21 +1705,52 @@ void main() {
     );
     final ringOn = find.byWidgetPredicate((w) => w is FocusRing && w.focused);
 
-    testWidgets('Enter on Show all turns the switch off and adds nothing', (
+    testWidgets('Enter on the hidden line Show all turns the switch off', (
       tester,
     ) async {
       await open(tester, models: ['PT-RZ970', 'PT-RZ970']);
-      await click(tester, byKey('library-rail-lens'));
+      await click(tester, byKey('library-rail-picture'));
       expect(byKey('library-hidden-line'), findsOneWidget);
-      expect(row('lens-memory-load'), findsNothing);
+      expect(anyRow, findsWidgets);
       final before = itemCount();
 
       await focusButton(tester, 'library-show-all');
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(byKey('library-hidden-line'), findsNothing);
-      expect(row('lens-memory-load'), findsOneWidget);
       expect(itemCount(), before);
+    });
+
+    testWidgets(
+      'Enter on Show all of an emptied category turns the switch off',
+      (tester) async {
+        await open(tester, models: ['PT-RZ970', 'PT-RZ970']);
+        await click(tester, byKey('library-rail-lens'));
+        expect(byKey('library-empty'), findsOneWidget);
+        expect(row('lens-memory-load'), findsNothing);
+        final before = itemCount();
+
+        await focusButton(tester, 'library-show-all');
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(byKey('library-empty'), findsNothing);
+        expect(row('lens-memory-load'), findsOneWidget);
+        expect(itemCount(), before);
+      },
+    );
+
+    testWidgets('an emptied category has no Tab stop on the list either', (
+      tester,
+    ) async {
+      await open(tester, models: ['PT-RZ970', 'PT-RZ970']);
+      await click(tester, byKey('library-rail-lens'));
+      final stops = <String?>[];
+      for (var i = 0; i < 12; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        stops.add(FocusManager.instance.primaryFocus?.debugLabel);
+      }
+      expect(stops, isNot(contains('library list')));
     });
 
     testWidgets('Enter on Clear search clears the search', (tester) async {

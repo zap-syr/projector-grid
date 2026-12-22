@@ -361,6 +361,7 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
                                           FocusTraversalOrder(
                                             order: const NumericFocusOrder(3),
                                             child: LibraryListHeader(
+                                              compact: compact,
                                               onlySupported: _onlySupported,
                                               onChanged: (v) => setState(
                                                 () => _onlySupported = v,
@@ -385,6 +386,10 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
                                                 pickedId: picked?.id,
                                                 added: _added,
                                                 hiddenCount: list.hidden,
+                                                emptyTitle: _category == null
+                                                    ? 'No supported commands'
+                                                    : 'No supported commands '
+                                                          'in ${_category!.label}',
                                                 listFocus: _listFocus,
                                                 onPick: _pick,
                                                 onShowAll: () => setState(
