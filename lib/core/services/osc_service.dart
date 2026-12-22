@@ -124,9 +124,11 @@ typedef OscLensLockCallback = void Function({
 class OscPanelCall {
   final String ntcontrolCmd;
 
-  /// The panel item it names, to tell it from a later one that took its OSC
-  /// name.
+  /// The panel item it names and that item's Library entry, to tell it from a
+  /// later one that took its OSC name: a new item can get a deleted one's id
+  /// too.
   final String? itemId;
+  final String? entryId;
 
   /// The value the argument chose, as the Event Log shows it after the
   /// address; null when the address alone chose the command.
@@ -143,6 +145,7 @@ class OscPanelCall {
   const OscPanelCall({
     required this.ntcontrolCmd,
     this.itemId,
+    this.entryId,
     this.argument,
     this.keepNewest = false,
     required this.takes,
@@ -447,7 +450,11 @@ class OscService {
           return null;
         }
         final current = resolvePanelItem?.call(path, arguments);
-        if (current == null || current.itemId != call.itemId) return null;
+        if (current == null ||
+            current.itemId != call.itemId ||
+            current.entryId != call.entryId) {
+          return null;
+        }
         return onPanelCommand?.call(
           current,
           groupId: groupId,

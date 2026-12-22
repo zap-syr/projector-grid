@@ -159,6 +159,7 @@ class OscNotifier extends _$OscNotifier {
       return OscPanelCall(
         ntcontrolCmd: send.command,
         itemId: request.itemId,
+        entryId: entry.id,
         argument: request.argument,
         keepNewest: request.keepNewest,
         // As a click on the panel: a model that does not take it is skipped.

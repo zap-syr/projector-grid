@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/osc_service.dart';
 import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
+import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
 import 'package:projector_grid/features/workspace/domain/event_log_rows.dart';
 import 'package:projector_grid/features/workspace/domain/log_event.dart';
@@ -180,11 +181,12 @@ void main() {
   /// [meanwhile] runs before it does.
   Future<List<String>> heldSweep(
     String target, {
+    String item = 'contrast',
     void Function()? meanwhile,
   }) async {
     final hold = fake.holdCommands['10.0.0.3'] = Completer<void>();
     for (final value in [10, 20, 30]) {
-      await send('/pgrid/$target/panel/contrast', [value]);
+      await send('/pgrid/$target/panel/$item', [value]);
       await pause();
     }
     expect([for (final (_, cmd) in fake.sentCommands) cmd], ['VCN:010']);
@@ -206,6 +208,35 @@ void main() {
       meanwhile: () => c
           .read(commandPanelProvider.notifier)
           .edit((p) => removeItem(p, p.pages.first.cards.first.items[3].id)),
+    );
+    expect(sent, ['VCN:010']);
+    expect(oscRows(), hasLength(1));
+  });
+
+  test('or when another command has taken its address, and its freed '
+      'id', () async {
+    final panel = c.read(commandPanelProvider.notifier);
+    final card = c.read(commandPanelProvider).pages.first.cards.first.id;
+    PanelItem last() =>
+        c.read(commandPanelProvider).pages.first.cards.first.items.last;
+    panel.edit((p) => addEntryItem(p, card, libraryEntryById('contrast')!));
+    final first = last();
+    final sent = await heldSweep(
+      'group/stage',
+      item: first.osc!,
+      meanwhile: () {
+        panel
+          ..edit((p) => removeItem(p, first.id))
+          ..edit(
+            (p) => addEntryItem(
+              p,
+              card,
+              libraryEntryById('brightness')!,
+              label: 'Contrast 2',
+            ),
+          );
+        expect((last().id, last().osc), (first.id, first.osc));
+      },
     );
     expect(sent, ['VCN:010']);
     expect(oscRows(), hasLength(1));

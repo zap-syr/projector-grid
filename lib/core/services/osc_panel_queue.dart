@@ -50,15 +50,18 @@ class OscPanelQueue {
   /// being early. It runs now, or waits for the send under way and the
   /// cooldown, and only the newest one for its target waits. One for every
   /// projector replaces all that waits; one for a group stays behind it, so
-  /// the group ends on its own value.
+  /// the group ends on its own value. A group's newer one takes the place of
+  /// its older one: at the end of the line, two groups faded together would
+  /// keep putting each other back and only the first would move.
   void state(String item, OscPanelMessage message) {
     final queue = _items.putIfAbsent(item, _Item.new);
-    if (message.groupId == null) {
-      queue.waiting.clear();
+    if (message.groupId == null) queue.waiting.clear();
+    final at = queue.waiting.indexWhere((m) => m.groupId == message.groupId);
+    if (at < 0) {
+      queue.waiting.add(message);
     } else {
-      queue.waiting.removeWhere((m) => m.groupId == message.groupId);
+      queue.waiting[at] = message;
     }
-    queue.waiting.add(message);
     // What waited for its time may be gone; the new first one has its own.
     queue.stopTimer();
     _drain(queue);

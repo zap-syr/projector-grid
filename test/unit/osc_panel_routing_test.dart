@@ -367,6 +367,35 @@ void main() {
       });
     });
 
+    test('two groups faded together take turns, and each ends on its own '
+        'last value', () {
+      osc.resolveGroupId = (address) => address.split('/').last;
+      osc.onPanelCommand =
+          (call, {groupId, all = false, required address, sender}) {
+            sent.add('${call.ntcontrolCmd} @$groupId');
+            return Future<void>.delayed(ms * 100);
+          };
+      List<String> to(String group) => [
+        for (final s in sent)
+          if (s.endsWith('@$group')) s,
+      ];
+      onFakeTime((async) {
+        // Both in the same instant, a first: the order that left `b` behind.
+        for (var t = 0; t < 5000; t += 20) {
+          send('/pgrid/group/a/panel/contrast', [1 + t ~/ 100]);
+          send('/pgrid/group/b/panel/contrast', [1 + t ~/ 100]);
+          async.elapse(ms * 20);
+        }
+        expect(to('b'), hasLength(greaterThan(20)));
+        expect((to('a').length - to('b').length).abs(), lessThanOrEqualTo(1));
+        send('/pgrid/group/a/panel/contrast', [61]);
+        send('/pgrid/group/b/panel/contrast', [62]);
+        async.elapse(const Duration(seconds: 1));
+        expect(to('a').last, 'VCN:061 @a');
+        expect(to('b').last, 'VCN:062 @b');
+      });
+    });
+
     test('a send that never ends holds its item for 1 s and no longer', () {
       onFakeTime((async) {
         send('/pgrid/all/panel/contrast', [10]);
