@@ -376,6 +376,44 @@ void main() {
       }
     });
 
+    test('no entry lists the RZ990 series', () {
+      for (final e in kLibraryCatalog) {
+        expect(e.series, isNot(contains('RZ990')), reason: e.id);
+        final kind = e.kind;
+        if (kind is! ChoiceKind) continue;
+        for (final o in kind.options) {
+          expect(
+            o.series ?? <String>{},
+            isNot(contains('RZ990')),
+            reason: '${e.id} ${o.id}',
+          );
+        }
+      }
+    });
+
+    test('eco and audio entries keep their other series', () {
+      Set<String> series(String id) => libraryEntryById(id)!.series;
+      for (final id in [
+        'audio-mute',
+        'audio-in-shutter',
+        'audio-in-standby',
+        'audio-input-hdmi1',
+      ]) {
+        expect(
+          series(id),
+          containsAll(['FRQ60', 'FRQ50', 'FRZ60', 'FRZ55']),
+          reason: id,
+        );
+      }
+      expect(series('eco-ambient-light'), containsAll(['FRZ60', 'FRZ55']));
+      expect(series('eco-auto-power-save'), containsAll(['FRZ60', 'FRZ55']));
+      expect(series('eco-signal-detection'), contains('MZ670'));
+      for (final id in ['lens-memory-load', 'lens-memory-save']) {
+        expect(series(id), isNotEmpty, reason: id);
+        expect(series(id), isNot(contains('RZ970')), reason: id);
+      }
+    });
+
     test('libraryEntryById finds an entry and not an unknown id', () {
       expect(libraryEntryById('gamma')!.name, 'Gamma');
       expect(libraryEntryById('no-such-entry'), isNull);
