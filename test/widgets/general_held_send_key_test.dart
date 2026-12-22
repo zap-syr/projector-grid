@@ -1,12 +1,15 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
+import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/confirmation_policy.dart';
 import 'package:projector_grid/features/workspace/domain/lens_commands.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
@@ -115,7 +118,6 @@ void main() {
     'OSD Off': () => labelled('Off').first,
     'the input\'s Set': () => labelled('Set').at(0),
     'the calibration\'s Set': () => labelled('Set').at(1),
-    'the lens type\'s Set': () => labelled('Set').at(2),
     'the test pattern Off': () =>
         find.byKey(const ValueKey('test-pattern-off')),
     'a favourite pattern': () => find.descendant(
@@ -143,6 +145,55 @@ void main() {
       }
     });
   }
+
+  testWidgets('a held Enter or Space on the lens type\'s Set, on the Panel, '
+      'sends once', (tester) async {
+    await pumpBar(tester);
+    container.listen(commandPanelProvider, (_, _) {});
+    container
+        .read(commandPanelProvider.notifier)
+        .edit(
+          (_) => const CommandPanel(
+            page: 'p-1',
+            pages: [
+              PanelPage(
+                id: 'p-1',
+                name: 'Panel',
+                cards: [
+                  PanelCard(
+                    id: 'c-1',
+                    title: 'Lens',
+                    items: [
+                      PanelItem(
+                        id: 'i-1',
+                        entry: 'lens-type',
+                        pick: 'et-d75le6',
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+    await tester.tap(find.text('Panel'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    await focus(
+      tester,
+      find.descendant(
+        of: find.byKey(const ValueKey('panel-choice-i-1')),
+        matching: labelled('Set'),
+      ),
+    );
+
+    for (final key in _keys) {
+      fake.sentCommands.clear();
+      await hold(tester, key);
+      expect(fake.sentCommands, [
+        ('10.0.0.1', 'VXX:LNEI1=+00001'),
+      ], reason: key.keyLabel);
+    }
+  });
 
   // The button keeps the focus through a switch, so the repeats reach it.
   testWidgets('a held Enter or Space on Lens lock switches it once', (

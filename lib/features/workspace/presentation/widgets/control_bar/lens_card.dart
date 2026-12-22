@@ -46,7 +46,6 @@ class LensCard extends ConsumerStatefulWidget {
 
 class _LensCardState extends ConsumerState<LensCard> {
   static final _calibrationItems = dropdownItems(kLensCalibrationOptions);
-  static final _lensTypeItems = dropdownItems(kLensTypeOptions);
 
   // Seven 38 px buttons and six gaps fill 284 of the card's 296 px.
   static const double _crossButton = 38;
@@ -57,7 +56,6 @@ class _LensCardState extends ConsumerState<LensCard> {
   bool _isSending = false;
   bool _setupOpen = false;
   String _calibration = 'VXX:LNSI0=+00001';
-  String _lensType = 'VXX:LNEI1=+00001';
 
   // Owned here because the lock button is a filled or an outlined one by its
   // state: the new widget takes the node, and with it the keyboard focus.
@@ -379,25 +377,12 @@ class _LensCardState extends ConsumerState<LensCard> {
     return Padding(
       padding: const EdgeInsets.only(top: 4),
       child: OncePerPress(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            DropdownSendRow<String>(
-              label: 'Calibration',
-              items: _calibrationItems,
-              value: _calibration,
-              onChanged: (v) => setState(() => _calibration = v),
-              onSend: locked ? null : () => _send(_calibration),
-            ),
-            const SizedBox(height: ControlBarMetrics.settingGap),
-            DropdownSendRow<String>(
-              label: 'Lens type',
-              items: _lensTypeItems,
-              value: _lensType,
-              onChanged: (v) => setState(() => _lensType = v),
-              onSend: () => sendToSelected(ref, _lensType),
-            ),
-          ],
+        child: DropdownSendRow<String>(
+          label: 'Calibration',
+          items: _calibrationItems,
+          value: _calibration,
+          onChanged: (v) => setState(() => _calibration = v),
+          onSend: locked ? null : () => _send(_calibration),
         ),
       ),
     );

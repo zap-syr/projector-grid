@@ -11,6 +11,7 @@ import 'package:osc/osc.dart';
 import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
 import 'package:projector_grid/core/services/web_auth.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
+import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/confirmation_policy.dart';
 import 'package:projector_grid/features/workspace/domain/lens_commands.dart';
 import 'package:projector_grid/features/workspace/domain/log_event.dart';
@@ -18,6 +19,7 @@ import 'package:projector_grid/features/workspace/domain/osc_status.dart';
 import 'package:projector_grid/features/workspace/domain/scheduled_task.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/alignment_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/osc_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
@@ -56,6 +58,24 @@ ConfirmationPolicy _only(ConfirmGroup group, ConfirmWhen when) =>
 
 /// The double-click interval a fresh question ignores presses for.
 const _afterOpenLock = Duration(milliseconds: 600);
+
+/// A panel of one item: the lens type, its first option stored.
+const _lensTypePanel = CommandPanel(
+  page: 'p-1',
+  pages: [
+    PanelPage(
+      id: 'p-1',
+      name: 'Panel',
+      cards: [
+        PanelCard(
+          id: 'c-1',
+          title: 'Lens',
+          items: [PanelItem(id: 'i-1', entry: 'lens-type', pick: 'et-d75le6')],
+        ),
+      ],
+    ),
+  ],
+);
 
 void main() {
   useTempConfigDir();
@@ -1146,17 +1166,25 @@ void main() {
       expect(sent(), ['PON']);
     });
 
-    testWidgets('lens type and OSD never ask', (tester) async {
-      await pumpUi(tester, count: 2, policy: _allAlways);
+    testWidgets('OSD never asks, and lens type asks for no group but Panel '
+        'commands', (tester) async {
+      await pumpUi(
+        tester,
+        count: 2,
+        policy: _allAlways.withDesktop(
+          ConfirmGroup.customCommands,
+          ConfirmWhen.never,
+        ),
+      );
       await click(tester, button('On').at(1)); // OSD on
       // OSD's Off comes before the test pattern's.
       await click(tester, button('Off').first);
-      await openLensSetup(tester);
-      // Calibration's Set, then Lens type's.
-      await click(tester, button('Set').at(2));
+      expect(sentIps('OOS:1'), hasLength(2));
+      container.read(commandPanelProvider.notifier).edit((_) => _lensTypePanel);
+      await openTab(tester, 'Panel');
+      await click(tester, button('Set'));
       expect(dialog, findsNothing);
       expect(sentIps('VXX:LNEI1=+00001'), hasLength(2));
-      expect(sentIps('OOS:1'), hasLength(2));
     });
   });
 

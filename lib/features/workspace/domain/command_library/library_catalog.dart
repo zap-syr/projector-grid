@@ -90,6 +90,9 @@ Set<String> get _userLogoSeries => _not('rq45k rq7 rez HTQ20 REQ15');
 Set<String> get _startupUserLogoSeries => _not('rq45k rq7 HTQ20 REQ15 REZ15');
 Set<String> get _userImageSeries => _t('rq45k rq7 HTQ20 REQ15 REZ15');
 
+/// The series that take more ET-D75LE lenses than the ET-D75LE95 alone.
+Set<String> get _manyLensSeries => _t('rq35k rq25k RQ50K RZ14K rq32k rq22k');
+
 /// The series with a built-in speaker.
 Set<String> get _speakerSeries => _t('rz570 FRQ60 FRQ50 FRZ60 FRZ55');
 
@@ -1369,6 +1372,57 @@ final List<LibraryEntry> kLibraryCatalog = [
       minus: LibraryStep('Near', 'LPN'),
       plus: LibraryStep('Far', 'LPF'),
     ),
+  ),
+  LibraryEntry(
+    id: 'lens-type',
+    name: 'Lens type',
+    description: 'Which ET-D75LE lens is mounted.',
+    hint: 'For ET-D75LE lenses. ET-D3LE lenses are detected automatically.',
+    category: LibraryCategory.lens,
+    query: 'QVX:LNEI1',
+    series: _t('rq45k rq35k rq25k RQ50K RZ14K rq32k rq22k HTQ20'),
+    kind: ChoiceKind([
+      _o('et-d75le6', 'ET-D75LE6', 'VXX:LNEI1=+00001', _manyLensSeries),
+      _o('et-d75le8', 'ET-D75LE8', 'VXX:LNEI1=+00006', _manyLensSeries),
+      _o('et-d75le10', 'ET-D75LE10', 'VXX:LNEI1=+00002', _manyLensSeries),
+      _o('et-d75le20', 'ET-D75LE20', 'VXX:LNEI1=+00003', _manyLensSeries),
+      _o('et-d75le30', 'ET-D75LE30', 'VXX:LNEI1=+00004', _manyLensSeries),
+      _o('et-d75le40', 'ET-D75LE40', 'VXX:LNEI1=+00005', _manyLensSeries),
+      _o('et-d75le50', 'ET-D75LE50', 'VXX:LNEI1=+00009', _manyLensSeries),
+      _o(
+        'et-d75le90',
+        'ET-D75LE90',
+        'VXX:LNEI1=+00008',
+        _less(_manyLensSeries, 'rq25k RZ14K'),
+      ),
+      _o('et-d75le95', 'ET-D75LE95', 'VXX:LNEI1=+00007'),
+    ]),
+  ),
+  LibraryEntry(
+    id: 'lens-throw-type',
+    name: 'Lens throw type',
+    description: 'Normal or ultra short throw lens.',
+    category: LibraryCategory.lens,
+    query: 'QVX:LNSI6',
+    series: _t('rcq RZ770 RZ970 DZ21K2 DZ780 rq13k'),
+    maySeries: _t('rq7'),
+    kind: ChoiceKind([
+      _o('normal', 'Normal', 'VXX:LNSI6=+00000'),
+      _o(
+        'ultra-short-throw',
+        'Ultra short throw',
+        'VXX:LNSI6=+00001',
+        _t('RCQ10 RCQ80 RZ120 RZ770 RZ970 DZ21K2 DZ780 rq13k'),
+        _t('rq7'),
+      ),
+      _o(
+        'ultra-short-throw-zoom',
+        'Ultra short throw zoom',
+        'VXX:LNSI6=+00002',
+        _t('rcq RZ770 RZ970'),
+        _t('rq7'),
+      ),
+    ]),
   ),
 
   // ---- Light output and sync ----

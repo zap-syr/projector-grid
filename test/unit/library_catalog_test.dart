@@ -100,6 +100,8 @@ const _tables = <String, int>{
   'active-focus-optimizer': 19,
   'lens-end-focus': 11,
   'periphery-focus': 8,
+  'lens-type': 16,
+  'lens-throw-type': 11,
   // Light output and sync
   'contrast-sync': 33,
   'mps-mode': 32,
@@ -160,8 +162,8 @@ const _remoteKeys = [
 
 void main() {
   group('the catalog', () {
-    test('has 113 entries', () {
-      expect(kLibraryCatalog, hasLength(113));
+    test('has 115 entries', () {
+      expect(kLibraryCatalog, hasLength(115));
     });
 
     test('has the entries of each category', () {
@@ -175,7 +177,7 @@ void main() {
         LibraryCategory.displayAndOsd: 20,
         LibraryCategory.shutter: 5,
         LibraryCategory.inputAndSignal: 23,
-        LibraryCategory.lens: 5,
+        LibraryCategory.lens: 7,
         LibraryCategory.lightOutputAndSync: 3,
         LibraryCategory.audio: 7,
         LibraryCategory.threeD: 6,
@@ -576,6 +578,121 @@ void main() {
     });
   });
 
+  group('the lens type entries', () {
+    ChoiceKind kindOf(String id) => libraryEntryById(id)!.kind as ChoiceKind;
+
+    test('are two Lens choices, the last of the category', () {
+      final lens = [
+        for (final e in kLibraryCatalog)
+          if (e.category == LibraryCategory.lens) e.id,
+      ];
+      expect(lens.sublist(lens.length - 2), ['lens-type', 'lens-throw-type']);
+
+      final type = libraryEntryById('lens-type')!;
+      expect(type.name, 'Lens type');
+      expect(type.description, 'Which ET-D75LE lens is mounted.');
+      expect(
+        type.hint,
+        'For ET-D75LE lenses. ET-D3LE lenses are detected automatically.',
+      );
+      expect(type.query, 'QVX:LNEI1');
+
+      final throwType = libraryEntryById('lens-throw-type')!;
+      expect(throwType.name, 'Lens throw type');
+      expect(throwType.description, 'Normal or ultra short throw lens.');
+      expect(throwType.hint, isNull);
+      expect(throwType.query, 'QVX:LNSI6');
+
+      for (final e in [type, throwType]) {
+        expect(e.dangerous, isFalse, reason: e.id);
+        expect(e.confirm, ConfirmGroup.customCommands, reason: e.id);
+        expect((e.kind as ChoiceKind).sendLabel, 'Set', reason: e.id);
+      }
+    });
+
+    test('send these codes under these names', () {
+      List<(String, String, String)> options(String id) => [
+        for (final o in kindOf(id).options) (o.id, o.label, o.command),
+      ];
+      expect(options('lens-type'), [
+        ('et-d75le6', 'ET-D75LE6', 'VXX:LNEI1=+00001'),
+        ('et-d75le8', 'ET-D75LE8', 'VXX:LNEI1=+00006'),
+        ('et-d75le10', 'ET-D75LE10', 'VXX:LNEI1=+00002'),
+        ('et-d75le20', 'ET-D75LE20', 'VXX:LNEI1=+00003'),
+        ('et-d75le30', 'ET-D75LE30', 'VXX:LNEI1=+00004'),
+        ('et-d75le40', 'ET-D75LE40', 'VXX:LNEI1=+00005'),
+        ('et-d75le50', 'ET-D75LE50', 'VXX:LNEI1=+00009'),
+        ('et-d75le90', 'ET-D75LE90', 'VXX:LNEI1=+00008'),
+        ('et-d75le95', 'ET-D75LE95', 'VXX:LNEI1=+00007'),
+      ]);
+      expect(options('lens-throw-type'), [
+        ('normal', 'Normal', 'VXX:LNSI6=+00000'),
+        ('ultra-short-throw', 'Ultra short throw', 'VXX:LNSI6=+00001'),
+        (
+          'ultra-short-throw-zoom',
+          'Ultra short throw zoom',
+          'VXX:LNSI6=+00002',
+        ),
+      ]);
+    });
+
+    const d75 = [
+      'et-d75le6',
+      'et-d75le8',
+      'et-d75le10',
+      'et-d75le20',
+      'et-d75le30',
+      'et-d75le40',
+      'et-d75le50',
+      'et-d75le90',
+      'et-d75le95',
+    ];
+    const normal = 'normal';
+    const ust = 'ultra-short-throw';
+    const zoom = 'ultra-short-throw-zoom';
+
+    // By model: whether each entry is listed for it, and the options it is
+    // sent.
+    final models = <String, (bool, List<String>, bool, List<String>)>{
+      'PT-RQ35K': (true, d75, false, []),
+      'PT-RQ25K': (true, [...d75]..remove('et-d75le90'), false, []),
+      'PT-RQ45K': (true, ['et-d75le95'], false, []),
+      'PT-HTQ20': (true, ['et-d75le95'], false, []),
+      'PT-RZ770': (false, [], true, [normal, ust, zoom]),
+      'PT-RZ12K': (false, [], true, [normal, ust]),
+      'PT-RDQ11': (false, [], true, [normal, zoom]),
+      'PT-RQ7': (false, [], false, [normal, ust, zoom]),
+      'PT-DZ870': (false, [], false, []),
+      // Not in the table: not checked, so it is sent everything.
+      'PT-ABC1': (true, d75, true, [normal, ust, zoom]),
+    };
+
+    test('reach each model with the options it has', () {
+      for (final MapEntry(key: model, value: expected) in models.entries) {
+        final (typeListed, typeTaken, throwListed, throwTaken) = expected;
+        for (final (id, listed, taken) in [
+          ('lens-type', typeListed, typeTaken),
+          ('lens-throw-type', throwListed, throwTaken),
+        ]) {
+          final entry = libraryEntryById(id)!;
+          expect(
+            entrySupportsModel(entry, model),
+            listed,
+            reason: '$id on $model',
+          );
+          expect(
+            [
+              for (final o in kindOf(id).options)
+                if (projectorTakes(entry, model, o)) o.id,
+            ],
+            taken,
+            reason: '$id on $model',
+          );
+        }
+      }
+    });
+  });
+
   group('the series a command may work on', () {
     // By entry id, or `entry/option`: the whole of every list.
     const rq45 = 'RQ45K RZ44K';
@@ -612,6 +729,9 @@ void main() {
       'daylight-view/level-8': 'HTQ20',
       'daylight-view/level-9': 'HTQ20',
       'screen-setting/21-9': 'HTQ20',
+      'lens-throw-type': 'RQ7 RZ7',
+      'lens-throw-type/ultra-short-throw': 'RQ7 RZ7',
+      'lens-throw-type/ultra-short-throw-zoom': 'RQ7 RZ7',
     };
     final expected = {
       for (final MapEntry(:key, :value) in lists.entries)

@@ -41,7 +41,16 @@ void main() {
       'IIS:XYZ': 'Input: XYZ',
       'OTS:22': 'Test Pattern',
       'VXX:PMDI0=+00003': 'Picture Mode',
-      'VXX:LNEI1=+00001': 'Lens Type',
+    };
+    expected.forEach((cmd, label) => expect(commandLabel(cmd), label));
+  });
+
+  test('the lens type and the lens throw type are logged with their pick', () {
+    const expected = {
+      'VXX:LNEI1=+00001': 'Lens type: ET-D75LE6',
+      'VXX:LNEI1=+00003': 'Lens type: ET-D75LE20',
+      'VXX:LNSI6=+00000': 'Lens throw type: Normal',
+      'VXX:LNSI6=+00002': 'Lens throw type: Ultra short throw zoom',
     };
     expected.forEach((cmd, label) => expect(commandLabel(cmd), label));
   });

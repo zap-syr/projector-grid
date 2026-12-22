@@ -236,6 +236,16 @@ class LibraryDetail extends StatelessWidget {
             ),
           ),
         ),
+        // Last, so nothing above it moves with the picked entry.
+        if (entry.hint != null) ...[
+          const SizedBox(height: 12),
+          _Line(
+            key: const ValueKey('library-detail-hint'),
+            icon: Icons.info_outline,
+            color: t.tertiary,
+            text: entry.hint!,
+          ),
+        ],
       ],
     );
   }

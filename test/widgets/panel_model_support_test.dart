@@ -109,6 +109,29 @@ const _controls = {
   's': ['panel-step-minus-s', 'panel-step-plus-s'],
 };
 
+/// The Lens card of the approved board: the lens type over the lens throw
+/// type, with what the user picked earlier.
+CommandPanel _lensPanel({String? type, String? throwType}) => CommandPanel(
+  page: 'p-1',
+  pages: [
+    PanelPage(
+      id: 'p-1',
+      name: 'Show',
+      cards: [
+        PanelCard(
+          id: 'c-1',
+          title: 'Lens',
+          icon: 'lens',
+          items: [
+            PanelItem(id: 'type', entry: 'lens-type', pick: type),
+            PanelItem(id: 'throw', entry: 'lens-throw-type', pick: throwType),
+          ],
+        ),
+      ],
+    ),
+  ],
+);
+
 /// A dropdown of picture modes with [pick] stored.
 CommandPanel _modes({String? pick}) => CommandPanel(
   page: 'p-1',
@@ -932,6 +955,125 @@ void main() {
       expect(mark, isNot(found));
     });
   }
+
+  group('the lens type items, the four selections of the approved board', () {
+    const rq35 = 'PT-RQ35K';
+    final all = [for (var i = 0; i < 8; i++) rq35, _rz, _rz, _rz, _rz];
+
+    /// The options the open dropdown of item [id] lists.
+    Future<List<String>> menuOf(WidgetTester tester, String id) async {
+      await h.tap(
+        tester,
+        find.descendant(
+          of: byKey('panel-choice-$id'),
+          matching: find.byType(AppDropdown<String>),
+        ),
+      );
+      final rows = [
+        for (final row in find.byType(MenuItemButton).evaluate())
+          tester
+              .widget<Text>(
+                find
+                    .descendant(
+                      of: find.byWidget(row.widget),
+                      matching: find.byType(Text),
+                    )
+                    .first,
+              )
+              .data!,
+      ];
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      return rows;
+    }
+
+    bool sends(WidgetTester tester, String id) =>
+        tester.widget<CommandButton>(sendOf(id)).onPressed != null;
+    bool opens(WidgetTester tester, String id) =>
+        dropdownOf(tester, id).onChanged != null;
+
+    testWidgets('8 RQ35K: every lens type, no throw type', (tester) async {
+      await open(
+        tester,
+        panel: _lensPanel(type: 'et-d75le20'),
+        models: all.sublist(0, 8),
+      );
+      expect(line('type'), findsNothing);
+      expect(sends(tester, 'type'), isTrue);
+      expect(await menuOf(tester, 'type'), [
+        for (final n in [6, 8, 10, 20, 30, 40, 50, 90, 95]) 'ET-D75LE$n',
+      ]);
+      expect(
+        lineText(tester, 'throw'),
+        'Not supported by the selected projectors',
+      );
+      expect(sends(tester, 'throw'), isFalse);
+      expect(opens(tester, 'throw'), isFalse);
+    });
+
+    testWidgets('1 RQ45K without a pick: the one lens it takes', (
+      tester,
+    ) async {
+      await open(tester, panel: _lensPanel(), models: const [_rq45]);
+      expect(line('type'), findsNothing);
+      expect(dropdownOf(tester, 'type').value, 'et-d75le95');
+      expect(sends(tester, 'type'), isTrue);
+      expect(await menuOf(tester, 'type'), ['ET-D75LE95']);
+      expect(
+        lineText(tester, 'throw'),
+        'Not supported by the selected projector',
+      );
+      expect(sends(tester, 'throw'), isFalse);
+      expect(opens(tester, 'throw'), isFalse);
+
+      await h.tap(tester, sendOf('type'));
+      expect(h.sent(), ['VXX:LNEI1=+00007']);
+    });
+
+    testWidgets('all 12: each item goes to those that take it', (tester) async {
+      await open(
+        tester,
+        panel: _lensPanel(
+          type: 'et-d75le20',
+          throwType: 'ultra-short-throw-zoom',
+        ),
+        models: all,
+      );
+      expect(lineText(tester, 'type'), 'Not supported by 4 of 12 projectors');
+      expect(lineText(tester, 'throw'), 'Not supported by 8 of 12 projectors');
+      expect(sends(tester, 'type'), isTrue);
+      expect(sends(tester, 'throw'), isTrue);
+
+      await h.tap(tester, sendOf('throw'));
+      expect(h.fake.sentCommands, [
+        for (var i = 9; i <= 12; i++) ('10.0.0.$i', 'VXX:LNSI6=+00002'),
+      ]);
+      h.fake.sentCommands.clear();
+      await h.tap(tester, sendOf('type'));
+      expect(h.fake.sentCommands, [
+        for (var i = 1; i <= 8; i++) ('10.0.0.$i', 'VXX:LNEI1=+00003'),
+      ]);
+    });
+
+    testWidgets('a stored lens the projector does not take is not sent', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        panel: _lensPanel(type: 'et-d75le20'),
+        models: const [_rq45],
+      );
+      expect(dropdownOf(tester, 'type').value, 'et-d75le20');
+      expect(
+        lineText(tester, 'type'),
+        'Not supported by the selected projector',
+      );
+      expect(sends(tester, 'type'), isFalse);
+      expect(opens(tester, 'type'), isTrue);
+      await h.tapInert(tester, sendOf('type'));
+      expect(h.sent(), isEmpty);
+    });
+  });
 
   testWidgets('a change of selection rebuilds only the items it changes', (
     tester,

@@ -2,6 +2,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/lens_commands.dart';
 
 void main() {
+  test('of the LNSI commands only the sixth moves no motor', () {
+    for (final code in ['0', '1', '2', '3', '4', '5', '7', '8', '9', 'A']) {
+      expect(isLensMotionCommand('VXX:LNSI$code=+00001'), isTrue, reason: code);
+      expect(
+        isLensMotionCommand('vxx:lnsi${code.toLowerCase()}=+00001'),
+        isTrue,
+        reason: code,
+      );
+    }
+    for (final cmd in [
+      'VXX:LNSI6=+00000',
+      'VXX:LNSI6=+00001',
+      'VXX:LNSI6=+00002',
+      'vxx:lnsi6=+00002',
+    ]) {
+      expect(isLensMotionCommand(cmd), isFalse, reason: cmd);
+    }
+  });
+
   test('every lens motor command is a lens motion, lens type is not', () {
     for (final cmd in [
       lensStepCommand(LensAxis.shiftH, plus: true, speed: LensSpeed.fast),

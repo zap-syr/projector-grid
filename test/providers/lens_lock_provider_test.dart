@@ -52,6 +52,28 @@ void main() {
     c.dispose();
   });
 
+  testWidgets('the lens throw type goes to a locked projector, a home of the '
+      'lens does not', (tester) async {
+    final c = makeContainer(fake);
+    final ws = c.read(workspaceProvider.notifier);
+    ws.setNodes([node('1'), node('2')]);
+    ws.setLensLocked(['1'], true, source: _bar);
+
+    const throwType = 'VXX:LNSI6=+00002';
+    final sent = await ws.sendCommandToAll(throwType, source: _bar);
+    expect(fake.sentCommands, [
+      ('10.0.0.1', throwType),
+      ('10.0.0.2', throwType),
+    ]);
+    expect(sent.skipped, isEmpty);
+
+    fake.sentCommands.clear();
+    final home = await ws.sendCommandToAll(kLensHomeCommand, source: _bar);
+    expect(fake.sentCommands, [('10.0.0.2', kLensHomeCommand)]);
+    expect(home.skipped.map((n) => n.id), ['1']);
+    c.dispose();
+  });
+
   testWidgets('a locked projector gets no focus end or periphery step', (
     tester,
   ) async {

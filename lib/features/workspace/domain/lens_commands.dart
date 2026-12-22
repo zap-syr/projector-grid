@@ -34,15 +34,18 @@ const Set<String> kPeripheryFocusSteps = {'LPN', 'LPF'};
 /// calibration `LNSI0`, absolute position `LNSI7` to `LNSIA`), `VXX:LNSS`
 /// (absolute position of several axes at once), `VXX:LNMI1` (lens memory
 /// load), `VXX:LFEI1` (drive the focus to an end) and the periphery focus
-/// steps. Saving or deleting a lens memory (`LNMI2`, `LNMI3`) and lens type
-/// (`VXX:LNEI`) move nothing and stay allowed on a locked projector.
-const _lensMotionPrefixes = ['VXX:LNSI', 'VXX:LNSS', 'VXX:LNMI1', 'VXX:LFEI1'];
+/// steps. Saving or deleting a lens memory (`LNMI2`, `LNMI3`), lens type
+/// (`VXX:LNEI`) and lens throw type (`VXX:LNSI6`, the one `LNSI` that is a
+/// setting) move nothing and stay allowed on a locked projector.
+final _lnsiMotor = RegExp(r'^VXX:LNSI(?!6)');
+const _lensMotionPrefixes = ['VXX:LNSS', 'VXX:LNMI1', 'VXX:LFEI1'];
 
 /// Whoever sends [cmd] (the control bar, OSC, the Web page, a schedule, a
 /// custom command). Upper-cased first: a custom command is stored as typed.
 bool isLensMotionCommand(String cmd) {
   final upper = cmd.toUpperCase();
   return kPeripheryFocusSteps.contains(upper) ||
+      _lnsiMotor.hasMatch(upper) ||
       _lensMotionPrefixes.any(upper.startsWith);
 }
 

@@ -198,9 +198,14 @@ void main() {
     final crossBefore = tester.getTopLeft(cross);
     final belowBefore = tester.getTopLeft(testPattern);
 
+    final closed = tester.getSize(find.byType(LensCard)).height;
+
     await tapAndSettle(tester, find.byKey(const ValueKey('lens-setup-toggle')));
     expect(find.text('Calibration'), findsOneWidget);
-    expect(find.text('Lens type'), findsOneWidget);
+    expect(find.text('Lens type'), findsNothing);
+    // Open, the card holds one more row: 4 px under the toggle, the label,
+    // its 6 px gap and the dropdown.
+    expect(tester.getSize(find.byType(LensCard)).height - closed, 4 + 60);
     // ensureVisible may scroll; compare against the cross, which is above.
     final shift = tester.getTopLeft(cross).dy - crossBefore.dy;
     expect(tester.getTopLeft(home).dy - homeBefore.dy, shift);

@@ -27,6 +27,7 @@ import 'projector_errors.dart';
 import 'projector_group.dart';
 import 'projector_node.dart';
 import 'test_patterns.dart';
+import 'web_actions.dart';
 
 /// SSE event names (`/api/events`).
 abstract final class WebEvents {

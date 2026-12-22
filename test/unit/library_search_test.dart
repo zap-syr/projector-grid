@@ -6,8 +6,8 @@ List<String> ids(Iterable<LibraryEntry> rows) => [for (final e in rows) e.id];
 
 void main() {
   group('the rows', () {
-    test('are the 113 entries and Raw command, which is Advanced', () {
-      expect(kLibraryRows, hasLength(114));
+    test('are the 115 entries and Raw command, which is Advanced', () {
+      expect(kLibraryRows, hasLength(116));
       expect(kLibraryRows.last.id, kRawCommandEntryId);
       expect(kLibraryRows.last.category, LibraryCategory.advanced);
       expect(isRawCommandEntry(kLibraryRows.last), isTrue);
@@ -16,7 +16,7 @@ void main() {
 
     test('count per category over the whole Library', () {
       final counts = libraryCategoryCounts(kLibraryRows);
-      expect(counts[null], 114);
+      expect(counts[null], 116);
       expect(
         {for (final c in LibraryCategory.values) c.name: counts[c]},
         {
@@ -24,7 +24,7 @@ void main() {
           'displayAndOsd': 20,
           'shutter': 5,
           'inputAndSignal': 23,
-          'lens': 5,
+          'lens': 7,
           'lightOutputAndSync': 3,
           'installationAndSystem': 10,
           'audio': 7,
@@ -38,8 +38,8 @@ void main() {
 
   group('search', () {
     test('an empty or blank query lists every row', () {
-      expect(searchLibrary(kLibraryRows, ''), hasLength(114));
-      expect(searchLibrary(kLibraryRows, '   '), hasLength(114));
+      expect(searchLibrary(kLibraryRows, ''), hasLength(116));
+      expect(searchLibrary(kLibraryRows, '   '), hasLength(116));
     });
 
     test('memory finds the rows that talk about a memory', () {
@@ -82,8 +82,10 @@ void main() {
         '',
         category: LibraryCategory.lens,
       );
+      // Both lens type entries are among them.
+      expect(ids(lens), containsAll(['lens-type', 'lens-throw-type']));
       expect(lens.every((e) => e.category == LibraryCategory.lens), isTrue);
-      expect(lens, hasLength(5));
+      expect(lens, hasLength(7));
       expect(
         ids(
           searchLibrary(kLibraryRows, 'memory', category: LibraryCategory.lens),

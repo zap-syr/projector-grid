@@ -329,9 +329,11 @@ void main() {
       expect(confirmGroupOf('vxx:lnsi3=+00100'), ConfirmGroup.lensSteps);
     });
 
-    test('no group covers lens type, OSD, a query or an absolute lens '
-        'position', () {
+    test('no group covers lens type, lens throw type, OSD, a query or an '
+        'absolute lens position', () {
       expect(confirmGroupOf('VXX:LNEI1=0'), isNull);
+      expect(confirmGroupOf('VXX:LNSI6=+00000'), isNull);
+      expect(confirmGroupOf('VXX:LNSI6=+00002'), isNull);
       expect(confirmGroupOf('OOS:1'), isNull);
       expect(confirmGroupOf('QPW'), isNull);
       expect(confirmGroupOf('QSH'), isNull);

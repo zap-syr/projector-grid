@@ -157,16 +157,25 @@ void main() {
         'VGA:2.2',
         'OAS',
         'VXX:LNMI1=+00000',
+        'VXX:LNEI1=+00001',
+        'VXX:LNSI6=+00000',
         'LPM:0',
       ]) {
         expect(isAppOwnedCommand(c), isFalse, reason: c);
       }
     });
 
-    test('the lens memory is the one lens command the Library sends', () {
+    test('the lens memory moves the lens and is the Library\'s', () {
       expect(isLensMotionCommand('VXX:LNMI1=+00003'), isTrue);
       expect(isAppOwnedCommand('VXX:LNMI1=+00003'), isFalse);
       expect(isAppOwnedCommand('VXX:LNMI2=+00003'), isFalse);
+    });
+
+    test('every LNSI but the sixth stays with the app screens', () {
+      for (final code in ['0', '1', '2', '3', '4', '5', '7', '8', '9', 'A']) {
+        expect(isAppOwnedCommand('VXX:LNSI$code=+00001'), isTrue, reason: code);
+      }
+      expect(isAppOwnedCommand('VXX:LNSI6=+00001'), isFalse);
     });
   });
 }
