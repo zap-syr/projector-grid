@@ -34,6 +34,11 @@ export interface KeyContext {
   detailsOpen: boolean;
   /** The Map is the list view. */
   map: boolean;
+  /**
+   * The keyboard focus (not one a mouse press left) is on a control of the control panel: the
+   * arrows are not the lens's there, nor `I` / `O` the shutter's, as on the app's control bar.
+   */
+  panelFocus: boolean;
 }
 
 export type KeyCommand =
@@ -124,7 +129,7 @@ export function keyCommand(e: KeyInput, c: KeyContext): KeyCommand | null {
   const arrow = ARROWS.get(e.key);
   if (arrow) {
     // A held arrow steps again, as in the app; the server drops a step while one is in flight.
-    if (c.selected === 0) return null;
+    if (c.selected === 0 || c.panelFocus) return null;
     if (primary && e.shiftKey) return null;
     const speed: LensSpeed = primary ? 'slow' : e.shiftKey ? 'fast' : 'normal';
     return { kind: 'lens', ...arrow, speed };
@@ -178,7 +183,7 @@ function plainKey(e: KeyInput, c: KeyContext): KeyCommand | null {
   }
   const letter = letterOf(e);
   if (letter === 'i' || letter === 'o') {
-    if (e.shiftKey || c.selected === 0) return null;
+    if (e.shiftKey || c.selected === 0 || c.panelFocus) return null;
     return e.repeat ? IGNORE : { kind: 'shutter', open: letter === 'i' };
   }
   if (letter === 'f' && c.map) {

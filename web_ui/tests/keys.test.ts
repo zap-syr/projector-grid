@@ -37,6 +37,7 @@ const WIN: KeyContext = {
   alignBusy: false,
   detailsOpen: false,
   map: false,
+  panelFocus: false,
 };
 const MAC: KeyContext = { ...WIN, mac: true };
 
@@ -189,6 +190,31 @@ describe.each([
     expect(run(key('ArrowLeft', { repeat: true, ...withPrimary(c) }), c)).toMatchObject({
       speed: 'slow',
     });
+  });
+
+  test('keyboard focus on the control panel: no step at any speed, the browser keeps the key', () => {
+    const focused = { ...c, panelFocus: true };
+    for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+      for (const extra of [{}, { shiftKey: true }, withPrimary(c), { repeat: true }]) {
+        expect(run(key(k, extra), focused)).toBeNull();
+      }
+    }
+  });
+
+  test('keyboard focus on the control panel: no shutter either, and a held key is not taken', () => {
+    const focused = { ...c, panelFocus: true };
+    // The I key of a Russian layout.
+    const sha = String.fromCodePoint(0x448);
+    for (const k of [key('i'), key('o'), key(sha, { code: 'KeyI' })]) {
+      expect(run(k, focused)).toBeNull();
+      expect(run({ ...k, repeat: true }, focused)).toBeNull();
+    }
+  });
+
+  test('keyboard focus on the control panel leaves the other keys as they were', () => {
+    const focused = { ...c, panelFocus: true };
+    expect(run(key('Escape'), focused)).toEqual({ kind: 'clearSelection' });
+    expect(run(key('a', withPrimary(c)), focused)).toEqual({ kind: 'selectAll' });
   });
 
   test('nothing selected: the arrows scroll the page as before', () => {

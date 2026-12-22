@@ -192,6 +192,7 @@
   class:embedded
   class:touch={touchLens}
   aria-label={lensOnly ? 'Lens' : 'Control'}
+  data-control-panel={lensOnly ? undefined : ''}
 >
   {#if !embedded}
     <header>
