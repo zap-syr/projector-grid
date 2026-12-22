@@ -224,7 +224,10 @@ class LibraryDetail extends StatelessWidget {
           child: IgnorePointer(
             child: ExcludeFocus(
               child: ExcludeSemantics(
-                child: PanelItemView(item: libraryPreviewItem(entry, show)),
+                child: PanelItemView(
+                  item: libraryPreviewItem(entry, show),
+                  narrow: width < boardWidth,
+                ),
               ),
             ),
           ),

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1313,6 +1314,60 @@ void main() {
       },
     );
 
+    testWidgets('a compact rail keeps the icon and the count apart and inside '
+        'the focus ring', (tester) async {
+      await open(tester, size: const Size(800, 600));
+      expect(
+        tester.getSize(find.byType(LibraryRail)).width,
+        LibraryRail.compactWidth,
+      );
+      for (final (key, number) in [('all', '114'), ('picture', '15')]) {
+        final item = byKey('library-rail-$key');
+        final box = tester.getRect(item);
+        final icon = tester.getRect(
+          find.descendant(of: item, matching: find.byType(Icon)),
+        );
+        final count = tester.getRect(
+          find.descendant(of: item, matching: find.text(number)),
+        );
+        expect(count.left - icon.right, greaterThanOrEqualTo(5), reason: key);
+        // The ring is up to 4 px inside the pill.
+        expect(icon.left - box.left, greaterThanOrEqualTo(6), reason: key);
+        expect(box.right - count.right, greaterThanOrEqualTo(6), reason: key);
+      }
+    });
+
+    testWidgets('a narrow preview shows the longest ranges whole', (
+      tester,
+    ) async {
+      await open(tester, size: const Size(800, 600));
+      for (final (id, query, hint) in [
+        ('hlg-system-gamma', 'gamma', '1.00 to 1.62'),
+        ('waveform-line', 'waveform line', '0 to 2399'),
+        ('digital-zoom', 'digital zoom', '50 to 999'),
+      ]) {
+        await pickEntry(tester, id, query);
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: byKey('panel-value-field-library-preview'),
+            matching: find.text(hint),
+          ),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse, reason: hint);
+        expect(
+          paragraph.getMaxIntrinsicWidth(double.infinity),
+          lessThanOrEqualTo(paragraph.size.width + 0.01),
+          reason: hint,
+        );
+        expect(
+          tester.getSize(byKey('panel-value-minus-library-preview')),
+          const Size.square(24),
+          reason: hint,
+        );
+      }
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a rail click leaves no ink', (tester) async {
       await open(tester);
       final ink = tester.widget<InkWell>(
@@ -1509,7 +1564,7 @@ void main() {
       tester,
     ) async {
       await open(tester, models: _twelve, size: narrow);
-      expect(tester.getSize(find.byType(LibraryRail)).width, 64);
+      expect(tester.getSize(find.byType(LibraryRail)).width, 76);
       expect(
         find.descendant(
           of: byKey('library-rail-picture'),

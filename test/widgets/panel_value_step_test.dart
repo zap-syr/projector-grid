@@ -977,6 +977,20 @@ void main() {
       });
     }
 
+    testWidgets('draws a 14 px glyph in the small - and +', (tester) async {
+      await open(tester);
+      Size glyph(Finder button) => tester.getSize(
+        find.descendant(of: button, matching: find.byType(Icon)),
+      );
+      expect(glyph(minus('v')), const Size.square(18));
+      await h.edit(tester);
+      for (final button in [minus('v'), plus('v')]) {
+        expect(tester.getSize(button), const Size.square(24));
+        expect(glyph(button), const Size.square(14));
+      }
+      expect(glyph(byKey('panel-step-minus-s')), const Size.square(18));
+    });
+
     testWidgets('keeps a remembered number and Set on the row', (tester) async {
       await open(tester, panel: _withValue('v', 40));
       final width = tester.getSize(set_('v')).width;

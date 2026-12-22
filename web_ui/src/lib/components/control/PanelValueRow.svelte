@@ -245,10 +245,11 @@
     white-space: nowrap;
   }
 
-  /* - field + in 6 px steps, the send button 8 px further, as wide as a choice's. */
+  /* - field + in 6 px steps, the send button 8 px further: its column holds the
+     2 px more and the button, as wide as a choice's. */
   .row {
     display: grid;
-    grid-template-columns: 36px minmax(0, 1fr) 36px 64px;
+    grid-template-columns: 36px minmax(0, 1fr) 36px 66px;
     gap: 6px;
   }
 
@@ -320,7 +321,7 @@
   }
 
   .touch .row {
-    grid-template-columns: 44px minmax(0, 1fr) 44px 64px;
+    grid-template-columns: 44px minmax(0, 1fr) 44px 66px;
   }
 
   .touch .st,
@@ -335,9 +336,5 @@
 
   .touch input {
     font-size: 15px;
-  }
-
-  .touch .cap {
-    font-size: 14px;
   }
 </style>

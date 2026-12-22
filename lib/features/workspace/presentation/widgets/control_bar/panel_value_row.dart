@@ -32,6 +32,7 @@ class PanelValueRow extends ConsumerStatefulWidget {
     required this.kind,
     required this.inert,
     required this.onSend,
+    this.narrow = false,
   });
 
   final PanelItem item;
@@ -40,6 +41,10 @@ class PanelValueRow extends ConsumerStatefulWidget {
 
   /// The pointer passes through the controls (a panel item in Edit mode).
   final bool inert;
+
+  /// The row has less room than on the bar (the Library's narrow preview), so
+  /// it takes the sizes of Edit mode.
+  final bool narrow;
 
   /// Called with the number to send, in the steps of [kind].
   final ValueChanged<int> onSend;
@@ -51,6 +56,7 @@ class PanelValueRow extends ConsumerStatefulWidget {
   /// In Edit mode the handle and the menu button take 64 px from the row. The
   /// - and + and the gaps give way, so the longest hint stays whole.
   static const double editStepSize = 24;
+  static const double editGlyphSize = 14;
   static const double _editGap = 4;
 
   @override
@@ -282,12 +288,13 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   @override
   Widget build(BuildContext context) {
     final inert = widget.inert;
-    final stepSize = inert
+    final small = inert || widget.narrow;
+    final stepSize = small
         ? PanelValueRow.editStepSize
         : ControlBarMetrics.commandButtonHeight;
-    final gap = inert ? PanelValueRow._editGap : PanelValueRow._gap;
-    final sendGap = inert ? PanelValueRow._editGap : PanelValueRow._sendGap;
-    final padding = inert ? 0.0 : PanelValueRow._fieldPadding;
+    final gap = small ? PanelValueRow._editGap : PanelValueRow._gap;
+    final sendGap = small ? PanelValueRow._editGap : PanelValueRow._sendGap;
+    final padding = small ? 0.0 : PanelValueRow._fieldPadding;
 
     final field = Focus(
       canRequestFocus: false,
@@ -358,6 +365,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
               label: '${widget.name}: ${delta < 0 ? 'Decrease' : 'Increase'}',
               icon: delta < 0 ? Icons.remove : Icons.add,
               iconOnly: true,
+              iconSize: small ? PanelValueRow.editGlyphSize : null,
               height: stepSize,
               inert: inert,
               onPressed: onPressed,

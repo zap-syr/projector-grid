@@ -25,9 +25,12 @@ import 'panel_value_row.dart';
 /// Step a - and + pair, a raw command its name, its command and Run. Every
 /// send goes through [sendWithConfirmation].
 class PanelItemView extends ConsumerWidget {
-  const PanelItemView({super.key, required this.item});
+  const PanelItemView({super.key, required this.item, this.narrow = false});
 
   final PanelItem item;
+
+  /// Drawn where there is less room than on the bar.
+  final bool narrow;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -90,6 +93,7 @@ class PanelItemView extends ConsumerWidget {
         name: name,
         kind: kind,
         inert: inert,
+        narrow: narrow,
         onSend: (number) => _send(
           context,
           ref,

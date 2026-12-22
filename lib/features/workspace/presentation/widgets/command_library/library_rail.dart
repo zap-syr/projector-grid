@@ -34,7 +34,7 @@ class LibraryRail extends StatefulWidget {
 
   /// The rail's width in the 980 px dialog, and compact.
   static const double boardWidth = 244;
-  static const double compactWidth = 64;
+  static const double compactWidth = 76;
 
   final double width;
   final bool compact;
@@ -225,13 +225,14 @@ class _RailItemState extends State<_RailItem> {
             child: SizedBox(
               height: LibraryRail.itemHeight,
               child: Padding(
+                // Compact, 6 px keeps the icon and the count inside the focus
+                // ring.
                 padding: EdgeInsets.symmetric(
-                  horizontal: widget.compact ? 2 : 10,
+                  horizontal: widget.compact ? 6 : 10,
                 ),
                 child: widget.compact
                     // The icon at one left edge and the count on one right
-                    // edge, whatever the count's digits (the three of All and
-                    // the icon fill the 42 px between the paddings).
+                    // edge, whatever the count's digits.
                     ? Row(
                         children: [
                           Icon(widget.icon, size: 18, color: fg),

@@ -205,6 +205,7 @@ class CommandButton extends StatelessWidget {
     this.inert = false,
     this.markWords = const [],
     this.iconOnly = false,
+    this.iconSize,
     this.tooltip,
   }) : assert(!iconOnly || icon != null);
 
@@ -233,6 +234,9 @@ class CommandButton extends StatelessWidget {
   /// a panel's Value and Step items). [label] is then not drawn: it is what a
   /// screen reader says.
   final bool iconOnly;
+
+  /// The size of an [iconOnly] glyph where the button's own is not wanted.
+  final double? iconSize;
 
   /// A tooltip that is always there, such as the direction an [iconOnly]
   /// button moves. A press hides it until the pointer leaves.
@@ -276,7 +280,7 @@ class CommandButton extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
           );
     final content = iconOnly
-        ? Icon(icon, semanticLabel: label)
+        ? Icon(icon, size: iconSize, semanticLabel: label)
         : Row(
             mainAxisSize: alignStart ? MainAxisSize.max : MainAxisSize.min,
             mainAxisAlignment: alignStart
