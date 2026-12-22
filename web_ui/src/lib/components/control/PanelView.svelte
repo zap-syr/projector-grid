@@ -1045,6 +1045,8 @@
 
   /* The line about the projectors an item skips, under its control. */
   .nsl {
+    /* Holds the hidden text inside the list: without it that text stretches the page. */
+    position: relative;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -1054,6 +1056,11 @@
     font-weight: 600;
     letter-spacing: 0.115px;
     line-height: 16px;
+  }
+
+  /* A desktop row is 4 px taller than its buttons: 6 px from them, as elsewhere. */
+  .pv:not(.touch) .row + .nsl {
+    margin-top: 4px;
   }
 
   .nt {
@@ -1088,6 +1095,11 @@
 
   fieldset:disabled :global(.field) {
     opacity: 0.45;
+  }
+
+  /* Once: a browser dims a switched-off list by itself too. */
+  fieldset:disabled :global(select) {
+    opacity: 1;
   }
 
   .ab.icon {
