@@ -13,16 +13,15 @@ import 'panel_send.dart';
 // ---- Options of a Choice item ----
 
 /// Why Buttons is not offered for the ticked options, or [none] when it is.
-enum PanelButtonsHint { none, tooMany, tooWide }
+enum PanelButtonsHint { none, tooMany, onePerRow, twoPerRow }
 
 /// What stops [count] ticked options from being buttons when they fall
 /// [perRow] to a row at the card's width: more than [kMaxPanelButtons], or
-/// more than six that fit fewer than three a row.
+/// more than six that fit fewer than three a row (one or two).
 PanelButtonsHint panelButtonsHint(int count, int perRow) {
   if (count > kMaxPanelButtons) return PanelButtonsHint.tooMany;
-  return panelButtonsOffered(count, perRow)
-      ? PanelButtonsHint.none
-      : PanelButtonsHint.tooWide;
+  if (panelButtonsOffered(count, perRow)) return PanelButtonsHint.none;
+  return perRow == 1 ? PanelButtonsHint.onePerRow : PanelButtonsHint.twoPerRow;
 }
 
 /// The reserved line under the Options form, `null` while nothing is in the
@@ -30,15 +29,17 @@ PanelButtonsHint panelButtonsHint(int count, int perRow) {
 String? panelButtonsHintText(PanelButtonsHint hint) => switch (hint) {
   PanelButtonsHint.none => null,
   PanelButtonsHint.tooMany => 'At most $kMaxPanelButtons buttons.',
-  PanelButtonsHint.tooWide => 'Fits 2 per row: pick 6 or fewer.',
+  PanelButtonsHint.onePerRow => 'Fits 1 per row: pick 6 or fewer.',
+  PanelButtonsHint.twoPerRow => 'Fits 2 per row: pick 6 or fewer.',
 };
 
 /// What the Options form tells about Buttons, given how the item is shown.
 ///
 /// Shown as Buttons, the ticks that would break the rule are off and the hint
 /// says why ([PanelButtonsHint.none] while every tick is free): [wouldBreak]
-/// is what ticking each unticked option would do. Shown as a Dropdown, the
-/// hint says why Buttons is not offered for the ticked options ([ticked]).
+/// is what ticking each unticked option would do; where the blocked ticks
+/// differ, it names two in a row if any of them fits two. Shown as a Dropdown,
+/// the hint says why Buttons is not offered for the ticked options ([ticked]).
 PanelButtonsHint panelOptionsHint({
   required bool buttonsShown,
   required PanelButtonsHint ticked,
@@ -49,10 +50,14 @@ PanelButtonsHint panelOptionsHint({
     for (final h in wouldBreak)
       if (h != PanelButtonsHint.none) h,
   ];
-  if (broken.isEmpty) return PanelButtonsHint.none;
-  return broken.contains(PanelButtonsHint.tooMany)
-      ? PanelButtonsHint.tooMany
-      : broken.first;
+  for (final hint in const [
+    PanelButtonsHint.tooMany,
+    PanelButtonsHint.twoPerRow,
+    PanelButtonsHint.onePerRow,
+  ]) {
+    if (broken.contains(hint)) return hint;
+  }
+  return PanelButtonsHint.none;
 }
 
 /// The stored button subset after [optionId] is ticked or unticked: the

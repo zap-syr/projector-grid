@@ -175,6 +175,49 @@ void main() {
     expect(hint(tester, 'i-3'), isEmpty);
   });
 
+  testWidgets('a name that needs a whole row is told as one per row', (
+    tester,
+  ) async {
+    await start(tester);
+    final all = optionIds('gamma');
+    final long = [
+      for (final o in (libraryEntryById('gamma')!.kind as ChoiceKind).options)
+        if (o.label.startsWith('HDR ST2084-')) o.id,
+    ];
+    expect(long, isNotEmpty);
+    final six = [...long, ...all.where((id) => !long.contains(id))].take(6);
+    h.container
+        .read(commandPanelProvider.notifier)
+        .edit(
+          (_) => CommandPanel(
+            page: 'p-1',
+            pages: [
+              PanelPage(
+                id: 'p-1',
+                name: 'Show',
+                cards: [
+                  PanelCard(
+                    id: 'c-1',
+                    title: 'Choices',
+                    items: [
+                      PanelItem(
+                        id: 'i-5',
+                        entry: 'gamma',
+                        show: PanelShow.buttons,
+                        options: six.toList(),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+    await tester.pumpAndSettle();
+    await openOptions(tester, 'i-5');
+    expect(hint(tester, 'i-5'), 'Fits 1 per row: pick 6 or fewer.');
+  });
+
   testWidgets('the hint line holds its place whether it speaks or not', (
     tester,
   ) async {

@@ -16,10 +16,11 @@ void main() {
     });
 
     test('more than six need three in a row', () {
-      expect(panelButtonsHint(7, 2), PanelButtonsHint.tooWide);
+      expect(panelButtonsHint(7, 2), PanelButtonsHint.twoPerRow);
+      expect(panelButtonsHint(7, 1), PanelButtonsHint.onePerRow);
       expect(panelButtonsHint(7, 3), PanelButtonsHint.none);
       expect(panelButtonsHint(10, 5), PanelButtonsHint.none);
-      expect(panelButtonsHint(10, 2), PanelButtonsHint.tooWide);
+      expect(panelButtonsHint(10, 2), PanelButtonsHint.twoPerRow);
     });
 
     test('more than ten are too many whatever the row holds', () {
@@ -34,8 +35,12 @@ void main() {
         'At most 10 buttons.',
       );
       expect(
-        panelButtonsHintText(PanelButtonsHint.tooWide),
+        panelButtonsHintText(PanelButtonsHint.twoPerRow),
         'Fits 2 per row: pick 6 or fewer.',
+      );
+      expect(
+        panelButtonsHintText(PanelButtonsHint.onePerRow),
+        'Fits 1 per row: pick 6 or fewer.',
       );
     });
 
@@ -47,9 +52,13 @@ void main() {
       );
       expect(hint([]), PanelButtonsHint.none);
       expect(hint([PanelButtonsHint.none]), PanelButtonsHint.none);
-      expect(hint([PanelButtonsHint.tooWide]), PanelButtonsHint.tooWide);
+      expect(hint([PanelButtonsHint.onePerRow]), PanelButtonsHint.onePerRow);
       expect(
-        hint([PanelButtonsHint.tooWide, PanelButtonsHint.tooMany]),
+        hint([PanelButtonsHint.onePerRow, PanelButtonsHint.twoPerRow]),
+        PanelButtonsHint.twoPerRow,
+      );
+      expect(
+        hint([PanelButtonsHint.twoPerRow, PanelButtonsHint.tooMany]),
         PanelButtonsHint.tooMany,
       );
     });
@@ -58,10 +67,10 @@ void main() {
       expect(
         panelOptionsHint(
           buttonsShown: false,
-          ticked: PanelButtonsHint.tooWide,
+          ticked: PanelButtonsHint.onePerRow,
           wouldBreak: const [],
         ),
-        PanelButtonsHint.tooWide,
+        PanelButtonsHint.onePerRow,
       );
     });
   });
