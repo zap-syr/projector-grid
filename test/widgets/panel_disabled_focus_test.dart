@@ -227,9 +227,13 @@ void main() {
     expect(await tab(tester), 'panel-on-t');
   });
 
-  for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
-    testWidgets('a held ${key.keyLabel.trim()} presses nothing once its '
-        'button is off', (tester) async {
+  for (final (name, key) in [
+    ('Enter', LogicalKeyboardKey.enter),
+    ('Space', LogicalKeyboardKey.space),
+  ]) {
+    testWidgets('a held $name presses nothing once its button is off', (
+      tester,
+    ) async {
       await open(tester);
       await tabTo(tester, 'panel-on-t');
       fake.sentCommands.clear();
