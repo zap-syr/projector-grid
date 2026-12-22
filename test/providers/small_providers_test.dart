@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:projector_grid/features/workspace/domain/event_log_store.dart';
 import 'package:projector_grid/features/workspace/domain/log_event.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
@@ -14,6 +15,24 @@ import 'package:projector_grid/features/workspace/presentation/providers/workspa
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
+
+/// An event that counts how often any such event's batch is read.
+class _CountedEvent extends LogEvent {
+  _CountedEvent(String message, {super.batch, super.nodeId, super.outcome})
+    : super(
+        severity: LogSeverity.info,
+        type: LogEventType.command,
+        message: message,
+      );
+
+  static int batchReads = 0;
+
+  @override
+  CommandBatch? get batch {
+    batchReads++;
+    return super.batch;
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -76,7 +95,26 @@ void main() {
       message: 'e$i',
     );
 
-    test('newest first, capped at maxRows', () {
+    test('newest first, capped at about maxRows', () {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      final log = c.read(eventLogProvider.notifier);
+      const max = EventLogNotifier.maxRows;
+      const count = max * 2;
+      for (var i = 0; i < count; i++) {
+        log.log(event(i));
+      }
+      final events = c.read(eventLogProvider);
+      expect(
+        events.length,
+        inInclusiveRange(max, max + EventLogStore.slack - 1),
+      );
+      expect(events.map((e) => e.message), [
+        for (var i = 0; i < events.length; i++) 'e${count - 1 - i}',
+      ]);
+    });
+
+    test('clear empties it, and the cap starts over', () {
       final c = ProviderContainer();
       addTearDown(c.dispose);
       final log = c.read(eventLogProvider.notifier);
@@ -84,19 +122,63 @@ void main() {
       for (var i = 0; i < max + 10; i++) {
         log.log(event(i));
       }
-      final events = c.read(eventLogProvider);
-      expect(events, hasLength(max));
-      expect(events.first.message, 'e${max + 9}');
-      expect(events.last.message, 'e10');
+      log.clear();
+      expect(c.read(eventLogProvider), isEmpty);
+      for (var i = 0; i < max; i++) {
+        log.log(event(i));
+      }
+      expect(c.read(eventLogProvider), hasLength(max));
+      expect(c.read(eventLogProvider).last.message, 'e0');
     });
 
-    test('clear empties it', () {
+    // Every pass over the log (building the rows, picking the kept ones)
+    // reads each event's batch, so the reads count the passes.
+    void logAll(Iterable<_CountedEvent> events) {
       final c = ProviderContainer();
       addTearDown(c.dispose);
-      c.read(eventLogProvider.notifier)
-        ..log(event(1))
-        ..clear();
-      expect(c.read(eventLogProvider), isEmpty);
+      final log = c.read(eventLogProvider.notifier);
+      _CountedEvent.batchReads = 0;
+      var logged = 0;
+      for (final e in events) {
+        log.log(e);
+        logged++;
+        // Checked on the way: rows built for every event take minutes.
+        if (_CountedEvent.batchReads > logged * 20) {
+          fail('$logged events took ${_CountedEvent.batchReads} reads');
+        }
+      }
+      expect(logged, greaterThanOrEqualTo(20000));
+      expect(_CountedEvent.batchReads, greaterThan(logged));
+    }
+
+    test('20000 events of one row each are read a few times each', () {
+      logAll([for (var i = 0; i < 20000; i++) _CountedEvent('e$i')]);
+    });
+
+    test('20000 events of commands to 40 projectors are read a few times '
+        'each', () {
+      final nodeIds = [for (var i = 0; i < 40; i++) '$i'];
+      logAll([
+        for (var b = 0; b < 500; b++)
+          for (final batch in [
+            CommandBatch(
+              id: 'b$b',
+              command: 'OSH:0',
+              source: CommandSource.controlBar,
+              target: '40 projectors',
+              nodeIds: nodeIds,
+            ),
+          ]) ...[
+            for (final id in nodeIds)
+              _CountedEvent(
+                'Sent',
+                batch: batch,
+                nodeId: id,
+                outcome: CommandOutcome.sent,
+              ),
+            _CountedEvent('Shutter Open', batch: batch),
+          ],
+      ]);
     });
   });
 

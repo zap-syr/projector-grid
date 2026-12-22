@@ -303,11 +303,13 @@ List<LogRow> _batchRows(List<LogEvent> events) {
     final first = (rows[at] as SingleLogRow).event;
     final batch = first.batch!;
     final order = {for (final (i, n) in batch.nodeIds.indexed) n: i};
-    final lines = linesOf[id]!
-      ..sort((a, b) => (order[a.nodeId] ?? 0).compareTo(order[b.nodeId] ?? 0));
+    // Each place is looked up once, not in every comparison: this is most
+    // of the work on a log of commands to many projectors.
+    final placed = [for (final l in linesOf[id]!) (order[l.nodeId] ?? 0, l)]
+      ..sort((a, b) => a.$1.compareTo(b.$1));
     rows[at] = BatchLogRow(
       batch: batch,
-      lines: lines,
+      lines: [for (final (_, l) in placed) l],
       summary: summaryOf[id],
       timestamp: first.timestamp,
     );
@@ -319,12 +321,17 @@ List<LogRow> _batchRows(List<LogEvent> events) {
 /// log shows them: a batch, a repeat, a group or a lens run is one row
 /// however many events it holds, and is kept or dropped whole, so a
 /// command to 100 projectors doesn't take 101 places or lose half its
-/// lines at the end of the log.
-List<LogEvent> capLogRows(List<LogEvent> events, int maxRows) {
+/// lines at the end of the log. [rows] are the rows of [events], where the
+/// caller has built them.
+List<LogEvent> capLogRows(
+  List<LogEvent> events,
+  int maxRows, {
+  List<LogRow>? rows,
+}) {
   // A row holds at least one event: under the cap in events is under it
   // in rows, without building them.
   if (events.length <= maxRows) return events;
-  final rows = buildLogRows(events);
+  rows ??= buildLogRows(events);
   if (rows.length <= maxRows) return events;
   final kept = Set<LogEvent>.identity()
     ..addAll(rows.take(maxRows).expand((r) => r.events));

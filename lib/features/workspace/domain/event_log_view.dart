@@ -421,7 +421,7 @@ EventLogHeaderMode eventLogHeaderMode({
 }
 
 /// The count on a filter chip. The narrow header stops at `999+`, so a chip
-/// keeps one width from 1000 rows up (the log holds up to 5000) however the
+/// keeps one width from 1000 rows up (the log holds about 5000) however the
 /// count moves.
 String eventLogChipCount(int count, {required bool narrow}) =>
     narrow && count > 999 ? '999+' : '$count';
