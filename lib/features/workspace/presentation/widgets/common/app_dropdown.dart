@@ -462,16 +462,17 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     );
     final t = AppText.of(context);
     final textColor = onChanged == null ? t.disabled : t.primary;
-    // The text field lays its value out between these insets: the text
-    // field's own 4 px, then the field's padding, the picture and the arrow
-    // slot. The closed value is its own text, which clips at the arrow; when
+    // The text field lays its value out between these insets: on the left the
+    // text field's own 4 px, then the field's padding and the picture; on the
+    // right the arrow's button with the air around it, whatever the field's
+    // padding says. The closed value is its own text, which clips there; when
     // the label is wider than this room, that text goes transparent and a
     // [Text] with an ellipsis is drawn over the same room. Decided here, in
     // build, so no frame ever shows the clipped value.
     final leftInset =
         _fieldTextInset +
         (hasLeading ? valueInset + (pickedLeadingWidth ?? 0) + 8 : valueInset);
-    final rightInset = (hasLeading ? 12.0 : valueInset) + _arrowSlotWidth;
+    const rightInset = _arrowSlotWidth + _arrowMargins;
     final label = picked?.label;
     final measurable = !hasLeading || pickedLeadingWidth != null;
     return LayoutBuilder(
@@ -592,4 +593,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
 
   /// The arrow's slot at the right end ([InputDecoration.suffixIconConstraints]).
   static const _arrowSlotWidth = 36.0;
+
+  /// The arrow button's 4 px at each side and the decorator's 4 px before it.
+  static const _arrowMargins = 12.0;
 }
