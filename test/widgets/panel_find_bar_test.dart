@@ -977,5 +977,40 @@ void main() {
       await click(tester, find.byKey(const ValueKey('panel-action-i-3')));
       expect([for (final (_, c) in fake.sentCommands) c], fromResults);
     });
+
+    testWidgets('a number item and a step item are found and send from there', (
+      tester,
+    ) async {
+      const numbers = CommandPanel(
+        page: 'p-1',
+        pages: [
+          PanelPage(
+            id: 'p-1',
+            name: 'Show',
+            cards: [
+              PanelCard(
+                id: 'c-1',
+                title: 'Levels',
+                items: [
+                  PanelItem(id: 'v', entry: 'contrast', value: 40),
+                  PanelItem(id: 's', entry: 'periphery-focus'),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+      await pump(tester, panel: numbers);
+      await openFromMenu(tester);
+      await typeQuery(tester, 'contrast');
+      expect(countText(tester), '1 result');
+      await click(tester, find.byKey(const ValueKey('panel-value-set-v')));
+
+      await typeQuery(tester, 'periphery');
+      expect(countText(tester), '1 result');
+      await click(tester, find.byKey(const ValueKey('panel-step-plus-s')));
+      expect([for (final (_, c) in fake.sentCommands) c], ['VCN:040', 'LPF']);
+      expect(field, findsOneWidget);
+    });
   });
 }

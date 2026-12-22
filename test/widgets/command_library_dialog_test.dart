@@ -237,18 +237,18 @@ void main() {
       expect(searchFocused(), isTrue);
       expect(find.text('Search commands'), findsOneWidget);
       expect(railCounts(), {
-        'all': '99',
-        'picture': '10',
-        'displayAndOsd': '19',
+        'all': '114',
+        'picture': '15',
+        'displayAndOsd': '20',
         'shutter': '5',
-        'inputAndSignal': '22',
-        'lens': '4',
+        'inputAndSignal': '23',
+        'lens': '5',
         'lightOutputAndSync': '3',
         'installationAndSystem': '10',
-        'audio': '4',
+        'audio': '7',
         'threeD': '6',
         'pictureInPicture': '4',
-        'advanced': '12',
+        'advanced': '16',
       });
       expect(tester.takeException(), isNull);
     });
@@ -282,13 +282,18 @@ void main() {
   });
 
   group('search and the rail', () {
-    testWidgets('memory finds three rows grouped by category, with a count', (
+    testWidgets('memory finds four rows grouped by category, with a count', (
       tester,
     ) async {
       await open(tester);
       await search(tester, 'memory');
-      expect(textIn(byKey('library-result-count')), '3 results');
-      for (final id in ['osd-memory', 'lens-memory-load', 'lens-memory-save']) {
+      expect(textIn(byKey('library-result-count')), '4 results');
+      for (final id in [
+        'osd-memory',
+        'sub-memory-changeover',
+        'lens-memory-load',
+        'lens-memory-save',
+      ]) {
         expect(row(id), findsOneWidget);
       }
       // Only the rows that match, under their categories' headers.
@@ -374,12 +379,12 @@ void main() {
         // Lens memory load and save are not on the RZ970.
         expect(row('lens-memory-load'), findsNothing);
         expect(row('lens-memory-save'), findsNothing);
-        // All four are hidden, so the category is the empty state: the tile,
+        // All five are hidden, so the category is the empty state: the tile,
         // the title, the hidden line as its second line and Show all.
         expect(textIn(byKey('library-empty')), 'No supported commands in Lens');
         expect(find.byIcon(Icons.search_off), findsOneWidget);
         expect(
-          find.text('4 hidden: no projector in this project supports them'),
+          find.text('5 hidden: no projector in this project supports them'),
           findsOneWidget,
         );
         expect(byKey('library-hidden-line'), findsNothing);
@@ -616,6 +621,39 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('a number entry is previewed empty, a step entry with its '
+        'two buttons, neither with Show as', (tester) async {
+      await open(tester);
+      await pickEntry(tester, 'contrast', 'contrast');
+      final field = tester.widget<TextField>(
+        byKey('panel-value-field-library-preview'),
+      );
+      expect(field.controller!.text, '');
+      expect(field.decoration!.hintText, '1 to 63');
+      expect(byKey('library-show-as'), findsNothing);
+      for (final key in ['minus', 'plus', 'set']) {
+        await tester.tap(
+          byKey('panel-value-$key-library-preview'),
+          kind: PointerDeviceKind.mouse,
+          warnIfMissed: false,
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(field.controller!.text, '');
+
+      await pickEntry(tester, 'periphery-focus', 'periphery focus');
+      expect(byKey('library-show-as'), findsNothing);
+      for (final side in ['minus', 'plus']) {
+        await tester.tap(
+          byKey('panel-step-$side-library-preview'),
+          kind: PointerDeviceKind.mouse,
+          warnIfMissed: false,
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(sent(), isEmpty);
     });
 
     testWidgets('the preview sends nothing and changes nothing', (
@@ -972,6 +1010,9 @@ void main() {
       await search(tester, 'memory');
       // The first row is picked at first.
       expect(textIn(byKey('library-detail-name')), 'OSD memory');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(textIn(byKey('library-detail-name')), 'Sub memory changeover');
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
       expect(textIn(byKey('library-detail-name')), 'Lens memory load');
@@ -1479,7 +1520,7 @@ void main() {
       expect(
         find.descendant(
           of: byKey('library-rail-picture'),
-          matching: find.text('10'),
+          matching: find.text('15'),
         ),
         findsOneWidget,
       );

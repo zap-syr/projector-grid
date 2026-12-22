@@ -213,6 +213,53 @@ void main() {
       expect(items[2].containsKey('show'), isFalse);
     });
 
+    test('keeps the number of a Value item as a person reads it', () {
+      final panel = _withItems([
+        _item(entry: 'contrast', more: {'value': 40}),
+        _item(id: 'i-2', entry: 'hlg-system-gamma', more: {'value': 1.2}),
+        _item(id: 'i-3', entry: 'balance', more: {'value': -5}),
+        _item(id: 'i-4', entry: 'contrast', more: const {}),
+      ]);
+      // In memory the number is in the steps of its kind.
+      expect(
+        [for (final i in panel.pages.single.cards.single.items) i.value],
+        [40, 120, -5, null],
+      );
+      final items = _itemsOf(panel);
+      expect([for (final i in items) i['value']], [40, 1.2, -5, null]);
+      expect(items[3].containsKey('value'), isFalse);
+      final again = _read(jsonDecode(panel.toJsonString()));
+      expect(again.toJsonString(), panel.toJsonString());
+    });
+
+    test('a stored value that is not a number of the entry reads as none', () {
+      final panel = _withItems([
+        _item(entry: 'contrast', more: {'value': '40'}),
+        _item(id: 'i-2', entry: 'contrast', more: {'value': 99}),
+        _item(id: 'i-3', entry: 'contrast', more: {'value': 4.5}),
+        _item(id: 'i-4', entry: 'hlg-system-gamma', more: {'value': 1.205}),
+        _item(id: 'i-5', entry: 'contrast', more: {'value': true}),
+      ]);
+      final items = panel.pages.single.cards.single.items;
+      expect(items, hasLength(5));
+      for (final item in items) {
+        expect(item.value, isNull, reason: item.id);
+      }
+    });
+
+    test('writes a value only for a Value entry', () {
+      final items = _itemsOf(
+        _withItems([
+          _item(more: {'value': 4}),
+          _item(id: 'i-2', entry: 'periphery-focus', more: {'value': 4}),
+          _rawItem('1'),
+        ]),
+      );
+      for (final item in items) {
+        expect(item.containsKey('value'), isFalse, reason: '$item');
+      }
+    });
+
     test('lists the raw commands in panel order across pages', () {
       final panel = _read(
         _panelJson(

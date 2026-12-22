@@ -226,12 +226,12 @@ class _RailItemState extends State<_RailItem> {
               height: LibraryRail.itemHeight,
               child: Padding(
                 padding: EdgeInsets.symmetric(
-                  horizontal: widget.compact ? 3 : 10,
+                  horizontal: widget.compact ? 2 : 10,
                 ),
                 child: widget.compact
                     // The icon at one left edge and the count on one right
-                    // edge, whatever the count's digits (a two-digit count
-                    // and the icon fill the 40 px between the paddings).
+                    // edge, whatever the count's digits (the three of All and
+                    // the icon fill the 42 px between the paddings).
                     ? Row(
                         children: [
                           Icon(widget.icon, size: 18, color: fg),
