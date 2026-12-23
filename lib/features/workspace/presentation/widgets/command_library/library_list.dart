@@ -85,6 +85,7 @@ class LibraryListHeader extends StatelessWidget {
           const SizedBox(width: 10),
           AppSwitch(
             switchKey: const ValueKey('library-support-switch'),
+            semanticLabel: fullLabel,
             value: onlySupported,
             onChanged: onChanged,
             // The Material track is 52 x 32 in a 40 px box: 30 scales it to

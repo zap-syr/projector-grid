@@ -514,6 +514,7 @@ class _Footer extends StatelessWidget {
         const SizedBox(width: 8),
         AppSwitch(
           switchKey: const ValueKey('command-support-switch'),
+          semanticLabel: LibraryListHeader.fullLabel,
           value: onlySupported,
           onChanged: onOnlySupported,
           // The board's 39 x 24 track, as in the Command Library.

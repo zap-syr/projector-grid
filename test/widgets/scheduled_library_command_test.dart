@@ -419,6 +419,40 @@ void main() {
     }, variant: windows);
   });
 
+  testWidgets('a screen reader hears the name of the support switch and of - '
+      'and +', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _open(tester);
+    await _click(tester, _key('new-task'));
+    await _click(tester, _field);
+    expect(
+      tester.getSemantics(_key('command-support-switch')),
+      isSemantics(
+        label: 'Show only commands my projectors support',
+        hasToggledState: true,
+        isToggled: true,
+        hasTapAction: true,
+      ),
+    );
+    await _searchFor(tester, 'contrast');
+    await _press(tester, LogicalKeyboardKey.enter);
+    for (final (button, name) in [
+      ('minus', 'Contrast: Decrease'),
+      ('plus', 'Contrast: Increase'),
+    ]) {
+      expect(
+        tester.getSemantics(
+          find.descendant(
+            of: _key('task-number-$button'),
+            matching: find.byType(IconButton),
+          ),
+        ),
+        isSemantics(label: name, isButton: true, hasTapAction: true),
+      );
+    }
+    semantics.dispose();
+  }, variant: windows);
+
   group('projectors that change under the open picker', () {
     late ProviderContainer c;
     void models(List<String> models) =>

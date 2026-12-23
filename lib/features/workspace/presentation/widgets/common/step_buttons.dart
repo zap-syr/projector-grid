@@ -15,11 +15,19 @@ import 'ring_focus.dart';
 /// single steps first for fine control, then [StepButton.fastStride] steps
 /// per tick to cross the range.
 class StepButton extends StatefulWidget {
-  const StepButton.minus({super.key, required this.onStep, this.tooltip})
-    : plus = false;
+  const StepButton.minus({
+    super.key,
+    required this.onStep,
+    this.tooltip,
+    this.semanticLabel,
+  }) : plus = false;
 
-  const StepButton.plus({super.key, required this.onStep, this.tooltip})
-    : plus = true;
+  const StepButton.plus({
+    super.key,
+    required this.onStep,
+    this.tooltip,
+    this.semanticLabel,
+  }) : plus = true;
 
   /// Same delay as arrow-key stepping (KeyHoldRepeater).
   static const holdDelay = Duration(milliseconds: 400);
@@ -37,6 +45,9 @@ class StepButton extends StatefulWidget {
   /// Called with how many steps to move; null disables the button.
   final ValueChanged<int>? onStep;
   final String? tooltip;
+
+  /// The button's name for a screen reader.
+  final String? semanticLabel;
 
   @override
   State<StepButton> createState() => _StepButtonState();
@@ -141,7 +152,11 @@ class _StepButtonState extends State<StepButton> {
                   side: BorderSide(color: color.withValues(alpha: 0.35)),
                 ),
               ),
-              icon: Icon(widget.plus ? Icons.add : Icons.remove, size: 18),
+              icon: Icon(
+                widget.plus ? Icons.add : Icons.remove,
+                size: 18,
+                semanticLabel: widget.semanticLabel,
+              ),
             ),
           ),
         ),

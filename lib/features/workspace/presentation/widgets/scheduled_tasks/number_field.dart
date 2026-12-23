@@ -15,6 +15,7 @@ import '../control_bar/answer_guard.dart';
 class TaskNumberField extends StatefulWidget {
   const TaskNumberField({
     super.key,
+    required this.name,
     required this.kind,
     required this.value,
     required this.error,
@@ -22,6 +23,8 @@ class TaskNumberField extends StatefulWidget {
     required this.onChanged,
   });
 
+  /// What the number sets, for the names of - and +.
+  final String name;
   final ValueKind kind;
 
   /// In the steps of [kind]; null while no number is set.
@@ -168,6 +171,7 @@ class _TaskNumberFieldState extends State<TaskNumberField> {
           0,
           StepButton.minus(
             key: const ValueKey('task-number-minus'),
+            semanticLabel: '${widget.name}: Decrease',
             onStep: value == _kind.min ? null : (steps) => _step(-steps),
           ),
         ),
@@ -217,6 +221,7 @@ class _TaskNumberFieldState extends State<TaskNumberField> {
           1,
           StepButton.plus(
             key: const ValueKey('task-number-plus'),
+            semanticLabel: '${widget.name}: Increase',
             onStep: value == _kind.max ? null : _step,
           ),
         ),

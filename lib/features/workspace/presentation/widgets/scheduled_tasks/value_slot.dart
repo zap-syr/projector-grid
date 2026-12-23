@@ -128,6 +128,7 @@ class TaskValueSlot extends StatelessWidget {
       ToggleKind() => _onOff(context, missing != null),
       ValueKind() => TaskNumberField(
         key: ValueKey('task-number-${entry!.id}'),
+        name: entry.name,
         kind: kind,
         value: draft.number,
         error: missing != null,

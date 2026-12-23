@@ -1613,6 +1613,27 @@ void main() {
   });
 
   group('the list and the rail look', () {
+    testWidgets('a screen reader hears the name of the support switch', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      for (final size in [const Size(1280, 900), const Size(800, 600)]) {
+        await open(tester, size: size);
+        expect(
+          tester.getSemantics(byKey('library-support-switch')),
+          isSemantics(
+            label: 'Show only commands my projectors support',
+            hasToggledState: true,
+            isToggled: true,
+            hasTapAction: true,
+          ),
+        );
+        await tester.tap(byKey('library-close'));
+        await tester.pumpAndSettle();
+      }
+      semantics.dispose();
+    });
+
     testWidgets('the support switch has a 39 x 24 track', (tester) async {
       await open(tester);
       final track = find.descendant(
