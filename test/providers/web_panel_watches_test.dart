@@ -618,6 +618,71 @@ void main() {
     });
   });
 
+  group('a change of the project between two looks at a busy projector', () {
+    /// Everybody on projector 1 wants to ask it, and it has just stopped being
+    /// busy: the next look, 50 ms after the last one, would send a query.
+    void waitForBusy({required int tabs, required bool withBar}) {
+      final token = signIn();
+      final workspace = c.read(workspaceProvider.notifier);
+      workspace.claimNodeForExternalPoll('1');
+      if (withBar) bar('1');
+      for (var i = 0; i < tabs; i++) {
+        ask(open(token), '1');
+      }
+      wait(const Duration(milliseconds: 310));
+      workspace.releaseNodeFromExternalPoll('1');
+      expect(fake.log, isEmpty);
+    }
+
+    for (final (tabs, withBar) in [(1, true), (2, false)]) {
+      test('its removal, with ${withBar ? 'the bar and a tab' : 'two tabs'} '
+          'on it: it is not asked', () {
+        run(() {
+          waitForBusy(tabs: tabs, withBar: withBar);
+          c.read(workspaceProvider.notifier).deleteNode('1');
+          wait(const Duration(seconds: 2));
+          expect(fake.log, isEmpty);
+        });
+      });
+    }
+
+    for (final (name, change)
+        in <(String, ProjectorNode Function(ProjectorNode))>[
+          ('standby', (n) => n.copyWith(powerStatus: PowerStatus.standby)),
+          ('another signal', (n) => n.copyWith(signal: '720/50p')),
+        ]) {
+      test('$name as the bar turns away from it: no query before its time', () {
+        run(() {
+          waitForBusy(tabs: 1, withBar: true);
+          // Only 1 of the two selected is in the project; the change that
+          // brings the other one takes 1 off the bar.
+          c.read(selectionProvider.notifier).set({'1', '9'});
+          expect(c.read(panelReaderProvider).projectorId, '1');
+          final start = fake.now;
+          c.read(workspaceProvider.notifier).setNodes([
+            change(_on('1')),
+            _on('9'),
+          ]);
+          wait(const Duration(seconds: 2));
+          expect(c.read(panelReaderProvider), const PanelReadings());
+          expect(
+            [
+              for (final q in fake.log)
+                (q.ip, q.cmd, (q.at - start).inMilliseconds),
+            ],
+            name == 'standby'
+                ? isEmpty
+                : [
+                    (_ip('1'), 'QPM', 300),
+                    (_ip('1'), 'QVR', 314),
+                    (_ip('1'), 'QFZ', 328),
+                  ],
+          );
+        });
+      });
+    }
+  });
+
   group('five tabs on five projectors', () {
     test('four at once with the app\'s, which never waits', () {
       run(() {
@@ -642,6 +707,34 @@ void main() {
         for (var i = 1; i <= 5; i++) {
           expect(fake.sentTo('$i'), _queries, reason: '$i');
         }
+      });
+    });
+
+    test('the app\'s goes at once also when those it left do not answer', () {
+      run(() {
+        fake.latency = const Duration(seconds: 3);
+        final token = signIn();
+        for (var i = 1; i <= 3; i++) {
+          ask(open(token), '$i', items: ['i-mode']);
+        }
+        wait(const Duration(milliseconds: 400));
+        final starts = <String, int>{};
+        for (final id in ['4', '5', '6']) {
+          bar(id);
+          final start = fake.now;
+          wait(const Duration(milliseconds: 400));
+          starts[id] = (fake.log.singleWhere((q) => q.ip == _ip(id)).at - start)
+              .inMilliseconds;
+        }
+        expect(starts, {'4': 300, '5': 300, '6': 300});
+        // Two it left are out beside the four.
+        expect(fake.mostAtOnce, 6);
+
+        // Those it left take the pages' places until they answer.
+        ask(open(token), '1', items: ['i-freeze']);
+        wait(const Duration(seconds: 10));
+        expect(fake.sentTo('1'), ['QPM', 'QFZ']);
+        expect(fake.mostAtOnce, 6);
       });
     });
 
@@ -783,6 +876,25 @@ void main() {
           expect(time.pendingTimers, isEmpty);
         });
       }
+    });
+
+    test('a lock is told by `access` alone, and unlocked the tab asks '
+        'again', () {
+      run(() {
+        final tab = open(signIn());
+        ask(tab, '1');
+        wait(_second);
+        final events = tab.values.length;
+        post(tab.token, '/api/lock', '');
+        wait(_second);
+        expect(tab.values, hasLength(events));
+        expect(tab._data(accessEvent), [
+          {'role': 'viewer', 'controlAllowed': true},
+        ]);
+        ask(tab, '1', status: 403);
+        web.auth.unlock(web.auth.sessions.single, '9876', _operatorHash);
+        expect(values(ask(tab, '1')), hasLength(3));
+      });
     });
 
     test('the tab hears that its projector is gone', () {

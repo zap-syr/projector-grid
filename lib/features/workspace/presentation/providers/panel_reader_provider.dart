@@ -68,9 +68,11 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
   /// How often a projector the app is talking to is looked at again.
   static const busyCheck = Duration(milliseconds: 50);
 
-  /// How many projectors are asked at once beside the one on the control bar.
-  /// With that one it makes four: its place is always kept, so it never waits
-  /// for the pages' projectors.
+  /// How many projectors are asked at once for the pages. With the one on the
+  /// control bar it makes four, and that one never waits for a place. So it can
+  /// be more for a moment: a projector the bar just left may still owe its last
+  /// answer (3 s at most) when the bar's next one is asked. Until then it takes
+  /// one of the pages' places.
   static const mostOthers = 3;
 
   /// Stands for the detected lens among the entry ids to read.
@@ -100,6 +102,11 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
   /// Projectors that could be asked but for [mostOthers], the longest waiting
   /// first.
   final Set<String> _waiting = {};
+
+  /// The projectors to look at once a change of the project or the selection
+  /// is worked in, null outside of one. Halfway a projector can be gone, or
+  /// not readable any more, while a viewer still wants to ask it.
+  Set<String>? _pumpLater;
 
   /// The bar comes first: what it shows is read first.
   Iterable<_Viewer> get _viewers sync* {
@@ -238,6 +245,16 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
       ref.read(workspaceProvider).where((n) => n.id == id).firstOrNull;
 
   void _onWorkspace() {
+    final due = _pumpLater = {};
+    try {
+      _workIn();
+    } finally {
+      _pumpLater = null;
+    }
+    due.forEach(_pump);
+  }
+
+  void _workIn() {
     final nodes = ref.read(workspaceProvider);
     final changed = <String>{};
     if (_known.isNotEmpty) {
@@ -489,6 +506,10 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
 
   /// Sends the next query to the projector [id], or waits until it may go.
   void _pump(String? id) {
+    if (_pumpLater case final later?) {
+      if (id != null) later.add(id);
+      return;
+    }
     final known = _known[id];
     if (id == null || known == null) return;
     known.next?.cancel();
