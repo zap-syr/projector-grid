@@ -15,6 +15,7 @@ import '../common/ring_focus.dart';
 import 'target_chip.dart';
 
 const _cardPadding = EdgeInsets.fromLTRB(14, 10, 10, 10);
+const _targetGap = 8.0;
 const _dayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 /// One task in the list: time and Active switch, command and target, then
@@ -111,21 +112,39 @@ class TaskCard extends StatelessWidget {
         dim(
           SizedBox(
             height: 22,
-            child: Row(
-              children: [
-                Expanded(
-                  child: NameValueText(
-                    name: name.isEmpty ? 'No command yet' : name,
-                    tail: value == null ? '' : ': $value',
-                    style: t.body.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: name.isEmpty ? t.tertiary : quiet,
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final style = t.body.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: name.isEmpty ? t.tertiary : quiet,
+                );
+                final tail = value == null ? '' : ': $value';
+                // What the task sets is read whole: the name gives way first,
+                // then the target.
+                final target = tail.isEmpty
+                    ? TargetChip.maxWidth
+                    : box.maxWidth -
+                          _targetGap -
+                          NameValueText.widthForTail(
+                            context,
+                            name,
+                            tail,
+                            style,
+                          );
+                return Row(
+                  children: [
+                    Expanded(
+                      child: NameValueText(
+                        name: name.isEmpty ? 'No command yet' : name,
+                        tail: tail,
+                        style: style,
+                      ),
                     ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                TargetChip(task: task, groups: groups),
-              ],
+                    const SizedBox(width: _targetGap),
+                    TargetChip(task: task, groups: groups, room: target),
+                  ],
+                );
+              },
             ),
           ),
         ),

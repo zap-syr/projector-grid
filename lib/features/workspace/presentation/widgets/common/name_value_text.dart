@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../custom_tooltip.dart';
@@ -35,6 +37,19 @@ class NameValueText extends StatelessWidget {
 
   /// What a cut name keeps next to a long tail.
   static const double _minName = 40;
+
+  /// The narrowest line that keeps [tail] whole after [name], cut or not.
+  static double widthForTail(
+    BuildContext context,
+    String name,
+    String tail,
+    TextStyle style,
+  ) => math
+      .min(
+        ambientTextWidth(context, '$name$tail', style),
+        _minName + ambientTextWidth(context, tail, style),
+      )
+      .ceilToDouble();
 
   @override
   Widget build(BuildContext context) {
