@@ -5,6 +5,8 @@
   choices belong to this browser tab (state/commandPanel); editing is the
   app's. An item sends to the selection, like the Control tab, and the
   server looks the command up: the page only ever names the item and option.
+  With one projector selected the items show what that one has now
+  (state/panelValues).
   While a selected projector does not take an item, a line under it says so,
   and a control none of them takes is off.
 -->
@@ -26,6 +28,7 @@
     TOGGLE_OFF,
     TOGGLE_ON,
   } from '../../logic/panel';
+  import { MARK_WORDS, panelButtonMark, spoken } from '../../logic/panelFace';
   import {
     markPieces,
     panelSearchCount,
@@ -35,10 +38,12 @@
   } from '../../logic/panelSearch';
   import { commandPanel } from '../../state/commandPanel.svelte';
   import { control } from '../../state/control.svelte';
+  import { panelPicks } from '../../state/panelPicks.svelte';
+  import { panelValues } from '../../state/panelValues.svelte';
   import { selection } from '../../state/selection.svelte';
   import Icon from '../Icon.svelte';
-  import OptionRow from './OptionRow.svelte';
   import PanelButtons from './PanelButtons.svelte';
+  import PanelDropdown from './PanelDropdown.svelte';
   import PanelIcon from './PanelIcon.svelte';
   import PanelValueRow from './PanelValueRow.svelte';
 
@@ -106,12 +111,31 @@
     selection.projectors.map((p) => ({ id: p.id, model: p.name, ip: p.ip })),
   );
 
+  /** The projector to show the value of [item] of; null for none, several, or nothing to ask. */
+  const projectorOf = (item: PanelItem): string | null =>
+    item.hasValue ? panelValues.projector : null;
+
   /** How [item] stands with the selection. */
   const supportOf = (item: PanelItem): PanelItemSupport => {
     const series = panel?.series ?? {};
-    const picked = commandPanel.picked(item, deadOptions(item, targets, series));
+    const projector = projectorOf(item);
+    // For one projector the line is about the option picked for it, not about
+    // the one this tab remembers.
+    const picked =
+      projector === null
+        ? commandPanel.picked(item, deadOptions(item, targets, series))
+        : String(panelPicks.pick(projector, item.id) ?? '');
     return panelItemSupport(item, targets, series, picked);
   };
+
+  /** The items in sight, in the order of the page: the results of a search, or the open cards. */
+  const inSight = $derived.by((): PanelItem[] => {
+    if (showResults) return found.flatMap((r) => r.items);
+    return page?.cards.filter((c) => !commandPanel.collapsed(c)).flatMap((c) => c.items) ?? [];
+  });
+  $effect(() =>
+    panelValues.show({ items: inSight.filter((i) => i.hasValue).map((i) => i.id), lens: false }),
+  );
 
   const pickPage = (id: string) => {
     commandPanel.selectPage(id);
@@ -182,24 +206,22 @@
         >{:else}{p.text}{/if}{/each}{/if}
 {/snippet}
 
-{#snippet toggle(item: PanelItem, off: boolean)}
+{#snippet toggle(item: PanelItem, off: boolean, projector: string | null)}
+  {@const value = projector === null ? undefined : panelValues.value(item.id)}
   <div class="row">
     <span class="l" class:off title={item.label}>{@render marked(item.label)}</span>
     <!-- The pair's buttons say which item they are for to a screen reader. -->
-    <button
-      class="ab"
-      aria-label="{item.label} On"
-      disabled={off}
-      onkeydown={noRepeat}
-      onclick={press(item, TOGGLE_ON)}>On</button
-    >
-    <button
-      class="ab"
-      aria-label="{item.label} Off"
-      disabled={off}
-      onkeydown={noRepeat}
-      onclick={press(item, TOGGLE_OFF)}>Off</button
-    >
+    {#each [[TOGGLE_ON, 'On'], [TOGGLE_OFF, 'Off']] as const as [option, word] (option)}
+      {@const mark = panelButtonMark(value, option)}
+      <button
+        class="ab mark-{mark}"
+        title={MARK_WORDS[mark] || undefined}
+        aria-label={spoken(`${item.label} ${word}`, MARK_WORDS[mark])}
+        disabled={off}
+        onkeydown={noRepeat}
+        onclick={press(item, option)}>{word}</button
+      >
+    {/each}
   </div>
 {/snippet}
 
@@ -221,35 +243,18 @@
   </div>
 {/snippet}
 
-{#snippet choice(item: PanelItem, support: PanelItemSupport)}
-  {@const dead = support.deadOptions}
+{#snippet choice(item: PanelItem, support: PanelItemSupport, projector: string | null)}
   {#if showsAsButtons(item)}
     <PanelButtons
       {item}
+      value={projector === null ? undefined : panelValues.value(item.id)}
       {touch}
-      {dead}
+      dead={support.deadOptions}
       off={support.disabled}
       onpress={(option) => control.requestPanel(item, option)}
     />
   {:else}
-    {@const picked = commandPanel.picked(item, dead)}
-    <!-- A disabled fieldset turns off the list and the send button together. -->
-    <fieldset disabled={support.disabled}>
-      <!-- An option no selected projector takes is left out, the picked one aside. -->
-      <OptionRow
-        panel
-        label={item.label}
-        showLabel
-        options={item.options
-          .filter((o) => o.id === picked || !dead.has(o.id))
-          .map((o) => ({ code: o.id, label: o.label }))}
-        disabled={dead.has(picked)}
-        action={item.sendLabel ?? 'Set'}
-        {touch}
-        bind:value={() => picked, (v) => commandPanel.setPick(item, v)}
-        onset={(id) => control.requestPanel(item, id)}
-      />
-    </fieldset>
+    <PanelDropdown {item} {support} {projector} {touch} />
   {/if}
 {/snippet}
 
@@ -263,16 +268,20 @@
 {/snippet}
 
 {#snippet face(item: PanelItem, support: PanelItemSupport)}
+  <!-- An item that is off shows no value: the projector does not have it. -->
+  {@const projector = support.disabled ? null : projectorOf(item)}
   {#if item.kind === 'toggle'}
-    {@render toggle(item, support.disabled)}
+    {@render toggle(item, support.disabled, projector)}
   {:else if item.kind === 'choice'}
-    {@render choice(item, support)}
+    {@render choice(item, support, projector)}
   {:else if item.kind === 'value'}
     <PanelValueRow
       {item}
+      {projector}
       {touch}
       disabled={support.disabled}
-      onsend={(value) => control.requestPanel(item, { value })}
+      onsend={(value) =>
+        control.requestPanel(item, { value }, () => panelPicks.hold(projector, item.id, value))}
     >
       {#snippet caption()}{@render marked(item.label)}{/snippet}
     </PanelValueRow>
@@ -1084,28 +1093,6 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-
-  /* Only a way to turn a dropdown off; it draws nothing of its own. */
-  fieldset {
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-
-  /* The dropdown's caption and field dim with its send button. */
-  fieldset:disabled :global(.cap) {
-    color: var(--disabled);
-  }
-
-  fieldset:disabled :global(.field) {
-    opacity: 0.45;
-  }
-
-  /* Once: a browser dims a switched-off list by itself too. */
-  fieldset:disabled :global(select) {
-    opacity: 1;
   }
 
   .ab.icon {

@@ -19,6 +19,7 @@
   import { session } from '../../state/session.svelte';
   import { view } from '../../state/view.svelte';
   import Icon from '../Icon.svelte';
+  import DetectedLens from './DetectedLens.svelte';
   import HoldButton from './HoldButton.svelte';
   import LensIcon, { type LensDirection } from './LensIcon.svelte';
   import OptionRow from './OptionRow.svelte';
@@ -362,6 +363,7 @@
     </button>
     {#if setupOpen}
       <div class="setup">
+        <DetectedLens />
         <OptionRow
           label="Calibration"
           showLabel
@@ -481,6 +483,7 @@
   </button>
   {#if setupOpen}
     <div class="setup">
+      <DetectedLens />
       <OptionRow
         label="Calibration"
         showLabel

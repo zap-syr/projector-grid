@@ -6,7 +6,9 @@
 -->
 <script lang="ts">
   import { noRepeat } from '../../logic/panel';
+  import { type PanelFace, spoken } from '../../logic/panelFace';
   import Icon from '../Icon.svelte';
+  import PanelLabel from './PanelLabel.svelte';
 
   let {
     label,
@@ -17,6 +19,7 @@
     swatch,
     touch = false,
     panel = false,
+    face = null,
     value = $bindable(options[0]?.code ?? ''),
     onset,
   }: {
@@ -35,14 +38,21 @@
      * the dropdowns of a card line up, and the label is the panel's caption.
      */
     panel?: boolean;
-    /** The chosen option; bind it to keep the choice outside, else the row remembers it. */
+    /** With [panel]: how the shown option stands with the selected projector. */
+    face?: PanelFace | null;
+    /**
+     * The chosen option; bind it to keep the choice outside, else the row
+     * remembers it. An empty one shows `Select option`.
+     */
     value?: string;
     onset: (code: string) => void;
   } = $props();
 </script>
 
 <label class="wrap" class:touch class:panel>
-  {#if showLabel}
+  {#if panel}
+    <PanelLabel name={label} {face} />
+  {:else if showLabel}
     <span class="cap">{label}</span>
   {/if}
   <span class="row">
@@ -50,7 +60,14 @@
       {#if swatch}
         <i style:background={swatch(value) ?? 'var(--soft)'}></i>
       {/if}
-      <select aria-label={label} bind:value>
+      <select
+        class:none={panel && value === ''}
+        aria-label={spoken(label, face?.words ?? '')}
+        bind:value
+      >
+        {#if panel && value === ''}
+          <option value="" disabled hidden>Select option</option>
+        {/if}
         {#each options as o (o.code)}
           <option value={o.code}>{o.label}</option>
         {/each}
@@ -178,9 +195,13 @@
     gap: 6px;
   }
 
-  .panel .cap {
-    font-size: 12.5px;
-    font-weight: 600;
+  /* The empty field's hint; its list keeps the text colour. */
+  select.none {
+    color: var(--faint);
+  }
+
+  .none option {
+    color: var(--text);
   }
 
   .panel .btn,

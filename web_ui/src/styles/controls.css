@@ -44,6 +44,26 @@
 }
 
 /*
+ * How a panel button stands with the selected projector, as the app marks it:
+ * the one it has now is filled with a 2 px edge, a dashed edge says that the
+ * projector does not tell. The label gives back what the wider edge takes.
+ */
+.pv button.mark-current {
+  padding-inline: 11px;
+  border: 2px solid var(--accent);
+  background: var(--mark);
+}
+
+.pv button.mark-current:hover:not(:disabled) {
+  background: linear-gradient(var(--hover), var(--hover)), var(--mark);
+}
+
+.pv button.mark-unreadable,
+.pv button.mark-unknown {
+  border: 1px dashed var(--t3);
+}
+
+/*
  * Thin scrollbar for a scrolling area on a pointer device: a 4 px rounded thumb
  * with no arrows and no track. The gutter is always reserved (6 px, the thumb
  * inset 1 px each side), so the content does not change width when the thumb
