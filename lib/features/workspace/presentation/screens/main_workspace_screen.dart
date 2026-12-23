@@ -331,27 +331,40 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
   /// Makes everything ready for the app to end; false keeps it open. A save
   /// still being written is waited for first: the app would take it along, and
   /// only after it is known what is left to ask about. One that fails keeps the
-  /// app open with its failure shown. Then comes the question, [beforeClose]
-  /// (once) and the projectors. All this takes time and the window stays
-  /// usable, so what was changed or saved meanwhile starts another round.
-  /// Projectors already put back are left alone then.
+  /// app open with its failure shown. Then come the question and the
+  /// projectors. All this takes time and the window stays usable, so what was
+  /// changed or saved meanwhile starts another round. Projectors already put
+  /// back are left alone then.
+  ///
+  /// [beforeClose] runs once nothing is left to ask or to write. It can wait
+  /// for the user too, so the same is looked at once more after it, but it
+  /// cannot be taken back: from there on the app ends, and the question offers
+  /// no Cancel and is asked until it is answered.
   Future<bool> _prepareToEnd({Future<bool> Function()? beforeClose}) async {
     final project = ref.read(projectStateProvider.notifier);
-    var pending = beforeClose;
+    var mustEnd = false;
     int? asked;
     while (true) {
-      if (!await project.savesDone()) return false;
+      if (!await project.savesDone() && !mustEnd) return false;
       if (!mounted) return true;
       if (project.unsavedSince(asked)) {
-        if (!await TopMenuBar.confirmUnsavedChanges(context, ref)) return false;
-        asked = project.changes();
+        if (await TopMenuBar.confirmUnsavedChanges(
+          context,
+          ref,
+          canCancel: !mustEnd,
+        )) {
+          asked = project.changes();
+        } else if (!mustEnd) {
+          return false;
+        }
         // A save may have begun while the question was up.
         continue;
       }
-      if (pending != null && !await pending()) return false;
-      pending = null;
       await _releaseProjectors();
-      if (!project.saving() && !project.unsavedSince(asked)) return true;
+      if (project.saving() || project.unsavedSince(asked)) continue;
+      if (beforeClose == null || mustEnd) return true;
+      if (!await beforeClose()) return false;
+      mustEnd = true;
     }
   }
 
@@ -373,9 +386,10 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
   }
 
   /// *Install and Restart* of the update dialog: the close sequence with the
-  /// installer started right before the window goes. Cancelling the unsaved
-  /// changes question, or a close already under way, puts the update back to
-  /// ready; a failed start has set the error state already.
+  /// installer started as its last step, as it waits for the app to end only
+  /// for so long. Cancelling the unsaved changes question, or a close already
+  /// under way, puts the update back to ready; a failed start has set the
+  /// error state already.
   Future<void> _installUpdate() async {
     FocusRing.hideUntilNextKey();
     final notifier = ref.read(updateProvider.notifier);

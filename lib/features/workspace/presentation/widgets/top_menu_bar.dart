@@ -71,17 +71,21 @@ class TopMenuBar extends ConsumerWidget {
   }
 
   // ── Unsaved changes guard ──────────────────────────────────────────────────
+  /// Whether to go on: the changes were saved or discarded, or there are none.
+  /// Without [canCancel] what follows can no longer be called off; Esc and a
+  /// save that failed still give false, so ask again then.
   static Future<bool> confirmUnsavedChanges(
     BuildContext context,
-    WidgetRef ref,
-  ) async {
+    WidgetRef ref, {
+    bool canCancel = true,
+  }) async {
     // Again after a save: a change made while it was written, or in a project
     // opened since, has not been asked about.
     while (ref.read(projectStateProvider).isDirty) {
       final result = await showDialog<String>(
         context: context,
         barrierDismissible: false,
-        builder: (ctx) => const ConfirmDialog<String>(
+        builder: (ctx) => ConfirmDialog<String>(
           // The barrier does nothing here, so Esc is answered by the dialog.
           escapeValue: 'cancel',
           // A key held on a menu item, or on Save of the question before this
@@ -91,9 +95,10 @@ class TopMenuBar extends ConsumerWidget {
           title: 'Unsaved changes',
           subtitle: 'Save this project before you continue?',
           actions: [
-            ConfirmAction(label: 'Cancel', value: 'cancel'),
-            ConfirmAction(label: 'Discard', value: 'discard'),
-            ConfirmAction(
+            if (canCancel)
+              const ConfirmAction(label: 'Cancel', value: 'cancel'),
+            const ConfirmAction(label: 'Discard', value: 'discard'),
+            const ConfirmAction(
               label: 'Save',
               value: 'save',
               kind: ConfirmActionKind.filled,

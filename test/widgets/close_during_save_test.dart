@@ -21,23 +21,8 @@ import '../helpers/held_project_write.dart';
 import '../helpers/poll.dart';
 import '../helpers/press_guard.dart';
 import '../helpers/provider_harness.dart';
+import '../helpers/slow_release.dart';
 import '../helpers/test_config_dir.dart';
-
-/// Something the close has to put right on a projector, for as long as [gate]
-/// is not completed.
-class _SlowRelease implements WarpCloseParticipant {
-  final gate = Completer<void>();
-  bool waits = false;
-
-  @override
-  bool needsCloseSettle() => !gate.isCompleted;
-
-  @override
-  Future<void> settleForClose() {
-    waits = true;
-    return gate.future;
-  }
-}
 
 class _NoNotifications implements DesktopNotificationService {
   @override
@@ -465,8 +450,8 @@ void main() {
   });
 
   /// What a close waits for while the projectors are put back.
-  _SlowRelease slowRelease() {
-    final slow = _SlowRelease();
+  SlowRelease slowRelease() {
+    final slow = SlowRelease();
     c.read(warpWindowCloseGuardProvider).register(slow);
     return slow;
   }
