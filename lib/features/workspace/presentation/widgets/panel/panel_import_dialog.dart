@@ -222,8 +222,6 @@ class _PanelImportDialogState extends ConsumerState<_PanelImportDialog> {
             onAction: _import,
             actionFocusNode: _action,
             onCancel: _cancel,
-            // The two lines of a failure make it no taller.
-            minHeight: DialogFooter.heightWithButton,
             message: _FooterLine(
               failure: _failure,
               note: blank
@@ -338,7 +336,8 @@ class _Choice extends StatelessWidget {
 }
 
 /// The standing note of the footer, or why the import did not happen. A screen
-/// reader says the failure as it comes.
+/// reader says the failure as it comes. It is always as high as the two lines
+/// of a failure, which are more than the button with a large text.
 class _FooterLine extends StatelessWidget {
   const _FooterLine({required this.failure, required this.note});
 
@@ -353,16 +352,28 @@ class _FooterLine extends StatelessWidget {
       tone: failure == null ? FooterTone.note : FooterTone.failed,
       maxLines: 2,
     );
-    return Semantics(
-      key: const ValueKey('panel-import-note'),
-      container: true,
-      liveRegion: failure != null,
-      child: failure == null
-          ? line
-          : DefaultTextStyle.merge(
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-              child: line,
-            ),
+    return Stack(
+      alignment: AlignmentDirectional.centerStart,
+      children: [
+        const Visibility(
+          visible: false,
+          maintainSize: true,
+          maintainAnimation: true,
+          maintainState: true,
+          child: Text('\n', maxLines: 2),
+        ),
+        Semantics(
+          key: const ValueKey('panel-import-note'),
+          container: true,
+          liveRegion: failure != null,
+          child: failure == null
+              ? line
+              : DefaultTextStyle.merge(
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  child: line,
+                ),
+        ),
+      ],
     );
   }
 }

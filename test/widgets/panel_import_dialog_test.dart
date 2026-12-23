@@ -348,7 +348,7 @@ void main() {
       expect(h.fake.sentCommands, isEmpty);
     });
 
-    for (final scale in [1.0, 1.3]) {
+    for (final scale in [1.0, 1.3, 2.0]) {
       for (final long in [false, true]) {
         test('another pick moves nothing, text $scale'
             '${long ? ', long names' : ''}', (tester) async {
@@ -382,7 +382,7 @@ void main() {
           block(_copy);
           await click(tester, _button);
           expect(says('The copy could not be saved'), isTrue);
-          if (scale == 1) expect(places(), before);
+          expect(places(), before);
           await click(tester, _add);
           expect(places(), before);
           expect(tester.takeException(), isNull);
