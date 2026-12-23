@@ -58,12 +58,7 @@ final _lens = [
   'Lens: lens-setup-toggle',
 ];
 
-const _setup = [
-  'Lens: Calibration list',
-  'Lens: Calibration Set',
-  'Lens: Lens type list',
-  'Lens: Lens type Set',
-];
+const _setup = ['Lens: Calibration list', 'Lens: Calibration Set'];
 
 /// The Test pattern card with [slots] favourite slots that are Tab stops.
 List<String> _pattern([int slots = 4]) => [
@@ -296,8 +291,6 @@ void main() {
       'Lens: lens-lock',
       'Lens: lens-setup-toggle',
       'Lens: Calibration list',
-      'Lens: Lens type list',
-      'Lens: Lens type Set',
       ..._pattern(),
     ]);
   });

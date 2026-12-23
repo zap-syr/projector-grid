@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
@@ -13,6 +15,10 @@ const double _faceExtra = 24;
 /// them) in a row [rowWidth] wide, measured with the real font and text scale
 /// of [context]. The panel and the Library's preview both ask this, so they
 /// agree on the layout.
+///
+/// A row narrower than the card's (Edit mode, the Library's narrow preview)
+/// does not restack an item that has two in a row on the card: a name may be
+/// cut there, and says itself in a tooltip.
 int measuredPanelButtonsPerRow(
   BuildContext context,
   List<String> labels,
@@ -34,12 +40,18 @@ int measuredPanelButtonsPerRow(
     return w;
   }
 
-  return panelButtonsPerRow(
+  int perRowIn(double width) => panelButtonsPerRow(
     labels,
     (label, perRow) =>
         widthOf(label) + _faceExtra <=
-        (rowWidth - PanelChoiceButtons.gap * (perRow - 1)) / perRow,
+        (width - PanelChoiceButtons.gap * (perRow - 1)) / perRow,
   );
+
+  final perRow = perRowIn(rowWidth);
+  if (perRow >= 2 || rowWidth >= ControlBarMetrics.cardContentWidth) {
+    return perRow;
+  }
+  return math.min(2, perRowIn(ControlBarMetrics.cardContentWidth));
 }
 
 /// The options of a Choice item shown as buttons: equal-width outlined

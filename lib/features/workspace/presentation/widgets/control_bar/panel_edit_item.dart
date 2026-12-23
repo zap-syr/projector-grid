@@ -11,6 +11,7 @@ import '../custom_command_dialog.dart';
 import '../panel/panel_delete_confirm.dart';
 import '../panel/panel_icon_data.dart';
 import 'control_bar_parts.dart';
+import 'control_bar_scroll.dart';
 import 'panel_drag.dart';
 import 'panel_edit_card.dart';
 import 'panel_inline_field.dart';
@@ -46,8 +47,13 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
   /// While the item's handle carries it: drawn dimmed where it stands.
   var _dragging = false;
 
+  /// The bar's body while the Options popover keeps it from shrinking.
+  ControlBarScrollState? _heldBody;
+
   @override
   void dispose() {
+    // The popover can go without closing first, with the item under it.
+    _heldBody?.release();
     _more.dispose();
     super.dispose();
   }
@@ -240,6 +246,10 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
                   controller: _options,
                   restoreFocus: _more,
                   focusFirst: true,
+                  // A tick can take rows of buttons off the item.
+                  onOpen: () =>
+                      (_heldBody = ControlBarScroll.maybeOf(context))?.hold(),
+                  onClose: () => _heldBody?.release(),
                   width: PanelOptionsForm.width,
                   height: PanelOptionsForm.heightFor(
                     switch (item.libraryEntry?.kind) {

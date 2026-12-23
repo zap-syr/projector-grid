@@ -266,6 +266,10 @@ class LibraryEntry {
   /// The command that reads the current value back, where there is one.
   final String? query;
 
+  /// What the Library says under the preview, where the options alone would
+  /// leave a question open.
+  final String? hint;
+
   const LibraryEntry({
     required this.id,
     required this.name,
@@ -277,6 +281,7 @@ class LibraryEntry {
     this.dangerous = false,
     this.risk,
     this.query,
+    this.hint,
   });
 
   /// An unknown series (a model not in the map) counts as supported: "not

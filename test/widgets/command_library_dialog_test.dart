@@ -22,6 +22,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/command_l
 import 'package:projector_grid/features/workspace/presentation/widgets/command_library/library_detail.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/command_library/library_list.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/command_library/library_rail.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/command_library/library_show_as.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_scrollbar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_switch.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
@@ -238,12 +239,12 @@ void main() {
       expect(searchFocused(), isTrue);
       expect(find.text('Search commands'), findsOneWidget);
       expect(railCounts(), {
-        'all': '114',
+        'all': '116',
         'picture': '15',
         'displayAndOsd': '20',
         'shutter': '5',
         'inputAndSignal': '23',
-        'lens': '5',
+        'lens': '7',
         'lightOutputAndSync': '3',
         'installationAndSystem': '10',
         'audio': '7',
@@ -375,17 +376,17 @@ void main() {
     testWidgets(
       'hides what no projector of the project supports, and says so',
       (tester) async {
-        await open(tester, models: ['PT-RZ970', 'PT-RZ970']);
+        await open(tester, models: ['PT-DZ870', 'PT-DZ870']);
         await click(tester, byKey('library-rail-lens'));
-        // Lens memory load and save are not on the RZ970.
+        // Lens memory load and save are not on the DZ870.
         expect(row('lens-memory-load'), findsNothing);
         expect(row('lens-memory-save'), findsNothing);
-        // All five are hidden, so the category is the empty state: the tile,
+        // All seven are hidden, so the category is the empty state: the tile,
         // the title, the hidden line as its second line and Show all.
         expect(textIn(byKey('library-empty')), 'No supported commands in Lens');
         expect(find.byIcon(Icons.search_off), findsOneWidget);
         expect(
-          find.text('5 hidden: no projector in this project supports them'),
+          find.text('7 hidden: no projector in this project supports them'),
           findsOneWidget,
         );
         expect(byKey('library-hidden-line'), findsNothing);
@@ -742,6 +743,173 @@ void main() {
       await tester.pumpAndSettle();
       expect(sent(), isEmpty);
     });
+  });
+
+  group('the lens type entries', () {
+    /// Where everything above the hint stands.
+    Map<String, Rect> above(WidgetTester tester) => {
+      for (final key in [
+        'library-detail-name',
+        'library-detail-kind',
+        'library-detail-project',
+        'library-detail-not-on',
+        'library-detail-panel',
+        'library-show-as',
+        'library-preview',
+      ])
+        key: tester.getRect(byKey(key)),
+      'show as': tester.getRect(find.text('Show as')),
+      'preview label': tester.getRect(find.text('How it looks on the panel')),
+    };
+
+    testWidgets('the hint is the last thing of the pane, 12 px under the '
+        'preview, and the pick moves nothing above it', (tester) async {
+      await open(tester, models: _twelve);
+      await pickEntry(tester, 'lens-throw-type', 'lens throw type');
+      expect(byKey('library-detail-hint'), findsNothing);
+      final without = above(tester);
+
+      await pickEntry(tester, 'lens-type', 'lens type');
+      expect(above(tester), without);
+      final hint = byKey('library-detail-hint');
+      expect(
+        textIn(hint),
+        'For ET-D75LE lenses. ET-D3LE lenses are detected automatically.',
+      );
+      expect(
+        tester.getTopLeft(hint).dy -
+            tester.getBottomLeft(byKey('library-preview')).dy,
+        12,
+      );
+      final icon = tester.widget<Icon>(
+        find.descendant(of: hint, matching: find.byType(Icon)),
+      );
+      expect((icon.icon, icon.size), (Icons.info_outline, 16));
+      expect(
+        tester.getSize(hint).width,
+        tester.getSize(byKey('library-preview')).width,
+      );
+    });
+
+    testWidgets('an entry without a hint ends with the preview', (
+      tester,
+    ) async {
+      await open(tester);
+      // The pane's content: the column its scroll view holds.
+      double bottom() => tester
+          .getBottomLeft(
+            find
+                .descendant(
+                  of: find.byType(LibraryDetail),
+                  matching: find.byType(Column),
+                )
+                .first,
+          )
+          .dy;
+
+      await pickEntry(tester, 'lens-throw-type', 'lens throw type');
+      expect(bottom(), tester.getBottomLeft(byKey('library-preview')).dy);
+      await pickEntry(tester, 'lens-type', 'lens type');
+      expect(bottom(), tester.getBottomLeft(byKey('library-detail-hint')).dy);
+    });
+
+    testWidgets('at 800 x 600 the pane scrolls to the hint', (tester) async {
+      await open(tester, models: _twelve, size: const Size(800, 600));
+      await pickEntry(tester, 'lens-type', 'lens type');
+      final hint = byKey('library-detail-hint');
+      final pane = find.byType(LibraryDetail);
+      expect(
+        tester.getBottomLeft(hint).dy,
+        greaterThan(tester.getBottomLeft(pane).dy),
+        reason: 'the window is low enough for the pane to scroll',
+      );
+
+      await tester.ensureVisible(hint);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getBottomLeft(hint).dy,
+        lessThanOrEqualTo(tester.getBottomLeft(pane).dy),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Lens type is a dropdown only', (tester) async {
+      await open(tester);
+      await pickEntry(tester, 'lens-type', 'lens type');
+      expect(textIn(byKey('library-show-as-hint')), kLibraryTooManyOptionsHint);
+      expect(byKey('panel-choice-library-preview'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: byKey('library-preview'),
+          matching: find.text('ET-D75LE6'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Lens throw type as buttons is previewed one to a row with '
+        'every name whole', (tester) async {
+      await open(tester);
+      await pickEntry(tester, 'lens-throw-type', 'lens throw type');
+      await click(
+        tester,
+        find.descendant(
+          of: byKey('library-show-as'),
+          matching: find.text('Buttons'),
+        ),
+      );
+      final buttons = [
+        for (final id in [
+          'normal',
+          'ultra-short-throw',
+          'ultra-short-throw-zoom',
+        ])
+          tester.getRect(byKey('panel-option-library-preview-$id')),
+      ];
+      expect(buttons.map((r) => r.left).toSet(), hasLength(1));
+      expect(buttons.map((r) => r.width).toSet(), hasLength(1));
+      expect(buttons[1].top - buttons[0].bottom, 8);
+      expect(buttons[2].top - buttons[1].bottom, 8);
+      for (final text
+          in find
+              .descendant(
+                of: byKey('library-preview'),
+                matching: find.byType(RichText),
+              )
+              .evaluate()) {
+        final paragraph = text.renderObject! as RenderParagraph;
+        expect(
+          paragraph.didExceedMaxLines,
+          isFalse,
+          reason: paragraph.text.toPlainText(),
+        );
+      }
+    });
+  });
+
+  testWidgets('the narrow preview stacks the lens throw type as the bar does', (
+    tester,
+  ) async {
+    await open(tester, size: const Size(800, 600));
+    await pickEntry(tester, 'lens-throw-type', 'lens throw type');
+    await click(
+      tester,
+      find.descendant(
+        of: byKey('library-show-as'),
+        matching: find.text('Buttons'),
+      ),
+    );
+    final buttons = [
+      for (final id in [
+        'normal',
+        'ultra-short-throw',
+        'ultra-short-throw-zoom',
+      ])
+        tester.getRect(byKey('panel-option-library-preview-$id')),
+    ];
+    expect(buttons.map((r) => r.left).toSet(), hasLength(1));
+    expect(buttons.map((r) => r.top).toSet(), hasLength(3));
+    expect(buttons.first.width, lessThan(ControlBarMetrics.cardContentWidth));
   });
 
   group('Add to panel', () {
@@ -1370,7 +1538,7 @@ void main() {
         tester.getSize(find.byType(LibraryRail)).width,
         LibraryRail.compactWidth,
       );
-      for (final (key, number) in [('all', '114'), ('picture', '15')]) {
+      for (final (key, number) in [('all', '116'), ('picture', '15')]) {
         final item = byKey('library-rail-$key');
         final box = tester.getRect(item);
         final icon = tester.getRect(
@@ -1869,7 +2037,7 @@ void main() {
     testWidgets(
       'Enter on Show all of an emptied category turns the switch off',
       (tester) async {
-        await open(tester, models: ['PT-RZ970', 'PT-RZ970']);
+        await open(tester, models: ['PT-DZ870', 'PT-DZ870']);
         await click(tester, byKey('library-rail-lens'));
         expect(byKey('library-empty'), findsOneWidget);
         expect(row('lens-memory-load'), findsNothing);
@@ -1887,7 +2055,7 @@ void main() {
     testWidgets('an emptied category has no Tab stop on the list either', (
       tester,
     ) async {
-      await open(tester, models: ['PT-RZ970', 'PT-RZ970']);
+      await open(tester, models: ['PT-DZ870', 'PT-DZ870']);
       await click(tester, byKey('library-rail-lens'));
       final stops = <String?>[];
       for (var i = 0; i < 12; i++) {

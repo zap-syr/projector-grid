@@ -42,7 +42,6 @@ describe('touch lens speed in the control panel', () => {
   const config = {
     inputs: [],
     lensCalibrations: [],
-    lensTypes: [],
     testPatterns: [],
   } as unknown as Config;
   const open = () => {

@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
+import 'package:projector_grid/features/workspace/domain/command_panel.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
@@ -343,6 +345,235 @@ void main() {
       Colors.transparent,
     );
   });
+
+  /// The width of the field's text as the field itself styles it.
+  double textWidth(WidgetTester tester, Finder dropdown) {
+    final editable = tester.widget<EditableText>(_editable(dropdown));
+    final painter = TextPainter(
+      text: TextSpan(text: editable.controller.text, style: editable.style),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  /// Where the value starts, where the arrow ends and how far its button
+  /// reaches, all from the field's edges.
+  (double, double, double, double) insets(
+    WidgetTester tester,
+    Finder dropdown,
+  ) {
+    final field = tester.getRect(dropdown);
+    final icon = find.descendant(
+      of: dropdown,
+      matching: find.byIcon(Icons.expand_more),
+    );
+    final button = tester.getRect(
+      find.ancestor(of: icon, matching: find.byType(IconButton)),
+    );
+    return (
+      tester.getRect(_editable(dropdown)).left - field.left,
+      field.right - tester.getRect(icon).right,
+      field.right - button.right,
+      button.width,
+    );
+  }
+
+  testWidgets('the longest lens throw type is whole on a panel card', (
+    tester,
+  ) async {
+    await pumpBar(tester, theme: AppTheme.darkTheme);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ControlBar)),
+    );
+    container.listen(commandPanelProvider, (_, _) {});
+    container
+        .read(commandPanelProvider.notifier)
+        .edit(
+          (_) => const CommandPanel(
+            page: 'p-1',
+            pages: [
+              PanelPage(
+                id: 'p-1',
+                name: 'Show',
+                cards: [
+                  PanelCard(
+                    id: 'c-1',
+                    title: 'Card',
+                    items: [
+                      PanelItem(
+                        id: 'throw',
+                        entry: 'lens-throw-type',
+                        pick: 'ultra-short-throw-zoom',
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+    await tester.tap(find.text('Panel'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+
+    final dropdown = find.descendant(
+      of: find.byKey(const ValueKey('panel-choice-throw')),
+      matching: find.byType(AppDropdown<String>),
+    );
+    expect(_overlay(dropdown), findsNothing);
+    expect(
+      tester.widget<EditableText>(_editable(dropdown)).controller.text,
+      'Ultra short throw zoom',
+    );
+    expect(
+      tester.getSize(_editable(dropdown)).width,
+      greaterThanOrEqualTo(textWidth(tester, dropdown)),
+    );
+    expect(insets(tester, dropdown), (18, 12, 4, 36));
+  });
+
+  for (final (inset, start, name) in [
+    (fieldDropdownValueInset, 16.0, 'field'),
+    (pillDropdownValueInset, 18.0, 'pill'),
+  ]) {
+    testWidgets('a $name dropdown ends a value in an ellipsis when it is wider '
+        'than the text box, and not before', (tester) async {
+      Future<Finder> pumpAt(double width) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: width,
+                  child: AppDropdown<String>(
+                    valueInset: inset,
+                    items: const [
+                      AppDropdownItem(
+                        value: 'a',
+                        label: 'Ultra short throw zoom lens',
+                      ),
+                    ],
+                    value: 'a',
+                    onChanged: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        return find.byType(AppDropdown<String>);
+      }
+
+      var dropdown = await pumpAt(400);
+      final text = textWidth(tester, dropdown);
+      // The start of the value and the 48 px the arrow takes beside it.
+      final around = start + 48;
+
+      dropdown = await pumpAt(text + around + 0.5);
+      expect(_overlay(dropdown), findsNothing);
+      expect(
+        tester.getSize(_editable(dropdown)).width,
+        greaterThanOrEqualTo(text),
+      );
+
+      dropdown = await pumpAt(text + around - 0.5);
+      expect(_exceeds(tester, _overlay(dropdown)), isTrue);
+      expect(
+        tester.getRect(_overlay(dropdown)).right,
+        lessThanOrEqualTo(tester.getRect(_editable(dropdown)).right + 0.01),
+      );
+      expect(insets(tester, dropdown), (start, 12, 4, 36));
+    });
+  }
+
+  for (final (mode, theme) in [
+    ('dark', AppTheme.darkTheme),
+    ('light', AppTheme.lightTheme),
+  ]) {
+    testWidgets('a dropdown that is off paints its value once, in the disabled '
+        'colour, $mode', (tester) async {
+      const long = 'Ultra short throw zoom lens';
+      const items = <String, AppDropdownItem<String>>{
+        'ellipsis': AppDropdownItem(value: 'a', label: long),
+        'picture': AppDropdownItem(
+          value: 'a',
+          label: long,
+          leading: SizedBox(width: 20, height: 12),
+          leadingWidth: 20,
+        ),
+        'detail': AppDropdownItem(value: 'a', label: long, detail: '10.0.0.1'),
+        'prefix': AppDropdownItem(
+          value: 'a',
+          label: 'Page: Show',
+          fieldPrefix: 'Page: ',
+        ),
+        'short': AppDropdownItem(value: 'a', label: 'Short'),
+      };
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: Column(
+              children: [
+                for (final entry in items.entries)
+                  SizedBox(
+                    key: ValueKey(entry.key),
+                    width: 222,
+                    child: AppDropdown<String>(
+                      items: [entry.value],
+                      value: 'a',
+                      onChanged: null,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      for (final name in items.keys) {
+        final dropdown = find.byKey(ValueKey(name));
+        final off = AppText.of(tester.element(dropdown)).disabled;
+        final field = tester.widget<EditableText>(_editable(dropdown));
+        final drawn = tester
+            .widgetList<Text>(
+              find.descendant(
+                of: find.descendant(
+                  of: dropdown,
+                  matching: find.byType(Positioned),
+                ),
+                matching: find.byType(Text),
+              ),
+            )
+            .toList();
+        if (name == 'short') {
+          expect(drawn, isEmpty);
+          expect(field.style.color!.a, greaterThan(0));
+          continue;
+        }
+        expect(field.style.color!.a, 0, reason: name);
+        final colors = <Color?>[];
+        for (final text in drawn) {
+          if (text.textSpan case final span?) {
+            span.visitChildren((s) {
+              colors.add(s.style?.color);
+              return true;
+            });
+          } else {
+            colors.add(text.style?.color);
+          }
+        }
+        expect(colors, isNotEmpty, reason: name);
+        expect(colors.whereType<Color>().toSet(), {off}, reason: name);
+      }
+    });
+  }
 
   testWidgets('a window resize flips the ellipsis in the same frame', (
     tester,

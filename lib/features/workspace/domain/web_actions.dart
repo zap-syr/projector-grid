@@ -178,7 +178,6 @@ WebAction? parseWebAction(Object? json) {
   for (final (key, options) in [
     ('input', kInputOptions),
     ('lensCalibration', kLensCalibrationOptions),
-    ('lensType', kLensTypeOptions),
   ]) {
     final code = json[key];
     if (json.length == 1 && code != null) {

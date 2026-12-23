@@ -53,7 +53,6 @@ const KEY = 'pg.commandPanel.v1';
 const config = {
   inputs: [],
   lensCalibrations: [],
-  lensTypes: [],
   testPatterns: [],
 } as unknown as Config;
 
@@ -1499,9 +1498,11 @@ describe('the buttons row rule', () => {
     expect(buttonsPerRow(['Dynamic', 'Natural', 'Standard', 'Cinema', 'Graphic'], fits)).toBe(3);
   });
 
-  test('two is the least, even for labels that fit nowhere, and one button has its own row', () => {
-    expect(buttonsPerRow(['A long label', 'Another one'], never)).toBe(2);
-    expect(buttonsPerRow(['a', 'b', 'c', 'd'], never)).toBe(2);
+  test('a label that does not fit two a row gives every button its own row', () => {
+    const fits = fitsBy({ 2: 10, 1: 30 });
+    expect(buttonsPerRow(['Short', 'A much longer label'], fits)).toBe(1);
+    expect(buttonsPerRow(['Short', 'Tiny'], fits)).toBe(2);
+    expect(buttonsPerRow(['A long label', 'Another one'], never)).toBe(1);
     expect(buttonsPerRow(['Only'], never)).toBe(1);
   });
 
@@ -1580,6 +1581,13 @@ describe('the buttons row rule', () => {
       // 4 labels of 7 characters: 4 a row needs (294 - 24) / 4 = 67 px, a label takes 49 + 24 = 73.
       await openPanel('p-1', 'operator', withButtons(['Dynamic', 'Natural', 'Cinema', 'Graphic']));
       expect(cols()).toBe('3');
+    });
+
+    test('a label that does not fit two a row puts every button on its own row', async () => {
+      measured();
+      // 2 a row gives (294 - 8) / 2 = 143 px; 20 characters take 140 + 24.
+      await openPanel('p-1', 'operator', withButtons(['Short', 'Twenty characters ok']));
+      expect(cols()).toBe('1');
     });
   });
 

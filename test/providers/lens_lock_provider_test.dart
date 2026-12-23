@@ -52,6 +52,32 @@ void main() {
     c.dispose();
   });
 
+  testWidgets('the lens throw type is held back from a locked projector, the '
+      'lens type is not', (tester) async {
+    final c = makeContainer(fake);
+    final ws = c.read(workspaceProvider.notifier);
+    ws.setNodes([node('1'), node('2')]);
+    ws.setLensLocked(['1'], true, source: _bar);
+
+    const throwType = 'VXX:LNSI6=+00002';
+    final sent = await ws.sendCommandToAll(throwType, source: _bar);
+    expect(fake.sentCommands, [('10.0.0.2', throwType)]);
+    expect(sent.skipped.map((n) => n.id), ['1']);
+    expect(sent.lensLocked.map((n) => n.id), ['1']);
+    final skippedLines = [
+      for (final e in c.read(eventLogProvider))
+        if (e.outcome == CommandOutcome.skipped) e.message,
+    ];
+    expect(skippedLines, ['Skipped: lens locked']);
+
+    fake.sentCommands.clear();
+    const lensType = 'VXX:LNEI1=+00001';
+    final type = await ws.sendCommandToAll(lensType, source: _bar);
+    expect(fake.sentCommands, [('10.0.0.1', lensType), ('10.0.0.2', lensType)]);
+    expect(type.skipped, isEmpty);
+    c.dispose();
+  });
+
   testWidgets('a locked projector gets no focus end or periphery step', (
     tester,
   ) async {

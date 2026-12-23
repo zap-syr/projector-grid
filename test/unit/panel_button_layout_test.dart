@@ -53,16 +53,39 @@ void main() {
       );
     });
 
-    test('two is the least, even for labels that fit nowhere', () {
+    test('one name that does not fit at two a row puts every button on its '
+        'own', () {
+      final fits = _fitsBy({4: 4, 3: 9, 2: 17, 1: 40});
+      const long = 'Ultra short throw zoom';
+      expect(panelButtonsPerRow(['Normal', long], fits), 1);
       expect(
-        panelButtonsPerRow(['A long label', 'Another one'], (_, _) => false),
+        panelButtonsPerRow(['Normal', 'Ultra short throw', long], fits),
+        1,
+      );
+      expect(panelButtonsPerRow(['a', 'b', 'c', 'd', long], fits), 1);
+      expect(panelButtonsPerRow(['a', 'b', 'c', 'd', 'e', 'f', long], fits), 1);
+    });
+
+    test('two names that fit at two a row stay side by side', () {
+      final fits = _fitsBy({2: 17, 1: 40});
+      expect(panelButtonsPerRow(['Normal', 'Ultra short throw'], fits), 2);
+      expect(
+        panelButtonsPerRow(['Normal', 'Ultra short throw', 'Off'], fits),
         2,
       );
-      expect(panelButtonsPerRow(['a', 'b', 'c', 'd'], (_, _) => false), 2);
+    });
+
+    test('one is the least, even for labels that fit nowhere', () {
+      expect(
+        panelButtonsPerRow(['A long label', 'Another one'], (_, _) => false),
+        1,
+      );
+      expect(panelButtonsPerRow(['a', 'b', 'c', 'd'], (_, _) => false), 1);
     });
 
     test('a single button takes its own row', () {
       expect(panelButtonsPerRow(['Only'], (_, _) => false), 1);
+      expect(panelButtonsPerRow(['Only'], (_, _) => true), 1);
     });
 
     test('ten one or two character labels take five a row', () {
@@ -241,6 +264,18 @@ void main() {
       expect(w.group, ConfirmGroup.lensHome);
       expect(w.warning, 'The lens will move.');
       expect(w.button, 'Load');
+    });
+
+    test('the lens throw type asks as a panel command and says nothing of the '
+        'lens moving', () {
+      final w = panelEntryWording(
+        entry: libraryEntryById('lens-throw-type')!,
+        what: 'Lens throw type: Normal',
+        button: 'Set',
+      );
+      expect(w.kind, ConfirmKind.panel);
+      expect(w.group, ConfirmGroup.customCommands);
+      expect(w.warningAt(1), isNull);
     });
   });
 }

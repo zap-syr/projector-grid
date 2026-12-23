@@ -163,6 +163,5 @@ String commandLabel(String cmd) {
   // take their label from the Library, so the log names the pick
   // (`Picture mode: Cinema`); PMDI is the OSC-only picture mode code.
   if (cmd.startsWith('VXX:PMDI')) return 'Picture Mode';
-  if (cmd.startsWith('VXX:LNEI')) return 'Lens Type';
   return libraryCommandLabel(cmd) ?? cmd;
 }

@@ -60,12 +60,7 @@
   const patternLabels = $derived(new Map(config.testPatterns.map((t) => [t.code, t.label])));
   /** Any code from the config lists → its label, for confirm titles. */
   const codeLabels = $derived(
-    new Map(
-      [...config.inputs, ...config.lensCalibrations, ...config.lensTypes].map((o) => [
-        o.code,
-        o.label,
-      ]),
-    ),
+    new Map([...config.inputs, ...config.lensCalibrations].map((o) => [o.code, o.label])),
   );
   const codeLabel = (code: string) => codeLabels.get(code) ?? testPatternLabel(code, patternLabels);
   const morePatterns = $derived(
@@ -78,7 +73,7 @@
 
   let showMore = $state(false);
   const phoneTiles = $derived(showMore ? [...MAIN_PATTERNS, ...morePatterns] : MAIN_PATTERNS);
-  /** Desktop: Lens setup (calibration, lens type) folds away, closed by default. */
+  /** Desktop: Lens setup (calibration) folds away, closed by default. */
   let setupOpen = $state(false);
   /** The app's four quick patterns beside *Off*. */
   const FAVOURITES = ['OTS:08', 'OTS:07', 'OTS:01', 'OTS:02'];
@@ -374,12 +369,6 @@
           options={config.lensCalibrations}
           onset={(code) => send(act.lensCalibration(code))}
         />
-        <OptionRow
-          label="Lens type"
-          showLabel
-          options={config.lensTypes}
-          onset={(code) => send(act.lensType(code))}
-        />
       </div>
     {/if}
   </div>
@@ -484,7 +473,7 @@
 {/snippet}
 
 {#snippet touchSetup()}
-  <!-- Calibration and lens type are rare: folded, as on the desktop. -->
+  <!-- Calibration is rare: folded, as on the desktop. -->
   <button class="disc" aria-expanded={setupOpen} onclick={() => (setupOpen = !setupOpen)}>
     <Icon name="tune" size={18} />Lens setup<span class="cv" class:open={setupOpen}
       ><Icon name="right" size={18} /></span
@@ -499,13 +488,6 @@
         disabled={lensLocked}
         options={config.lensCalibrations}
         onset={(code) => send(act.lensCalibration(code))}
-      />
-      <OptionRow
-        label="Lens type"
-        showLabel
-        touch
-        options={config.lensTypes}
-        onset={(code) => send(act.lensType(code))}
       />
     </div>
   {/if}

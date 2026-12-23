@@ -245,7 +245,6 @@ Json configJson({
   'testPatterns': _options(kTestPatternLabels),
   'inputs': _options(kInputOptions),
   'lensCalibrations': _options(kLensCalibrationOptions),
-  'lensTypes': _options(kLensTypeOptions),
   'alignmentPresets': [
     for (final p in AlignmentPreset.values)
       {'id': p.name, 'label': p.label, 'patterns': p.patterns},

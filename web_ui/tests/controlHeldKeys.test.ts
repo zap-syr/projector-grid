@@ -97,9 +97,9 @@ describe('a held Enter or Space on the Control tab', () => {
   // Power, Shutter and OSD, the lock and Home, the dropdown rows' Set and Show,
   // and the test pattern buttons; the phone draws the patterns as tiles.
   test.each([
-    ['desktop', 17],
-    ['tablet', 17],
-    ['phone', 24],
+    ['desktop', 16],
+    ['tablet', 16],
+    ['phone', 23],
   ] as const)('sends once on every sending button (%s)', async (kind, count) => {
     const actPost = open(kind);
     await fireEvent.click(screen.getByRole('button', { name: 'Lens setup' }));

@@ -372,10 +372,20 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
       plainFieldStyle,
     );
     final pickedLeadingWidth = hasLeading ? picked?.leadingWidth : null;
+    // Whether the closed value is drawn over the field's own text.
+    bool drawnOver(bool overflows) =>
+        overflows || pickedDetail != null || pickedPrefix != null;
     Widget buildField(bool overflows) => Focus(
       focusNode: _focusWatch,
       child: Theme(
         data: Theme.of(context).copyWith(
+          // A field that is off paints its text in the menu theme's disabled
+          // colour whatever its style says: a text that is drawn over has to
+          // be hidden there too.
+          dropdownMenuTheme: drawnOver(overflows)
+              ? Theme.of(context).dropdownMenuTheme
+                    .copyWith(disabledColor: Colors.transparent)
+              : null,
           materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           iconButtonTheme: IconButtonThemeData(
             style:
@@ -420,9 +430,9 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
           expandedInsets: EdgeInsets.zero,
           menuHeight: menuHeight,
           initialSelection: value,
-          textStyle: pickedDetail == null && !overflows && pickedPrefix == null
-              ? plainFieldStyle
-              : plainFieldStyle.copyWith(color: Colors.transparent),
+          textStyle: drawnOver(overflows)
+              ? plainFieldStyle.copyWith(color: Colors.transparent)
+              : plainFieldStyle,
           trailingIcon: const UnconstrainedBox(
             child: Icon(Icons.expand_more, size: 20),
           ),
@@ -462,16 +472,17 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     );
     final t = AppText.of(context);
     final textColor = onChanged == null ? t.disabled : t.primary;
-    // The text field lays its value out between these insets: the text
-    // field's own 4 px, then the field's padding, the picture and the arrow
-    // slot. The closed value is its own text, which clips at the arrow; when
+    // The text field lays its value out between these insets: on the left the
+    // text field's own 4 px, then the field's padding and the picture; on the
+    // right the arrow's button with the air around it, whatever the field's
+    // padding says. The closed value is its own text, which clips there; when
     // the label is wider than this room, that text goes transparent and a
     // [Text] with an ellipsis is drawn over the same room. Decided here, in
     // build, so no frame ever shows the clipped value.
     final leftInset =
         _fieldTextInset +
         (hasLeading ? valueInset + (pickedLeadingWidth ?? 0) + 8 : valueInset);
-    final rightInset = (hasLeading ? 12.0 : valueInset) + _arrowSlotWidth;
+    const rightInset = _arrowSlotWidth + _arrowMargins;
     final label = picked?.label;
     final measurable = !hasLeading || pickedLeadingWidth != null;
     return LayoutBuilder(
@@ -501,7 +512,12 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
                             ),
                           ),
                           const SizedBox(width: 10),
-                          Text(pickedDetail, style: t.monoSmall),
+                          Text(
+                            pickedDetail,
+                            style: onChanged == null
+                                ? t.monoSmall.copyWith(color: t.disabled)
+                                : t.monoSmall,
+                          ),
                         ],
                       ),
                     ),
@@ -592,4 +608,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
 
   /// The arrow's slot at the right end ([InputDecoration.suffixIconConstraints]).
   static const _arrowSlotWidth = 36.0;
+
+  /// The arrow button's 4 px at each side and the decorator's 4 px before it.
+  static const _arrowMargins = 12.0;
 }

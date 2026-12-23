@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../domain/command_source.dart';
 import '../../../domain/confirm_wording.dart';
 import '../../../domain/confirmation_policy.dart';
+import '../../../domain/lens_commands.dart';
 import '../../providers/app_settings_provider.dart';
 import '../../providers/confirm_open_provider.dart';
 import '../../providers/lens_step_arming_provider.dart';
@@ -72,11 +73,15 @@ Future<void> sendWithConfirmation(
   if (ref.read(confirmOpenProvider)) return;
 
   final group = wording.group;
-  final lensGroup =
-      group == ConfirmGroup.lensHome || group == ConfirmGroup.lensSteps;
-  // Nothing would move: the command is skipped for every target, and the
+  // What Lens lock holds back: the lens groups, and lens throw type, which
+  // asks as a panel command.
+  final held =
+      group == ConfirmGroup.lensHome ||
+      group == ConfirmGroup.lensSteps ||
+      isLensThrowType(cmd);
+  // With every target locked the command is skipped for all of them, and the
   // log says so, so there is nothing to ask about.
-  if (lensGroup && nodes.every((n) => n.lensLocked)) return send();
+  if (held && nodes.every((n) => n.lensLocked)) return send();
 
   final policy = ref.read(appSettingsProvider).confirmations;
   // The desktop has no search or filter that hides a selected projector.
@@ -117,7 +122,7 @@ Future<void> sendWithConfirmation(
       builder: (_) => Consumer(
         builder: (_, ref, _) {
           // The ids, not a count: the list marks which rows are locked.
-          final lockedIds = lensGroup
+          final lockedIds = held
               ? ref
                     .watch(
                       workspaceProvider.select(
@@ -140,7 +145,7 @@ Future<void> sendWithConfirmation(
             monoSubtitle: one,
             // A lock made while the question is open adds a tag, not a
             // line: the buttons stay where the pointer found them.
-            subtitleLocked: one && lensGroup ? lockedIds.isNotEmpty : null,
+            subtitleLocked: one && held ? lockedIds.isNotEmpty : null,
             details: [?wording.warningAt(nodes.length)],
             targets: one
                 ? const []

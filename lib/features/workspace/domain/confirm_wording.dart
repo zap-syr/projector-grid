@@ -113,7 +113,10 @@ ConfirmWording panelEntryWording({
   required String button,
   String? option,
 }) {
-  final lensMotion = isLensMotionCommand(entry.commands.first);
+  // Not for lens throw type: the lock holds it back, but it is not known to
+  // move the lens.
+  final command = entry.commands.first;
+  final lensMotion = isLensMotionCommand(command) && !isLensThrowType(command);
   final risk = entry.risk;
   return ConfirmWording(
     kind: entry.dangerous

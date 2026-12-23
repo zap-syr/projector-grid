@@ -1278,7 +1278,6 @@ export interface components {
             testPatterns: components["schemas"]["Options"];
             inputs: components["schemas"]["Options"];
             lensCalibrations: components["schemas"]["Options"];
-            lensTypes: components["schemas"]["Options"];
             /** @description Alignment mode's tasks and the patterns each one offers (Custom = all). */
             alignmentPresets: {
                 id: components["schemas"]["AlignmentPresetId"];
@@ -1297,7 +1296,7 @@ export interface components {
          * @description When the page asks before it sends, set in the app's Preferences (Confirmations);
          *     the page only reads it. The same for every role. `lensSteps` asks once per set of
          *     targets, not per step. `askWhenHidden` asks about a command that reaches projectors
-         *     a search or filter hides, even for a group set to `never`. Lens type, OSD and Lens
+         *     a search or filter hides, even for a group set to `never`. OSD and Lens
          *     lock belong to no group: they ask only for hidden targets, while `askWhenHidden`
          *     is on. `customCommands` is the choice for the panel (*Panel commands*). The server
          *     never asks: `POST /api/actions` sends what it is given.
@@ -1465,9 +1464,6 @@ export interface components {
         } | {
             /** @description A code from `Config.lensCalibrations`. */
             lensCalibration: string;
-        } | {
-            /** @description A code from `Config.lensTypes`. */
-            lensType: string;
         } | {
             /** @constant */
             lens: "home";

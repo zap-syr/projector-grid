@@ -31,7 +31,6 @@ export const act = {
   osd: (on: boolean): ControlAction => ({ osd: on ? 'on' : 'off' }),
   input: (code: string): ControlAction => ({ input: code }),
   lensCalibration: (code: string): ControlAction => ({ lensCalibration: code }),
-  lensType: (code: string): ControlAction => ({ lensType: code }),
   lensHome: (): ControlAction => ({ lens: 'home' }),
   /** The app's own Lens lock: nothing goes to the projectors. */
   lensLock: (locked: boolean): ControlAction => ({ lensLock: locked }),
@@ -96,7 +95,7 @@ export function shouldConfirm(
   return when === 'always' || (when === 'twoOrMore' && count > 1);
 }
 
-/** The group [a] belongs to, or null for what no group covers (lens type, OSD, Lens lock). */
+/** The group [a] belongs to, or null for what no group covers (OSD, Lens lock). */
 export function confirmGroupOf(a: ControlAction): ConfirmGroup | null {
   if ('power' in a) return 'power';
   if ('shutter' in a) return 'shutter';
@@ -140,9 +139,9 @@ export function dispatchToast(r: DispatchResult): DispatchToast {
 /**
  * The dialog for [a] sent to [count] projectors, or null when the app's
  * policy says to send without asking. A command in a group asks by that
- * group's choice; lens type, OSD and Lens lock belong to none, so they ask
- * only for [hidden] targets, while the policy's switch is on. [codeLabel]
- * names a pattern / input / lens code from the config lists.
+ * group's choice; OSD and Lens lock belong to none, so they ask only for
+ * [hidden] targets, while the policy's switch is on. [codeLabel] names a
+ * pattern / input / calibration code from the config lists.
  *
  * A lens step asks here every time the rule says so; asking only once per
  * set of targets is the caller's business (`ControlState`).
@@ -232,9 +231,6 @@ function describe(
       many ? `Switch ${count} projectors to ${input}?` : `Switch the input to ${input}?`,
       'Switch',
     );
-  }
-  if ('lensType' in a) {
-    return ask(`Set the lens type to ${codeLabel(a.lensType)}${on}?`, 'Set');
   }
   if ('osd' in a) {
     return ask(`Turn the OSD ${a.osd}${on}?`, a.osd === 'on' ? 'Turn on' : 'Turn off');
