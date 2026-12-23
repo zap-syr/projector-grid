@@ -45,6 +45,44 @@ class PanelUnreadPart {
       (card == null || card == other.card) &&
       (item == null || item == other.item);
 
+  /// The properties as the user knows them.
+  static const Map<String, String> _fieldNames = {
+    'name': 'Name',
+    'cards': 'Cards',
+    'title': 'Title',
+    'icon': 'Icon',
+    'collapsed': 'Fold state',
+    'items': 'Commands',
+    'label': 'Label',
+    'options': 'Options',
+    'pick': 'Last pick',
+    'value': 'Last number',
+    'show': 'Layout',
+    'osc': 'OSC name',
+  };
+
+  /// What is lost, by its number: `Command 5`, `Label of command 5`.
+  String get what {
+    final (kind, number) = item != null
+        ? ('command', item)
+        : card != null
+        ? ('card', card)
+        : ('page', page);
+    return field == null
+        ? '${kind[0].toUpperCase()}${kind.substring(1)} $number'
+        : '${_fieldNames[field]} of $kind $number';
+  }
+
+  /// Where that is, by name, or by number without one: `card Picture, page
+  /// Lobby`.
+  String get where {
+    String named(String? name, int number) =>
+        name == null || name.trim().isEmpty ? '$number' : name;
+    final onPage = 'page ${named(pageName, page)}';
+    if (item != null) return 'card ${named(cardTitle, card!)}, $onPage';
+    return card == null && field == null ? 'the whole page' : onPage;
+  }
+
   /// The place in numbers alone, for the app log: a name is the user's own
   /// text.
   String get place => [
