@@ -25,17 +25,22 @@ class CustomCommand {
     unicode: true,
   );
 
-  /// The zero width joiner and non-joiner: emoji and some scripts are written
-  /// with them.
-  static final RegExp _joiners = RegExp(r'[\u200C\u200D]');
+  static final RegExp _lineOrControl = RegExp(
+    r'[\p{Cc}\p{Zl}\p{Zp}]',
+    unicode: true,
+  );
 
-  /// Whether the name or the command has a character a reader does not see: a
-  /// control character, a line or paragraph separator, or one that only steers
-  /// how text is drawn. A carriage return ends a command on the wire, so what
-  /// comes after it would be a second one. A name may have joiners.
-  bool get hasHiddenCharacters =>
-      _hidden.hasMatch(name.replaceAll(_joiners, '')) ||
-      _hidden.hasMatch(command);
+  /// Whether the command has a character a reader does not see: a control
+  /// character, a line or paragraph separator, or one that only steers how
+  /// text is drawn. A carriage return ends a command on the wire, so what
+  /// comes after it would be a second one.
+  bool get commandHasHiddenCharacters => _hidden.hasMatch(command);
+
+  /// [name] as one line: a space for every control character and every
+  /// separator of lines or paragraphs, none at the ends. What else is not seen
+  /// stays, emoji and some scripts are written with it.
+  static String oneLineName(String name) =>
+      name.replaceAll(_lineOrControl, ' ').trim();
 
   Map<String, dynamic> toJson() => {'id': id, 'name': name, 'command': command};
 

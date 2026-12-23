@@ -278,8 +278,8 @@ class CommandPanel {
   /// page can be read.
   ///
   /// [onUnread] is for a file from elsewhere: every part that is left out goes
-  /// there instead of the app log, and a raw command with characters that
-  /// cannot be seen is left out too.
+  /// there instead of the app log, and a raw command is read as [_asListed]
+  /// says.
   static CommandPanel? readAsSaved(
     Map<dynamic, dynamic> json, {
     required String source,
@@ -387,13 +387,9 @@ class CommandPanel {
       final command = CustomCommand.fromJson(
         (raw as Map).cast<String, dynamic>(),
       );
-      // The user takes over a file's commands as they are listed to him.
-      if (place.onUnread != null && command.hasHiddenCharacters) {
-        throw const FormatException('it has characters that cannot be seen');
-      }
       return PanelItem(
         id: id,
-        raw: command,
+        raw: place.onUnread == null ? command : _asListed(command),
         label: place.fieldsOf(map).readStringOrNull('label'),
       );
     }
@@ -424,6 +420,18 @@ class CommandPanel {
       value: value,
       osc: reader.readStringOrNull('osc'),
     );
+  }
+
+  /// A raw command of a file from elsewhere: the user takes it over as it is
+  /// listed to him, a name on one line and nothing in the command he does not
+  /// see.
+  static CustomCommand _asListed(CustomCommand raw) {
+    if (raw.commandHasHiddenCharacters) {
+      throw const FormatException('it has characters that cannot be seen');
+    }
+    final name = CustomCommand.oneLineName(raw.name);
+    if (name.isEmpty) throw const FormatException('it has no name');
+    return CustomCommand(id: raw.id, name: name, command: raw.command);
   }
 
   /// Gives an OSC name to every Library item that has none (a hand-edited or

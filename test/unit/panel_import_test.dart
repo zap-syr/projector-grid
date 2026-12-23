@@ -408,23 +408,32 @@ void main() {
       );
     });
 
-    test('a saved copy brings back names with a joiner in them', () {
+    test('a saved copy brings back names with characters not seen', () {
       final names = [
-        // An emoji made of two, and a Persian word.
+        // An emoji made of two, a Persian word, a flag, a right-to-left mark
+        // and a soft hyphen.
         'Crew \u{1F469}\u200D\u{1F4BB}',
         'Light \u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645',
+        'Flag \u{1F3F4}\u{E0067}\u{E0062}\u{E007F}',
+        '\u200FHall',
+        'Soft\u00ADhyphen',
       ];
       final own = _panel([
-        ('Show', [_raw(names[0]), _raw(names[1], id: 'i-2', rawId: '2')]),
+        (
+          'Show',
+          [
+            for (final (n, name) in names.indexed)
+              _raw(name, id: 'i-$n', rawId: '$n'),
+          ],
+        ),
       ]);
       final file = _fileOf(own);
       expect(file.unread, isEmpty);
       final result = replaceWithPanelFile(own, file);
       expect([for (final r in result.panel.rawCommands) r.name], names);
-      expect(
-        [for (final r in result.panel.rawCommands) r.command],
-        ['ABC:1', 'ABC:1'],
-      );
+      expect([
+        for (final r in result.panel.rawCommands) r.command,
+      ], everyElement('ABC:1'));
     });
 
     test('custom commands without a Latin letter get addresses too', () {

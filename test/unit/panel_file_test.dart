@@ -38,6 +38,37 @@ Map<String, Object?> _card(List<Object?> items, {Object? title = 'Picture'}) =>
 
 const _item = {'id': 'i-1', 'entry': 'contrast', 'osc': 'contrast'};
 
+Map<String, Object?> _rawItem(String name, String command) => {
+  'id': 'i-1',
+  'raw': {'id': '1', 'name': name, 'command': command},
+};
+
+/// Control characters and the ends of a line or paragraph.
+const _lineOrControl = [
+  '\r',
+  '\n',
+  '\t',
+  '\u0000',
+  '\u001B',
+  '\u007F',
+  '\u0085',
+  '\u2028',
+  '\u2029',
+];
+
+/// Characters that only steer how text is drawn.
+const _drawing = [
+  '\u00AD',
+  '\u200B',
+  '\u200C',
+  '\u200D',
+  '\u200E',
+  '\u202E',
+  '\u2066',
+  '\uFEFF',
+  '\u{E0041}',
+];
+
 void main() {
   final logged = <String>[];
   setUp(() {
@@ -324,30 +355,9 @@ void main() {
     });
 
     test('a custom command with something in it that is not seen', () {
-      Map<String, Object?> raw(String name, String command) => {
-        'id': 'i-1',
-        'raw': {'id': '1', 'name': name, 'command': command},
-      };
-      const hidden = [
-        '\r',
-        '\n',
-        '\t',
-        '\u0000',
-        '\u001B',
-        '\u007F',
-        '\u0085',
-        '\u00AD',
-        '\u200B',
-        '\u200E',
-        '\u202E',
-        '\u2028',
-        '\u2029',
-        '\u2066',
-        '\uFEFF',
-        '\u{E0041}',
-      ];
       final items = [
-        for (final c in hidden) ...[raw('Look$c', 'ABC:1'), raw('L', 'A${c}B')],
+        for (final c in [..._lineOrControl, ..._drawing])
+          _rawItem('L', 'A${c}B'),
       ];
       expect(
         _unread([
@@ -357,9 +367,12 @@ void main() {
       );
 
       final seen = [
-        raw('House look, 2nd (left)', 'VXX:LOPI2=+00500'),
-        raw('\u0421\u0432\u0435\u0442 \u00E9 \u4E2D \u{1F4A1}', '#%&/ [x]'),
-        raw('No-break\u00A0space', ''),
+        _rawItem('House look, 2nd (left)', 'VXX:LOPI2=+00500'),
+        _rawItem(
+          '\u0421\u0432\u0435\u0442 \u00E9 \u4E2D \u{1F4A1}',
+          '#%&/ [x]',
+        ),
+        _rawItem('No-break\u00A0space', ''),
       ];
       expect(
         _file([
@@ -376,33 +389,37 @@ void main() {
       expect(own.rawCommands, hasLength(items.length));
     });
 
-    test('a joiner in the name of a custom command is no harm, in the command '
-        'it is', () {
-      Map<String, Object?> raw(String name, String command) => {
-        'id': 'i-1',
-        'raw': {'id': '1', 'name': name, 'command': command},
-      };
-      final file = _file([
-        _page([
-          _card([
-            for (final joiner in ['\u200C', '\u200D']) ...[
-              raw('A${joiner}B', 'ABC:1'),
-              raw('Look', 'A${joiner}B'),
-              // It lets nothing else through beside it.
-              raw('A${joiner}B\u200B', 'ABC:1'),
-            ],
+    test('the name of a custom command is one line, the rest of it stays', () {
+      List<String> read(List<String> names) {
+        final file = _file([
+          _page([
+            _card([for (final n in names) _rawItem(n, 'ABC:1')]),
+          ]),
+        ]);
+        expect(file.unread, isEmpty);
+        return [for (final c in file.customCommands) c.name];
+      }
+
+      for (final c in _lineOrControl) {
+        final reason = c.codeUnits.toString();
+        expect(read(['${c}House${c}look$c']), ['House look'], reason: reason);
+      }
+      final kept = [for (final c in _drawing) 'House${c}look'];
+      expect(read(kept), kept);
+    });
+
+    test('a custom command without a name', () {
+      expect(
+        _unread([
+          _page([
+            _card([
+              _rawItem('Look', 'ABC:1'),
+              for (final name in ['', ' ', '\t', '\n \u2028'])
+                _rawItem(name, 'ABC:1'),
+            ]),
           ]),
         ]),
-      ]);
-      expect(
-        [for (final c in file.panel.rawCommands) c.name],
-        ['A\u200CB', 'A\u200DB'],
-      );
-      expect(
-        [for (final part in file.unread) part.place],
-        [
-          for (final n in [2, 3, 5, 6]) 'command $n, card 1, page 1',
-        ],
+        [for (var n = 2; n <= 5; n++) 'command $n, card 1, page 1'],
       );
     });
 
