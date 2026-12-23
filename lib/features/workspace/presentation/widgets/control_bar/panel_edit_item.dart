@@ -9,8 +9,10 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/command_library/library_entry.dart';
 import '../../../domain/command_panel.dart';
 import '../../../domain/command_panel_edit.dart';
+import '../../../domain/log_event.dart';
 import '../../../domain/panel_edit_rules.dart';
 import '../../providers/command_panel_provider.dart';
+import '../../providers/event_log_provider.dart';
 import '../common/focus_clear_of_fade.dart';
 import '../custom_command_dialog.dart';
 import '../panel/panel_delete_confirm.dart';
@@ -62,6 +64,9 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
   /// Runs while the menu button shows that the address was copied.
   Timer? _copied;
 
+  /// How many copies were asked for, to know the newest.
+  var _copies = 0;
+
   @override
   void dispose() {
     _copied?.cancel();
@@ -104,19 +109,45 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
     });
   }
 
-  /// Copies [address] and shows it on the menu button for a second, as the
-  /// event log's Copy does; another copy starts the second again.
-  void _copyOscAddress(String address) {
-    Clipboard.setData(ClipboardData(text: address));
-    _copied?.cancel();
-    setState(() {
-      _copied = Timer(const Duration(seconds: 1), () {
-        if (mounted) setState(() => _copied = null);
-      });
-    });
+  /// Copies [address] and, once it is on the clipboard, shows it on the menu
+  /// button for a second, as the event log's Copy does; another copy starts
+  /// the second again. Another program can hold the clipboard: no check then,
+  /// and the event log says why.
+  Future<void> _copyOscAddress(String address) async {
     // A row clicked with the mouse had the focus and is gone with its menu.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) restoreFocusInPlace(_more);
+    });
+    final copy = ++_copies;
+    PlatformException? failure;
+    try {
+      await Clipboard.setData(ClipboardData(text: address));
+    } on PlatformException catch (e) {
+      failure = e;
+    }
+    if (!mounted) return;
+    if (failure != null) {
+      ref
+          .read(eventLogProvider.notifier)
+          .log(
+            LogEvent(
+              severity: LogSeverity.error,
+              type: LogEventType.command,
+              message:
+                  'Failed to copy the OSC address: '
+                  '${failure.message ?? failure.code}',
+            ),
+          );
+    }
+    // The button tells of the newest copy, whatever order they end in.
+    if (copy != _copies) return;
+    _copied?.cancel();
+    setState(() {
+      _copied = failure != null
+          ? null
+          : Timer(const Duration(seconds: 1), () {
+              if (mounted) setState(() => _copied = null);
+            });
     });
   }
 

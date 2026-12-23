@@ -12,8 +12,10 @@ import 'package:projector_grid/features/workspace/domain/command_library/library
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
 import 'package:projector_grid/features/workspace/domain/custom_command.dart';
+import 'package:projector_grid/features/workspace/domain/log_event.dart';
 import 'package:projector_grid/features/workspace/domain/panel_osc_reference.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
@@ -103,6 +105,10 @@ void main() {
   setUpAll(loadAppFonts);
   late PanelEditHarness h;
   late List<String> copied;
+
+  /// Runs before a copy is taken: waits, or refuses it by throwing.
+  Future<void> Function()? onCopy;
+  var toPaste = '';
   setUp(() => h = PanelEditHarness(configDir));
 
   Finder key(String k) => find.byKey(ValueKey(k));
@@ -116,11 +122,19 @@ void main() {
     ThemeData? theme,
   }) async {
     copied = [];
+    onCopy = null;
+    toPaste = '';
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
       (call) async {
-        if (call.method == 'Clipboard.setData') {
-          copied.add((call.arguments as Map)['text'] as String);
+        switch (call.method) {
+          case 'Clipboard.setData':
+            await onCopy?.call();
+            copied.add((call.arguments as Map)['text'] as String);
+          case 'Clipboard.getData':
+            return {'text': toPaste};
+          case 'Clipboard.hasStrings':
+            return {'value': true};
         }
         return null;
       },
@@ -398,6 +412,103 @@ void main() {
       await press(tester, LogicalKeyboardKey.enter);
       expect(row('step', 'copy-osc'), findsOneWidget);
       await tester.pump(const Duration(seconds: 1));
+    });
+
+    /// Clicks the row; the frames after it are the caller's.
+    Future<void> copy(WidgetTester tester) async {
+      await tester.tap(more('toggle'), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      await tester.tap(
+        row('toggle', 'copy-osc'),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await tester.pump();
+    }
+
+    List<LogEvent> logged() => [
+      for (final e in h.container.read(eventLogProvider))
+        if (e.severity == LogSeverity.error) e,
+    ];
+
+    Future<void> refuse() async => throw PlatformException(
+      code: 'Clipboard error',
+      message: 'Unable to open clipboard',
+    );
+
+    testWidgets('a copy the system refuses shows no check, the event log says '
+        'why', (tester) async {
+      await start(tester);
+      onCopy = refuse;
+      await copy(tester);
+      expect(tester.takeException(), isNull);
+      expect(moreIcon(tester, 'toggle'), Icons.more_vert);
+      expect(
+        [for (final e in logged()) e.message],
+        ['Failed to copy the OSC address: Unable to open clipboard'],
+      );
+      expect(hasFocusInside(tester, more('toggle')), isTrue);
+      await tester.pump(const Duration(seconds: 1));
+
+      // The next one goes through; one refused within its second takes the
+      // check away: what is on the clipboard is not what was asked for last.
+      onCopy = null;
+      await copy(tester);
+      expect(moreIcon(tester, 'toggle'), Icons.check);
+      onCopy = refuse;
+      await copy(tester);
+      expect(moreIcon(tester, 'toggle'), Icons.more_vert);
+      await tester.pump(const Duration(seconds: 1));
+      expect(moreIcon(tester, 'toggle'), Icons.more_vert);
+      expect(copied, hasLength(1));
+    });
+
+    testWidgets('the check waits for the copy, and the newest of two decides '
+        'whatever order they end in', (tester) async {
+      await start(tester);
+      final answers = [Completer<void>(), Completer<void>()];
+      var asked = 0;
+      onCopy = () => answers[asked++].future;
+      await copy(tester);
+      expect(moreIcon(tester, 'toggle'), Icons.more_vert);
+      await copy(tester);
+      expect(asked, 2);
+      answers[1].complete();
+      await tester.pump();
+      await tester.pump();
+      expect(moreIcon(tester, 'toggle'), Icons.check);
+      await tester.pump(const Duration(milliseconds: 900));
+      answers[0].completeError(PlatformException(code: 'late'));
+      await tester.pump();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(moreIcon(tester, 'toggle'), Icons.check);
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(moreIcon(tester, 'toggle'), Icons.more_vert);
+    });
+
+    testWidgets('an item gone before the copy ended', (tester) async {
+      await start(tester);
+      for (final failed in [false, true]) {
+        final answer = Completer<void>();
+        onCopy = () => answer.future;
+        await copy(tester);
+        final before = h.panel;
+        h.container
+            .read(commandPanelProvider.notifier)
+            .edit((p) => removeItem(p, 'toggle'));
+        await tester.pumpAndSettle();
+        if (failed) {
+          answer.completeError(PlatformException(code: 'late'));
+        } else {
+          answer.complete();
+        }
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        expect(tester.takeException(), isNull);
+        h.container.read(commandPanelProvider.notifier).edit((_) => before);
+        await tester.pumpAndSettle();
+      }
     });
 
     testWidgets('an item that goes away within the second leaves nothing '
