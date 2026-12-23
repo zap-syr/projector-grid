@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -303,7 +304,7 @@ class _AlertScrollAreaState extends State<AlertScrollArea> {
                     childrenDelegate: SliverChildBuilderDelegate(
                       (_, i) => i.isOdd
                           ? const SizedBox()
-                          : KeyedSubtree(
+                          : _TabWhileLaidOut(
                               key: widget.entries[i ~/ 2].key,
                               child: widget.entries[i ~/ 2].child,
                             ),
@@ -378,6 +379,54 @@ LinearGradient alertListFade({
       1,
     ],
   );
+}
+
+/// A row that Tab reaches only while the list lays it out. A row far outside
+/// stays built while it has the focus and until its highlight has faded, but
+/// has no place then: Flutter's scroll to it on Tab would throw.
+class _TabWhileLaidOut extends StatefulWidget {
+  const _TabWhileLaidOut({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<_TabWhileLaidOut> createState() => _TabWhileLaidOutState();
+}
+
+class _TabWhileLaidOutState extends State<_TabWhileLaidOut> {
+  final _node = _LaidOutNode();
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      Focus(focusNode: _node, includeSemantics: false, child: widget.child);
+}
+
+/// Asks the list itself each time, so it is right between two frames too.
+class _LaidOutNode extends FocusNode {
+  _LaidOutNode()
+    : super(
+        debugLabel: 'alert list row',
+        canRequestFocus: false,
+        skipTraversal: true,
+      );
+
+  @override
+  bool get descendantsAreTraversable {
+    var object = context?.findRenderObject();
+    while (object != null) {
+      if (object.parentData case final KeepAliveParentDataMixin data) {
+        return !data.keptAlive;
+      }
+      object = object.parent;
+    }
+    return true;
+  }
 }
 
 /// [FocusClearOfFade] for the list: a focused row is scrolled clear of the

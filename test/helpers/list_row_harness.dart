@@ -233,12 +233,16 @@ Finder signOuts() => find.ancestor(
   matching: find.byType(IconButton),
 );
 
-/// One Tab, or Shift+Tab with [back].
-Future<void> tabStep(WidgetTester tester, {bool back = false}) async {
+/// One Tab, or Shift+Tab with [back]; without [settle] no frame follows it.
+Future<void> tabStep(
+  WidgetTester tester, {
+  bool back = false,
+  bool settle = true,
+}) async {
   if (back) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
   await tester.sendKeyEvent(LogicalKeyboardKey.tab);
   if (back) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-  await tester.pumpAndSettle();
+  if (settle) await tester.pumpAndSettle();
 }
 
 /// Tab, or Shift+Tab with [back], until the focus is in [target], which a list

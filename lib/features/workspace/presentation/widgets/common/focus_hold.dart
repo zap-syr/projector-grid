@@ -167,8 +167,15 @@ class _FocusHoldState extends State<FocusHold> with WidgetsBindingObserver {
 
   /// The controls in [child] in the order they are built, each with the one of
   /// [rows] it is in.
-  List<({FocusNode node, Key? row})> _controls(List<Key> rows) {
-    final nodes = {for (final n in _node.traversalDescendants) n.context: n};
+  /// [had] counts also where Tab does not reach it: far outside a lazy list.
+  List<({FocusNode node, Key? row})> _controls(
+    List<Key> rows, {
+    FocusNode? had,
+  }) {
+    final nodes = {
+      for (final n in _node.traversalDescendants) n.context: n,
+      had?.context: ?had,
+    };
     final keys = rows.toSet();
     final found = <({FocusNode node, Key? row})>[];
     void visit(Element element, Key? row) {
@@ -184,7 +191,7 @@ class _FocusHoldState extends State<FocusHold> with WidgetsBindingObserver {
 
   _Place? _placeOf(FocusNode node, List<Key>? rows) {
     if (rows == null) return null;
-    final all = _controls(rows);
+    final all = _controls(rows, had: node);
     final at = all.indexWhere((c) => c.node == node);
     if (at < 0) return null;
     return (

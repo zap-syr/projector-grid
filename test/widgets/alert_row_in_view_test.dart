@@ -284,6 +284,79 @@ void main() {
           }
         }
       }, variant: windows);
+
+      Future<ProviderContainer> start(WidgetTester tester) => pumpAlertPanel(
+        tester,
+        many,
+        panel: panel,
+        grouping: AlertGrouping.alert,
+        projectors: 1,
+        size: const Size(900, 400),
+      );
+
+      testWidgets('is not reached by Tab while the list still keeps it', (
+        tester,
+      ) async {
+        const frame = Duration(milliseconds: 16);
+        for (final last in [true, false]) {
+          for (final back in [true, false]) {
+            final c = await start(tester);
+            final left = last ? many.last : many.first;
+            await tabUntil(tester, acknowledgeOf(left));
+            await tabStep(tester, back: !last, settle: false);
+            await tester.pump(frame);
+            // To the other end, while the highlight it had still fades.
+            stagedAlerts(c).raise(
+              make(last ? many.length : 1, minutesBeforeNoon(last ? 1 : 50)),
+            );
+            await tester.pump(frame);
+            for (var i = 0; i < 3; i++) {
+              await tabStep(tester, back: back, settle: false);
+              final box =
+                  FocusManager.instance.primaryFocus!.context!
+                          .findRenderObject()!
+                      as RenderBox;
+              expect(
+                box.localToGlobal(Offset.zero).isFinite,
+                isTrue,
+                reason: 'last $last, back $back, step $i',
+              );
+              await tester.pump(frame);
+            }
+            await tester.pumpAndSettle();
+          }
+        }
+      }, variant: windows);
+
+      testWidgets('just past the edge is reached by Tab, there and back', (
+        tester,
+      ) async {
+        await start(tester);
+        await tabUntil(tester, acknowledgeOf(many.first));
+        for (final a in many.skip(1)) {
+          await tabStep(tester);
+          expectInView(tester, a, 'on to ${a.key}');
+        }
+        for (final a in many.reversed.skip(1)) {
+          await tabStep(tester, back: true);
+          expectInView(tester, a, 'back to ${a.key}');
+        }
+      }, variant: windows);
+
+      testWidgets('goes, and Tab goes on from its place', (tester) async {
+        final c = await start(tester);
+        await tabUntil(tester, acknowledgeOf(many[15]));
+        final there = position(tester).pixels;
+        position(tester).pointerScroll(-2000);
+        await tester.pumpAndSettle();
+        stagedAlerts(c).clear([many[15]]);
+        await tester.pumpAndSettle();
+        expect(focusWaits(), isTrue);
+        position(tester).jumpTo(there);
+        await tester.pumpAndSettle();
+        await tabStep(tester);
+        expect(hasFocusInside(tester, acknowledgeOf(many[16])), isTrue);
+      }, variant: windows);
     });
   }
 }
