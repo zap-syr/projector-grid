@@ -868,6 +868,9 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
     return [
       for (final c in clients)
         SettingsRow(
+          // The focus on Sign out stays with its client while others come and
+          // go. Not the address: several clients can share one.
+          key: ValueKey(c.id),
           label: c.ip,
           hint: _clientStatus(c),
           leading: _ClientDot(online: c.online),
