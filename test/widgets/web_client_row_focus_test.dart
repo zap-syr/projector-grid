@@ -217,6 +217,152 @@ void main() {
     }, variant: windows);
   });
 
+  group('out of sight:', () {
+    List<WebClient> some(String of, int n) => [
+      for (var i = 0; i < n; i++) stagedClient('$of$i', '10.0.1.$of$i'),
+    ];
+    final own = stagedClient('own', '10.0.0.99');
+    final mine = signOutOf('10.0.0.99');
+    final many = [...some('a', 8), own, ...some('b', 8)];
+
+    ScrollPosition page(WidgetTester tester) =>
+        Scrollable.of(tester.element(signOutAll)).position;
+
+    bool inSight(WidgetTester tester, Finder button) {
+      final box =
+          Scrollable.of(tester.element(button)).context.findRenderObject()!
+              as RenderBox;
+      final view = box.localToGlobal(Offset.zero) & box.size;
+      final rect = tester.getRect(button);
+      return rect.top >= view.top && rect.bottom <= view.bottom;
+    }
+
+    void wheel(WidgetTester tester, {required bool down}) =>
+        page(tester).pointerScroll(down ? 5000 : -5000);
+
+    for (final (name, before, after) in [
+      ('one signs in above', [own], [...some('a', 1), own]),
+      (
+        'many sign in above',
+        [own, ...some('b', 9)],
+        [...some('a', 12), own, ...some('b', 9)],
+      ),
+      (
+        'many above leave',
+        [...some('a', 14), own, ...some('b', 14)],
+        [...some('a', 1), own, ...some('b', 14)],
+      ),
+      (
+        'it is sorted to the end',
+        [own, ...some('b', 14)],
+        [...some('b', 14), own],
+      ),
+      (
+        'it is sorted to the start',
+        [...some('a', 14), own],
+        [own, ...some('a', 14)],
+      ),
+    ]) {
+      testWidgets('the client with the focus stays in view when $name', (
+        tester,
+      ) async {
+        final c = await pumpWebSessions(tester, before);
+        await tabUntil(tester, mine);
+        c.read(webClientsProvider.notifier).set(after);
+        // The list is drawn anew, then scrolled.
+        await tester.pump();
+        await tester.pump();
+        expect(inSight(tester, mine), isTrue);
+        expect(hasFocusInside(tester, mine), isTrue);
+        expect(shownRingCount(tester), 1);
+        await pressKey(tester, LogicalKeyboardKey.enter, held: true);
+        expect(signedOut(c), ['own']);
+      }, variant: windows);
+    }
+
+    for (final (name, button, down, gone) in [
+      ('a client above', mine, true, 'own'),
+      ('a client below', mine, false, 'own'),
+      ('Sign out all', signOutAll, true, 'all'),
+    ]) {
+      testWidgets('$name takes no key after the wheel, the first one brings it '
+          'back', (tester) async {
+        for (final key in [
+          LogicalKeyboardKey.enter,
+          LogicalKeyboardKey.space,
+        ]) {
+          final c = await pumpWebSessions(tester, many);
+          await tabUntil(tester, button);
+          wheel(tester, down: down);
+          await tester.pumpAndSettle();
+          expect(inSight(tester, button), isFalse);
+
+          await pressKey(tester, key, held: true);
+          expect(signedOut(c), isEmpty);
+          expect(inSight(tester, button), isTrue);
+          expect(hasFocusInside(tester, button), isTrue);
+          await pressKey(tester, key);
+          expect(signedOut(c), [gone]);
+        }
+      }, variant: windows);
+    }
+
+    testWidgets('a client that moved after a click takes no key, the first one '
+        'brings it back', (tester) async {
+      final c = await pumpWebSessions(tester, [own, ...some('b', 9)]);
+      await tabUntil(tester, mine);
+      await tester.tap(
+        find.text('Signed-in clients'),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      final at = page(tester).pixels;
+      await setClients(tester, c, [...some('a', 12), own, ...some('b', 9)]);
+      // The mouse is in use: the page stays.
+      expect(page(tester).pixels, at);
+      expect(hasFocusInside(tester, mine), isTrue);
+      expect(inSight(tester, mine), isFalse);
+      await pressKey(tester, LogicalKeyboardKey.enter, held: true);
+      expect(signedOut(c), isEmpty);
+      expect(inSight(tester, mine), isTrue);
+      await pressKey(tester, LogicalKeyboardKey.enter);
+      expect(signedOut(c), ['own']);
+    }, variant: windows);
+
+    testWidgets('the page does not scroll for another control, nor for a '
+        'change that leaves the client where it was', (tester) async {
+      final more = [...some('n', 5), ...many];
+      for (final (name, focus, after) in [
+        ('Sign out all', signOutAll, more),
+        ('Cancel', cancel, more),
+        ('below', mine, [...many, ...some('n', 5)]),
+        (
+          'seen again',
+          mine,
+          [
+            for (final c in many)
+              WebClient(
+                id: c.id,
+                ip: c.ip,
+                role: c.role,
+                pages: c.pages,
+                lastSeen: DateTime(2027),
+              ),
+          ],
+        ),
+      ]) {
+        final c = await pumpWebSessions(tester, many);
+        await tabUntil(tester, focus);
+        wheel(tester, down: false);
+        await tester.pumpAndSettle();
+        final at = page(tester).pixels;
+        await setClients(tester, c, after);
+        expect(page(tester).pixels, at, reason: name);
+        expect(hasFocusInside(tester, focus), isTrue, reason: name);
+      }
+    }, variant: windows);
+  });
+
   testWidgets('no row moves while the focus waits', (tester) async {
     // From Sign out all, as the page is scrolled to what has the focus.
     List<Rect> rects() {

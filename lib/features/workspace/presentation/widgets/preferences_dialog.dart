@@ -22,6 +22,7 @@ import 'common/app_switch.dart';
 import 'common/dialog_parts.dart';
 import 'common/focus_clear_of_fade.dart';
 import 'common/focus_hold.dart';
+import 'common/focus_in_sight.dart';
 import 'common/ring_focus.dart';
 import 'common/segmented_tabs.dart';
 import 'dialog_title_bar.dart';
@@ -733,6 +734,9 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
 
   Widget _buildWeb(bool running, AppSettings settings) {
     final ip = _webUrlIp;
+    final clientKeys = [
+      for (final c in ref.watch(webClientsProvider)) ValueKey(c.id),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 20,
@@ -824,39 +828,42 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
         FocusHold(
           change: running,
           radius: null,
-          rows: [for (final c in ref.watch(webClientsProvider)) ValueKey(c.id)],
-          child: SettingsGroup(
-            title: 'Sessions',
-            children: [
-              SettingsRow(
-                label: 'Signed-in clients',
-                hint: 'Forces every browser to enter the PIN again',
-                // Just the button's width, so the hint keeps one line.
-                controlWidth: 140,
-                // A held key must not sign out who signs in after the press.
-                control: OncePerPress(
-                  child: RingFocus(
-                    // The theme's compact density takes 8 px off the 36: the
-                    // face is 28 px.
-                    radius: 14,
-                    child: OutlinedButton(
-                      style: RingFocus.style(
-                        OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 36),
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          rows: clientKeys,
+          child: FocusInSight(
+            rows: clientKeys,
+            child: SettingsGroup(
+              title: 'Sessions',
+              children: [
+                SettingsRow(
+                  label: 'Signed-in clients',
+                  hint: 'Forces every browser to enter the PIN again',
+                  // Just the button's width, so the hint keeps one line.
+                  controlWidth: 140,
+                  // A held key must not sign out who signs in after the press.
+                  control: OncePerPress(
+                    child: RingFocus(
+                      // The theme's compact density takes 8 px off the 36: the
+                      // face is 28 px.
+                      radius: 14,
+                      child: OutlinedButton(
+                        style: RingFocus.style(
+                          OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 36),
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
                         ),
+                        onPressed: running
+                            ? ref.read(webServerProvider.notifier).signOutAll
+                            : null,
+                        child: const Text('Sign out all'),
                       ),
-                      onPressed: running
-                          ? ref.read(webServerProvider.notifier).signOutAll
-                          : null,
-                      child: const Text('Sign out all'),
                     ),
                   ),
                 ),
-              ),
-              if (running) ..._clientRows(),
-            ],
+                if (running) ..._clientRows(),
+              ],
+            ),
           ),
         ),
       ],
