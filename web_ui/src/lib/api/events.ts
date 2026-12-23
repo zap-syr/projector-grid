@@ -4,11 +4,13 @@ import type {
   Alignment,
   Confirmations,
   Group,
+  PanelValues,
   PreviewFrame,
   PreviewStatus,
   ProjectEvent,
   Projector,
   SnapshotEvent,
+  StreamEvent,
 } from './types';
 
 /** `/api/events` handlers, one per event in openapi.yaml, plus connection state. */
@@ -23,6 +25,10 @@ export interface EventHandlers {
   confirmations(data: Confirmations): void;
   /** The app's panel changed: no data, fetch it again. */
   panel(): void;
+  /** This stream's own id, for `POST /api/panel/values`. An older app sends none. */
+  stream(data: StreamEvent): void;
+  /** The values this tab asked for. */
+  panelValues(data: PanelValues): void;
   access(data: Access): void;
   signedOut(): void;
   /** The browser is retrying on its own (network blip, app restarting). */
@@ -46,6 +52,8 @@ export function connectEvents(h: EventHandlers): () => void {
   on<Alerts>('alerts', h.alerts);
   on<Confirmations>('confirmations', h.confirmations);
   source.addEventListener('panel', () => h.panel());
+  on<StreamEvent>('stream', h.stream);
+  on<PanelValues>('panelValues', h.panelValues);
   on<Access>('access', h.access);
   source.addEventListener('signedOut', () => {
     source.close();
