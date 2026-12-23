@@ -204,6 +204,19 @@ class _FocusHoldState extends State<FocusHold> with WidgetsBindingObserver {
     distance: widget.distance,
     horizontalOutset: widget.horizontalOutset,
     ownFocusOnly: true,
-    child: Focus(focusNode: _node, child: widget.child),
+    child: Focus(
+      focusNode: _node,
+      // A screen reader meets the hold only while it has the focus: else it
+      // would be a stop without a name around every control.
+      includeSemantics: false,
+      child: ListenableBuilder(
+        listenable: _node,
+        builder: (context, child) {
+          final held = _node.hasPrimaryFocus ? true : null;
+          return Semantics(focusable: held, focused: held, child: child);
+        },
+        child: widget.child,
+      ),
+    ),
   );
 }
