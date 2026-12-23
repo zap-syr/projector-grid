@@ -555,18 +555,22 @@ class DropdownSendRow<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dropdown = Semantics(
-      label: semanticLabel,
-      child: AppDropdown<T>(
-        items: items,
-        value: value,
-        onChanged: onChanged,
-        hintText: hintText,
-        onOpenChanged: onOpenChanged,
-        menuHeight: menuHeight,
-        height: ControlBarMetrics.commandButtonHeight,
-        radius: commandButtonRadius,
-        valueInset: pillDropdownValueInset,
+    // Merged: the field is a node of its own, and a label around it would go
+    // to the card.
+    final dropdown = MergeSemantics(
+      child: Semantics(
+        label: semanticLabel,
+        child: AppDropdown<T>(
+          items: items,
+          value: value,
+          onChanged: onChanged,
+          hintText: hintText,
+          onOpenChanged: onOpenChanged,
+          menuHeight: menuHeight,
+          height: ControlBarMetrics.commandButtonHeight,
+          radius: commandButtonRadius,
+          valueInset: pillDropdownValueInset,
+        ),
       ),
     );
     final send = CommandButton(

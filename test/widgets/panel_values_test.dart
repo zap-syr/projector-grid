@@ -771,24 +771,91 @@ void main() {
         labels(byKey('panel-value-field-contrast'), tester),
         contains('Contrast, current'),
       );
-      expect(
-        find.bySemanticsLabel(RegExp('Picture mode, current')),
-        findsOneWidget,
-      );
-      await h.pick(tester, 'mode', 'Standard');
-      expect(
-        find.bySemanticsLabel(RegExp('Picture mode, not sent, now Cinema')),
-        findsOneWidget,
-      );
       await h.changed(tester, _unreadable);
       expect(
         labels(byKey('panel-off-freeze'), tester),
         contains('Off, not readable now|'),
       );
-      expect(
-        find.bySemanticsLabel(RegExp('Contrast, not readable now')),
-        findsOneWidget,
+      semantics.dispose();
+    });
+
+    /// The label of every node that holds the text field of [key]'s control:
+    /// that control's own node first, then what is around it.
+    List<(String, String)> around(WidgetTester tester, String key) {
+      SemanticsNode? node = tester.getSemantics(
+        find.descendant(of: byKey(key), matching: find.byType(EditableText)),
       );
+      while (node != null && node.isMergedIntoParent) {
+        node = node.parent;
+      }
+      return [
+        for (; node != null; node = node.parent)
+          if (node.getSemanticsData() case final data) (data.label, data.value),
+      ];
+    }
+
+    testWidgets(
+      'the words at the dropdown and at the number, not around them',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        void says(
+          String words, {
+          required String option,
+          required String number,
+        }) {
+          for (final (key, label, value) in [
+            ('panel-choice-mode', 'Picture mode, $words', option),
+            ('panel-value-field-contrast', 'Contrast, $words', number),
+          ]) {
+            final nodes = around(tester, key);
+            expect(nodes.first.$1, startsWith(label), reason: key);
+            expect(nodes.first.$2, value, reason: key);
+            expect(
+              [for (final n in nodes.skip(1)) n.$1.toLowerCase()],
+              everyElement(isNot(contains(words.split(',').first))),
+              reason: key,
+            );
+          }
+        }
+
+        await h.open(tester);
+        says('current', option: 'Cinema', number: '40');
+        await h.changed(tester, _unreadable);
+        says('not readable now', option: '', number: '');
+        await h.changed(tester, _unknown);
+        says('unknown value', option: '', number: '');
+        await h.pick(tester, 'mode', 'Standard');
+        expect(around(tester, 'panel-choice-mode').first, (
+          'Picture mode, not sent',
+          'Standard',
+        ));
+        await h.changed(tester, {'QPM': 'CIN'});
+        expect(around(tester, 'panel-choice-mode').first, (
+          'Picture mode, not sent, now Cinema',
+          'Standard',
+        ));
+        // Several: no words, and the field is as any other dropdown.
+        await h.select(tester, {'1', '2'});
+        expect(around(tester, 'panel-choice-mode').first, ('', 'Standard'));
+        semantics.dispose();
+      },
+    );
+
+    testWidgets('the options of the open list one by one', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await h.open(tester);
+      tester.semantics.performAction(
+        find.semantics.byLabel('Picture mode, current'),
+        SemanticsAction.expand,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(MenuItemButton), findsWidgets);
+      for (final option in ['Standard', 'Natural']) {
+        expect(find.semantics.byLabel(option), findsOne, reason: option);
+      }
+      tester.semantics.tap(find.semantics.byLabel('Standard'));
+      await tester.pumpAndSettle();
+      expect(h.option('mode'), 'standard');
       semantics.dispose();
     });
   });
