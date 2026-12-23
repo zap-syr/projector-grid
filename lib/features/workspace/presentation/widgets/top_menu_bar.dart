@@ -73,14 +73,36 @@ class TopMenuBar extends ConsumerWidget {
   // ── Unsaved changes guard ──────────────────────────────────────────────────
   /// Whether to go on: the changes were saved or discarded, or there are none.
   /// Without [canCancel] what follows can no longer be called off; Esc and a
-  /// save that failed still give false, so ask again then.
+  /// save that failed still give false, so ask again then. Waits while the
+  /// question is up already; [then] runs on a yes, before the next one is
+  /// asked.
   static Future<bool> confirmUnsavedChanges(
     BuildContext context,
     WidgetRef ref, {
     bool canCancel = true,
-  }) async {
-    // Again after a save: a change made while it was written, or in a project
-    // opened since, has not been asked about.
+    void Function()? then,
+  }) => ref.read(projectStateProvider.notifier).askAlone(() async {
+    final go = await _ask(context, ref, canCancel);
+    if (go) then?.call();
+    return go;
+  });
+
+  /// Starts a new project for every menu and shortcut.
+  static Future<void> newProject(BuildContext context, WidgetRef ref) =>
+      confirmUnsavedChanges(
+        context,
+        ref,
+        then: ref.read(projectStateProvider.notifier).newProject,
+      );
+
+  static Future<bool> _ask(
+    BuildContext context,
+    WidgetRef ref,
+    bool canCancel,
+  ) async {
+    if (!context.mounted) return true;
+    // Again after a save: a change made while it was written has not been
+    // asked about.
     while (ref.read(projectStateProvider).isDirty) {
       final result = await showDialog<String>(
         context: context,
@@ -188,10 +210,7 @@ class TopMenuBar extends ConsumerWidget {
                     label: 'New Project',
                     shortcutLabel: 'Ctrl+N',
                     width: _menuItemWidth,
-                    onPressed: () async {
-                      if (!await confirmUnsavedChanges(context, ref)) return;
-                      notifier.newProject();
-                    },
+                    onPressed: () => newProject(context, ref),
                   ),
                   _menuItem(
                     context,

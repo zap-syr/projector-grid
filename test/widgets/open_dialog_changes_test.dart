@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/features/workspace/domain/projector_group.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/project_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/warp_window_close_guard_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
 import '../helpers/app_fonts.dart';
@@ -18,6 +19,7 @@ import '../helpers/fake_protocol_service.dart';
 import '../helpers/held_project_read.dart';
 import '../helpers/poll.dart';
 import '../helpers/press_guard.dart';
+import '../helpers/slow_release.dart';
 import '../helpers/test_config_dir.dart';
 
 /// The Open dialog is a window of its own and does not block the app, so the
@@ -32,6 +34,7 @@ void main() {
   /// The Open dialog that is up, one per call.
   late List<Completer<String?>> dialogs;
   late List<Object?> menus;
+  late List<String> windowCalls;
 
   String at(String name) => '${configDir().path}${Platform.pathSeparator}$name';
 
@@ -63,8 +66,9 @@ void main() {
     final groups = [
       for (final g in c.read(workspaceProvider.notifier).groups) g.id,
     ];
-    return '${projectFileName(state.currentFilePath!)}: ${groups.join(' ')}'
-        '${state.isDirty ? ', changed' : ''}';
+    final path = state.currentFilePath;
+    return '${path == null ? 'new' : projectFileName(path)}: '
+        '${groups.join(' ')}${state.isDirty ? ', changed' : ''}';
   }
 
   /// The app with `a.pgrid` open.
@@ -82,7 +86,7 @@ void main() {
     addTearDown(
       () => messenger.setMockMethodCallHandler(SystemChannels.menu, null),
     );
-    await pumpApp(
+    windowCalls = await pumpApp(
       tester,
       FakeProtocolService(),
       overrides: [
@@ -153,15 +157,20 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Answers the Open dialog and lets what follows read and write its files.
-  Future<void> pick(WidgetTester tester, String? name) async {
-    dialogs.last.complete(name == null ? null : at(name));
+  /// Lets what was started read and write its files.
+  Future<void> breathe(WidgetTester tester) async {
     for (var i = 0; i < 5; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 40)),
       );
       await tester.pumpAndSettle();
     }
+  }
+
+  /// Answers the Open dialog and lets what follows read and write its files.
+  Future<void> pick(WidgetTester tester, String? name) async {
+    dialogs.last.complete(name == null ? null : at(name));
+    await breathe(tester);
   }
 
   Future<void> press(WidgetTester tester, String button) async {
@@ -371,5 +380,210 @@ void main() {
     await press(tester, 'Save');
     await waitForFile(tester, 'b.pgrid');
     expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
+  });
+
+  group('one question at a time:', () {
+    bool closed() => windowCalls.contains('destroy');
+
+    Future<void> newByShortcut(WidgetTester tester) =>
+        shortcut(tester, LogicalKeyboardKey.keyN);
+
+    Future<void> newByMenu(WidgetTester tester) async {
+      for (final label in ['File', 'New Project']) {
+        await tester.tap(find.text(label), kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+      }
+    }
+
+    Future<void> close(WidgetTester tester) async {
+      await sendWindowEvent(tester, 'close');
+      await tester.pumpAndSettle();
+    }
+
+    final starts = [
+      ('New by shortcut', newByShortcut, TargetPlatform.windows),
+      ('New by menu', newByMenu, TargetPlatform.windows),
+      (
+        'New by the macOS menu',
+        (WidgetTester tester) => macMenu(tester, 'New Project'),
+        TargetPlatform.macOS,
+      ),
+      ('the close', close, TargetPlatform.windows),
+    ];
+
+    for (final (name, start, platform) in starts) {
+      final variant = TargetPlatformVariant.only(platform);
+
+      testWidgets('a file read to its end while $name asks waits for the '
+          'answer, Discard drops it', (tester) async {
+        final hold = await startRecent(tester);
+        addGroup('x');
+        await start(tester);
+        expect(question, findsOneWidget);
+        hold.finish.complete();
+        await breathe(tester);
+        expect(question, findsOneWidget);
+
+        await press(tester, 'Discard');
+        await breathe(tester);
+        expect(question, findsNothing);
+        expect(groupsIn('a.pgrid'), ['a.pgrid']);
+        if (start == close) {
+          expect(closed(), isTrue);
+        } else {
+          expect(shown(), 'new: ');
+        }
+      }, variant: variant);
+
+      testWidgets('Save in the question of $name saves the project it was '
+          'about, not the file read meanwhile', (tester) async {
+        final hold = await startRecent(tester, discard: true);
+        await start(tester);
+        expect(question, findsOneWidget);
+        hold.finish.complete();
+        await breathe(tester);
+        expect(shown(), 'a.pgrid: a.pgrid x, changed');
+
+        await press(tester, 'Save');
+        await pollUntilPumped(
+          tester,
+          () => start == close
+              ? closed()
+              : c.read(projectStateProvider).currentFilePath == null,
+          reason: 'what was asked for',
+        );
+        await breathe(tester);
+        expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
+        expect(groupsIn('b.pgrid'), ['b.pgrid']);
+        if (start != close) expect(shown(), 'new: ');
+      }, variant: variant);
+
+      testWidgets('Cancel in the question of $name lets the file read '
+          'meanwhile ask for itself', (tester) async {
+        final hold = await startRecent(tester);
+        addGroup('x');
+        await start(tester);
+        hold.finish.complete();
+        await breathe(tester);
+        await press(tester, 'Cancel');
+        await waitForQuestion(tester);
+        expect(question, findsOneWidget);
+        expect(shown(), 'a.pgrid: a.pgrid x, changed');
+        await press(tester, 'Discard');
+        await waitForFile(tester, 'b.pgrid');
+        await breathe(tester);
+        expect(question, findsNothing);
+        expect(closed(), isFalse);
+      }, variant: variant);
+    }
+
+    testWidgets('Cancel lets a file open whose changes were discarded', (
+      tester,
+    ) async {
+      final hold = await startRecent(tester, discard: true);
+      await newByShortcut(tester);
+      hold.finish.complete();
+      await breathe(tester);
+      await press(tester, 'Cancel');
+      await waitForFile(tester, 'b.pgrid');
+      expect(question, findsNothing);
+      expect(shown(), 'b.pgrid: b.pgrid');
+    });
+
+    testWidgets('a close while New asks waits for the answer, then asks about '
+        'what is open then', (tester) async {
+      await pump(tester);
+      addGroup('x');
+      await newByShortcut(tester);
+      await close(tester);
+      expect(question, findsOneWidget);
+
+      await press(tester, 'Cancel');
+      expect(question, findsOneWidget);
+      expect(closed(), isFalse);
+      await press(tester, 'Cancel');
+      expect(question, findsNothing);
+
+      await newByShortcut(tester);
+      await close(tester);
+      await press(tester, 'Discard');
+      await breathe(tester);
+      expect(question, findsNothing);
+      expect(shown(), 'new: ');
+      expect(closed(), isTrue);
+    });
+
+    testWidgets('a close whose projectors are put back while a read file asks '
+        'waits for the answer', (tester) async {
+      final hold = await startRecent(tester);
+      final slow = SlowRelease();
+      c.read(warpWindowCloseGuardProvider).register(slow);
+      await close(tester);
+      expect(slow.waits, isTrue);
+      addGroup('x');
+      hold.finish.complete();
+      await waitForQuestion(tester);
+      slow.gate.complete();
+      await breathe(tester);
+      expect(question, findsOneWidget);
+      expect(closed(), isFalse);
+
+      await press(tester, 'Save');
+      await pollUntilPumped(tester, closed, reason: 'the close');
+      expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
+      expect(groupsIn('b.pgrid'), ['b.pgrid']);
+    });
+
+    testWidgets('a file read while the projectors are put back does not ask '
+        'after the close was answered', (tester) async {
+      final hold = await startRecent(tester);
+      addGroup('x');
+      final slow = SlowRelease();
+      c.read(warpWindowCloseGuardProvider).register(slow);
+      await close(tester);
+      await press(tester, 'Discard');
+      expect(slow.waits, isTrue);
+      hold.finish.complete();
+      await breathe(tester);
+      expect(question, findsNothing);
+      expect(shown(), 'a.pgrid: a.pgrid x, changed');
+      slow.gate.complete();
+      await pollUntilPumped(tester, closed, reason: 'the close');
+    });
+
+    testWidgets('a file picked while the close asks does not ask after the '
+        'close was answered', (tester) async {
+      await pump(tester);
+      final slow = SlowRelease();
+      c.read(warpWindowCloseGuardProvider).register(slow);
+      await shortcut(tester);
+      addGroup('x');
+      await close(tester);
+      await pick(tester, 'b.pgrid');
+      expect(question, findsOneWidget);
+      await press(tester, 'Discard');
+      await breathe(tester);
+      expect(slow.waits, isTrue);
+      expect(question, findsNothing);
+      expect(shown(), 'a.pgrid: a.pgrid x, changed');
+      slow.gate.complete();
+      await pollUntilPumped(tester, closed, reason: 'the close');
+    });
+
+    testWidgets('a file picked while New asks waits for the answer', (
+      tester,
+    ) async {
+      await pump(tester);
+      await shortcut(tester);
+      addGroup('x');
+      await newByShortcut(tester);
+      await pick(tester, 'b.pgrid');
+      expect(question, findsOneWidget);
+      expect(shown(), 'a.pgrid: a.pgrid x, changed');
+      await press(tester, 'Save');
+      await waitForFile(tester, 'b.pgrid');
+      expect(question, findsNothing);
+      expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
+    });
   });
 }

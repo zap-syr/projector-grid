@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -209,6 +210,36 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
   /// Goes up with every Open and New: of several, the last one counts.
   int _openings = 0;
 
+  int _drops = 0;
+
+  /// The app ends: drops an Open whose file is still being read, and the
+  /// questions that wait in [askAlone].
+  void dropWaiting() {
+    _openings++;
+    _drops++;
+  }
+
+  /// Completes when the unsaved changes question that is up is done with.
+  Completer<void>? _question;
+
+  /// Runs [ask], the unsaved changes question, once no other one is up. It is
+  /// about the open project: until [ask] is done no Open replaces that. False
+  /// when it was dropped while it waited.
+  Future<bool> askAlone(Future<bool> Function() ask) async {
+    final drops = _drops;
+    while (_question != null) {
+      await _question!.future;
+    }
+    if (_drops != drops) return false;
+    final question = _question = Completer<void>();
+    try {
+      return await ask();
+    } finally {
+      _question = null;
+      question.complete();
+    }
+  }
+
   void newProject() {
     _openings++;
     _suppressDirty = true;
@@ -263,6 +294,11 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
         content = await file.readAsString();
         if (dropped()) return;
         if (_savesBegun != saves) continue;
+        if (_question case final question?) {
+          // Its answer may save this file, drop this open or end the app.
+          await question.future;
+          continue;
+        }
         if (!unsavedSince(asked)) break;
         if (confirmChanges == null || !await confirmChanges()) return;
         // Read again: the answer may have been a save of this file.

@@ -352,6 +352,8 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
           context,
           ref,
           canCancel: !mustEnd,
+          // They would ask while the projectors are put back.
+          then: project.dropWaiting,
         )) {
           asked = project.changes();
         } else if (!mustEnd) {
@@ -458,10 +460,7 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
           actions: {
             _NewProjectIntent: CallbackAction<_NewProjectIntent>(
               onInvoke: (_) async {
-                if (!await TopMenuBar.confirmUnsavedChanges(context, ref)) {
-                  return null;
-                }
-                projectNotifier.newProject();
+                await TopMenuBar.newProject(context, ref);
                 return null;
               },
             ),

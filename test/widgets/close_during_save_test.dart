@@ -666,14 +666,18 @@ void main() {
       expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
     });
 
-    testWidgets('a changed project opened during its write is asked about', (
-      tester,
-    ) async {
+    testWidgets('a project opened during its write does not take the place of '
+        'the one asked about', (tester) async {
       await pump(tester);
+      await openFile(tester, 'b.pgrid');
+      await openFile(tester, 'a.pgrid');
+      addGroup('x');
       await sendWindowEvent(tester, 'close');
       await waitForQuestion(tester);
       final hold = await pressSaveAndHold(tester);
-      await openFile(tester, 'b.pgrid');
+      unawaited(project().openProject(at('b.pgrid')));
+      await breathe(tester);
+      expect(c.read(projectStateProvider).currentFilePath, at('a.pgrid'));
       addGroup('y');
       hold.finish.complete();
       await waitForQuestion(tester);
@@ -681,8 +685,8 @@ void main() {
 
       await press(tester, 'Save');
       await waitForClose(tester);
-      expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
-      expect(groupsIn('b.pgrid'), ['b.pgrid', 'y']);
+      expect(groupsIn('a.pgrid'), ['a.pgrid', 'x', 'y']);
+      expect(groupsIn('b.pgrid'), ['b.pgrid']);
     });
 
     testWidgets('before New Project: a change made during its write is asked '
