@@ -113,6 +113,13 @@ Future<void> _tabTo(WidgetTester tester, Finder finder) async {
   expect(_focused(tester, finder), isTrue);
 }
 
+Future<void> _shiftTab(WidgetTester tester) async {
+  await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+  await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+  await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+  await tester.pumpAndSettle();
+}
+
 /// Lets a question that has just opened take an answer.
 Future<void> _wait(WidgetTester tester) async {
   await tester.pumpAndSettle();
@@ -216,6 +223,42 @@ void main() {
     expect(question, findsNothing);
     expect(ids(c), ['a', 'b', 'c', 'ran']);
   }, variant: windows);
+
+  for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
+    for (final cross in [true, false]) {
+      testWidgets('${key.debugName} held on Keep editing asks no more, the '
+          'question opened by ${cross ? 'the cross' : 'Escape'}', (
+        tester,
+      ) async {
+        final c = await _open(tester);
+        await _click(tester, _key('task-card-a'));
+        await _click(tester, find.text('Weekly'));
+        await _tabTo(tester, find.byTooltip('Close'));
+        await tester.sendKeyEvent(cross ? key : LogicalKeyboardKey.escape);
+        await _wait(tester);
+        expect(question, findsOneWidget);
+        await _shiftTab(tester);
+        await tester.sendKeyDownEvent(key);
+        await tester.pumpAndSettle();
+        expect(question, findsNothing);
+        await tester.pump(const Duration(seconds: 1));
+        for (var i = 0; i < 40; i++) {
+          await tester.sendKeyRepeatEvent(key);
+          await tester.pump(const Duration(milliseconds: 33));
+          expect(question, findsNothing, reason: 'repeat $i');
+        }
+        await tester.sendKeyUpEvent(key);
+        await tester.pumpAndSettle();
+        expect(_focused(tester, find.byTooltip('Close')), isTrue);
+        expect(ids(c), ['a', 'b', 'c', 'ran']);
+
+        // A new press asks again.
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(question, findsOneWidget);
+      }, variant: windows);
+    }
+  }
 
   group('a task that is opened puts the focus on its command field:', () {
     /// The field has the focus and the key that got there did not press it.

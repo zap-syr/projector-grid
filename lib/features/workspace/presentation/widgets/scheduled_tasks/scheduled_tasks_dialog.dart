@@ -307,19 +307,20 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
             onPopInvokedWithResult: (didPop, _) {
               if (!didPop) _close();
             },
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DialogTitleBar(
-                  icon: Icons.schedule,
-                  title: 'Scheduled Tasks',
-                  onClose: _close,
-                ),
-                Expanded(
-                  child: Focus(
-                    canRequestFocus: false,
-                    skipTraversal: true,
-                    onKeyEvent: dropHeldAnswerKeyRepeats,
+            // Over the title bar too: its cross asks as well.
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: dropHeldAnswerKeyRepeats,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DialogTitleBar(
+                    icon: Icons.schedule,
+                    title: 'Scheduled Tasks',
+                    onClose: _close,
+                  ),
+                  Expanded(
                     child: Container(
                       color: DialogSurfaces.of(context).body,
                       padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
@@ -375,8 +376,8 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
