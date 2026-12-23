@@ -87,22 +87,29 @@ const editPanel = CommandPanel(
 /// The control bar on the right of a tall window with one selected projector,
 /// for the Edit mode tests; call it inside `main`.
 class PanelEditHarness {
-  PanelEditHarness(this.configDir);
+  PanelEditHarness(this.configDir, {FakeProtocolService? fake})
+    : fake = fake ?? FakeProtocolService();
 
   final Directory Function() configDir;
-  final fake = FakeProtocolService();
+  final FakeProtocolService fake;
   late ProviderContainer container;
 
+  /// With [several] a second projector is selected too: the items then show
+  /// what the panel remembers, not what the projector has.
   Future<void> pump(
     WidgetTester tester, {
     CommandPanel? panel,
     ThemeData? theme,
     bool openPanelTab = true,
+    bool several = false,
   }) async {
     tester.view.physicalSize = const Size(1280, 1400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    fake.pollResults['10.0.0.1'] = (ProbeResult.online, telemetry());
+    final ids = ['1', if (several) '2'];
+    for (final id in ids) {
+      fake.pollResults['10.0.0.$id'] = (ProbeResult.online, telemetry());
+    }
     await tester.pumpWidget(
       ProviderScope(
         overrides: [protocolServiceProvider.overrideWithValue(fake)],
@@ -125,8 +132,10 @@ class PanelEditHarness {
     container.listen(workspaceProvider, (_, _) {});
     container.listen(selectionProvider, (_, _) {});
     container.listen(commandPanelProvider, (_, _) {});
-    container.read(workspaceProvider.notifier).setNodes([node('1')]);
-    container.read(selectionProvider.notifier).set({'1'});
+    container.read(workspaceProvider.notifier).setNodes([
+      for (final id in ids) node(id),
+    ]);
+    container.read(selectionProvider.notifier).set(ids.toSet());
     container
         .read(commandPanelProvider.notifier)
         .edit((_) => panel ?? editPanel);
@@ -134,7 +143,11 @@ class PanelEditHarness {
     if (openPanelTab) await tap(tester, find.text('Panel'));
   }
 
-  List<String> sent() => [for (final (_, cmd) in fake.sentCommands) cmd];
+  /// What the first projector was sent.
+  List<String> sent() => [
+    for (final (ip, cmd) in fake.sentCommands)
+      if (ip == '10.0.0.1') cmd,
+  ];
 
   CommandPanel get panel => container.read(commandPanelProvider);
 

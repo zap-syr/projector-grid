@@ -8,14 +8,18 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/command_library/library_entry.dart';
 import '../../../domain/command_panel.dart';
+import '../../../domain/command_panel_edit.dart';
+import '../../../domain/panel_item_face.dart';
+import '../../../domain/panel_values.dart';
 import '../../providers/command_panel_provider.dart';
+import '../../providers/panel_picks_provider.dart';
 import '../common/dialog_parts.dart';
 import '../common/step_buttons.dart';
 import '../common/value_number_formatter.dart';
 import '../network_setup/activation_key_guard.dart';
 import 'answer_guard.dart';
 import 'control_bar_parts.dart';
-import 'panel_cut_text.dart';
+import 'panel_label_row.dart';
 
 /// A Value item: its name, then -, the number field, + and Set.
 ///
@@ -26,6 +30,10 @@ import 'panel_cut_text.dart';
 /// The panel is told once per edit, not once per step: every change to it
 /// rebuilds the bar and sends each web page back to read it. So a held button
 /// or key changes the field alone and the number is stored when the hold ends.
+///
+/// For one selected projector ([projectorId]) the field shows the number that
+/// projector has, until the user changes it. The panel is told only what the
+/// user changed: a number that was merely shown is never stored.
 class PanelValueRow extends ConsumerStatefulWidget {
   const PanelValueRow({
     super.key,
@@ -36,11 +44,22 @@ class PanelValueRow extends ConsumerStatefulWidget {
     required this.onSend,
     this.narrow = false,
     this.enabled = true,
+    this.projectorId,
+    this.value,
+    this.pick,
   });
 
   final PanelItem item;
   final String name;
   final ValueKind kind;
+
+  /// The projector whose number the field shows; null shows the number the
+  /// panel remembers.
+  final String? projectorId;
+
+  /// What [projectorId] has, and what the user chose for it.
+  final PanelValue? value;
+  final PanelPick? pick;
 
   /// The pointer passes through the controls (a panel item in Edit mode).
   final bool inert;
@@ -72,7 +91,7 @@ class PanelValueRow extends ConsumerStatefulWidget {
 
 class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   late final TextEditingController _controller = TextEditingController(
-    text: _textOf(widget.item.value),
+    text: _textOf(_baseOf(widget)),
   );
   final _focus = FocusNode(debugLabel: 'panel value');
 
@@ -83,6 +102,17 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   /// The number the field held when this edit started, which Escape brings
   /// back.
   int? _editStart;
+
+  /// The same for one projector: what the panel remembered and what was chosen
+  /// for the projector, which are not what the field showed.
+  int? _storedStart;
+  PanelPick? _pickStart;
+
+  /// The last number this row gave the panel.
+  int? _stored;
+
+  /// The user changed the number in the field and it is not stored yet.
+  var _touched = false;
 
   /// A - or +, or a key that steps, is down.
   var _held = false;
@@ -98,15 +128,27 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
 
   /// Read while the row is there, for the number it may leave behind.
   late final CommandPanelNotifier _panel;
+  late final PanelPicksNotifier _picks;
 
   /// A window that loses focus may never see the held key come up.
   late final AppLifecycleListener _lifecycle;
 
   ValueKind get _kind => widget.kind;
 
-  /// The number on the field: what is typed, else the one remembered. Not yet
-  /// held to the range.
-  int? get _current => _kind.parse(_controller.text) ?? widget.item.value;
+  /// The number the field shows on its own: the projector's or the one chosen
+  /// for it, or the one the panel remembers.
+  static int? _baseOf(PanelValueRow w) =>
+      w.projectorId == null ? w.item.value : _shownFor(w, w.pick);
+
+  static int? _shownFor(PanelValueRow w, PanelPick? pick) =>
+      switch (panelItemFace(w.kind, w.value, pick).shown) {
+        NumberReading(:final steps) => steps,
+        _ => null,
+      };
+
+  /// The number on the field: what is typed, else the one it shows on its own.
+  /// Not yet held to the range.
+  int? get _current => _kind.parse(_controller.text) ?? _baseOf(widget);
 
   String _textOf(int? value) => value == null ? '' : _kind.text(value);
 
@@ -114,6 +156,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   void initState() {
     super.initState();
     _panel = ref.read(commandPanelProvider.notifier);
+    _picks = ref.read(panelPicksProvider.notifier);
     _lifecycle = AppLifecycleListener(onInactive: _endHold);
     _focus.addListener(_onFocus);
   }
@@ -121,6 +164,32 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   @override
   void didUpdateWidget(PanelValueRow old) {
     super.didUpdateWidget(old);
+    final moved = widget.projectorId != old.projectorId;
+    if (widget.projectorId == null && !moved) {
+      _onStoredNumber(old);
+      return;
+    }
+    final base = _baseOf(widget);
+    // A number being typed or stepped stays: it is what Set sends.
+    if (!_touched && (moved || base != _baseOf(old))) {
+      _show(base);
+      // Typing still replaces the number.
+      if (_focus.hasFocus) _selectAll();
+    }
+    if (moved) {
+      _markStart();
+      _editStart = base;
+      return;
+    }
+    // A number another source stored is what giving up this edit leaves.
+    final value = widget.item.value;
+    if (value != old.item.value && value != _stored) _storedStart = value;
+    // The choice this edit started from is done with.
+    if (widget.pick == null && old.pick == _pickStart) _pickStart = null;
+  }
+
+  /// The panel's number shows, and it may have changed elsewhere.
+  void _onStoredNumber(PanelValueRow old) {
     final value = widget.item.value;
     if (old.item.value == value || _kind.parse(_controller.text) == value) {
       return;
@@ -149,10 +218,20 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   /// provider cannot change while the tree is torn down.
   void _keepUnstored() {
     final value = _kind.parse(_controller.text)?.clamp(_kind.min, _kind.max);
-    if (value == null || value == widget.item.value) return;
+    final projectorId = widget.projectorId;
+    if (value == null ||
+        (projectorId == null ? value == widget.item.value : !_touched)) {
+      return;
+    }
     final panel = _panel;
-    final id = widget.item.id;
-    scheduleMicrotask(() => panel.setValue(id, value));
+    final picks = _picks;
+    final item = widget.item;
+    scheduleMicrotask(() {
+      if (projectorId != null) {
+        picks.set(projectorId, item, NumberReading(value));
+      }
+      panel.setValue(item.id, value);
+    });
   }
 
   void _show(int? value) {
@@ -167,7 +246,63 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   /// The panel drops a number it already holds. The row must not compare with
   /// its own item, which is a frame behind: a second step in one frame would
   /// be taken for no change.
-  void _remember(int? value) => _panel.setValue(widget.item.id, value);
+  ///
+  /// For one projector the number is also what the user chose for it.
+  void _remember(int? value) {
+    _touched = false;
+    _stored = value;
+    final projectorId = widget.projectorId;
+    if (projectorId != null && value != null) {
+      _picks.set(projectorId, widget.item, NumberReading(value));
+    }
+    _panel.setValue(widget.item.id, value);
+  }
+
+  /// An edit starts here; Escape brings this back. Read from the providers:
+  /// the item can be a frame behind a last step.
+  void _markStart() {
+    _editStart = _current;
+    _storedStart = findPanelItem(
+      ref.read(commandPanelProvider),
+      widget.item.id,
+    )?.value;
+    _pickStart = _pickNow;
+  }
+
+  /// How the number in the field stands with the projector; null when the
+  /// panel's own number shows.
+  PanelItemFace? _face() {
+    if (widget.projectorId == null) return null;
+    final PanelPick? pick;
+    if (_touched) {
+      // A field that was emptied is a choice too, of no number yet.
+      final typed = _kind.parse(_controller.text);
+      pick = PanelPick(
+        typed == null ? const UnknownReading('') : NumberReading(typed),
+      );
+    } else {
+      pick = widget.pick;
+    }
+    return panelItemFace(_kind, widget.value, pick);
+  }
+
+  PanelPick? get _pickNow => widget.projectorId == null
+      ? null
+      : ref.read(panelPicksProvider)[widget.item.id];
+
+  void _giveUpEdit() {
+    _touched = false;
+    final projectorId = widget.projectorId;
+    if (projectorId == null) {
+      _show(_editStart);
+      _remember(_editStart);
+      return;
+    }
+    _picks.restore(projectorId, widget.item, _pickStart);
+    _stored = _storedStart;
+    _panel.setValue(widget.item.id, _storedStart);
+    _show(_shownFor(widget, _pickNow));
+  }
 
   void _endHold() {
     if (!_held) return;
@@ -181,8 +316,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
       _commit();
       return;
     }
-    // What the field shows: the item can be a frame behind a last step.
-    _editStart = _current;
+    _markStart();
     // Typing replaces the number; after the frame, so the click that focused
     // the field does not undo the selection.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -191,12 +325,16 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   }
 
   /// Takes what is typed: a number held to the range, or for text that is no
-  /// number the last one.
+  /// number the last one. A number the user did not change is not taken: it
+  /// is the projector's, not a choice.
   int? _commit() {
     final typed = _kind.parse(_controller.text)?.clamp(_kind.min, _kind.max);
-    final value = typed ?? widget.item.value;
+    final value = typed ?? _baseOf(widget);
     _show(value);
-    if (typed != null) _remember(typed);
+    if (typed != null && (_touched || widget.projectorId == null)) {
+      _remember(typed);
+    }
+    _touched = false;
     return value;
   }
 
@@ -207,9 +345,14 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     final next = current == null
         ? _kind.start
         : (current + delta).clamp(_kind.min, _kind.max);
+    // At its limit already, the number is as it was.
+    if (_controller.text != _textOf(next)) _touched = true;
     _show(next);
     // At a limit the hold has nothing left to change.
-    if (!_held || next == _kind.min || next == _kind.max) _remember(next);
+    if ((!_held || next == _kind.min || next == _kind.max) &&
+        (_touched || widget.projectorId == null)) {
+      _remember(next);
+    }
     // Typing replaces the stepped number too.
     if (_focus.hasFocus) _selectAll();
     // The - or + under the focus goes off at its limit, and the focus would
@@ -233,9 +376,9 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   void _send() {
     final value = _commit();
     if (value == null) return;
-    // A number that was sent is not undone by Escape.
-    _editStart = value;
     widget.onSend(value);
+    // A number that was sent is not undone by Escape.
+    _markStart();
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
@@ -256,8 +399,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
       for (final hold in _holdKeys) {
         hold.currentState?._stop();
       }
-      _show(_editStart);
-      _remember(_editStart);
+      _giveUpEdit();
       // The key is down now: its repeats must not close what is around.
       swallowHeldAnswerKeys();
       _left.requestFocus();
@@ -335,7 +477,11 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
             ),
         // Keeps the number and sends nothing; not the default, which would
         // also leave the field.
-        onEditingComplete: () => _editStart = _commit(),
+        onEditingComplete: () {
+          _commit();
+          _markStart();
+        },
+        onChanged: (_) => _touched = true,
       ),
     );
 
@@ -384,13 +530,20 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     return LabeledField(
       label: widget.name,
       disabled: !enabled,
-      labelBuilder: (label, style) => PanelCutText(label, style: style),
+      labelBuilder: (label, style) => ValueListenableBuilder<TextEditingValue>(
+        valueListenable: _controller,
+        builder: (_, _, _) => PanelLabelRow(label, style: style, face: _face()),
+      ),
       child: Focus(
         focusNode: _left,
         child: ValueListenableBuilder<TextEditingValue>(
           valueListenable: _controller,
           builder: (context, text, _) {
             final current = _current;
+            final spoken = Semantics(
+              label: panelControlLabel(widget.name, _face()),
+              child: field,
+            );
             final row = Row(
               children: [
                 step(
@@ -398,7 +551,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
                   enabled: enabled && (current == null || current > _kind.min),
                 ),
                 SizedBox(width: gap),
-                Expanded(child: inert ? IgnorePointer(child: field) : field),
+                Expanded(child: inert ? IgnorePointer(child: spoken) : spoken),
                 SizedBox(width: gap),
                 step(
                   1,
@@ -413,9 +566,13 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
                       widestLabel: DropdownSendRow.widestSendLabel,
                       tonal: true,
                       inert: inert,
-                      onPressed: !enabled || _kind.parse(text.text) == null
-                          ? null
-                          : _send,
+                      onPressed:
+                          enabled &&
+                              (_kind.parse(text.text) != null ||
+                                  text.text.isEmpty &&
+                                      _face()?.state == PanelFaceState.awaited)
+                          ? _send
+                          : null,
                     ),
                   ),
                 ),

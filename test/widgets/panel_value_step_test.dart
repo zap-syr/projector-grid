@@ -74,7 +74,7 @@ void main() {
     WidgetTester tester, {
     CommandPanel panel = _panel,
     ThemeData? theme,
-  }) => h.pump(tester, panel: panel, theme: theme);
+  }) => h.pump(tester, panel: panel, theme: theme, several: true);
 
   Finder byKey(String key) => find.byKey(ValueKey(key));
   Finder field(String id) => byKey('panel-value-field-$id');
@@ -486,7 +486,7 @@ void main() {
           );
       await h.tap(tester, set_('v'));
       final dialog = find.byType(ConfirmDialog<bool>);
-      expect(find.text('Contrast: 40?'), findsOneWidget);
+      expect(find.text('Contrast: 40 on 2 projectors?'), findsOneWidget);
       expect(
         find.descendant(of: dialog, matching: find.text('Set')),
         findsOneWidget,
@@ -924,7 +924,10 @@ void main() {
           );
       await h.tap(tester, step('minus', 's'));
       final dialog = find.byType(ConfirmDialog<bool>);
-      expect(find.text('Periphery focus: Near?'), findsOneWidget);
+      expect(
+        find.text('Periphery focus: Near on 2 projectors?'),
+        findsOneWidget,
+      );
       expect(
         find.descendant(of: dialog, matching: find.text('Near')),
         findsOneWidget,

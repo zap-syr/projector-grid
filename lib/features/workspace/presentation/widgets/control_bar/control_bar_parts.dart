@@ -4,13 +4,16 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/command_source.dart';
+import '../../../domain/panel_item_face.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/app_dropdown.dart';
+import '../common/dashed_border.dart';
 import '../common/dialog_parts.dart';
 import '../common/focus_hold.dart';
 import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
 import 'panel_cut_text.dart' show panelTextIsCut;
+import 'panel_label_row.dart' show panelSpokenWords;
 import 'panel_mark.dart' show panelMarkedSpans;
 
 /// Spacing of the control bar, one set for every tab so the cards line up
@@ -213,6 +216,7 @@ class CommandButton extends StatelessWidget {
     this.iconOnly = false,
     this.iconSize,
     this.tooltip,
+    this.mark,
   }) : assert(!iconOnly || icon != null);
 
   final String label;
@@ -248,14 +252,25 @@ class CommandButton extends StatelessWidget {
   /// button moves. A press hides it until the pointer leaves.
   final String? tooltip;
 
+  /// How the button's option stands with the selected projector: the one it has
+  /// now is marked, and a dashed edge says that the projector does not tell.
+  /// Not null for every button that can have a mark, also while it has none:
+  /// the button then keeps its focus when a mark comes, goes or moves.
+  final PanelButtonMark? mark;
+
   @override
   Widget build(BuildContext context) {
     final button = _button(context);
     final tooltip = this.tooltip;
-    if (tooltip != null) {
-      return CustomTooltip(message: tooltip, hideOnPress: true, child: button);
+    if (!tooltipWhenCut) {
+      if (tooltip == null && mark == null) return button;
+      return CustomTooltip(
+        message: tooltip ?? label,
+        enabled: tooltip != null,
+        hideOnPress: true,
+        child: button,
+      );
     }
-    if (!tooltipWhenCut) return button;
     final t = AppText.of(context);
     final style = t.body.copyWith(
       fontWeight: tonal ? FontWeight.w600 : FontWeight.w500,
@@ -263,23 +278,77 @@ class CommandButton extends StatelessWidget {
     final padding = tonal ? 24.0 : (alignStart ? 22.0 : 20.0);
     final iconWidth = icon == null ? 0 : 18 + (alignStart ? 10 : 6);
     return LayoutBuilder(
-      builder: (context, constraints) => CustomTooltip(
-        message: label,
-        enabled: panelTextIsCut(
+      builder: (context, constraints) {
+        final cut = panelTextIsCut(
           context,
           label,
           style,
           constraints.maxWidth - padding - iconWidth,
-        ),
-        child: button,
-      ),
+        );
+        return CustomTooltip(
+          message: tooltip == null
+              ? label
+              : cut
+              ? '$label, ${panelSpokenWords(tooltip)}'
+              : tooltip,
+          enabled: cut || tooltip != null,
+          hideOnPress: mark != null,
+          child: button,
+        );
+      },
     );
   }
 
+  /// [style] with the look of [mark].
+  ButtonStyle _marked(BuildContext context, ButtonStyle style) {
+    final mark = this.mark;
+    if (mark == null) return style;
+    final cs = Theme.of(context).colorScheme;
+    final dark = cs.brightness == Brightness.dark;
+    return style.copyWith(
+      // A mark that moves does so at once.
+      animationDuration: Duration.zero,
+      backgroundColor: mark == PanelButtonMark.current
+          ? WidgetStatePropertyAll(
+              cs.primary.withValues(alpha: dark ? 0.12 : 0.1),
+            )
+          : null,
+      side: switch (mark) {
+        PanelButtonMark.none => null,
+        PanelButtonMark.current => WidgetStatePropertyAll(
+          BorderSide(color: cs.primary, width: 2),
+        ),
+        // The dashed edge is drawn over the button.
+        PanelButtonMark.unreadable || PanelButtonMark.unknown =>
+          const WidgetStatePropertyAll(BorderSide.none),
+      },
+    );
+  }
+
+  Widget _dashed(BuildContext context, Widget button) => mark == null
+      ? button
+      : DashedBorder(
+          radius: commandButtonRadius,
+          color:
+              mark == PanelButtonMark.unreadable ||
+                  mark == PanelButtonMark.unknown
+              ? Theme.of(context).colorScheme.outline
+              : Colors.transparent,
+          child: button,
+        );
+
   Widget _button(BuildContext context) {
     final widest = widestLabel;
+    final markSays = mark?.words;
     final Widget text = markWords.isEmpty
-        ? Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)
+        ? Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            semanticsLabel: markSays == null
+                ? null
+                : '$label, ${panelSpokenWords(markSays)}',
+          )
         : Text.rich(
             TextSpan(
               children: panelMarkedSpans(
@@ -331,21 +400,29 @@ class CommandButton extends StatelessWidget {
               onPressed: onPressed,
               child: content,
             )
-          : OutlinedButton(
-              style: RingFocus.style(
-                commandButtonStyle(
-                  context,
-                  height: height,
-                  padding: iconOnly
-                      ? EdgeInsets.zero
-                      : alignStart
-                      ? const EdgeInsets.only(left: 12, right: 10)
-                      : const EdgeInsets.symmetric(horizontal: 10),
-                  iconColor: iconOnly ? AppText.of(context).primary : iconColor,
+          : _dashed(
+              context,
+              OutlinedButton(
+                style: RingFocus.style(
+                  _marked(
+                    context,
+                    commandButtonStyle(
+                      context,
+                      height: height,
+                      padding: iconOnly
+                          ? EdgeInsets.zero
+                          : alignStart
+                          ? const EdgeInsets.only(left: 12, right: 10)
+                          : const EdgeInsets.symmetric(horizontal: 10),
+                      iconColor: iconOnly
+                          ? AppText.of(context).primary
+                          : iconColor,
+                    ),
+                  ),
                 ),
+                onPressed: onPressed,
+                child: content,
               ),
-              onPressed: onPressed,
-              child: content,
             ),
     );
     return inert ? IgnorePointer(child: button) : button;
@@ -435,9 +512,19 @@ class DropdownSendRow<T> extends StatelessWidget {
     this.menuHeight = 260,
     this.labelBuilder,
     this.inert = false,
+    this.hintText,
+    this.semanticLabel,
+    this.onOpenChanged,
   });
 
   final String? label;
+
+  /// See [AppDropdown.hintText], [AppDropdown.onOpenChanged].
+  final String? hintText;
+  final ValueChanged<bool>? onOpenChanged;
+
+  /// What a screen reader says at the dropdown before its value.
+  final String? semanticLabel;
 
   /// How the label is drawn; see [LabeledField.labelBuilder].
   final Widget Function(String label, TextStyle style)? labelBuilder;
@@ -446,7 +533,9 @@ class DropdownSendRow<T> extends StatelessWidget {
   /// item in Edit mode); the label above them still answers it.
   final bool inert;
   final List<AppDropdownItem<T>> items;
-  final T value;
+
+  /// Null while nothing is picked: [hintText] shows.
+  final T? value;
 
   /// Null disables the dropdown, and the label dims with it.
   final ValueChanged<T>? onChanged;
@@ -466,14 +555,19 @@ class DropdownSendRow<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dropdown = AppDropdown<T>(
-      items: items,
-      value: value,
-      onChanged: onChanged,
-      menuHeight: menuHeight,
-      height: ControlBarMetrics.commandButtonHeight,
-      radius: commandButtonRadius,
-      valueInset: pillDropdownValueInset,
+    final dropdown = Semantics(
+      label: semanticLabel,
+      child: AppDropdown<T>(
+        items: items,
+        value: value,
+        onChanged: onChanged,
+        hintText: hintText,
+        onOpenChanged: onOpenChanged,
+        menuHeight: menuHeight,
+        height: ControlBarMetrics.commandButtonHeight,
+        radius: commandButtonRadius,
+        valueInset: pillDropdownValueInset,
+      ),
     );
     final send = CommandButton(
       label: sendLabel,

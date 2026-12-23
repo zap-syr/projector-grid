@@ -37,6 +37,10 @@ class PanelTargets {
 
   final List<PanelTarget> list;
 
+  /// The id of the only selected projector, whose values the panel shows; null
+  /// with none or several.
+  String? get single => list.length == 1 ? list.single.id : null;
+
   @override
   bool operator ==(Object other) =>
       other is PanelTargets && listEquals(other.list, list);

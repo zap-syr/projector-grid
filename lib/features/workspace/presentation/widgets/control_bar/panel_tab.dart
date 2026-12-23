@@ -5,6 +5,7 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/command_panel.dart';
 import '../../../domain/command_panel_edit.dart';
 import '../../../domain/panel_search.dart';
+import '../../../domain/panel_support.dart';
 import '../../providers/command_panel_provider.dart';
 import '../command_library/command_library_dialog.dart';
 import '../common/app_dropdown.dart';
@@ -19,6 +20,7 @@ import 'panel_cut_text.dart';
 import 'panel_edit_scope.dart';
 import 'panel_find_bar.dart';
 import 'panel_mark.dart';
+import 'panel_reader_part.dart';
 import 'panel_scroll_anchor.dart';
 
 /// The Panel tab: the page switcher when there are two pages or more, then
@@ -200,7 +202,7 @@ class _PanelTabState extends ConsumerState<PanelTab> {
     // bar, the page row, then the cards. A group of its own for each of them
     // keeps the order the eye reads: card by card, the controls of a card in
     // reading order.
-    return FocusTraversalGroup(
+    final body = FocusTraversalGroup(
       policy: OrderedTraversalPolicy(secondary: WidgetOrderTraversalPolicy()),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -272,6 +274,16 @@ class _PanelTabState extends ConsumerState<PanelTab> {
           ),
         ],
       ),
+    );
+    return PanelReaderPart(
+      itemsOf: editing
+          ? null
+          : showResults
+          ? (panel) => [
+              for (final r in searchPanel(panel, _query.text)) ...r.items,
+            ]
+          : (panel) => openItemsOf(panel.currentPage),
+      child: body,
     );
   }
 }

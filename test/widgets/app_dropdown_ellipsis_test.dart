@@ -389,6 +389,8 @@ void main() {
       tester.element(find.byType(ControlBar)),
     );
     container.listen(commandPanelProvider, (_, _) {});
+    // The pick the panel remembers shows while not one projector is selected.
+    container.read(selectionProvider.notifier).clear();
     container
         .read(commandPanelProvider.notifier)
         .edit(

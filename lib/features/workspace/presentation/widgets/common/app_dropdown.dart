@@ -72,6 +72,7 @@ class AppDropdown<T> extends StatefulWidget {
     this.menuHeight = 260,
     this.hintText,
     this.error = false,
+    this.onOpenChanged,
   });
 
   final List<AppDropdownItem<T>> items;
@@ -83,6 +84,11 @@ class AppDropdown<T> extends StatefulWidget {
   /// The error border of a field that still needs a value. The focused and
   /// open looks stay on top of it.
   final bool error;
+
+  /// Called after the frame in which the list opened or closed: a caller whose
+  /// [value] can change by itself keeps it still meanwhile, as another value
+  /// or other [items] build the field anew and close its list.
+  final ValueChanged<bool>? onOpenChanged;
 
   /// Null disables the field.
   final ValueChanged<T>? onChanged;
@@ -248,6 +254,11 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     _valueLabel = valueLabel;
     final open = _menuController.isOpen;
     final closed = _wasOpen && !open;
+    if (open != _wasOpen && widget.onOpenChanged != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onOpenChanged?.call(open);
+      });
+    }
     _wasOpen = open;
     if (!closed) return;
     // The arrow keys write the highlighted row into the field. A list that

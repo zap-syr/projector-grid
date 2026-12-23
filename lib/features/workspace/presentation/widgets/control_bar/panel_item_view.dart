@@ -6,9 +6,13 @@ import '../../../domain/command_library/library_entry.dart';
 import '../../../domain/command_panel.dart';
 import '../../../domain/command_source.dart';
 import '../../../domain/confirm_wording.dart';
+import '../../../domain/panel_item_face.dart';
 import '../../../domain/panel_send.dart';
 import '../../../domain/panel_support.dart';
+import '../../../domain/panel_values.dart';
 import '../../providers/command_panel_provider.dart';
+import '../../providers/panel_picks_provider.dart';
+import '../../providers/panel_reader_provider.dart';
 import '../../providers/panel_targets_provider.dart';
 import '../common/app_dropdown.dart';
 import '../common/dialog_parts.dart';
@@ -19,6 +23,7 @@ import 'control_bar_parts.dart';
 import 'panel_choice_buttons.dart';
 import 'panel_cut_text.dart';
 import 'panel_edit_scope.dart';
+import 'panel_label_row.dart';
 import 'panel_mark.dart';
 import 'panel_support_line.dart';
 import 'panel_value_row.dart';
@@ -32,7 +37,12 @@ import 'panel_value_row.dart';
 /// While a selected projector does not take a Library item, a line under the
 /// control says so, and a control none of them takes is disabled. Edit mode
 /// and the Library's [preview] show the item whatever is selected.
-class PanelItemView extends ConsumerWidget {
+///
+/// With one projector selected an item that can be read shows what that
+/// projector has: in the dropdown or the number, or as a mark on one of the
+/// buttons. A pick of the user takes its place until it is sent
+/// (`panelPicksProvider`).
+class PanelItemView extends ConsumerStatefulWidget {
   const PanelItemView({
     super.key,
     required this.item,
@@ -49,7 +59,43 @@ class PanelItemView extends ConsumerWidget {
   final bool preview;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PanelItemView> createState() => _PanelItemViewState();
+}
+
+class _PanelItemViewState extends ConsumerState<PanelItemView> {
+  PanelItem get item => widget.item;
+
+  /// The projector whose value the item shows, and what is known of it, as the
+  /// last build saw them.
+  ({String id, PanelValue? value, PanelPick? pick})? _seen;
+
+  /// [_seen] from when the dropdown's list opened, until it closes: the list
+  /// and the value under it stay as the user found them.
+  ({String id, PanelValue? value, PanelPick? pick})? _listed;
+
+  void _onListOpen(bool open) {
+    if (open) {
+      _listed = _seen;
+    } else if (_listed != null) {
+      setState(() => _listed = null);
+    }
+  }
+
+  /// The id of the projector to show the value of; null for none, several, or
+  /// an item whose value cannot be asked.
+  String? _watchProjector() {
+    final entry = item.libraryEntry!;
+    final hasValue = switch (entry.kind) {
+      ToggleKind() || ChoiceKind() || ValueKind() => entry.query != null,
+      ActionKind() || StepKind() => false,
+    };
+    return hasValue
+        ? ref.watch(panelTargetsProvider.select((t) => t.single))
+        : null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final raw = item.raw;
     if (raw != null) return _RawRow(item: item);
     final entry = item.libraryEntry;
@@ -58,15 +104,55 @@ class PanelItemView extends ConsumerWidget {
     // The controls do not answer the pointer in Edit mode; the names still do,
     // for the tooltip of one that is cut.
     final inert = PanelEditScope.of(context);
-    final checked = !preview && !inert;
+    final checked = !widget.preview && !inert;
+    var projectorId = checked ? _watchProjector() : null;
+    var pick = projectorId == null
+        ? null
+        : ref.watch(panelPicksProvider.select((p) => p[item.id]));
+    // For one projector the line is about the option chosen for it, not about
+    // the one the panel remembers.
+    final asked = projectorId == null
+        ? item
+        : item.copyWith(
+            pick: switch (pick?.value) {
+              OptionReading(:final option) => option.id,
+              _ => null,
+            },
+          );
     // Only this item's own answer, so another selection that changes nothing
     // here does not rebuild it.
     final support = checked
         ? ref.watch(
-            panelTargetsProvider.select((t) => panelItemSupport(item, t)),
+            panelTargetsProvider.select((t) => panelItemSupport(asked, t)),
           )
         : PanelItemSupport.supported;
     final disabled = support.disabled;
+    if (disabled) projectorId = null;
+    final id = projectorId;
+    // While nothing is asked (the tab is hidden, the window minimized) the item
+    // keeps what it showed, so it is not empty for a frame when it is back.
+    PanelValue? value;
+    if (id != null) {
+      final (asked, answer) = ref.watch(
+        panelReaderProvider.select(
+          (r) => (r.projectorId == id, r.values[entry.id]),
+        ),
+      );
+      value = asked
+          ? answer
+          : _seen?.id == id
+          ? _seen?.value
+          : null;
+    }
+    if (_listed case final listed? when listed.id == id) {
+      value = listed.value;
+      pick = listed.pick;
+    }
+    _seen = id == null ? null : (id: id, value: value, pick: pick);
+    final face = id == null ? null : panelItemFace(entry.kind, value, pick);
+    PanelButtonMark markOf(PanelReading option) => id == null
+        ? PanelButtonMark.none
+        : panelButtonMark(value?.reading, option);
     final control = switch (entry.kind) {
       ActionKind(:final command) => OncePerPress(
         child: CommandButton(
@@ -76,9 +162,7 @@ class PanelItemView extends ConsumerWidget {
           tooltipWhenCut: true,
           markWords: PanelMarkScope.of(context),
           inert: inert,
-          onPressed: disabled
-              ? null
-              : () => _send(context, ref, entry, command, what: name),
+          onPressed: disabled ? null : () => _send(entry, command, what: name),
         ),
       ),
       ToggleKind(:final on, :final off) => OncePerPress(
@@ -87,8 +171,10 @@ class PanelItemView extends ConsumerWidget {
           name: name,
           inert: inert,
           disabled: disabled,
-          onOn: () => _send(context, ref, entry, on, what: '$name: On'),
-          onOff: () => _send(context, ref, entry, off, what: '$name: Off'),
+          onMark: markOf(const SwitchReading(on: true)),
+          offMark: markOf(const SwitchReading(on: false)),
+          onOn: () => _send(entry, on, what: '$name: On'),
+          onOff: () => _send(entry, off, what: '$name: Off'),
         ),
       ),
       final ChoiceKind kind
@@ -96,14 +182,23 @@ class PanelItemView extends ConsumerWidget {
         LabeledField(
           label: name,
           disabled: disabled,
-          labelBuilder: _cutLabel,
+          // The marks say which one it is; words only while none can.
+          labelBuilder: (label, style) => PanelLabelRow(
+            label,
+            style: style,
+            face: switch (value?.reading) {
+              NotReadable() || UnknownReading() => face,
+              _ => null,
+            },
+          ),
           child: OncePerPress(
             child: PanelChoiceButtons(
               itemId: item.id,
               inert: inert,
               options: buttonOptionsOf(item, kind),
               disabled: support.deadOptions,
-              onSend: (o) => _sendOption(context, ref, entry, name, o),
+              markOf: (o) => markOf(OptionReading(o)),
+              onSend: (o) => _sendOption(entry, name, o),
             ),
           ),
         ),
@@ -115,7 +210,10 @@ class PanelItemView extends ConsumerWidget {
           inert: inert,
           disabled: disabled,
           deadOptions: support.deadOptions,
-          onSend: (o) => _sendOption(context, ref, entry, name, o),
+          face: face,
+          onOpenChanged: _onListOpen,
+          onPick: (option) => _pick(id, option),
+          onSend: (o) => _sendOption(entry, name, o, shown: true),
         ),
       ),
       final ValueKind kind => PanelValueRow(
@@ -125,15 +223,17 @@ class PanelItemView extends ConsumerWidget {
         name: name,
         kind: kind,
         inert: inert,
-        narrow: narrow,
+        narrow: widget.narrow,
         enabled: !disabled,
+        projectorId: id,
+        value: value,
+        pick: pick,
         onSend: (number) => _send(
-          context,
-          ref,
           entry,
           kind.command(number),
           what: '$name: ${kind.text(number)}',
           button: kind.sendLabel,
+          shown: NumberReading(number),
         ),
       ),
       StepKind(:final minus, :final plus) => _StepRow(
@@ -145,8 +245,6 @@ class PanelItemView extends ConsumerWidget {
         inert: inert,
         disabled: disabled,
         onStep: (step) => _send(
-          context,
-          ref,
           entry,
           step.command,
           what: '$name: ${step.word}',
@@ -170,6 +268,10 @@ class PanelItemView extends ConsumerWidget {
             disabled,
             (support.deadOptions.toList()..sort()).join(' '),
             item.value,
+            // An answer builds the dropdown anew, or turns the send button or
+            // a - or + off. A pick is made in here and is no such change.
+            id,
+            value,
           ),
           radius: oneButton ? commandButtonRadius : 8,
           horizontalOutset: oneButton ? 0 : 3,
@@ -180,47 +282,66 @@ class PanelItemView extends ConsumerWidget {
     );
   }
 
+  /// Takes a pick made in the dropdown: for the panel, and for the projector
+  /// [id] whose value the dropdown shows.
+  void _pick(String? id, LibraryOption option) {
+    _listed = null;
+    if (id != null) {
+      ref
+          .read(panelPicksProvider.notifier)
+          .set(id, item, OptionReading(option));
+    }
+    ref.read(commandPanelProvider.notifier).setPick(item.id, option.id);
+  }
+
+  /// [shown]: the option is the one the dropdown shows, not a button's own.
   Future<void> _sendOption(
-    BuildContext context,
-    WidgetRef ref,
     LibraryEntry entry,
     String name,
-    LibraryOption option,
-  ) => _send(
-    context,
-    ref,
+    LibraryOption option, {
+    bool shown = false,
+  }) => _send(
     entry,
     option.command,
     what: '$name: ${option.label}',
     button: (entry.kind as ChoiceKind).sendLabel,
     option: option,
+    shown: shown ? OptionReading(option) : null,
   );
 
+  /// Sends [command]. [shown] is the value on the control that it sets: what
+  /// the projector answers meanwhile does not replace it.
   Future<void> _send(
-    BuildContext context,
-    WidgetRef ref,
     LibraryEntry entry,
     String command, {
     required String what,
     String? button,
     LibraryOption? option,
-  }) => sendWithConfirmation(
-    context,
-    ref,
-    command,
-    source: CommandSource.controlBar,
-    takes: (model) => projectorTakes(entry, model, option),
-    panelWording: panelEntryWording(
-      entry: entry,
-      what: what,
-      button: button ?? _confirmLabel(entry, command),
-      option: option?.label,
-    ),
-  );
-
-  /// A name above a control: one line, cut with the whole of it in a tooltip.
-  static Widget _cutLabel(String label, TextStyle style) =>
-      PanelCutText(label, style: style);
+    PanelReading? shown,
+  }) async {
+    final id = _seen?.id;
+    final picks = shown == null || id == null
+        ? null
+        : ref.read(panelPicksProvider.notifier);
+    final hold = picks?.hold(id!, item, shown!);
+    try {
+      await sendWithConfirmation(
+        context,
+        ref,
+        command,
+        source: CommandSource.controlBar,
+        takes: (model) => projectorTakes(entry, model, option),
+        panelWording: panelEntryWording(
+          entry: entry,
+          what: what,
+          button: button ?? _confirmLabel(entry, command),
+          option: option?.label,
+        ),
+      );
+    } finally {
+      if (hold != null) picks!.release(hold);
+    }
+  }
 
   /// The label of the confirm button of an Action or Toggle, which have no
   /// send label of their own.
@@ -238,6 +359,8 @@ class _ToggleRow extends StatelessWidget {
     required this.name,
     required this.inert,
     required this.disabled,
+    required this.onMark,
+    required this.offMark,
     required this.onOn,
     required this.onOff,
   });
@@ -246,6 +369,8 @@ class _ToggleRow extends StatelessWidget {
   final String name;
   final bool inert;
   final bool disabled;
+  final PanelButtonMark onMark;
+  final PanelButtonMark offMark;
   final VoidCallback onOn;
   final VoidCallback onOff;
 
@@ -256,12 +381,16 @@ class _ToggleRow extends StatelessWidget {
     first: CommandButton(
       key: ValueKey('panel-on-${item.id}'),
       label: 'On',
+      mark: onMark,
+      tooltip: onMark.words,
       inert: inert,
       onPressed: disabled ? null : onOn,
     ),
     second: CommandButton(
       key: ValueKey('panel-off-${item.id}'),
       label: 'Off',
+      mark: offMark,
+      tooltip: offMark.words,
       inert: inert,
       onPressed: disabled ? null : onOff,
     ),
@@ -363,8 +492,9 @@ class _PairRow extends StatelessWidget {
 }
 
 /// A Choice as a dropdown: picking stores the pick on the panel and sends
-/// nothing, the send button sends the picked option.
-class _ChoiceDropdownRow extends ConsumerWidget {
+/// nothing, the send button sends the shown option: the picked one, or with
+/// [face] the one it holds.
+class _ChoiceDropdownRow extends StatelessWidget {
   const _ChoiceDropdownRow({
     required this.item,
     required this.name,
@@ -372,6 +502,9 @@ class _ChoiceDropdownRow extends ConsumerWidget {
     required this.inert,
     required this.disabled,
     required this.deadOptions,
+    required this.face,
+    required this.onOpenChanged,
+    required this.onPick,
     required this.onSend,
   });
 
@@ -382,33 +515,52 @@ class _ChoiceDropdownRow extends ConsumerWidget {
   final bool disabled;
 
   /// The options no selected projector takes: left out of the list, except
-  /// the picked one, which stays shown and cannot be sent.
+  /// the shown one, which cannot be sent.
   final Set<String> deadOptions;
+
+  /// What it shows for one projector; null shows the panel's own pick.
+  final PanelItemFace? face;
+  final ValueChanged<bool> onOpenChanged;
+  final ValueChanged<LibraryOption> onPick;
   final ValueChanged<LibraryOption> onSend;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final picked = panelPickedOption(item, kind, deadOptions);
+  Widget build(BuildContext context) {
+    final face = this.face;
+    final shown = face == null
+        ? panelPickedOption(item, kind, deadOptions)
+        : switch (face.shown) {
+            OptionReading(:final option) => option,
+            _ => null,
+          };
     return DropdownSendRow<String>(
       key: ValueKey('panel-choice-${item.id}'),
       label: name,
-      labelBuilder: PanelItemView._cutLabel,
+      labelBuilder: (label, style) =>
+          PanelLabelRow(label, style: style, face: face),
+      semanticLabel: panelControlLabel(name, face),
+      hintText: shown == null ? 'Select option' : null,
       inert: inert,
       sendLabel: kind.sendLabel,
       items: [
         for (final o in kind.options)
-          if (o.id == picked.id || !deadOptions.contains(o.id))
+          if (o.id == shown?.id || !deadOptions.contains(o.id))
             AppDropdownItem(value: o.id, label: o.label),
       ],
-      value: picked.id,
+      value: shown?.id,
       menuHeight: kind.options.length > 6 ? 300 : 260,
-      onChanged: disabled
+      onOpenChanged: onOpenChanged,
+      onChanged: disabled ? null : (id) => onPick(kind.optionById(id)!),
+      onSend: shown == null
+          ? (face!.sendLooksOn ? _nothing : null)
+          : deadOptions.contains(shown.id)
           ? null
-          : (id) =>
-                ref.read(commandPanelProvider.notifier).setPick(item.id, id),
-      onSend: deadOptions.contains(picked.id) ? null : () => onSend(picked),
+          : () => onSend(shown),
     );
   }
+
+  /// The send button while the first answer is awaited.
+  static void _nothing() {}
 }
 
 /// A raw command: its name, the command in mono and Run.
