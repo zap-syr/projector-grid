@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../sleek_stepper_input.dart';
+import 'release_slider.dart';
 import 'slider_tracks.dart';
 
 /// The thin slider: an optional label on the left, the
@@ -107,13 +108,15 @@ class LabeledSliderRow extends StatelessWidget {
         thumbColor: accent,
         overlayColor: accent.withValues(alpha: 0.12),
       ),
-      child: Slider(
-        value: value.clamp(min, max),
-        min: min,
-        max: max,
-        divisions: snap ? ((max - min) / step).round() : null,
-        onChanged: onChanged,
-        onChangeEnd: onChangeEnd,
+      child: ReleaseSlider(
+        Slider(
+          value: value.clamp(min, max),
+          min: min,
+          max: max,
+          divisions: snap ? ((max - min) / step).round() : null,
+          onChanged: onChanged,
+          onChangeEnd: onChangeEnd,
+        ),
       ),
     );
 
