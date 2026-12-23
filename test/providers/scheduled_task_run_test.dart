@@ -124,13 +124,12 @@ void main() {
         '2': 'Skipped: not supported',
         '3': 'Sent',
       });
+      // Started in the first second of a minute, the wait for the tick reaches
+      // the regular poll too, and its lines fold into a row of their own.
       final row =
-          [
-                for (final row in buildLogRows(c.read(eventLogProvider)))
-                  if (row is! SingleLogRow ||
-                      row.event.type == LogEventType.command)
-                    row,
-              ].single
+          buildLogRows(c.read(eventLogProvider))
+                  .where((r) => r.type == LogEventType.command)
+                  .single
               as BatchLogRow;
       expect(
         row.source.label,
