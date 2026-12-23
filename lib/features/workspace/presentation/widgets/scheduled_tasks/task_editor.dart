@@ -7,8 +7,10 @@ import '../../../domain/schedule_status.dart';
 import '../../../domain/scheduled_commands.dart';
 import '../../../domain/scheduled_task.dart';
 import '../../../domain/task_draft.dart';
+import '../../../domain/task_support.dart';
 import '../common/dialog_parts.dart';
 import '../common/focus_clear_of_fade.dart';
+import '../common/name_value_text.dart';
 import '../common/ring_focus.dart';
 import '../common/status_pill.dart';
 import 'command_section.dart';
@@ -42,10 +44,11 @@ class TaskEditor extends StatelessWidget {
     required this.now,
     required this.catalog,
     required this.groups,
-    required this.projectorCount,
-    required this.membersByGroup,
+    required this.projectors,
     required this.showErrors,
     required this.generation,
+    required this.commandFocus,
+    required this.buttonsFocus,
     required this.onChanged,
     required this.onPrimary,
     required this.onSecondary,
@@ -61,14 +64,21 @@ class TaskEditor extends StatelessWidget {
   final DateTime now;
   final List<ScheduledCommand> catalog;
   final List<ProjectorGroup> groups;
-  final int projectorCount;
-  final Map<String, int> membersByGroup;
+
+  /// The project's projectors, in workspace order.
+  final List<TaskProjector> projectors;
 
   /// Errors show only after a save was tried.
   final bool showErrors;
 
   /// Bumped to rebuild the fields from [draft] (another task, Revert).
   final int generation;
+
+  /// The command field's: where the focus goes in a task that is opened.
+  final FocusNode commandFocus;
+
+  /// Goes around the primary and secondary buttons; never focused itself.
+  final FocusNode buttonsFocus;
   final DraftEdit onChanged;
 
   /// Create task, Save changes or Schedule again.
@@ -91,7 +101,7 @@ class TaskEditor extends StatelessWidget {
         children: [
           _Header(
             title: mode == TaskEditorMode.creating
-                ? 'New task'
+                ? (name: 'New task', tail: '')
                 : _title(draft, groups),
             pill: _pill(context, status),
           ),
@@ -101,47 +111,55 @@ class TaskEditor extends StatelessWidget {
                 .withValues(alpha: 0.6),
           ),
           Expanded(
-            child: DialogScrollBody(
-              key: ValueKey('editor-body-$generation'),
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-              // A control that takes keyboard focus is scrolled clear of the
-              // fades, ring included.
-              child: FocusClearOfFade(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (finished) ...[
-                      _Note(
-                        status == TaskStatus.completed
-                            ? 'This one-time task has run. Pick a new date to '
-                                  'schedule it again.'
-                            : 'This one-time task did not run at its time. '
-                                  'Pick a new date to schedule it again.',
+            // Tab goes through all the fields before the footer, also those
+            // scrolled out of view under it. Around the view, not in it: a
+            // group as tall as the fields would lie over the footer.
+            child: FocusTraversalGroup(
+              child: DialogScrollBody(
+                key: ValueKey('editor-body-$generation'),
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                // A control that takes keyboard focus is scrolled clear of the
+                // fades, ring included.
+                child: FocusClearOfFade(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (finished) ...[
+                        _Note(
+                          status == TaskStatus.completed
+                              ? 'This one-time task has run. Pick a new date to '
+                                    'schedule it again.'
+                              : 'This one-time task did not run at its time. '
+                                    'Pick a new date to schedule it again.',
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                      CommandSection(
+                        draft: draft,
+                        catalog: catalog,
+                        models: [for (final p in projectors) p.projector.model],
+                        targets: taskTargets(draft, projectors),
+                        errors: shown,
+                        fieldFocus: commandFocus,
+                        onChanged: onChanged,
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 20),
+                      TargetSection(
+                        draft: draft,
+                        groups: groups,
+                        projectorCount: projectors.length,
+                        membersByGroup: _membersByGroup(projectors),
+                        errors: shown,
+                        onChanged: onChanged,
+                      ),
+                      const SizedBox(height: 20),
+                      WhenSection(
+                        draft: draft,
+                        errors: shown,
+                        onChanged: onChanged,
+                      ),
                     ],
-                    CommandSection(
-                      draft: draft,
-                      catalog: catalog,
-                      errors: shown,
-                      onChanged: onChanged,
-                    ),
-                    const SizedBox(height: 20),
-                    TargetSection(
-                      draft: draft,
-                      groups: groups,
-                      projectorCount: projectorCount,
-                      membersByGroup: membersByGroup,
-                      errors: shown,
-                      onChanged: onChanged,
-                    ),
-                    const SizedBox(height: 20),
-                    WhenSection(
-                      draft: draft,
-                      errors: shown,
-                      onChanged: onChanged,
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -152,10 +170,25 @@ class TaskEditor extends StatelessWidget {
     );
   }
 
-  static String _title(TaskDraft draft, List<ProjectorGroup> groups) {
-    final command = draft.commandLabel;
+  static Map<String, int> _membersByGroup(List<TaskProjector> projectors) {
+    final counts = <String, int>{};
+    for (final p in projectors) {
+      if (p.groupId case final id?) counts[id] = (counts[id] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  static ({String name, String tail}) _title(
+    TaskDraft draft,
+    List<ProjectorGroup> groups,
+  ) {
+    final command = draft.commandName;
     final target = targetLabel(draft.target, draft.groupIds, groups);
-    return command == null || command.isEmpty ? target : '$command, $target';
+    if (command == null) return (name: target, tail: '');
+    final (:name, :value) = command;
+    return value == null
+        ? (name: '$name, $target', tail: '')
+        : (name: name, tail: ': $value, $target');
   }
 
   Widget? _pill(BuildContext context, TaskStatus? status) {
@@ -210,8 +243,9 @@ class TaskEditor extends StatelessWidget {
     };
     final secondaryEnabled = mode != TaskEditorMode.editing || dirty;
     return _EditorFooter(
-      error: error?.message,
+      error: error == null ? null : draft.messageOf(error),
       onDelete: onDelete,
+      buttonsFocus: buttonsFocus,
       secondary: RingFocus(
         radius: RingFocus.buttonRadius,
         child: TextButton(
@@ -245,12 +279,14 @@ class _EditorFooter extends StatelessWidget {
   const _EditorFooter({
     required this.error,
     required this.onDelete,
+    required this.buttonsFocus,
     required this.secondary,
     required this.primary,
   });
 
   final String? error;
   final VoidCallback? onDelete;
+  final FocusNode buttonsFocus;
   final Widget secondary;
   final Widget primary;
 
@@ -378,13 +414,18 @@ class _EditorFooter extends StatelessWidget {
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerRight,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              secondary,
-                              const SizedBox(width: 8),
-                              primary,
-                            ],
+                          child: Focus(
+                            focusNode: buttonsFocus,
+                            canRequestFocus: false,
+                            skipTraversal: true,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                secondary,
+                                const SizedBox(width: 8),
+                                primary,
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -429,7 +470,8 @@ class _WidestLabel extends StatelessWidget {
 class _Header extends StatelessWidget {
   const _Header({required this.title, this.pill});
 
-  final String title;
+  /// The name, which a narrow header cuts, and what stays whole after it.
+  final ({String name, String tail}) title;
   final Widget? pill;
 
   /// Below this the pill goes under the title, in the same 64 px.
@@ -439,11 +481,10 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppText.of(context);
     final pill = this.pill;
-    final titleText = Text(
-      title,
-      key: const ValueKey('editor-title'),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
+    final titleText = NameValueText(
+      name: title.name,
+      tail: title.tail,
+      textKey: const ValueKey('editor-title'),
       style: t.cardTitle,
     );
     return SizedBox(

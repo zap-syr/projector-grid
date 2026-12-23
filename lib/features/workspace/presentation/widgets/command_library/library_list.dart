@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
@@ -84,6 +85,7 @@ class LibraryListHeader extends StatelessWidget {
           const SizedBox(width: 10),
           AppSwitch(
             switchKey: const ValueKey('library-support-switch'),
+            semanticLabel: fullLabel,
             value: onlySupported,
             onChanged: onChanged,
             // The Material track is 52 x 32 in a 40 px box: 30 scales it to
@@ -156,6 +158,13 @@ class _LibraryListState extends State<LibraryList> {
   final _rowKeys = <String, GlobalKey>{};
 
   @override
+  void initState() {
+    super.initState();
+    // The dialog can open with a search.
+    if (widget.searching) _revealPicked(jump: true);
+  }
+
+  @override
   void dispose() {
     _scroll.dispose();
     super.dispose();
@@ -164,13 +173,28 @@ class _LibraryListState extends State<LibraryList> {
   @override
   void didUpdateWidget(LibraryList old) {
     super.didUpdateWidget(old);
-    final id = widget.pickedId;
-    if (id != null && id != old.pickedId) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final ctx = _rowKeys[id]?.currentContext;
-        if (ctx != null && ctx.mounted) revealClearOfFade(ctx, _scroll);
-      });
+    // Another search moves the rows round the picked one, too.
+    final searched =
+        widget.searching &&
+        (!listEquals(widget.words, old.words) ||
+            !listEquals(widget.rows, old.rows));
+    if (searched || widget.pickedId != old.pickedId) {
+      _revealPicked(jump: searched);
     }
+  }
+
+  /// Brings the picked row clear of the fades: with [jump] at once, so it is
+  /// in view before the next key of a search.
+  void _revealPicked({required bool jump}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final row = _rowKeys[widget.pickedId]?.currentContext;
+      if (row == null || !row.mounted) return;
+      if (jump) {
+        scrollClearOfFade(row, margin: ScrollFade.defaultExtent + 2);
+      } else {
+        revealClearOfFade(row, _scroll);
+      }
+    });
   }
 
   Widget _row(LibraryEntry e) => _LibraryRow(

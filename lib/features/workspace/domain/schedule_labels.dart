@@ -1,6 +1,6 @@
 import 'projector_group.dart';
-import 'scheduled_commands.dart';
 import 'scheduled_task.dart';
+import 'scheduled_task_command.dart';
 
 const scheduleWeekdayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _monthNames = [
@@ -111,5 +111,4 @@ String targetLabel(
 /// `Shutter close, 22:30`: how a task is named in a confirmation, the event
 /// log and the saved `name`.
 String taskShortLabel(ScheduledTask task) =>
-    '${scheduledCommandLabel(task.command, task.commandLabel)}, '
-    '${taskTimeLabel(task)}';
+    '${taskCommandLabel(task)}, ${taskTimeLabel(task)}';

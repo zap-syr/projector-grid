@@ -90,6 +90,36 @@ void main() {
 
   ProjectStateNotifier project() => c.read(projectStateProvider.notifier);
 
+  test('a task whose entry, option or value is of another type does not stop '
+      'the project from opening', () async {
+    Map<String, Object> task(String id, Map<String, Object> more) => {
+      'id': id,
+      'name': 'Look, 08:00',
+      'command': 'VCN:040',
+      'commandLabel': 'Look',
+      'target': 'all',
+      'scheduleType': 'daily',
+      'timeOfDay': '08:00',
+      ...more,
+    };
+    final file = writeProject('types.pgrid', {
+      ..._projectV2,
+      'scheduledTasks': [
+        task('a', {'entry': 5}),
+        task('b', {'entry': 'freeze', 'option': true}),
+        task('c', {'entry': 'contrast', 'value': '40'}),
+      ],
+    });
+    await project().openProject(file.path);
+
+    expect(c.read(projectStateProvider).failure, isNull);
+    expect(c.read(projectStateProvider).currentFilePath, file.path);
+    expect(c.read(workspaceProvider).map((n) => n.id), ['n1', 'n2']);
+    final tasks = c.read(scheduledTasksProvider);
+    expect(tasks.map((t) => t.id), ['a', 'b', 'c']);
+    expect(tasks.map((t) => t.command), everyElement('VCN:040'));
+  });
+
   test('open loads nodes, groups and tasks (v2)', () async {
     await project().openProject(writeProject('a.pgrid', _projectV2).path);
 

@@ -26,6 +26,7 @@ class AppSwitch extends StatefulWidget {
     this.focusNode,
     this.materialTapTargetSize,
     this.fitHeight,
+    this.semanticLabel,
   });
 
   /// The track of a Material switch.
@@ -56,6 +57,10 @@ class AppSwitch extends StatefulWidget {
   /// track.
   final double? fitHeight;
 
+  /// What the switch turns on, for a screen reader: the words beside it are a
+  /// text of their own there.
+  final String? semanticLabel;
+
   @override
   State<AppSwitch> createState() => _AppSwitchState();
 }
@@ -75,6 +80,11 @@ class _AppSwitchState extends State<AppSwitch> {
       materialTapTargetSize: widget.materialTapTargetSize,
       overlayColor: RingFocus.focusOverlayOff(),
     );
+    if (widget.semanticLabel case final label?) {
+      body = MergeSemantics(
+        child: Semantics(label: label, child: body),
+      );
+    }
     if (fit != null) {
       body = SizedBox(
         height: fit,

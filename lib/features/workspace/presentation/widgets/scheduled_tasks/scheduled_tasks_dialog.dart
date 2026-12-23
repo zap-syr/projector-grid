@@ -11,11 +11,13 @@ import '../../../domain/schedule_status.dart';
 import '../../../domain/scheduled_commands.dart';
 import '../../../domain/scheduled_task.dart';
 import '../../../domain/task_draft.dart';
+import '../../../domain/task_support.dart';
 import '../../providers/custom_commands_provider.dart';
 import '../../providers/scheduled_tasks_provider.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/confirm_dialog.dart';
 import '../common/dialog_parts.dart';
+import '../control_bar/answer_guard.dart';
 import '../dialog_title_bar.dart';
 import 'editor_placeholder.dart';
 import 'task_editor.dart';
@@ -44,6 +46,15 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
   int _generation = 0;
   bool _completedOpen = false;
 
+  /// Where the focus goes when its place is gone: the command field of the
+  /// open task, or *New task* when none is open. Neither deletes nor sends.
+  final _commandFocus = FocusNode(debugLabel: 'command field');
+  final _newTaskFocus = FocusNode(debugLabel: 'new task');
+
+  /// Around the editor's two buttons, to know that one of them was pressed
+  /// with the focus on it.
+  final _buttonsFocus = FocusNode(debugLabel: 'editor buttons');
+
   /// Statuses follow the clock (a one-time task becomes not run, *Next:
   /// today* becomes *tomorrow*), so the dialog redraws each minute.
   Timer? _clock;
@@ -59,7 +70,29 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
   @override
   void dispose() {
     _clock?.cancel();
+    _commandFocus.dispose();
+    _newTaskFocus.dispose();
+    _buttonsFocus.dispose();
     super.dispose();
+  }
+
+  /// Moves the focus to [node] once what was changed is built, if [when] still
+  /// holds then. The key that made the change may be down: its repeats do
+  /// nothing there.
+  void _moveFocus(FocusNode node, {bool Function()? when}) {
+    swallowHeldAnswerKeys();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && (when?.call() ?? true)) node.requestFocus();
+    });
+  }
+
+  /// After a button of the footer that leaves its task open: it is disabled
+  /// now, and the focus on it would fall to the next one, *Delete*. A focus
+  /// that is somewhere else stays there, unless its control is built anew.
+  void _leaveFooter() {
+    final focused = FocusManager.instance.primaryFocus;
+    final onButton = _buttonsFocus.hasFocus;
+    _moveFocus(_commandFocus, when: () => onButton || _isLost(focused));
   }
 
   bool get _dirty => _draft != null && _draft != _baseline;
@@ -74,6 +107,9 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
       ? null
       : ref.read(scheduledTasksProvider).where((t) => t.id == id).firstOrNull;
 
+  // The questions of this dialog open from a key that may still be down, and
+  // the key that answers one is down when the focus comes back.
+
   /// True when there is nothing unsaved, or the user lets it go.
   Future<bool> _confirmLeave() async {
     if (!_dirty) return true;
@@ -87,6 +123,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
             : 'Discard changes to "${taskShortLabel(task)}"?',
         subtitle: 'What you changed in the editor is not saved.',
         destructive: true,
+        guardPresses: true,
         actions: const [
           ConfirmAction(label: 'Keep editing', value: false),
           ConfirmAction(
@@ -97,6 +134,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
         ],
       ),
     );
+    swallowHeldAnswerKeys();
     return discard ?? false;
   }
 
@@ -112,19 +150,24 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
     });
   }
 
-  void _clearSelection() => setState(() {
-    _selectedId = null;
-    _creating = false;
-    _draft = null;
-    _baseline = null;
-    _showErrors = false;
-  });
+  void _clearSelection() {
+    setState(() {
+      _selectedId = null;
+      _creating = false;
+      _draft = null;
+      _baseline = null;
+      _showErrors = false;
+    });
+    _moveFocus(_newTaskFocus);
+  }
 
   Future<void> _select(String id) async {
     if (id == _selectedId && !_creating) return;
     if (!await _confirmLeave() || !mounted) return;
     final task = _taskById(id);
-    if (task != null) _load(task);
+    if (task == null) return;
+    _load(task);
+    _moveFocus(_commandFocus);
   }
 
   Future<void> _startNew() async {
@@ -132,14 +175,17 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
     _openNew(const TaskDraft.blank());
   }
 
-  void _openNew(TaskDraft draft) => setState(() {
-    _selectedId = null;
-    _creating = true;
-    _draft = draft;
-    _baseline = draft;
-    _showErrors = false;
-    _generation++;
-  });
+  void _openNew(TaskDraft draft) {
+    setState(() {
+      _selectedId = null;
+      _creating = true;
+      _draft = draft;
+      _baseline = draft;
+      _showErrors = false;
+      _generation++;
+    });
+    _moveFocus(_commandFocus);
+  }
 
   Future<void> _close() async {
     if (!await _confirmLeave() || !mounted) return;
@@ -155,7 +201,10 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
     return false;
   }
 
+  // The key that pressed Create or Save is still down when the button turns
+  // into another one: its repeats are dropped.
   void _create() {
+    swallowHeldAnswerKeys();
     if (!_validate()) return;
     final task = _draft!.toTask(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -163,9 +212,11 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
     );
     ref.read(scheduledTasksProvider.notifier).add(task);
     _load(task);
+    _moveFocus(_commandFocus);
   }
 
   void _save() {
+    swallowHeldAnswerKeys();
     final previous = _taskById(_selectedId)!;
     if (!_validate()) return;
     final task = _draft!.toTask(
@@ -174,6 +225,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
       previous: previous,
     );
     ref.read(scheduledTasksProvider.notifier).update(task);
+    _leaveFooter();
     // The fields keep their focus and text; only the baseline moves.
     final saved = TaskDraft.fromTask(task, _catalog, _groups);
     setState(() {
@@ -189,14 +241,18 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
         .copyWith(enabled: true)
         .toTask(id: previous.id, groups: _groups);
     ref.read(scheduledTasksProvider.notifier).update(task);
+    _leaveFooter();
     _load(task);
   }
 
-  void _revert() => setState(() {
-    _draft = _baseline;
-    _showErrors = false;
-    _generation++;
-  });
+  void _revert() {
+    _leaveFooter();
+    setState(() {
+      _draft = _baseline;
+      _showErrors = false;
+      _generation++;
+    });
+  }
 
   Future<void> _delete() async {
     final task = _taskById(_selectedId)!;
@@ -205,7 +261,9 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
       title: 'Delete "${taskShortLabel(task)}"?',
       subtitle: "The task is removed from this project and won't run again.",
       confirmLabel: 'Delete task',
+      guardPresses: true,
     );
+    swallowHeldAnswerKeys();
     if (!confirmed || !mounted) return;
     ref.read(scheduledTasksProvider.notifier).remove(task.id);
     _clearSelection();
@@ -217,6 +275,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
         .read(scheduledTasksProvider)
         .where((t) => isTaskFinished(t, now))
         .length;
+    final focused = FocusManager.instance.primaryFocus;
     final confirmed = await confirmDestructive(
       context,
       title: 'Clear completed tasks?',
@@ -224,12 +283,22 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
           '$count one-time task${count == 1 ? ' is' : 's are'} removed from '
           'this project.',
       confirmLabel: 'Clear',
+      guardPresses: true,
     );
+    swallowHeldAnswerKeys();
     if (!confirmed || !mounted) return;
     final selected = _taskById(_selectedId);
     ref.read(scheduledTasksProvider.notifier).clearFinished(now);
-    if (selected != null && isTaskFinished(selected, now)) _clearSelection();
+    if (_draft == null || (selected != null && isTaskFinished(selected, now))) {
+      _clearSelection();
+    } else {
+      _moveFocus(_commandFocus, when: () => _isLost(focused));
+    }
   }
+
+  /// Whether [node], which had the focus, is gone or was no control.
+  bool _isLost(FocusNode? node) =>
+      node is FocusScopeNode || !(node?.context?.mounted ?? false);
 
   /// The card's switch, the only one a task has, applies at once. On the
   /// open task it moves the draft and its baseline with it, so the header's
@@ -248,9 +317,15 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
   Widget build(BuildContext context) {
     final tasks = ref.watch(scheduledTasksProvider);
     ref.watch(customCommandsProvider);
-    final membership = ref.watch(
+    final projectors = ref.watch(
       workspaceProvider.select(
-        (nodes) => _Membership.of(nodes.map((n) => n.groupId)),
+        (nodes) => _Projectors([
+          for (final n in nodes)
+            (
+              projector: (id: n.id, model: n.name, address: n.ipAddress),
+              groupId: n.groupId,
+            ),
+        ]),
       ),
     );
     final groups = _groups;
@@ -279,18 +354,22 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
             onPopInvokedWithResult: (didPop, _) {
               if (!didPop) _close();
             },
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DialogTitleBar(
-                  icon: Icons.schedule,
-                  title: 'Scheduled Tasks',
-                  onClose: _close,
-                ),
-                Expanded(
-                  child: ColoredBox(
-                    color: DialogSurfaces.of(context).body,
-                    child: Padding(
+            // Over the title bar too: its cross asks as well.
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: dropHeldAnswerKeyRepeats,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DialogTitleBar(
+                    icon: Icons.schedule,
+                    title: 'Scheduled Tasks',
+                    onClose: _close,
+                  ),
+                  Expanded(
+                    child: Container(
+                      color: DialogSurfaces.of(context).body,
                       padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
                       child: LayoutBuilder(
                         builder: (context, box) {
@@ -302,34 +381,41 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
                             children: [
                               SizedBox(
                                 width: listWidth,
-                                child: TaskList(
-                                  tasks: tasks,
-                                  groups: groups,
-                                  now: now,
-                                  selectedId: _creating ? null : _selectedId,
-                                  creating: _creating
-                                      ? draft!.preview(groups)
-                                      : null,
-                                  completedOpen: _completedOpen,
-                                  onSelect: _select,
-                                  onToggleEnabled: _toggleEnabled,
-                                  onNewTask: editorPrimaryEnabled
-                                      ? null
-                                      : _startNew,
-                                  onCompletedOpenChanged: (v) =>
-                                      setState(() => _completedOpen = v),
-                                  onClearCompleted: _clearCompleted,
+                                // Tab goes through the list, then through
+                                // the editor, not across the two.
+                                child: FocusTraversalGroup(
+                                  child: TaskList(
+                                    tasks: tasks,
+                                    groups: groups,
+                                    now: now,
+                                    selectedId: _creating ? null : _selectedId,
+                                    creating: _creating
+                                        ? draft!.preview(groups)
+                                        : null,
+                                    completedOpen: _completedOpen,
+                                    onSelect: _select,
+                                    onToggleEnabled: _toggleEnabled,
+                                    onNewTask: editorPrimaryEnabled
+                                        ? null
+                                        : _startNew,
+                                    newTaskFocus: _newTaskFocus,
+                                    onCompletedOpenChanged: (v) =>
+                                        setState(() => _completedOpen = v),
+                                    onClearCompleted: _clearCompleted,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 16),
                               Expanded(
-                                child: _editor(
-                                  draft,
-                                  selected,
-                                  tasks,
-                                  groups,
-                                  membership,
-                                  now,
+                                child: FocusTraversalGroup(
+                                  child: _editor(
+                                    draft,
+                                    selected,
+                                    tasks,
+                                    groups,
+                                    projectors.list,
+                                    now,
+                                  ),
                                 ),
                               ),
                             ],
@@ -338,8 +424,8 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -352,7 +438,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
     ScheduledTask? selected,
     List<ScheduledTask> tasks,
     List<ProjectorGroup> groups,
-    _Membership membership,
+    List<TaskProjector> projectors,
     DateTime now,
   ) {
     if (draft == null) {
@@ -381,10 +467,11 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
       now: now,
       catalog: _catalog,
       groups: groups,
-      projectorCount: membership.total,
-      membersByGroup: membership.byGroup,
+      projectors: projectors,
       showErrors: _showErrors,
       generation: _generation,
+      commandFocus: _commandFocus,
+      buttonsFocus: _buttonsFocus,
       onChanged: (update) => setState(() => _draft = update(_draft!)),
       onPrimary: switch (mode) {
         TaskEditorMode.creating => _create,
@@ -403,31 +490,18 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
   }
 }
 
-/// Projectors per group and in all, compared by value so a polling tick
-/// that changes only telemetry doesn't rebuild the dialog.
+/// The project's projectors with their models and groups, compared by value so
+/// a polling tick that changes only telemetry doesn't rebuild the dialog.
 @immutable
-class _Membership {
-  const _Membership(this.total, this.byGroup);
+class _Projectors {
+  const _Projectors(this.list);
 
-  factory _Membership.of(Iterable<String?> groupIds) {
-    var total = 0;
-    final byGroup = <String, int>{};
-    for (final id in groupIds) {
-      total++;
-      if (id != null) byGroup[id] = (byGroup[id] ?? 0) + 1;
-    }
-    return _Membership(total, byGroup);
-  }
-
-  final int total;
-  final Map<String, int> byGroup;
+  final List<TaskProjector> list;
 
   @override
   bool operator ==(Object other) =>
-      other is _Membership &&
-      other.total == total &&
-      mapEquals(other.byGroup, byGroup);
+      other is _Projectors && listEquals(other.list, list);
 
   @override
-  int get hashCode => Object.hash(total, byGroup.length);
+  int get hashCode => Object.hashAll(list);
 }

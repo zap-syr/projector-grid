@@ -5,6 +5,7 @@ import '../../../domain/projector_group.dart';
 import '../../../domain/schedule_labels.dart';
 import '../../../domain/scheduled_task.dart';
 import '../common/dialog_parts.dart';
+import '../common/name_value_text.dart';
 import '../custom_tooltip.dart';
 
 const _maxDots = 5;
@@ -16,10 +17,23 @@ const _dotOverlap = 3.0;
 /// `N groups` with the names in a tooltip. `No target` once its groups are
 /// all deleted.
 class TargetChip extends StatelessWidget {
-  const TargetChip({super.key, required this.task, required this.groups});
+  const TargetChip({
+    super.key,
+    required this.task,
+    required this.groups,
+    this.room = maxWidth,
+  });
+
+  static const double maxWidth = 150;
+
+  /// The dots of a two-group chip and a few letters.
+  static const double _minWidth = 64;
 
   final ScheduledTask task;
   final List<ProjectorGroup> groups;
+
+  /// What the line leaves for the chip; it never gets wider than [maxWidth].
+  final double room;
 
   @override
   Widget build(BuildContext context) {
@@ -86,13 +100,9 @@ class TargetChip extends StatelessWidget {
             _Dot(color: Color(targets.single.color)),
             const SizedBox(width: 6),
           ],
+          // Says itself in a tooltip when it is cut.
           Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: style,
-            ),
+            child: NameValueText(name: label, style: style),
           ),
         ],
       );
@@ -100,7 +110,7 @@ class TargetChip extends StatelessWidget {
 
     final chip = Container(
       height: 22,
-      constraints: const BoxConstraints(maxWidth: 150),
+      constraints: BoxConstraints(maxWidth: room.clamp(_minWidth, maxWidth)),
       padding: const EdgeInsets.symmetric(horizontal: 9),
       decoration: BoxDecoration(
         color: DialogSurfaces.of(context).soft,

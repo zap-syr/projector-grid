@@ -4,6 +4,7 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/event_log_view.dart';
 import '../../../domain/log_event.dart';
 import '../common/dialog_parts.dart';
+import '../common/name_value_text.dart';
 import 'event_log_row_actions.dart';
 
 /// Column widths of the log's table, shared by the column header and the
@@ -335,26 +336,33 @@ class EventLogCommandText extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppText.of(context);
     final source = this.source;
+    final task = source?.kind == CommandSourceKind.schedule;
     // Its own width, so the pills after it follow the text.
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.baseline,
       textBaseline: TextBaseline.alphabetic,
       children: [
-        Flexible(
-          child: HighlightedText(message, query: query, style: t.body),
-        ),
+        Flexible(child: _part(message, t.body, keepValue: task)),
         if (source != null) ...[
           const SizedBox(width: 6),
-          Flexible(
-            child: HighlightedText(
-              source.label,
-              query: query,
-              style: t.description,
-            ),
-          ),
+          Flexible(child: _part(source.label, t.description, keepValue: task)),
         ],
       ],
+    );
+  }
+
+  /// [text] cut at its end, or with [keepValue] (a scheduled task's row) in
+  /// the name before what the command is set to.
+  Widget _part(String text, TextStyle style, {required bool keepValue}) {
+    final at = keepValue ? text.indexOf(': ') : -1;
+    if (at < 0) return HighlightedText(text, query: query, style: style);
+    return NameValueText(
+      name: text.substring(0, at),
+      tail: text.substring(at),
+      style: style,
+      textBuilder: (part) => HighlightedText(part, query: query, style: style),
+      tooltip: false,
     );
   }
 }

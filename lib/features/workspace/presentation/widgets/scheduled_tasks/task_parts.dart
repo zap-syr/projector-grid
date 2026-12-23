@@ -10,6 +10,9 @@ import '../common/ring_focus.dart';
 /// another control is clicked) both land.
 typedef DraftEdit = void Function(TaskDraft Function(TaskDraft draft) update);
 
+/// Between two fields side by side.
+const double taskFieldGap = 12;
+
 /// `1 Command`, `2 Target`, `3 When`: a numbered section heading. The number
 /// turns red while the section keeps the task from being saved.
 class TaskSectionHeader extends StatelessWidget {

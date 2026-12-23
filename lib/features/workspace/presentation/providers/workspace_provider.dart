@@ -1191,21 +1191,25 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   }
 
   /// One dispatch to the projectors of all [groupIds], so the concurrency
-  /// cap spans them rather than applying per group.
+  /// cap spans them rather than applying per group. [takes] as in
+  /// [sendCommandToNodes].
   Future<DispatchResult> sendCommandToGroups(
     Set<String> groupIds,
     String cmd, {
     required CommandSource source,
+    bool Function(String model)? takes,
   }) => _dispatchToNodes(
     state.where((n) => groupIds.contains(n.groupId)),
     cmd,
     source: source,
+    takes: takes,
   );
 
   Future<DispatchResult> sendCommandToAll(
     String cmd, {
     required CommandSource source,
-  }) => _dispatchToNodes(state, cmd, source: source);
+    bool Function(String model)? takes,
+  }) => _dispatchToNodes(state, cmd, source: source, takes: takes);
 
   /// Turns Lens lock on or off for the projectors with [ids]. A project
   /// edit (it marks the project changed) but no undo step: see

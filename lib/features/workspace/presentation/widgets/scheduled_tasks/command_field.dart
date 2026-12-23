@@ -2,15 +2,20 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/scheduled_commands.dart';
+import '../../../domain/panel_icons.dart';
 import '../common/dialog_parts.dart';
+import '../common/name_value_text.dart';
 import '../common/ring_focus.dart';
+import '../panel/panel_icon_data.dart';
 
+/// The Command Library's icon for its categories; Shutter keeps the open eye
+/// it has always had here.
 IconData commandCategoryIcon(CommandCategory? category) => switch (category) {
   null => Icons.grid_view,
   CommandCategory.power => Icons.power_settings_new,
   CommandCategory.shutter => Icons.visibility_outlined,
-  CommandCategory.input => Icons.input,
   CommandCategory.custom => Icons.code,
+  _ => panelIconData(defaultIconFor(category.library!)),
 };
 
 /// The closed command picker: the command's category tile and name, and a
@@ -23,6 +28,7 @@ class CommandField extends StatelessWidget {
     required this.open,
     required this.error,
     required this.onTap,
+    this.focusNode,
   });
 
   /// The corner radius of the field, also its focus ring's.
@@ -33,6 +39,9 @@ class CommandField extends StatelessWidget {
   final bool open;
   final bool error;
   final VoidCallback onTap;
+
+  /// Where the focus goes back to when the picker closes.
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) {
@@ -64,6 +73,7 @@ class CommandField extends StatelessWidget {
           borderRadius: shape,
           child: InkWell(
             key: const ValueKey('command-field'),
+            focusNode: focusNode,
             borderRadius: shape,
             onTap: onTap,
             // The ring is the focus look.
@@ -89,10 +99,8 @@ class CommandField extends StatelessWidget {
                   DialogIconTile(icon, size: 30, muted: empty),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    child: NameValueText(
+                      name: label,
                       style: t.body.copyWith(
                         fontWeight: empty ? null : FontWeight.w500,
                         color: empty ? t.tertiary : null,

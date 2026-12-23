@@ -78,8 +78,9 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
   LibraryCategory? _category;
   var _onlySupported = true;
 
-  /// The entry the user picked; the first listed one stands in while it is
-  /// not in the list (another category, a search, the switch).
+  /// The entry the user picked; the best match of the search, or the first
+  /// listed one without a search, stands in while it is not in the list
+  /// (another category, a search, the switch).
   String? _pickedId;
   var _show = PanelShow.dropdown;
   late LibraryTarget _target;
@@ -156,7 +157,10 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
     for (final e in shown) {
       if (e.id == _pickedId) return e;
     }
-    return shown.firstOrNull;
+    if (shown.isEmpty) return null;
+    return shown[bestNameMatch([
+      for (final e in shown) [e.name],
+    ], _query.text)];
   }
 
   void _pick(LibraryEntry entry) => setState(() {

@@ -108,17 +108,41 @@ PanelSendResolution resolvePanelSend(
   // An item of an entry this version does not know cannot be sent.
   if (item == null || item.isUnknownEntry) return const PanelSendStale();
   final label = panelItemLabel(item);
-  final given = [optionId, value, step].nonNulls.length;
 
   final raw = item.raw;
   if (raw != null) {
-    return given == 0
+    return optionId == null && value == null && step == null
         ? PanelSendResolved(raw.command, label)
         : const PanelSendMalformed();
   }
-  if (given > 1) return const PanelSendMalformed();
-
   final entry = item.libraryEntry!;
+  final kind = entry.kind;
+  return resolveEntrySend(
+    entry,
+    label: label,
+    optionId: optionId,
+    value: value,
+    step: step,
+    offered: kind is ChoiceKind && !everyOption
+        ? shownOptions(item, kind)
+        : null,
+  );
+}
+
+/// The command that sending [entry] under the name [label] runs, for a panel
+/// item or a scheduled task; [optionId], [value] and [step] as in
+/// [resolvePanelSend]. [offered] limits a Choice to some of its options.
+PanelSendResolution resolveEntrySend(
+  LibraryEntry entry, {
+  required String label,
+  String? optionId,
+  num? value,
+  String? step,
+  List<LibraryOption>? offered,
+}) {
+  if ([optionId, value, step].nonNulls.length > 1) {
+    return const PanelSendMalformed();
+  }
   final kind = entry.kind;
   // Only a Value takes a number, only a Step a direction.
   if ((value != null && kind is! ValueKind) ||
@@ -138,8 +162,9 @@ PanelSendResolution resolvePanelSend(
       };
     case final ChoiceKind choice:
       if (optionId == null) return const PanelSendMalformed();
-      final offered = everyOption ? choice.options : shownOptions(item, choice);
-      final option = offered.where((o) => o.id == optionId).firstOrNull;
+      final option = (offered ?? choice.options)
+          .where((o) => o.id == optionId)
+          .firstOrNull;
       return option == null
           ? const PanelSendStale()
           : PanelSendResolved(

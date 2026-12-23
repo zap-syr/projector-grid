@@ -99,6 +99,35 @@ void main() {
     });
   });
 
+  group('the best name', () {
+    const names = [
+      ['Volume up / down'],
+      ['Audio volume'],
+      ['Volume'],
+      ['Power standby', 'Standby'],
+    ];
+
+    test('equal first, then one that starts with the text, else the first', () {
+      expect(bestNameMatch(names, 'volume'), 2);
+      expect(bestNameMatch(names, 'vol'), 0);
+      expect(bestNameMatch(names, 'audio'), 1);
+      expect(bestNameMatch(names, 'down'), 0);
+      expect(bestNameMatch(names, ''), 0);
+    });
+
+    test('ignores case and outer spaces, and takes any name of a command', () {
+      expect(bestNameMatch(names, '  VOLUME '), 2);
+      expect(bestNameMatch(names, 'standby'), 3);
+      expect(bestNameMatch(names, 'power'), 3);
+    });
+
+    test('no two rows of the Library share a name', () {
+      expect({
+        for (final e in kLibraryRows) e.name.toLowerCase(),
+      }, hasLength(kLibraryRows.length));
+    });
+  });
+
   group('grouping and marking', () {
     test('rows group by category in rail order, empty ones left out', () {
       final groups = groupLibraryByCategory(

@@ -77,6 +77,21 @@ class PanelSupportNote {
     );
   }
 
+  /// The note of a scheduled task whose target is [reached] projectors, of
+  /// which [skipped] do not take its command: nothing is selected there.
+  factory PanelSupportNote.taskNotSupported(
+    List<PanelTarget> skipped,
+    int reached,
+  ) => skipped.length < reached
+      ? PanelSupportNote.notSupported(skipped, reached)
+      : PanelSupportNote._capped(
+          line: reached == 1
+              ? 'Not supported by the projector'
+              : 'Not supported by any of $reached projectors',
+          heading: 'Skipped on:',
+          skipped: skipped,
+        );
+
   /// The note of buttons that every projector has, while [lacking] of
   /// [selected] miss some of them.
   factory PanelSupportNote.someOptions(

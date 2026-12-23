@@ -120,10 +120,13 @@ class LenientJson {
 
   /// A number that may be missing (null). A value of another type is logged
   /// and is missing too.
-  double? readDoubleOrNull(String key) {
+  double? readDoubleOrNull(String key) => readNumOrNull(key)?.toDouble();
+
+  /// The same, whole or decimal as it is written.
+  num? readNumOrNull(String key) {
     final v = json[key];
     if (v == null) return null;
-    if (v is num && v.isFinite) return v.toDouble();
+    if (v is num && v.isFinite) return v;
     _reset(key, v, 'a number');
     return null;
   }

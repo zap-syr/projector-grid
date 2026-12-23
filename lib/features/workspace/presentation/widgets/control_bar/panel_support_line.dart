@@ -11,9 +11,19 @@ import 'panel_cut_text.dart' show panelTextIsCut;
 /// take, with those projectors in its tooltip. It is no Tab stop; a screen
 /// reader hears the line and the whole tooltip.
 class PanelSupportLine extends StatelessWidget {
-  const PanelSupportLine({super.key, required this.note});
+  const PanelSupportLine({super.key, required this.note})
+    : _top = topGap,
+      _alignment = AlignmentDirectional.centerStart;
+
+  /// The line at the right end of a field's label row instead of under a
+  /// control (Scheduled Tasks).
+  const PanelSupportLine.beside({super.key, required this.note})
+    : _top = 0,
+      _alignment = AlignmentDirectional.centerEnd;
 
   final PanelSupportNote note;
+  final double _top;
+  final AlignmentDirectional _alignment;
 
   /// Between the control and the line.
   static const double topGap = 6;
@@ -38,7 +48,7 @@ class PanelSupportLine extends StatelessWidget {
       if (note.more > 0) 'and ${note.more} more',
     ];
     return Padding(
-      padding: const EdgeInsets.only(top: topGap),
+      padding: EdgeInsets.only(top: _top),
       child: Semantics(
         container: true,
         excludeSemantics: true,
@@ -52,7 +62,7 @@ class PanelSupportLine extends StatelessWidget {
               constraints.maxWidth - iconSize - iconGap,
             );
             return Align(
-              alignment: AlignmentDirectional.centerStart,
+              alignment: _alignment,
               child: CustomTooltip(
                 // A shown tooltip is not redrawn for a new list, so a new
                 // note gets a new one.

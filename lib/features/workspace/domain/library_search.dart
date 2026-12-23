@@ -61,14 +61,29 @@ List<LibraryEntry> searchLibrary(
   return [
     for (final e in rows)
       if (category == null || e.category == category)
-        if (_matches(e, words)) e,
+        if (libraryEntryMatches(e, words)) e,
   ];
 }
 
-bool _matches(LibraryEntry e, List<String> words) {
+/// Whether [e] holds every one of [words] (see [libraryQueryWords]).
+bool libraryEntryMatches(LibraryEntry e, List<String> words) {
   final haystack = '${e.name} ${e.description} ${e.category.label}'
       .toLowerCase();
   return words.every(haystack.contains);
+}
+
+/// Which of the found commands the user most likely means by [query], as an
+/// index in [names], the names each of them goes by: the one with that very
+/// name, else the first with a name that starts with it, else the first.
+/// Ignores case and outer spaces.
+int bestNameMatch(List<List<String>> names, String query) {
+  final text = query.trim().toLowerCase();
+  int first(bool Function(String name) test) =>
+      names.indexWhere((all) => all.any((name) => test(name.toLowerCase())));
+  final equal = first((name) => name == text);
+  if (equal >= 0) return equal;
+  final starting = first((name) => name.startsWith(text));
+  return starting >= 0 ? starting : 0;
 }
 
 /// How many rows each category holds, and `null` for all of them. Taken from

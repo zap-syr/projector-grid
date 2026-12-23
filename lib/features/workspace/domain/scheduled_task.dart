@@ -21,6 +21,16 @@ abstract class ScheduledTask with _$ScheduledTask {
     List<int>? weekdays,
     @Default(true) bool enabled,
     DateTime? lastRunAt,
+
+    /// The Command Library entry the task sends, null for every other
+    /// command. [command] and [commandLabel] hold what it sends as text, for
+    /// a version that does not know the entry or its option.
+    String? entryId,
+
+    /// What the entry is set to: the id of a Choice's option or `on` / `off`,
+    /// or the number of a Value as a person reads it.
+    String? optionId,
+    num? value,
   }) = _ScheduledTask;
 }
 
