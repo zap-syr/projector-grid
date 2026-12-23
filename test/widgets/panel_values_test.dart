@@ -468,6 +468,25 @@ void main() {
         expect(h.words('mode'), 'Current');
       });
 
+      testWidgets('on Set keeps the value while a second finger comes and '
+          'goes', (tester) async {
+        await h.open(tester);
+        final first = await pressWhileOpen(tester, setAt(tester));
+        final second = await tester.startGesture(
+          tester.getCenter(byKey('panel-choice-mode')),
+          pointer: 7,
+          kind: PointerDeviceKind.touch,
+        );
+        await tester.pump();
+        // Cancelled, so that it does not open the list again.
+        await second.cancel();
+        await tester.pump();
+        unchanged();
+        await first.up();
+        await tester.pump();
+        expect(h.sent(), ['VPM:CIN']);
+      });
+
       testWidgets('on Set and cancelled shows the new value', (tester) async {
         await h.open(tester);
         final press = await pressWhileOpen(tester, setAt(tester));

@@ -77,10 +77,10 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
 
   var _listOpen = false;
 
-  /// A press on the row is not over. The one that closes the list can be on
-  /// Set: until it ends the value stays, or Set would send one the user has
-  /// not seen.
-  var _pressed = false;
+  /// The pointers that are down on the row: more than one with touch. The press
+  /// that closes the list can be on Set: until it ends the value stays, or Set
+  /// would send one the user has not seen.
+  final _pressed = <int>{};
 
   void _onListOpen(bool open) {
     _listOpen = open;
@@ -91,14 +91,14 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
     }
   }
 
-  void _onRelease(PointerEvent _) {
-    _pressed = false;
+  void _onRelease(PointerEvent event) {
+    _pressed.remove(event.pointer);
     // This hears of the release before the button's tap fires.
     scheduleMicrotask(_endListed);
   }
 
   void _endListed() {
-    if (!mounted || _listOpen || _pressed || _listed == null) return;
+    if (!mounted || _listOpen || _pressed.isNotEmpty || _listed == null) return;
     setState(() => _listed = null);
   }
 
@@ -225,7 +225,7 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
         ),
       final ChoiceKind kind => OncePerPress(
         child: Listener(
-          onPointerDown: (_) => _pressed = true,
+          onPointerDown: (event) => _pressed.add(event.pointer),
           onPointerUp: _onRelease,
           onPointerCancel: _onRelease,
           child: _ChoiceDropdownRow(
