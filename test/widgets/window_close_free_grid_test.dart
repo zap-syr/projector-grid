@@ -16,6 +16,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/workspa
 
 import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/press_guard.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -126,6 +127,7 @@ void main() {
   Future<void> closeWindow(WidgetTester tester) async {
     await sendWindowEvent(tester, 'close');
     if (find.text('Discard').evaluate().isNotEmpty) {
+      await passPressGuard(tester);
       await tester.tap(find.text('Discard'));
       await tester.pump();
     }

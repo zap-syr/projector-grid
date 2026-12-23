@@ -18,6 +18,7 @@ import 'about_dialog.dart';
 import 'update_dialog.dart';
 import 'common/confirm_dialog.dart';
 import 'common/menu_check_gutter.dart';
+import 'control_bar/answer_guard.dart' show swallowHeldAnswerKeys;
 import 'add_projector_dialog.dart';
 import 'projector_network_setup_dialog.dart';
 import 'alignment_banner.dart';
@@ -83,6 +84,9 @@ class TopMenuBar extends ConsumerWidget {
         builder: (ctx) => const ConfirmDialog<String>(
           // The barrier does nothing here, so Esc is answered by the dialog.
           escapeValue: 'cancel',
+          // A key held on a menu item, or on Save of the question before this
+          // one, would answer it.
+          guardPresses: true,
           icon: Icons.save_outlined,
           title: 'Unsaved changes',
           subtitle: 'Save this project before you continue?',
@@ -97,6 +101,7 @@ class TopMenuBar extends ConsumerWidget {
           ],
         ),
       );
+      swallowHeldAnswerKeys();
       if (result != 'save') return result == 'discard';
       if (!await ref.read(projectStateProvider.notifier).saveProject()) {
         return false;

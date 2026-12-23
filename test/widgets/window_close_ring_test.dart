@@ -11,6 +11,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/preferenc
 import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/focus_ring_probe.dart';
+import '../helpers/press_guard.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -78,6 +79,7 @@ void main() {
   // This question has no Escape answer (a modal barrier that does not
   // dismiss): Cancel is how it closes.
   Future<void> cancelClosesDialog(WidgetTester tester) async {
+    await passPressGuard(tester);
     await tester.tap(cancel());
     await tester.pumpAndSettle();
     expect(find.text('Unsaved changes'), findsNothing);
@@ -142,6 +144,7 @@ void main() {
       expect(shownRings(tester), 0);
       expect(hasFocusInside(tester, save()), isTrue);
 
+      await passPressGuard(tester);
       await tester.tap(cancel());
       await tester.pumpAndSettle();
       expect(find.text('Unsaved changes'), findsNothing);
@@ -160,6 +163,7 @@ void main() {
     ) async {
       await pumpDirtyAfterKey(tester);
       await sendWindowEvent(tester, 'close');
+      await passPressGuard(tester);
       await tester.tap(cancel());
       await tester.pumpAndSettle();
       expect(find.text('Unsaved changes'), findsNothing);

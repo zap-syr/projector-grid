@@ -19,6 +19,7 @@ import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/held_project_write.dart';
 import '../helpers/poll.dart';
+import '../helpers/press_guard.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -515,6 +516,7 @@ void main() {
 
       await sendWindowEvent(tester, 'close');
       expect(find.text('Unsaved changes'), findsOneWidget);
+      await passPressGuard(tester);
       await mouseTap(tester, find.text('Save'));
       await waitForText(tester, 'Project not saved');
 
@@ -536,6 +538,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await sendWindowEvent(tester, 'close');
+      await passPressGuard(tester);
       await mouseTap(tester, find.text('Save'));
       await waitForText(tester, 'Save As...');
       await mouseTap(tester, find.text('Save As...'));
@@ -557,6 +560,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await sendWindowEvent(tester, 'close');
+      await passPressGuard(tester);
       await mouseTap(tester, find.text('Save'));
       await pollUntilPumped(
         tester,

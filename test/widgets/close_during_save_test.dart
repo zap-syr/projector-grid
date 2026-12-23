@@ -15,6 +15,7 @@ import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/held_project_write.dart';
 import '../helpers/poll.dart';
+import '../helpers/press_guard.dart';
 import '../helpers/test_config_dir.dart';
 
 /// The window close, the macOS quit and the unsaved changes question while a
@@ -98,6 +99,7 @@ void main() {
   );
 
   Future<void> press(WidgetTester tester, String button) async {
+    await passPressGuard(tester);
     await tester.tap(find.text(button), kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
   }
@@ -317,6 +319,98 @@ void main() {
       expect(answers, [false, false, true]);
       expect(destroyed(), 0, reason: 'macOS ends the app after the answer');
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  });
+
+  group('the question takes no press meant for something else:', () {
+    Future<void> newProject(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> repeatEnter(WidgetTester tester) async {
+      for (var i = 0; i < 4; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+    }
+
+    /// [pressSave] answers the question with Save. The project changes during
+    /// the write, so a second question comes.
+    Future<void> secondQuestion(
+      WidgetTester tester,
+      Future<void> Function() pressSave,
+    ) async {
+      final hold = HeldProjectWrite();
+      IOOverrides.global = hold;
+      addTearDown(() => IOOverrides.global = null);
+      await passPressGuard(tester);
+      await pressSave();
+      await waitWritten(tester, hold);
+      IOOverrides.global = null;
+      addGroup('y');
+      await tester.pumpAndSettle();
+      expect(find.text('Unsaved changes'), findsNothing);
+      hold.finish.complete();
+      await pollUntilPumped(
+        tester,
+        () => find.text('Unsaved changes').evaluate().isNotEmpty,
+        reason: 'the second question',
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    testWidgets('an Enter still held when it opens', (tester) async {
+      await pump(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await newProject(tester);
+      expect(find.text('Unsaved changes'), findsOneWidget);
+      await repeatEnter(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Unsaved changes'), findsOneWidget);
+      expect(groupsIn('a.pgrid'), ['a.pgrid']);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+    });
+
+    testWidgets('an Enter held on Save does not answer the next one', (
+      tester,
+    ) async {
+      await pump(tester);
+      await newProject(tester);
+      await secondQuestion(
+        tester,
+        () => tester.sendKeyDownEvent(LogicalKeyboardKey.enter),
+      );
+      await repeatEnter(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Unsaved changes'), findsOneWidget);
+      expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      // A press of its own answers.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await pollUntilPumped(
+        tester,
+        () => c.read(projectStateProvider).currentFilePath == null,
+        reason: 'the new project',
+      );
+      expect(groupsIn('a.pgrid'), ['a.pgrid', 'x', 'y']);
+    });
+
+    testWidgets('a double click on Save does not answer the next one', (
+      tester,
+    ) async {
+      await pump(tester);
+      await newProject(tester);
+      final spot = tester.getCenter(find.widgetWithText(FilledButton, 'Save'));
+      Future<void> click() => tester.tapAt(spot, kind: PointerDeviceKind.mouse);
+      await secondQuestion(tester, click);
+      expect(tester.getCenter(find.widgetWithText(FilledButton, 'Save')), spot);
+      await click();
+      await tester.pumpAndSettle();
+      expect(find.text('Unsaved changes'), findsOneWidget);
+      expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
+    });
   });
 
   group('Save in the question', () {

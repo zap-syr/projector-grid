@@ -17,6 +17,7 @@ import '../helpers/fake_protocol_service.dart';
 import '../helpers/focus_ring_probe.dart';
 import '../helpers/held_project_write.dart';
 import '../helpers/poll.dart';
+import '../helpers/press_guard.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 import '../helpers/update_fakes.dart';
@@ -93,6 +94,7 @@ void main() {
     expect(find.byType(UpdateDialog), findsOneWidget);
     expect(phase(tester), UpdatePhase.installing);
 
+    await passPressGuard(tester);
     await tester.tap(unsaved('Cancel'));
     await tester.pumpAndSettle();
     expect(find.text('Unsaved changes'), findsNothing);
@@ -112,6 +114,7 @@ void main() {
     installer.result = const InstallDeclined();
     await pressInstall(tester);
 
+    await passPressGuard(tester);
     await tester.tap(unsaved('Discard'));
     await tester.pumpAndSettle();
     expect(installer.starts, hasLength(1));
@@ -146,6 +149,7 @@ void main() {
   ) async {
     await pumpReady(tester, dirty: true);
     await pressInstall(tester);
+    await passPressGuard(tester);
     await tester.tap(unsaved('Discard'));
     await tester.pumpAndSettle();
     expect(installer.starts, hasLength(1));
@@ -213,12 +217,14 @@ void main() {
     await pumpReady(tester, dirty: true);
     await sendWindowEvent(tester, 'close');
     expect(find.text('Unsaved changes'), findsOneWidget);
+    await passPressGuard(tester);
     await tester.tap(unsaved('Cancel'));
     await tester.pumpAndSettle();
     expect(windowCalls, isNot(contains('destroy')));
     expect(installer.starts, isEmpty);
 
     await sendWindowEvent(tester, 'close');
+    await passPressGuard(tester);
     await tester.tap(unsaved('Discard'));
     await tester.pumpAndSettle();
     expect(windowCalls.where((c) => c == 'destroy'), hasLength(1));

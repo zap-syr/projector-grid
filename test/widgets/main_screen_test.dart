@@ -9,6 +9,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/top_menu_
 
 import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/press_guard.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -93,6 +94,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       // The unsaved project asks first.
+      await passPressGuard(tester);
       await tester.tap(find.text('Discard'));
       await tester.pumpAndSettle();
       expect(c.read(alignmentProvider).active, isFalse);
@@ -107,6 +109,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await sendWindowEvent(tester, 'close');
+      await passPressGuard(tester);
       await tester.tap(find.text('Discard'));
       await tester.pumpAndSettle();
       expect(calls, contains('destroy'));

@@ -17,6 +17,7 @@ import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/held_project_read.dart';
 import '../helpers/poll.dart';
+import '../helpers/press_guard.dart';
 import '../helpers/test_config_dir.dart';
 
 /// The Open dialog is a window of its own and does not block the app, so the
@@ -163,6 +164,7 @@ void main() {
   }
 
   Future<void> press(WidgetTester tester, String button) async {
+    await passPressGuard(tester);
     await tester.tap(find.text(button), kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
   }

@@ -30,6 +30,7 @@ import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/focus_ring_probe.dart';
 import '../helpers/panel_edit_harness.dart';
+import '../helpers/press_guard.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -1288,6 +1289,7 @@ void main() {
       expect(find.text('Unsaved changes'), findsOneWidget);
       expect(name(), 'still');
       expect(file(), contains('"osc":"still"'));
+      await passPressGuard(tester);
       await tester.tap(find.widgetWithText(TextButton, 'Discard'));
       await tester.pumpAndSettle();
       expect(calls, contains('destroy'));
