@@ -418,7 +418,7 @@ String oscReferenceHtml(List<PanelOscLine> lines) =>
     /pgrid/group/<span style="color:#a8d8ff">{group-name}</span>/panel/<span style="color:#a8d8ff">{name}</span>
   </div>
 
-  <p>The <code>{name}</code> is made once from the label when the command is added. Renaming the command does not change it.</p>
+  <p>The <code>{name}</code> is made once from the label when the command is added. Renaming the command does not change it. To copy or change it, open the command's menu in Edit mode.</p>
 
   <h3>Values</h3>
   <p>Put the value at the end of the address, or send it as the argument. Both do the same.</p>

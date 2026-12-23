@@ -142,6 +142,13 @@ void main() {
       ).hasMatch(html),
       isFalse,
     );
+    expect(
+      html,
+      contains(
+        'Renaming the command does not change it. To copy or change it, open '
+        "the command's menu in Edit mode.</p>",
+      ),
+    );
     expect(html, contains('<h3>Values</h3>'));
     expect(html, contains('<code>/pgrid/all/panel/picture-mode/cinema</code>'));
     expect(html, contains('except for <a href="#panel">Panel Commands</a>.'));
