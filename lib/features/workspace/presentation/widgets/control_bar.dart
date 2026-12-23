@@ -7,13 +7,13 @@ import '../providers/command_panel_provider.dart';
 import '../providers/panel_search_request_provider.dart';
 import 'common/dialog_parts.dart';
 import 'common/focus_clear_of_fade.dart';
+import 'common/focus_hold.dart';
 import 'control_bar/answer_guard.dart'
     show dropHeldAnswerKeyRepeats, swallowHeldAnswerKeys;
 import 'control_bar/control_bar_parts.dart';
 import 'control_bar/control_bar_tab_row.dart';
 import 'control_bar/general_tab.dart';
 import 'control_bar/panel_edit_scope.dart';
-import 'control_bar/panel_focus_hold.dart';
 import 'control_bar/panel_tab.dart';
 
 export 'control_bar/control_bar_tab_row.dart' show ControlBarTab;
@@ -89,7 +89,7 @@ class _ControlBarState extends ConsumerState<ControlBar> {
     if (!refocus) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final back = opener == null ? null : PanelFocusHold.returnTarget(opener);
+      final back = opener == null ? null : FocusHold.returnTarget(opener);
       restoreFocusInPlace(back ?? _menuButton);
     });
   }

@@ -3,60 +3,69 @@ import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../common/app_dropdown.dart';
-import '../common/focus_ring.dart';
-import '../common/ring_focus.dart';
-import 'answer_guard.dart';
-import 'control_bar_parts.dart' show commandButtonRadius;
+import '../control_bar/answer_guard.dart';
+import 'app_dropdown.dart';
+import 'focus_ring.dart';
+import 'ring_focus.dart';
 
-/// Keeps the keyboard at a panel item when the control of it that has the focus
-/// turns off or is built anew: the item itself takes it, sends nothing and does
-/// nothing on Enter or Space, and Tab goes on from there. The focus would else
-/// go back to what had it before, such as another item's button or the card's
-/// fold chevron, where the next press of the same key would act.
+/// Keeps the keyboard in place when something outside turns off, or builds
+/// anew, the control inside [child] that has the focus: this widget takes the
+/// focus itself, does nothing on Enter or Space, and Tab goes on from there.
+/// The focus would else go back to what had it before, such as another button,
+/// where the next press of the same key would act.
 ///
-/// The control may turn off while a question or a menu lies over the panel and
-/// has the focus; the item then takes over when the focus comes back to the
+/// [child] is one control, or a row of controls that belong together. Once the
+/// control is on again the focus stays here and a key still does nothing; the
+/// next Tab goes into [child].
+///
+/// The control may turn off while a question or a menu lies over the view and
+/// has the focus; this widget then takes over when the focus comes back to the
 /// view. A list or a field the pointer went to, with no key used since, is
 /// only a visit: the focus goes back to what had it before, such as the canvas.
-class PanelFocusHold extends StatefulWidget {
-  const PanelFocusHold({
+class FocusHold extends StatefulWidget {
+  const FocusHold({
     super.key,
     required this.change,
-    required this.pill,
+    required this.radius,
+    this.distance = 2,
+    this.horizontalOutset = 0,
     required this.child,
   });
 
-  /// What can, from outside the item, turn one of its controls off or build it
-  /// anew, compared by value. A pick made in the item's own list is not such a
-  /// change: the list then keeps the focus itself.
+  /// What can, from outside, turn a control of [child] off or build it anew,
+  /// compared by value. A pick made in a list of [child] is not such a change:
+  /// the list then keeps the focus itself.
   final Object change;
 
-  /// The control is one button, so the ring around the item is the button's
-  /// own; else it frames the rows, with room at both ends.
-  final bool pill;
+  /// The ring drawn while the focus is held, see [RingFocus]. Around a single
+  /// button these are the values of the button's own ring, so it stays where
+  /// it was.
+  final double radius;
+  final double distance;
+  final double horizontalOutset;
   final Widget child;
 
   /// Where a focus that [opener] gave away goes back to: [opener] while it
-  /// takes it, else the panel item it is in, else nothing.
+  /// takes it, else the hold around it, else nothing (also when that one is
+  /// out of sight, on another tab).
   static FocusNode? returnTarget(FocusNode opener) {
     if (opener.parent == null) return null;
     if (opener.canRequestFocus) return opener;
-    return opener.context
-        ?.findAncestorStateOfType<_PanelFocusHoldState>()
+    final hold = opener.context
+        ?.findAncestorStateOfType<_FocusHoldState>()
         ?._node;
+    return hold != null && hold.canRequestFocus ? hold : null;
   }
 
   @override
-  State<PanelFocusHold> createState() => _PanelFocusHoldState();
+  State<FocusHold> createState() => _FocusHoldState();
 }
 
-class _PanelFocusHoldState extends State<PanelFocusHold>
-    with WidgetsBindingObserver {
-  final _node = FocusNode(debugLabel: 'panel item', skipTraversal: true);
+class _FocusHoldState extends State<FocusHold> with WidgetsBindingObserver {
+  final _node = FocusNode(debugLabel: 'focus hold', skipTraversal: true);
 
-  /// The control of this item the keyboard is on, or comes back to once what
-  /// lies over the view is closed.
+  /// The control in here the keyboard is on, or comes back to once what lies
+  /// over the view is closed.
   FocusNode? _mine;
 
   /// The pointer put the focus there.
@@ -98,7 +107,7 @@ class _PanelFocusHoldState extends State<PanelFocusHold>
   }
 
   @override
-  void didUpdateWidget(PanelFocusHold old) {
+  void didUpdateWidget(FocusHold old) {
     super.didUpdateWidget(old);
     if (old.change == widget.change) return;
     // Read before the controls are rebuilt.
@@ -191,9 +200,23 @@ class _PanelFocusHoldState extends State<PanelFocusHold>
 
   @override
   Widget build(BuildContext context) => RingFocus(
-    radius: widget.pill ? commandButtonRadius : 8,
-    horizontalOutset: widget.pill ? 0 : 3,
+    radius: widget.radius,
+    distance: widget.distance,
+    horizontalOutset: widget.horizontalOutset,
     ownFocusOnly: true,
-    child: Focus(focusNode: _node, child: widget.child),
+    child: Focus(
+      focusNode: _node,
+      // A screen reader meets the hold only while it has the focus: else it
+      // would be a stop without a name around every control.
+      includeSemantics: false,
+      child: ListenableBuilder(
+        listenable: _node,
+        builder: (context, child) {
+          final held = _node.hasPrimaryFocus ? true : null;
+          return Semantics(focusable: held, focused: held, child: child);
+        },
+        child: widget.child,
+      ),
+    ),
   );
 }

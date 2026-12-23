@@ -7,6 +7,7 @@ import '../../../domain/command_source.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/app_dropdown.dart';
 import '../common/dialog_parts.dart';
+import '../common/focus_hold.dart';
 import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
 import 'panel_cut_text.dart' show panelTextIsCut;
@@ -428,6 +429,7 @@ class DropdownSendRow<T> extends StatelessWidget {
     required this.value,
     required this.onChanged,
     required this.onSend,
+    this.sendChange,
     this.label,
     this.sendLabel = 'Set',
     this.menuHeight = 260,
@@ -451,6 +453,11 @@ class DropdownSendRow<T> extends StatelessWidget {
 
   /// Null disables the send button (Calibration on a lens-locked selection).
   final VoidCallback? onSend;
+
+  /// What can turn the send button off from outside ([FocusHold.change]): the
+  /// button's place then keeps the keyboard. Null for one nothing turns off,
+  /// and for a row that is inside a [FocusHold] of its own.
+  final Object? sendChange;
   final String sendLabel;
   final double menuHeight;
 
@@ -468,17 +475,26 @@ class DropdownSendRow<T> extends StatelessWidget {
       radius: commandButtonRadius,
       valueInset: pillDropdownValueInset,
     );
+    final send = CommandButton(
+      label: sendLabel,
+      widestLabel: widestSendLabel,
+      tonal: true,
+      onPressed: onSend,
+      inert: inert,
+    );
+    final sendChange = this.sendChange;
     final row = Row(
       children: [
         Expanded(child: inert ? IgnorePointer(child: dropdown) : dropdown),
         const SizedBox(width: 8),
-        CommandButton(
-          label: sendLabel,
-          widestLabel: widestSendLabel,
-          tonal: true,
-          onPressed: onSend,
-          inert: inert,
-        ),
+        if (sendChange == null)
+          send
+        else
+          FocusHold(
+            change: sendChange,
+            radius: commandButtonRadius,
+            child: send,
+          ),
       ],
     );
     final label = this.label;
@@ -518,6 +534,11 @@ class LensStepButton extends StatelessWidget {
     this.size = 38,
   });
 
+  /// The gap between the button and its focus ring: the steps sit 3 px apart,
+  /// so a ring (3 px out) stops at the neighbour's edge instead of running
+  /// into its outline.
+  static const double ringDistance = 1;
+
   final String asset;
   final VoidCallback? onPressed;
   final double size;
@@ -527,11 +548,9 @@ class LensStepButton extends StatelessWidget {
     final t = AppText.of(context);
     return SizedBox.square(
       dimension: size,
-      // Distance 1: the steps sit 3 px apart, so a ring (3 px out) stops at
-      // the neighbour's edge instead of running into its outline.
       child: RingFocus(
         radius: size / 2,
-        distance: 1,
+        distance: ringDistance,
         child: OutlinedButton(
           style: RingFocus.style(
             commandButtonStyle(

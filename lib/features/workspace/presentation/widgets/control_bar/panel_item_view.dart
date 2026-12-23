@@ -12,13 +12,13 @@ import '../../providers/command_panel_provider.dart';
 import '../../providers/panel_targets_provider.dart';
 import '../common/app_dropdown.dart';
 import '../common/dialog_parts.dart';
+import '../common/focus_hold.dart';
 import '../network_setup/activation_key_guard.dart';
 import 'confirm_send.dart';
 import 'control_bar_parts.dart';
 import 'panel_choice_buttons.dart';
 import 'panel_cut_text.dart';
 import 'panel_edit_scope.dart';
-import 'panel_focus_hold.dart';
 import 'panel_mark.dart';
 import 'panel_support_line.dart';
 import 'panel_value_row.dart';
@@ -156,19 +156,23 @@ class PanelItemView extends ConsumerWidget {
     };
     if (!checked) return control;
     final note = support.note;
+    // An Action is one button and takes its ring; else the ring frames the
+    // rows, with room at both ends.
+    final oneButton = entry.kind is ActionKind;
     // Always the same Column, so the control keeps its state (a typed
     // number) when the line comes or goes.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        PanelFocusHold(
+        FocusHold(
           change: (
             disabled,
             (support.deadOptions.toList()..sort()).join(' '),
             item.value,
           ),
-          pill: entry.kind is ActionKind,
+          radius: oneButton ? commandButtonRadius : 8,
+          horizontalOutset: oneButton ? 0 : 3,
           child: control,
         ),
         if (note != null) PanelSupportLine(note: note),
