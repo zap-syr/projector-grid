@@ -210,6 +210,33 @@ void main() {
     await end(tester);
   });
 
+  // What was pressed meanwhile comes after the timers that are due.
+  for (final busy in [
+    [505],
+    [549],
+    [600, 110],
+    [3000, 3000],
+  ]) {
+    testWidgets('an app that was busy for ${busy.join(', then ')} ms takes no '
+        'click made meanwhile', (tester) async {
+      await pump(tester);
+      open();
+      windows.opened.last.answer(null);
+      for (final time in busy) {
+        (tester.binding as AutomatedTestWidgetsFlutterBinding).elapseBlocking(
+          Duration(milliseconds: time),
+        );
+        await tester.pump(Duration.zero);
+      }
+      await tester.tap(region, warnIfMissed: false);
+      expect(heard, isEmpty);
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.tap(region);
+      expect(heard, ['down', 'up']);
+      await end(tester);
+    });
+  }
+
   testWidgets('Escape leaves a popover and a panel menu open', (tester) async {
     await pump(tester);
     popover.open();

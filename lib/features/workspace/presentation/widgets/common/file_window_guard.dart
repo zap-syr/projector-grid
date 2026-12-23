@@ -41,10 +41,11 @@ class FileWindowGuard extends StatefulWidget {
 }
 
 class _FileWindowGuardState extends State<FileWindowGuard> {
-  /// A timer this late says that the app was busy: what was pressed meanwhile
-  /// is still on its way.
-  static const _late = Duration(milliseconds: 50);
-  static const _onItsWay = Duration(milliseconds: 100);
+  /// The interval passes in steps. One that comes a frame late says that the
+  /// app was busy: what was pressed meanwhile is still on its way, behind the
+  /// timer, and gets another step to arrive.
+  static const _step = Duration(milliseconds: 50);
+  static const _late = Duration(milliseconds: 16);
 
   final _filter = GlobalKey();
   bool _active = false;
@@ -81,13 +82,19 @@ class _FileWindowGuardState extends State<FileWindowGuard> {
     // that is down now came in that moment.
     (_filter.currentContext?.findRenderObject() as _RenderPressFilter?)
         ?.cancelPresses();
-    final since = clock.stopwatch()..start();
     _timer?.cancel();
-    _timer = Timer(kDesktopDoubleClickInterval, () {
-      if (since.elapsed < kDesktopDoubleClickInterval + _late) {
+    _wait(clock.stopwatch()..start(), _step);
+  }
+
+  /// Ends the interval at the first step from its length on that comes on time.
+  void _wait(Stopwatch since, Duration due) {
+    _timer = Timer(due - since.elapsed, () {
+      final now = since.elapsed;
+      final late = now - due >= _late;
+      if (!late && due >= kDesktopDoubleClickInterval) {
         _active = false;
       } else {
-        _timer = Timer(_onItsWay, () => _active = false);
+        _wait(since, (late ? now : due) + _step);
       }
     });
   }
