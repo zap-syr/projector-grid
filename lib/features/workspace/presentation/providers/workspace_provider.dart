@@ -478,6 +478,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
 
   void setNodes(List<ProjectorNode> nodes) {
     _projectGeneration++;
+    // An undo would put the projectors of the project before into this one.
+    _undoStack.clear();
+    _redoStack.clear();
     state = List<ProjectorNode>.from(nodes);
     ref.read(selectionProvider.notifier).clear();
   }
