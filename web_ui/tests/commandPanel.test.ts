@@ -40,6 +40,7 @@ import { device } from '../src/lib/state/device.svelte';
 import { live } from '../src/lib/state/live.svelte';
 import { selection } from '../src/lib/state/selection.svelte';
 import { session } from '../src/lib/state/session.svelte';
+import { onPagePointerdown } from '../src/lib/state/shortcuts.svelte';
 
 const fixture = <T>(name: string): T =>
   JSON.parse(
@@ -1214,6 +1215,7 @@ describe('a value item', () => {
     await type(field(), '62');
     field().blur();
     // A mouse or a finger: the focus would open a phone's keyboard.
+    window.addEventListener('pointerdown', onPagePointerdown, { capture: true, once: true });
     plus().focus();
     await fireEvent.pointerDown(plus(), { button: 0 });
     await fireEvent.pointerUp(plus(), { button: 0 });

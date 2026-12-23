@@ -26,11 +26,13 @@ import { panelItem } from '../src/lib/logic/panel';
 import { commandPanel } from '../src/lib/state/commandPanel.svelte';
 import { confirmations } from '../src/lib/state/confirmations.svelte';
 import { control } from '../src/lib/state/control.svelte';
+import { details } from '../src/lib/state/details.svelte';
 import { device } from '../src/lib/state/device.svelte';
 import { live } from '../src/lib/state/live.svelte';
 import { panelValues } from '../src/lib/state/panelValues.svelte';
 import { selection } from '../src/lib/state/selection.svelte';
 import { session } from '../src/lib/state/session.svelte';
+import { onPageKeydown, onPagePointerdown } from '../src/lib/state/shortcuts.svelte';
 import { FakeSource, known, notReadable, settle, ValuesApp } from './valuesApp';
 
 const fixture = <T>(name: string): T =>
@@ -709,6 +711,194 @@ describe('another projector while the field is in use', () => {
     await settle();
     expect(field().value).toBe('55');
     expect(words(field())).toBe('Not sent, now 40');
+  });
+});
+
+describe('the focus when its button is switched off', () => {
+  const minus = () => button('Contrast: Decrease');
+  const held = () => document.activeElement as HTMLElement;
+
+  // As App.svelte has them: what no control takes reaches the page.
+  beforeEach(() => {
+    window.addEventListener('keydown', onPageKeydown);
+    window.addEventListener('pointerdown', onPagePointerdown, true);
+  });
+  afterEach(() => {
+    window.removeEventListener('keydown', onPageKeydown);
+    window.removeEventListener('pointerdown', onPagePointerdown, true);
+    details.close();
+  });
+
+  /** The focus came to [el] by Tab. */
+  const tabTo = async (el: HTMLElement) => {
+    await fireEvent.keyDown(document.body, { key: 'Tab' });
+    el.focus();
+  };
+  /** A click of the mouse that focuses [el], or a tap of a finger. */
+  const press = async (el: HTMLElement) => {
+    await fireEvent.pointerDown(el, { button: 0 });
+    el.focus();
+    await fireEvent.pointerUp(el, { button: 0 });
+    // A row shows what was pressed until the click has come.
+    await new Promise((r) => setTimeout(r));
+  };
+  const ACTING = ['Enter', ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+  /** The keys that press or move do nothing where the focus is, held or pressed anew. */
+  const nothingActs = async () => {
+    const at = held();
+    for (const key of ACTING) {
+      for (const repeat of [true, false]) await fireEvent.keyDown(at, { key, repeat });
+      await fireEvent.keyUp(at, { key });
+    }
+    await settle();
+    expect(sent()).toEqual([]);
+    expect(details.id).toBeNull();
+    expect(held()).toBe(at);
+  };
+
+  test('Set of a dropdown: the item keeps it, and no key acts', async () => {
+    await open({ 'i-1': known('standard'), 'i-10': known(40) });
+    await tabTo(set(list()));
+    await app.say('1', { 'i-1': notReadable, 'i-10': known(40) });
+    expect(set(list()).disabled).toBe(true);
+    expect(held()).toBe(itemOf(list()));
+    expect(held()).toBe(screen.getByRole('group', { name: 'Picture mode' }));
+    await nothingActs();
+    expect(shown()).toBe('Select option');
+
+    // The value is back: the focus stays, and the keys still press nothing.
+    await app.say('1', { 'i-1': known('cinema'), 'i-10': known(40) });
+    await nothingActs();
+    expect(list().value).toBe('cinema');
+
+    // The item is no stop of its own once the focus has left it.
+    list().focus();
+    expect(itemOf(list()).hasAttribute('tabindex')).toBe(false);
+    expect(screen.queryByRole('group', { name: 'Picture mode' })).toBeNull();
+  });
+
+  test('Set of a number row: the field takes it, and a held key does nothing there', async () => {
+    await open({ 'i-10': known(40) });
+    await tabTo(set(field()));
+    await app.say('1', { 'i-10': notReadable });
+    expect(set(field()).disabled).toBe(true);
+    expect(held()).toBe(field());
+    for (const key of ACTING) {
+      expect(await fireEvent.keyDown(field(), { key, repeat: true }), key).toBe(false);
+    }
+    // A held Tab goes on.
+    expect(await fireEvent.keyDown(field(), { key: 'Tab', repeat: true })).toBe(true);
+    for (const key of ['Enter', ' ']) await fireEvent.keyDown(field(), { key });
+    expect(field().value).toBe('');
+    expect(sent()).toEqual([]);
+    expect(details.id).toBeNull();
+    // An arrow pressed anew is for the field.
+    await fireEvent.keyDown(field(), { key: 'ArrowUp' });
+    expect(field().value).toBe('32');
+  });
+
+  test('- and + when the number that comes is at the limit', async () => {
+    await open({ 'i-10': known(40) });
+    for (const [at, limit] of [
+      [plus, 63],
+      [minus, 1],
+    ] as const) {
+      await tabTo(at());
+      await app.say('1', { 'i-10': known(limit) });
+      expect(at().disabled).toBe(true);
+      expect(held()).toBe(field());
+      expect([field().selectionStart, field().selectionEnd]).toEqual([0, String(limit).length]);
+      for (const key of ACTING) await fireEvent.keyDown(field(), { key, repeat: true });
+      expect(field().value).toBe(String(limit));
+    }
+    expect(sent()).toEqual([]);
+  });
+
+  test('a finger or a mouse put it there: no field, and no key acts', async () => {
+    const has = { 'i-1': known('standard'), 'i-10': known(62) };
+    await open(has, { touch: true });
+    for (const [at, comes] of [
+      [() => set(field()), { 'i-10': notReadable }],
+      [() => set(list()), { 'i-1': notReadable }],
+      // The press itself steps to the limit.
+      [plus, {}],
+    ] as const) {
+      // Also where the keyboard was before.
+      await tabTo(at());
+      await press(at());
+      await app.say('1', { ...has, ...comes });
+      expect(at().disabled).toBe(true);
+      expect(held()).toBe(itemOf(at()));
+      for (const key of ['Enter', ' ']) await fireEvent.keyDown(held(), { key });
+      expect(details.id).toBeNull();
+      await app.say('1', has);
+    }
+    expect(sent()).toEqual([]);
+  });
+
+  test('stays where it is when what has it stays on', async () => {
+    await open({ 'i-1': known('standard'), 'i-10': known(40) });
+    const elsewhere = button('Search panel');
+    for (const at of [elsewhere, minus(), list(), button('QPD On'), set(list())]) {
+      await tabTo(at);
+      // + and the Set of the number row go off, and the marks of others change.
+      await app.say('1', { 'i-1': known('cinema'), 'i-2': known('on'), 'i-10': known(63) });
+      expect(held()).toBe(at);
+      await app.say('1', { 'i-1': known('standard'), 'i-10': notReadable });
+      if (at === set(list())) continue;
+      expect(held()).toBe(at);
+    }
+    held().blur();
+    await app.say('1', { 'i-1': notReadable, 'i-10': known(63) });
+    expect(held()).toBe(document.body);
+  });
+
+  test('the item keeps it while another window is in front', async () => {
+    await open({ 'i-1': known('standard') });
+    await tabTo(set(list()));
+    await app.say('1', { 'i-1': notReadable });
+    // The window loses the focus: the element hears it, and still has it.
+    await fireEvent.focusOut(held());
+    expect(held()).toBe(itemOf(list()));
+    expect(held().getAttribute('tabindex')).toBe('-1');
+  });
+
+  test('what a question asks about keeps its button on, and the focus on it', async () => {
+    confirmations.fromStream({ ...DEFAULTS, customCommands: 'always' });
+    await open({ 'i-1': known('standard') });
+    await tabTo(set(list()));
+    await fireEvent.click(set(list()));
+    await app.say('1', { 'i-1': notReadable });
+    control.cancel();
+    await settle();
+    expect(set(list()).disabled).toBe(false);
+    expect(held()).toBe(set(list()));
+  });
+
+  test('another selection that takes the whole item off', async () => {
+    vi.mocked(api.panel).mockImplementation(() => {
+      const panel: Panel = { ...structuredClone(PANEL), series: { 3: 'ODD' } };
+      for (const it of panel.pages[0]?.cards.flatMap((c) => c.items) ?? []) {
+        it.notOn = ['ODD'];
+        for (const o of it.options) o.notOn = ['ODD'];
+      }
+      return Promise.resolve(panel);
+    });
+    await open({ 'i-1': known('standard'), 'i-10': known(40) });
+    for (const at of [
+      () => list(),
+      () => field(),
+      () => plus(),
+      () => button('QPD On'),
+      () => button('Blue'),
+    ]) {
+      await select('1');
+      await tabTo(at());
+      await select('3');
+      expect((at() as HTMLButtonElement).matches(':disabled')).toBe(true);
+      expect(held()).toBe(itemOf(at()));
+      await nothingActs();
+    }
   });
 });
 

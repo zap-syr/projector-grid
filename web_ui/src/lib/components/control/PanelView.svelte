@@ -38,6 +38,7 @@
   } from '../../logic/panelSearch';
   import { commandPanel } from '../../state/commandPanel.svelte';
   import { control } from '../../state/control.svelte';
+  import { holdFocus } from '../../state/focusHold';
   import { panelPicks } from '../../state/panelPicks.svelte';
   import { panelValues } from '../../state/panelValues.svelte';
   import { selection } from '../../state/selection.svelte';
@@ -311,7 +312,7 @@
 {#snippet entry(item: PanelItem)}
   {@const support = supportOf(item)}
   <!-- Always the same block, so a typed number and the focus stay when the line comes or goes. -->
-  <div class="item">
+  <div class="item" data-hold-focus={item.label}>
     {@render face(item, support)}
     {#if support.note}{@render supportLine(support.note)}{/if}
   </div>
@@ -417,7 +418,7 @@
   </div>
 
   <div class="sc">
-    <div class="scroll thin-scroll" bind:this={scroller} onscroll={measure}>
+    <div class="scroll thin-scroll" bind:this={scroller} onscroll={measure} {@attach holdFocus}>
       {#if showResults}
         {#each found as r (r.card.id)}
           <section class="card">
@@ -994,9 +995,11 @@
   }
 
   /* A column, so a full-width button is not set on a line of text with room under it. */
+  /* The radius is for the ring while the item keeps the focus of a control in it. */
   .item {
     display: flex;
     flex-direction: column;
+    border-radius: 8px;
   }
 
   .row {

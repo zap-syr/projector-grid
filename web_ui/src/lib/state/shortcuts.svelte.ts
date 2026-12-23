@@ -131,6 +131,17 @@ const CONTROL_PANEL = '[data-control-panel]';
 let pressed = new WeakSet<Element>();
 
 /**
+ * The focus goes from [from] to [to] by itself: it is as much the keyboard's or the press's there.
+ * Returns whether it is the press's.
+ */
+export function passPressed(from: Element, to: Element): boolean {
+  const was = pressed.has(from);
+  if (was) pressed.add(to);
+  else pressed.delete(to);
+  return was;
+}
+
+/**
  * A press on the list takes the focus off whatever has it (the search, a panel button), as a click
  * on the app's canvas does, so the next key reaches the shortcuts: a row press cancels
  * `pointerdown`, which would leave the focus where it was. A press on a control with its own focus

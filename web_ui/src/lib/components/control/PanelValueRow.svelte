@@ -230,15 +230,11 @@
 
   /**
    * A press from the keyboard (no click count); a held Enter repeats it by
-   * itself. A focused button that reaches its limit turns disabled and would
-   * drop the focus to the page, so the field takes it. Never for a pointer: the
-   * focus would open a phone's keyboard.
+   * itself. At the limit the button turns off, and the field takes the focus
+   * (state/focusHold).
    */
-  function keyPress(e: MouseEvent & { currentTarget: HTMLButtonElement }, delta: 1 | -1) {
-    if (e.detail !== 0) return;
-    const focused = document.activeElement === e.currentTarget;
-    step(delta);
-    if (focused && atLimit(delta)) field?.focus();
+  function keyPress(e: MouseEvent, delta: 1 | -1) {
+    if (e.detail === 0) step(delta);
   }
 
   /** Whether [e] only repeats a key that is down since another projector was shown. */
