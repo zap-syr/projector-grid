@@ -177,6 +177,13 @@ class PanelItemSupport {
       Object.hash(note, disabled, Object.hashAllUnordered(deadOptions));
 }
 
+/// The items of [page] whose controls are on the bar: those of its open cards,
+/// in the order of the page.
+List<PanelItem> openItemsOf(PanelPage page) => [
+  for (final c in page.cards)
+    if (!c.collapsed) ...c.items,
+];
+
 /// The option a dropdown shows: the stored pick while this version knows it,
 /// else the first that some selected projector takes (the first of all when
 /// none does).
