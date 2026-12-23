@@ -369,6 +369,9 @@ class _PanelOscFormState extends ConsumerState<PanelOscForm> {
               style: monoFieldStyle,
               cursorColor: shown == null ? null : cs.error,
               decoration: dialogFieldDecoration(context, error: shown != null),
+              // A name copied from a Windows program can end in `\r\n`; the
+              // field itself drops only the `\n`, and the rest is not seen.
+              inputFormatters: [FilteringTextInputFormatter.deny('\r')],
               onChanged: (_) => widget.onChanged(),
               // In place of the field's own way, which leaves it.
               onEditingComplete: widget.onSubmit,

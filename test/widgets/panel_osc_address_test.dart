@@ -1061,6 +1061,38 @@ void main() {
       expect(input(tester, 'choice').focusNode!.hasFocus, isTrue);
     });
 
+    testWidgets('a pasted name loses its line end and nothing else', (
+      tester,
+    ) async {
+      await start(tester);
+      for (final (pasted, text, line) in [
+        ('main-look\r\n', 'main-look', _standing),
+        ('main-look\n', 'main-look', _standing),
+        ('main-look\r', 'main-look', _standing),
+        (' main-look', ' main-look', 'Only a to z, 0 to 9 and hyphens'),
+        ('main-look\t', 'main-look\t', 'Only a to z, 0 to 9 and hyphens'),
+        ('Main-Look\r\n', 'Main-Look', 'Only a to z, 0 to 9 and hyphens'),
+      ]) {
+        toPaste = pasted;
+        await open(tester, 'toggle');
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+        final reason = Uri.encodeComponent(pasted);
+        expect(input(tester, 'toggle').controller!.text, text, reason: reason);
+        expect(help(tester, 'toggle'), line, reason: reason);
+        await press(tester, LogicalKeyboardKey.escape);
+      }
+      toPaste = 'main-look\r\n';
+      await open(tester, 'toggle');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(osc('toggle'), 'main-look');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
     testWidgets('Remove still asks nothing', (tester) async {
       await start(tester);
       await h.menu(tester, 'panel-item-menu-toggle', 'remove');
