@@ -53,7 +53,7 @@ final class AlignmentNotifierProvider
   }
 }
 
-String _$alignmentNotifierHash() => r'29cf314f0cea715f177ad0e75b3111d52a08d403';
+String _$alignmentNotifierHash() => r'36afd7bd11e23ba289f4f09853b292152ecbcad7';
 
 /// Alignment mode: one focused projector open with
 /// its pattern, neighbours or everyone optionally open with the Others

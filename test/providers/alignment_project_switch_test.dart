@@ -39,27 +39,31 @@ void main() {
   AlignmentNotifier mode() => c.read(alignmentProvider.notifier);
   AlignmentState state() => c.read(alignmentProvider);
 
-  void write(String name, {required String net, required String ids}) =>
-      File(at(name)).writeAsStringSync(
-        jsonEncode({
-          'version': 2,
-          'groups': <Object>[],
-          'nodes': [
-            for (var i = 1; i <= 3; i++)
-              {
-                'id': '$ids$i',
-                'name': 'Proj $i',
-                'ipAddress': '$net.$i',
-                'port': 1024,
-                'login': 'admin1',
-                'password': 'pw',
-                'x': 40.0 + 140 * (i - 1),
-                'y': 40.0,
-              },
-          ],
-          'scheduledTasks': <Object>[],
-        }),
-      );
+  void write(
+    String name, {
+    required String net,
+    required String ids,
+    int count = 3,
+  }) => File(at(name)).writeAsStringSync(
+    jsonEncode({
+      'version': 2,
+      'groups': <Object>[],
+      'nodes': [
+        for (var i = 1; i <= count; i++)
+          {
+            'id': '$ids$i',
+            'name': 'Proj $i',
+            'ipAddress': '$net.$i',
+            'port': 1024,
+            'login': 'admin1',
+            'password': 'pw',
+            'x': 40.0 + 140 * (i - 1),
+            'y': 40.0,
+          },
+      ],
+      'scheduledTasks': <Object>[],
+    }),
+  );
 
   /// Everything sent since the last call, with its address.
   List<String> takeSent() {
@@ -332,6 +336,197 @@ void main() {
       await mode().exit();
       expect(takeSent(), restoreOfA);
       expect(c.read(workspaceProvider).first.testPattern, 'OTS:00');
+    });
+  });
+
+  group('the mode is being entered:', () {
+    /// The entry under way: null once it is over, or what it threw.
+    late Future<Object?> entering;
+
+    Future<void> startEntering({Set<String>? selection}) async {
+      entering = mode()
+          .enter(selection: selection)
+          .then<Object?>((_) => null, onError: (Object e) => e);
+      await pumpEventQueue();
+      expect((state().active, state().busy), (false, true));
+    }
+
+    void deleteAll() {
+      workspace().selectAll();
+      workspace().deleteSelected();
+    }
+
+    /// The deleted cards are back and answer again.
+    Future<void> undoDelete() async {
+      workspace().undo();
+      await workspace().refreshAll();
+      await pumpEventQueue();
+    }
+
+    for (final what in [copy, a, other, startNew]) {
+      test('$what during the reads stops it, nothing is sent', () async {
+        final hold = fake.holdRaw['10.0.0.1'] = Completer<void>();
+        await startEntering();
+        await replaceBy(what);
+        expectOff();
+        expect(takeSent(), isEmpty);
+
+        // The next entry does not wait for the read that still hangs.
+        fake.holdRaw.clear();
+        if (what == startNew) await replaceBy(other);
+        await expectEntersAgain(net: what == a ? '10.0.0' : '10.0.9');
+        final scope = state().scope;
+
+        hold.complete();
+        expect(await entering, isNull);
+        await pumpEventQueue();
+        expect(takeSent(), isEmpty);
+        expect((state().active, state().busy), (true, false));
+        expect(state().scope, scope);
+      });
+
+      test('$what during the fades stops it and puts them back', () async {
+        fake.rawResponsesByIp['10.0.0.1'] = {
+          'QVX:SEFS1': 'SEFS1=3.0',
+          'QVX:SEFS2': 'SEFS2=3.0',
+        };
+        final hold = fake.holdCommands['10.0.0.3'] = Completer<void>();
+        await startEntering();
+        await replaceBy(what);
+        expect(takeSent(), [
+          '10.0.0.1 VXX:SEFS1=0.0',
+          '10.0.0.3 VXX:SEFS1=0.0',
+          '10.0.0.1 VXX:SEFS2=0.0',
+        ]);
+
+        hold.complete();
+        expect(await entering, isNull);
+        await pumpEventQueue();
+        expect(takeSent(), [
+          '10.0.0.1 VXX:SEFS1=3.0',
+          '10.0.0.3 VXX:SEFS1=2.0',
+          '10.0.0.1 VXX:SEFS2=3.0',
+          '10.0.0.3 VXX:SEFS2=1.5',
+        ]);
+        expectOff();
+        expect(c.read(appSettingsProvider).pendingFadeRestores, isEmpty);
+
+        fake.rawResponsesByIp.remove('10.0.0.1');
+        if (what == startNew) await replaceBy(other);
+        await expectEntersAgain(net: what == a ? '10.0.0' : '10.0.9');
+      });
+    }
+
+    test('a fade that could not be put back waits for its projector', () async {
+      final hold = fake.holdCommands['10.0.0.3'] = Completer<void>();
+      await startEntering();
+      await replaceBy(copy);
+      takeSent();
+      fake.commandSucceeds['10.0.0.3'] = false;
+      hold.complete();
+      expect(await entering, isNull);
+      expect(takeSent(), ['10.0.0.3 VXX:SEFS1=2.0']);
+      expectOff();
+      expect(c.read(appSettingsProvider).pendingFadeRestores, {
+        '10.0.0.3': (fadeIn: '2.0', fadeOut: '1.5'),
+      });
+
+      fake.commandSucceeds.clear();
+      await replaceBy(a);
+      expect(takeSent(), fadeBack);
+      expect(c.read(appSettingsProvider).pendingFadeRestores, isEmpty);
+    });
+
+    test('from the web page, with its own selection', () async {
+      final hold = fake.holdRaw['10.0.0.2'] = Completer<void>();
+      await startEntering(selection: {'n2', 'n3'});
+      await replaceBy(copy);
+      expectOff();
+      hold.complete();
+      expect(await entering, isNull);
+      await pumpEventQueue();
+      expect(takeSent(), isEmpty);
+
+      await mode().enter(selection: {'n2', 'n3'});
+      await pumpEventQueue();
+      expect(state().scope, {'n2', 'n3'});
+      expect(state().focusedId, 'n2');
+      expect(takeSent(), [
+        '10.0.9.3 VXX:SEFS1=0.0',
+        '10.0.9.3 VXX:SEFS2=0.0',
+        '10.0.9.2 OTS:07',
+        '10.0.9.3 OSH:1',
+      ]);
+    });
+
+    test('the projectors not read yet are left alone', () async {
+      for (var i = 1; i <= 9; i++) {
+        fake.reachable['10.0.5.$i'] = true;
+        fake.pollResults['10.0.5.$i'] = (ProbeResult.online, telemetry());
+      }
+      write('nine.pgrid', net: '10.0.5', ids: 'k', count: 9);
+      await replaceBy('nine.pgrid');
+      final hold = fake.holdRaw['10.0.5.1'] = Completer<void>();
+      await startEntering();
+      await replaceBy(copy);
+      hold.complete();
+      expect(await entering, isNull);
+      await pumpEventQueue();
+      expect(fake.sentRaw.where((e) => e.$1 == '10.0.5.8'), isNotEmpty);
+      expect(fake.sentRaw.where((e) => e.$1 == '10.0.5.9'), isEmpty);
+      expect(takeSent(), isEmpty);
+    });
+
+    test('all cards deleted during the reads', () async {
+      final hold = fake.holdRaw['10.0.0.1'] = Completer<void>();
+      await startEntering();
+      deleteAll();
+      await pumpEventQueue();
+      expectOff();
+      hold.complete();
+      expect(await entering, isNull);
+      await pumpEventQueue();
+      expect(takeSent(), isEmpty);
+      await undoDelete();
+      await expectEntersAgain(net: '10.0.0');
+    });
+
+    test('all cards deleted during the fades', () async {
+      final hold = fake.holdCommands['10.0.0.3'] = Completer<void>();
+      await startEntering();
+      deleteAll();
+      hold.complete();
+      expect(await entering, isNull);
+      await pumpEventQueue();
+      expect(takeSent(), [...fadeToZero, ...fadeBack]);
+      expectOff();
+      expect(c.read(appSettingsProvider).pendingFadeRestores, isEmpty);
+      await undoDelete();
+      await expectEntersAgain(net: '10.0.0');
+    });
+
+    test('a card deleted during the reads stays out of the mode', () async {
+      final hold = fake.holdRaw['10.0.0.1'] = Completer<void>();
+      await startEntering();
+      workspace().deleteNode('n3');
+      hold.complete();
+      expect(await entering, isNull);
+      await pumpEventQueue();
+      expect(state().scope, {'n1', 'n2'});
+      expect(takeSent(), ['10.0.0.1 OTS:07', '10.0.0.2 OSH:1']);
+    });
+
+    test('only a projector that does not answer is left', () async {
+      final hold = fake.holdRaw['10.0.0.1'] = Completer<void>();
+      fake.rawResponsesByIp['10.0.0.1'] = {'QSH': null};
+      await startEntering();
+      workspace().deleteNode('n2');
+      workspace().deleteNode('n3');
+      hold.complete();
+      expect(await entering, isNull);
+      await pumpEventQueue();
+      expectOff();
+      expect(takeSent(), isEmpty);
     });
   });
 }
