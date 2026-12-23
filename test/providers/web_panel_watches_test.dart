@@ -913,6 +913,32 @@ void main() {
       });
     });
 
+    test('an address given back by an undo: the values go with the unit', () {
+      run(() {
+        fake.reachable[_ip('9')] = true;
+        fake.pollResults[_ip('9')] = (
+          ProbeResult.online,
+          telemetry(modelName: _model),
+        );
+        fake.rawResponsesByIp[_ip('9')] = {'QVR': '045'};
+        final tab = open(signIn());
+        ask(tab, '1', items: ['i-contrast'], lens: true);
+        wait(_second);
+        final workspace = c.read(workspaceProvider.notifier)
+          ..updateNode('1', _ip('9'), 1024, '', '');
+        wait(_second);
+        expect(values(tab.values.last), {'i-contrast': _known(number: 45)});
+
+        workspace.undo();
+        wait(Duration.zero);
+        expect(values(tab.values.last), isEmpty);
+        expect(tab.values.last['projector'], '1');
+        expect(tab.values.last['lens'], isNull);
+        wait(_second);
+        expect(values(tab.values.last), {'i-contrast': _known(number: 40)});
+      });
+    });
+
     test('not while the tab repeats its request, which reads nothing', () {
       run(() {
         c.read(workspaceProvider.notifier).setPollingInterval(3600);

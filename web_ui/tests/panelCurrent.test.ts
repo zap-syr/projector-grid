@@ -626,6 +626,23 @@ describe('what is seen is what is sent', () => {
   });
 });
 
+test('the app takes the values back: only what was chosen here can still be sent', async () => {
+  await open({ 'i-1': known('standard'), 'i-10': known(40) });
+  await pick('cinema');
+  expect(words(list())).toBe('Not sent, now Standard');
+  // Another unit is at the projector's address, and has not answered yet.
+  await app.say('1', {});
+  expect(list().value).toBe('cinema');
+  expect(words(list())).toBe('Not sent');
+  expect(field().value).toBe('');
+  expect(words(field())).toBe('');
+  await fireEvent.click(set(field()));
+  expect(sent()).toEqual([]);
+  await app.say('1', { 'i-1': known('natural'), 'i-10': known(20) });
+  expect(words(list())).toBe('Not sent, now Natural');
+  expect(field().value).toBe('20');
+});
+
 describe('Escape', () => {
   test('gives up what was typed since the last Set or Enter', async () => {
     await open({ 'i-10': known(40) });

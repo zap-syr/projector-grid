@@ -241,6 +241,10 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
     input: n.input,
   );
 
+  /// Whether [a] and [b] are of one projector, as far as the card tells.
+  static bool _sameUnit(_Facts a, _Facts b) =>
+      a.address == b.address && a.port == b.port && a.model == b.model;
+
   ProjectorNode? _node(String id) =>
       ref.read(workspaceProvider).where((n) => n.id == id).firstOrNull;
 
@@ -284,6 +288,17 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
         if (facts.signal != before.signal &&
             signalReadingOf(facts.signal) == SignalReading.present) {
           known.signalBy = Duration.zero;
+        }
+        if (!_sameUnit(facts, before)) {
+          // An old value stays while it is read again, but not another unit's:
+          // it would be sent to this one.
+          known
+            ..signalBy = Duration.zero
+            ..quietBy = Duration.zero;
+          for (final v in _viewersOf(id)) {
+            v.readings.clear();
+            v.lens = null;
+          }
         }
         changed.add(id);
       }

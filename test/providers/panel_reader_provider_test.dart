@@ -1183,6 +1183,140 @@ void main() {
     });
   });
 
+  group('another unit on the same card: all who look start from nothing,', () {
+    late List<PanelReadings> told;
+    const other = '10.0.0.9';
+
+    /// The page is on the bar and for a web page, and both have read all of
+    /// projector 1, whose contrast is 40; the one at [other] has 45.
+    void look(FakeAsync async) {
+      told = [];
+      reader.show(bar, items: _page, lens: true);
+      select('1');
+      reader.watch(
+        'page',
+        projectorId: '1',
+        items: _page,
+        lens: true,
+        onChange: told.add,
+        onEnd: () => fail('the projector is there'),
+      );
+      fake
+        ..answer(other, 'QVR', '045')
+        ..answer(other, kDetectedLensQuery, 'LNES6=ET-D75LE8');
+      fake.reachable[other] = true;
+      fake.pollResults[other] = (
+        ProbeResult.online,
+        telemetry(modelName: _model),
+      );
+      async.elapse(const Duration(seconds: 1));
+      expect(reading('contrast'), const NumberReading(40));
+      expect(told.last, state());
+      told.clear();
+    }
+
+    Set<PanelReading?> contrasts() => {
+      for (final t in told) t.values['contrast']?.reading,
+    };
+
+    test('its address by an edit, and back by an undo', () {
+      run((async) {
+        look(async);
+        final workspace = c.read(workspaceProvider.notifier)
+          ..updateNode('1', other, 1024, '', '');
+        async.flushMicrotasks();
+        // Not reached yet: nothing of the one before shows.
+        expect(told.last, state());
+        expect(contrasts(), {const NotReadable()});
+        expect(state().lens, isNull);
+        async.elapse(const Duration(seconds: 1));
+        expect(contrasts(), {const NotReadable(), const NumberReading(45)});
+        expect(told.last, state());
+
+        // The undo keeps what the card knows, so it counts as reached at once.
+        told.clear();
+        fake.latency = const Duration(seconds: 3);
+        workspace.undo();
+        async.flushMicrotasks();
+        expect(told.single, const PanelReadings(projectorId: '1'));
+        // The undo clears the selection.
+        select('1');
+        async.flushMicrotasks();
+        expect(state(), const PanelReadings(projectorId: '1'));
+        async.elapse(const Duration(seconds: 15));
+        expect(contrasts(), {null, const NumberReading(40)});
+        expect(told.last, state());
+        expect(state().lens, 'ET-D75LE20');
+      });
+    });
+
+    for (final (what, change)
+        in <(String, ProjectorNode Function(ProjectorNode))>[
+          ('address', (n) => n.copyWith(ipAddress: other)),
+          ('port', (n) => n.copyWith(port: 1025)),
+          ('model', (n) => n.copyWith(name: 'PT-RQ35K')),
+        ]) {
+      test('its $what', () {
+        run((async) {
+          look(async);
+          fake.latency = const Duration(seconds: 3);
+          send('VCN:045');
+          async.elapse(const Duration(milliseconds: 100));
+          told.clear();
+          c.read(workspaceProvider.notifier).setNodes([
+            for (final n in c.read(workspaceProvider))
+              n.id == '1' ? change(n) : n,
+          ]);
+          async.flushMicrotasks();
+          expect(told.single, const PanelReadings(projectorId: '1'));
+          async.elapse(const Duration(seconds: 20));
+          expect(told.last.values, hasLength(3));
+          expect(told.last.lens, isNotNull);
+        });
+      });
+    }
+
+    test('its model, as a poll finds it', () {
+      run((async) {
+        look(async);
+        fake
+          ..latency = const Duration(seconds: 3)
+          ..pollResults[_ip('1')] = (
+            ProbeResult.online,
+            telemetry(modelName: 'PT-RQ35K'),
+          );
+        c.read(workspaceProvider.notifier).refreshAll();
+        async.elapse(const Duration(milliseconds: 100));
+        expect(c.read(workspaceProvider).first.name, 'PT-RQ35K');
+        expect(told.single, const PanelReadings(projectorId: '1'));
+        expect(state(), told.single);
+        async.elapse(const Duration(seconds: 15));
+        expect(state().values, hasLength(3));
+        expect(state().lens, isNotNull);
+        expect(told.last, state());
+      });
+    });
+
+    test('but not its login or its signal, which are of the same unit', () {
+      run((async) {
+        look(async);
+        for (final change in <ProjectorNode Function(ProjectorNode)>[
+          (n) => n.copyWith(login: 'admin2', password: 'other'),
+          (n) => n.copyWith(signal: '720/50p'),
+        ]) {
+          c.read(workspaceProvider.notifier).setNodes([
+            for (final n in c.read(workspaceProvider))
+              n.id == '1' ? change(n) : n,
+          ]);
+          async.elapse(const Duration(seconds: 1));
+        }
+        // Read again, and there was never less to see.
+        expect(fake.log, isNotEmpty);
+        expect(told, isEmpty);
+      });
+    });
+  });
+
   group('ten cards clicked through, on', () {
     List<ProjectorNode> ten() => [for (var i = 1; i <= 10; i++) _on('$i')];
 
