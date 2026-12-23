@@ -307,6 +307,22 @@ void main() {
       expect(panel.pages.single.cards.single.items.single.osc, 'look');
     });
 
+    test(
+      'a stored name without a letter stays, only a missing one is made from '
+      'the entry name',
+      () {
+        const label = '\u042f\u0440\u043a\u043e\u0441\u0442\u044c 2';
+        final panel = _withItems([
+          {'id': 'i-1', 'entry': 'picture-mode', 'label': label, 'osc': '2'},
+          {'id': 'i-2', 'entry': 'picture-mode', 'label': label},
+        ]);
+        expect(
+          [for (final i in panel.pages.single.cards.single.items) i.osc],
+          ['2', 'picture-mode'],
+        );
+      },
+    );
+
     test('two items that need the same name get -2 and -3 in order', () {
       final panel = _withItems([
         {'id': 'i-1', 'entry': 'picture-mode'},
