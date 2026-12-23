@@ -117,6 +117,10 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   /// A - or +, or a key that steps, is down.
   var _held = false;
 
+  /// The hold ended with the projector it was for and its key may be down
+  /// still.
+  var _dropHeldKey = false;
+
   /// The - (-1) or + (1) that has the keyboard focus, else 0.
   var _focusedStep = 0;
 
@@ -164,28 +168,59 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   @override
   void didUpdateWidget(PanelValueRow old) {
     super.didUpdateWidget(old);
-    final moved = widget.projectorId != old.projectorId;
-    if (widget.projectorId == null && !moved) {
+    if (widget.projectorId != old.projectorId) {
+      _onOtherProjector();
+      return;
+    }
+    if (widget.projectorId == null) {
       _onStoredNumber(old);
       return;
     }
     final base = _baseOf(widget);
     // A number being typed or stepped stays: it is what Set sends.
-    if (!_touched && (moved || base != _baseOf(old))) {
+    if (!_touched && base != _baseOf(old)) {
       _show(base);
       // Typing still replaces the number.
       if (_focus.hasFocus) _selectAll();
-    }
-    if (moved) {
-      _markStart();
-      _editStart = base;
-      return;
     }
     // A number another source stored is what giving up this edit leaves.
     final value = widget.item.value;
     if (value != old.item.value && value != _stored) _storedStart = value;
     // The choice this edit started from is done with.
     if (widget.pick == null && old.pick == _pickStart) _pickStart = null;
+  }
+
+  /// Another projector is shown, or none or several are. The selection can move
+  /// with the field in use (the web page steps on in Alignment mode), so what
+  /// was typed or held for the one before ends here. As when the field is
+  /// left, the panel remembers it; for the one shown now it is no choice.
+  void _onOtherProjector() {
+    final left = _touched
+        ? _kind.parse(_controller.text)?.clamp(_kind.min, _kind.max)
+        : null;
+    _touched = false;
+    _dropHeldKey = _held;
+    _held = false;
+    for (final hold in _holdKeys) {
+      hold.currentState?._stop();
+    }
+    _show(widget.projectorId == null && left != null ? left : _baseOf(widget));
+    if (_focus.hasFocus) _selectAll();
+    _markStart();
+    if (left == null) return;
+    _stored = left;
+    _storedStart = left;
+    // After the frame: a provider cannot change while the tree is built.
+    final panel = _panel;
+    final id = widget.item.id;
+    scheduleMicrotask(() => panel.setValue(id, left));
+  }
+
+  /// Whether [event] repeats a key that stepped for the projector before.
+  bool _dropsRepeat(KeyEvent event) {
+    if (_dropHeldKey && event is KeyRepeatEvent) return true;
+    _dropHeldKey = false;
+    return false;
   }
 
   /// The panel's number shows, and it may have changed elsewhere.
@@ -385,6 +420,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.arrowUp ||
         key == LogicalKeyboardKey.arrowDown) {
+      if (_dropsRepeat(event)) return KeyEventResult.handled;
       if (event is KeyUpEvent) {
         _endHold();
       } else {
@@ -412,6 +448,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   /// the pressing; this only marks the hold.
   KeyEventResult _onButtonKey(FocusNode node, KeyEvent event) {
     if (ActivationKeyGuard.activationKeys.contains(event.logicalKey)) {
+      if (_dropsRepeat(event)) return KeyEventResult.handled;
       if (event is KeyDownEvent) _held = true;
       if (event is KeyUpEvent) _endHold();
     }

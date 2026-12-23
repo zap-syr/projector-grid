@@ -8,6 +8,7 @@ import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/panel_values.dart';
 import 'package:projector_grid/features/workspace/domain/web_panel_dto.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/panel_picks_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/panel_reader_provider.dart';
 
 import '../helpers/app_fonts.dart';
@@ -409,6 +410,132 @@ void main() {
       await h.read(tester);
       expect(h.field('contrast'), '63');
       expect(h.words('contrast'), 'Current');
+    });
+  });
+
+  // The web page steps on in Alignment mode with the field in use here.
+  group('the selection moves without a click and ends', () {
+    /// All that was sent, with its projector.
+    List<(String, String)> sent() => h.fake.sentCommands;
+
+    setUp(() => h.projectors.answer('QVR', '012', ip: '10.0.0.2'));
+
+    /// Projector 2 is as if nothing had been done for the one before.
+    Future<void> untouched(WidgetTester tester, {required int? last}) async {
+      await h.read(tester);
+      expect(h.field('contrast'), '12');
+      expect(h.words('contrast'), 'Current');
+      expect(h.container.read(panelPicksProvider), isEmpty);
+      expect(h.item('contrast').value, last);
+      expect(sent(), isEmpty);
+      await tester.tap(set, kind: PointerDeviceKind.mouse);
+      await h.read(tester);
+      expect(sent(), [('10.0.0.2', 'VCN:012')]);
+      expect(h.item('contrast').value, last);
+    }
+
+    testWidgets('what is typed', (tester) async {
+      await h.open(tester);
+      await h.type(tester, 'contrast', '45');
+      await h.select(tester, {'2'});
+      // At once: not while the answer of 2 is awaited either.
+      expect(h.field('contrast'), '');
+      expect(h.words('contrast'), '');
+      // The panel remembers it, as when the field is left with a click.
+      await untouched(tester, last: 45);
+    });
+
+    testWidgets('what is typed, and Escape brings nothing of it back', (
+      tester,
+    ) async {
+      await h.open(tester);
+      await h.type(tester, 'contrast', '45');
+      await h.select(tester, {'2'});
+      await h.read(tester);
+      await key(tester, LogicalKeyboardKey.escape);
+      await untouched(tester, last: 45);
+    });
+
+    testWidgets('text that is no number', (tester) async {
+      await h.open(tester);
+      await h.type(tester, 'contrast', '');
+      await h.select(tester, {'2'});
+      await untouched(tester, last: 32);
+    });
+
+    testWidgets('a + held with the pointer', (tester) async {
+      await h.open(tester);
+      final press = await tester.startGesture(
+        tester.getCenter(plus),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      final reached = int.parse(h.field('contrast'));
+      expect(reached, greaterThan(41));
+      await h.select(tester, {'2'});
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(h.field('contrast'), '12');
+      await press.up();
+      await tester.pump();
+      await untouched(tester, last: reached);
+    });
+
+    for (final (name, held) in [
+      ('an arrow key', LogicalKeyboardKey.arrowUp),
+      ('Enter on +', LogicalKeyboardKey.enter),
+    ]) {
+      testWidgets('$name held', (tester) async {
+        await h.open(tester);
+        if (held == LogicalKeyboardKey.enter) {
+          final icon = find.descendant(of: plus, matching: find.byType(Icon));
+          Focus.of(tester.element(icon)).requestFocus();
+        } else {
+          await tester.tap(field, kind: PointerDeviceKind.mouse);
+        }
+        await tester.pump();
+        await tester.sendKeyDownEvent(held);
+        await tester.sendKeyRepeatEvent(held);
+        await tester.pump();
+        expect(h.field('contrast'), '42');
+        await h.select(tester, {'2'});
+        for (var i = 0; i < 10; i++) {
+          await tester.sendKeyRepeatEvent(held);
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        await tester.sendKeyUpEvent(held);
+        await tester.pump();
+        await untouched(tester, last: 42);
+        // A new press is for 2.
+        await tester.sendKeyEvent(held);
+        await tester.pump();
+        expect(h.field('contrast'), '13');
+        expect(h.words('contrast'), 'Not sent, now 12');
+      });
+    }
+
+    testWidgets('what is typed for one, with several selected then', (
+      tester,
+    ) async {
+      await h.open(tester);
+      await h.type(tester, 'contrast', '45');
+      await h.select(tester, {'1', '2'});
+      // The last pick, as after a click on the canvas.
+      expect(h.field('contrast'), '45');
+      expect(h.words('contrast'), '');
+      await tester.pump();
+      expect(h.field('contrast'), '45');
+      expect(h.item('contrast').value, 45);
+    });
+
+    testWidgets('what is typed for several, with one selected then', (
+      tester,
+    ) async {
+      await h.open(tester, select: {'1', '2'});
+      await h.type(tester, 'contrast', '45');
+      await h.select(tester, {'2'});
+      await untouched(tester, last: 45);
     });
   });
 
