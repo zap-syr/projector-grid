@@ -1050,6 +1050,9 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                         onPointerUp: (event) {
                           if (_isPanning) setState(() => _isPanning = false);
                         },
+                        onPointerCancel: (event) {
+                          if (_isPanning) setState(() => _isPanning = false);
+                        },
                         // Trackpad pinch. Here rather than on the inner
                         // listener: this one doesn't scroll, so localPosition
                         // stays valid as the zoom moves the scroll offsets.

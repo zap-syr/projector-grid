@@ -6,6 +6,7 @@ import '../core/theme/app_theme.dart';
 import '../core/window/title_bar_appearance.dart';
 import '../features/workspace/presentation/providers/app_settings_provider.dart';
 import '../features/workspace/presentation/screens/main_workspace_screen.dart';
+import '../features/workspace/presentation/widgets/common/file_window_guard.dart';
 
 class MyApp extends ConsumerStatefulWidget {
   const MyApp({super.key});
@@ -51,12 +52,14 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final themeMode = ref.watch(appSettingsProvider.select((s) => s.themeMode));
     _syncTitleBar(themeMode);
-    return MaterialApp(
-      title: 'Projector Grid',
-      theme: AppTheme.lightTheme,
-      darkTheme: AppTheme.darkTheme,
-      themeMode: themeMode,
-      home: const MainWorkspaceScreen(),
+    return FileWindowGuard(
+      child: MaterialApp(
+        title: 'Projector Grid',
+        theme: AppTheme.lightTheme,
+        darkTheme: AppTheme.darkTheme,
+        themeMode: themeMode,
+        home: const MainWorkspaceScreen(),
+      ),
     );
   }
 }
