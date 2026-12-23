@@ -105,6 +105,7 @@ void main() {
     List<String> models = const [],
     CommandPanel panel = _panel,
     String? cardId,
+    String? initialQuery,
     Size size = const Size(1280, 900),
     ThemeData? theme,
   }) async {
@@ -120,7 +121,11 @@ void main() {
           home: Scaffold(
             body: Builder(
               builder: (context) => TextButton(
-                onPressed: () => showCommandLibrary(context, cardId: cardId),
+                onPressed: () => showCommandLibrary(
+                  context,
+                  cardId: cardId,
+                  initialQuery: initialQuery,
+                ),
                 child: const Text('Open'),
               ),
             ),
@@ -369,6 +374,128 @@ void main() {
       );
       await search(tester, 'memory');
       expect(row('osd-memory'), findsOneWidget);
+    });
+  });
+
+  group('the best match of a search', () {
+    String picked() => textIn(byKey('library-detail-name'));
+
+    /// That the row of [id] stands between the two fades, or at the end the
+    /// list is scrolled to.
+    void expectClear(WidgetTester tester, String id, {String? reason}) {
+      final list = tester.getRect(find.byType(LibraryList));
+      final position = tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(LibraryList),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+      final box = tester.getRect(row(id));
+      const fade = ScrollFade.defaultExtent;
+      final atStart = position.pixels == 0;
+      final atEnd = position.pixels == position.maxScrollExtent;
+      expect(
+        box.top,
+        greaterThanOrEqualTo(list.top + (atStart ? 0 : fade)),
+        reason: reason,
+      );
+      expect(
+        box.bottom,
+        lessThanOrEqualTo(list.bottom - (atEnd ? 0 : fade)),
+        reason: reason,
+      );
+    }
+
+    testWidgets('typing the whole name of any entry picks it, in view', (
+      tester,
+    ) async {
+      await open(tester, size: const Size(800, 600));
+      final others = <String, String>{};
+      for (final e in kLibraryRows) {
+        await search(tester, e.name);
+        if (picked() != e.name) {
+          others[e.name] = picked();
+          continue;
+        }
+        expectClear(tester, e.id, reason: e.name);
+      }
+      expect(others, isEmpty);
+    });
+
+    testWidgets('leaves the rows in their order, and Enter adds it once', (
+      tester,
+    ) async {
+      await open(tester);
+      await search(tester, '  VOLUME ');
+      expect(
+        tester.getTopLeft(row('volume-step')).dy,
+        lessThan(tester.getTopLeft(row('volume')).dy),
+      );
+      expect(picked(), 'Volume');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(panelNow().pages.first.cards.first.items.map((i) => i.entry), [
+        'picture-mode',
+        'volume',
+      ]);
+      expect(byKey('library-added-volume'), findsOneWidget);
+    });
+
+    testWidgets('is in view with the next frame far down a long list, also '
+        'when only the rows round it changed', (tester) async {
+      await open(tester, size: const Size(800, 600));
+      for (final query in ['uniformity', 'u', 'uniformity', 'u']) {
+        await tester.enterText(byKey('library-search'), query);
+        await tester.pump();
+        expect(picked(), 'Uniformity correction', reason: query);
+        expectClear(tester, 'uniformity-correction', reason: query);
+      }
+    });
+
+    testWidgets('is in view when the dialog opens with a search', (
+      tester,
+    ) async {
+      await open(tester, size: const Size(800, 600), initialQuery: 'u');
+      expect(picked(), 'Uniformity correction');
+      expectClear(tester, 'uniformity-correction');
+    });
+
+    testWidgets('gives way to an entry the user picked, as long as the '
+        'search lists it', (tester) async {
+      await open(tester);
+      await search(tester, 'zoom');
+      await click(tester, row('digital-zoom-mode'));
+      await search(tester, 'digital zoom');
+      expect(picked(), 'Digital zoom mode');
+      await search(tester, 'volume');
+      expect(picked(), 'Volume');
+      await search(tester, '');
+      expect(picked(), 'Digital zoom mode');
+    });
+
+    testWidgets('is only for a search: without one the first row is picked', (
+      tester,
+    ) async {
+      await open(tester);
+      final first = picked();
+      await search(tester, 'volume');
+      await search(tester, '');
+      expect(picked(), first);
+      await search(tester, 'volume');
+      await click(tester, byKey('library-rail-audio'));
+      expect(
+        picked(),
+        kLibraryRows
+            .firstWhere((e) => e.category == LibraryCategory.audio)
+            .name,
+      );
     });
   });
 
@@ -1247,6 +1374,22 @@ void main() {
         panelNow().pages.first.cards.first.items.last.entry,
         'lens-memory-load',
       );
+    });
+
+    testWidgets('the arrows move on from the best match, and Enter adds what '
+        'they went to', (tester) async {
+      await open(tester);
+      await search(tester, 'volume');
+      expect(textIn(byKey('library-detail-name')), 'Volume');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(textIn(byKey('library-detail-name')), 'Volume up / down');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(panelNow().pages.first.cards.first.items.map((i) => i.entry), [
+        'picture-mode',
+        'volume-step',
+      ]);
     });
 
     testWidgets('Tab goes search, rail, switch, list, detail, footer', (

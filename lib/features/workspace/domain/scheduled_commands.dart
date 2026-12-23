@@ -176,19 +176,13 @@ bool _matches(ScheduledCommand c, List<String> words) {
   return words.every(haystack.contains);
 }
 
-/// Which of [shown], the commands found for [query], the picker offers first:
-/// the one with that very name, else the first whose name starts with it,
-/// else the first. A command goes by the word on its tile too.
-int bestMatchIndex(List<ScheduledCommand> shown, String query) {
-  final text = query.trim().toLowerCase();
-  int named(bool Function(String name) test) => shown.indexWhere(
-    (c) => test(c.label.toLowerCase()) || test(c.tileLabel.toLowerCase()),
-  );
-  final equal = named((name) => name == text);
-  if (equal >= 0) return equal;
-  final starting = named((name) => name.startsWith(text));
-  return starting >= 0 ? starting : 0;
-}
+/// Which of [shown], the commands found for [query], the picker offers first,
+/// by the rule of the Command Library ([bestNameMatch]). A command goes by
+/// the word on its tile too.
+int bestMatchIndex(List<ScheduledCommand> shown, String query) =>
+    bestNameMatch([
+      for (final c in shown) [c.label, c.tileLabel],
+    ], query);
 
 /// What the support switch says about the picker's commands in a project of
 /// projectors named [models]. Only Library entries are ever hidden or marked:

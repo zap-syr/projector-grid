@@ -72,6 +72,20 @@ bool libraryEntryMatches(LibraryEntry e, List<String> words) {
   return words.every(haystack.contains);
 }
 
+/// Which of the found commands the user most likely means by [query], as an
+/// index in [names], the names each of them goes by: the one with that very
+/// name, else the first with a name that starts with it, else the first.
+/// Ignores case and outer spaces.
+int bestNameMatch(List<List<String>> names, String query) {
+  final text = query.trim().toLowerCase();
+  int first(bool Function(String name) test) =>
+      names.indexWhere((all) => all.any((name) => test(name.toLowerCase())));
+  final equal = first((name) => name == text);
+  if (equal >= 0) return equal;
+  final starting = first((name) => name.startsWith(text));
+  return starting >= 0 ? starting : 0;
+}
+
 /// How many rows each category holds, and `null` for all of them. Taken from
 /// [rows] as they are given, so the rail shows the whole Library whatever the
 /// search or the support switch says.
