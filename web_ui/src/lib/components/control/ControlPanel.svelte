@@ -14,6 +14,7 @@
   import { control } from '../../state/control.svelte';
   import { details } from '../../state/details.svelte';
   import { device } from '../../state/device.svelte';
+  import { holdFocus } from '../../state/focusHold';
   import { lensSpeed } from '../../state/lensSpeed.svelte';
   import { selection } from '../../state/selection.svelte';
   import { session } from '../../state/session.svelte';
@@ -51,6 +52,12 @@
    */
   const hasPanel = $derived(session.role === 'operator' && !embedded && !lensOnly);
   const showPanel = $derived(hasPanel && commandPanel.tab === 'panel');
+  /** The Panel tab's content, while it is open: the find bar is its own, the button for it here. */
+  let panelView = $state<PanelView>();
+  let searchButton = $state<HTMLButtonElement>();
+  let panelTab = $state<HTMLButtonElement>();
+  /** The details button's name and tooltip while it is off. */
+  const NO_DETAILS = 'Details (select one projector)';
 
   /** Touch screens get the big lens block; the app's 40 px buttons need a mouse. */
   const touchLens = $derived(device.phone || device.touch);
@@ -199,7 +206,10 @@
         {:else}
           <h3>Control</h3>
           {#if one}
-            <small class="mono">{one.name} ({one.ip})</small>
+            <!-- Too long for the line, the name gives way: the address tells which one it is. -->
+            <small class="mono one" title="{one.name} ({one.ip})"
+              ><span class="nm">{one.name}</span><span class="ip">{` (${one.ip})`}</span></small
+            >
           {:else if count > 1}
             <small>{count} selected{hiddenCount > 0 ? `, ${hiddenCount} hidden` : ''}</small>
           {:else}
@@ -207,33 +217,52 @@
           {/if}
         {/if}
       </div>
-      {#if !sheet}
-        <!-- Only with one projector selected; hidden, it keeps its place so ✕ never moves. -->
+      <!-- A button that is switched off while it has the focus leaves the focus here. -->
+      <div class="acts" data-hold-focus="Control panel" {@attach holdFocus}>
+        {#if showPanel}
+          <!-- First, so the others keep their place when the tab changes. -->
+          <button
+            class="x"
+            bind:this={searchButton}
+            aria-label="Search panel"
+            title={touchLens ? undefined : 'Search panel'}
+            aria-pressed={panelView?.searchOpen() ?? false}
+            disabled={!panelView?.searchable()}
+            onkeydown={noRepeat}
+            onclick={(e) => panelView?.toggleSearch(e)}
+          >
+            <Icon name="search" size={touchLens ? 22 : 18} />
+          </button>
+        {/if}
+        {#if !sheet}
+          <!-- Off unless one projector is selected; in Alignment mode hidden, in its place. -->
+          <button
+            class="x info"
+            class:hid={lensOnly}
+            aria-label={one ? `Details of ${one.ip}` : NO_DETAILS}
+            title={touchLens ? undefined : one ? 'Details' : NO_DETAILS}
+            tabindex={lensOnly ? -1 : undefined}
+            disabled={!one}
+            onclick={() => {
+              if (one)
+                details.toggle(
+                  one.id,
+                  view.shown.map((p) => p.id),
+                );
+            }}
+          >
+            <Icon name="info" size={touchLens ? 22 : 18} />
+          </button>
+        {/if}
         <button
-          class="x info"
-          class:hid={!one || lensOnly}
-          aria-label="Details of {one?.ip ?? ''}"
-          title={touchLens ? undefined : 'Details'}
-          tabindex={one && !lensOnly ? undefined : -1}
-          onclick={() => {
-            if (one)
-              details.toggle(
-                one.id,
-                view.shown.map((p) => p.id),
-              );
-          }}
+          class="x"
+          aria-label={sheet ? 'Close' : 'Hide control panel'}
+          title={touchLens ? undefined : sheet ? 'Close' : 'Hide'}
+          onclick={onclose}
         >
-          <Icon name="info" size={touchLens ? 22 : 18} />
+          <Icon name="close" size={touchLens ? 24 : 15} />
         </button>
-      {/if}
-      <button
-        class="x"
-        aria-label={sheet ? 'Close' : 'Hide control panel'}
-        title={touchLens ? undefined : sheet ? 'Close' : 'Hide'}
-        onclick={onclose}
-      >
-        <Icon name="close" size={touchLens ? 24 : 15} />
-      </button>
+      </div>
     </header>
   {/if}
 
@@ -242,12 +271,16 @@
       <button aria-pressed={!showPanel} onclick={() => commandPanel.setTab('control')}
         >Control</button
       >
-      <button aria-pressed={showPanel} onclick={() => commandPanel.setTab('panel')}>Panel</button>
+      <button
+        bind:this={panelTab}
+        aria-pressed={showPanel}
+        onclick={() => commandPanel.setTab('panel')}>Panel</button
+      >
     </div>
   {/if}
 
   {#if showPanel}
-    <PanelView touch={touchLens} />
+    <PanelView bind:this={panelView} touch={touchLens} {searchButton} {panelTab} />
   {:else}
     <div class="body thin-scroll" class:columns={columns && !lensOnly}>
       {#if lensOnly}
@@ -619,8 +652,17 @@
     font-weight: 650;
   }
 
-  .x.info + .x {
-    margin-left: -6px;
+  /* The round buttons at the header's end: the title gives way to them, never they to it. */
+  .acts {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: 999px;
+  }
+
+  .sheet .acts {
+    gap: 10px;
   }
 
   .x.hid {
@@ -628,7 +670,6 @@
   }
 
   .x {
-    margin-left: auto;
     width: 30px;
     height: 30px;
     display: flex;
@@ -641,9 +682,14 @@
     cursor: pointer;
   }
 
-  .x:hover {
+  .x:hover:not(:disabled) {
     background: var(--hover);
     color: var(--text);
+  }
+
+  .x:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
 
   /* Touch: the Alerts panel's header, a 44 px close a finger can hit. */
@@ -662,6 +708,13 @@
     height: 44px;
     background: var(--hover);
     color: var(--text);
+  }
+
+  /* On, like the alert bell while its panel is open; the pointer over it changes nothing. */
+  .panel .x[aria-pressed='true'],
+  .panel .x[aria-pressed='true']:hover {
+    background: var(--accent-soft);
+    color: var(--accent);
   }
 
   .body {
@@ -954,6 +1007,7 @@
   }
 
   .ttl {
+    flex: 1;
     display: flex;
     flex-direction: column;
     gap: 1px;
@@ -972,6 +1026,28 @@
     font-family: var(--mono);
     letter-spacing: 0;
     font-size: 12px;
+    /* As tall as the 12.5 px line for several projectors: one or many, nothing moves. */
+    line-height: calc(1.45 * 12.5 / 12);
+  }
+
+  .ttl .one {
+    display: flex;
+  }
+
+  .ttl .one span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: pre;
+  }
+
+  .ttl .nm {
+    min-width: 0;
+  }
+
+  /* Whole at every width that has room for an address at all. */
+  .ttl .ip {
+    flex: none;
+    max-width: 100%;
   }
 
   .panel:not(.touch) header {
