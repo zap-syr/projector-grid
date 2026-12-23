@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/services/update_installer.dart';
+import 'package:projector_grid/features/workspace/domain/projector_group.dart';
 import 'package:projector_grid/features/workspace/domain/update_check.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/project_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/update_provider.dart';
@@ -209,6 +210,24 @@ void main() {
 
     await finish(tester, hold);
     expect(installer.starts, isEmpty);
+    expect(windowCalls.where((c) => c == 'destroy'), hasLength(1));
+  });
+
+  testWidgets('a change made once the installer runs is asked about, and the '
+      'installer starts once', (tester) async {
+    await pumpReady(tester, dirty: false);
+    final c = appContainer(tester);
+    installer.onStart = () => c
+        .read(workspaceProvider.notifier)
+        .addGroup(const ProjectorGroup(id: 'x', name: 'x', color: 0));
+    await pressInstall(tester);
+    expect(find.text('Unsaved changes'), findsOneWidget);
+    expect(windowCalls, isNot(contains('destroy')));
+
+    await passPressGuard(tester);
+    await tester.tap(unsaved('Discard'));
+    await tester.pumpAndSettle();
+    expect(installer.starts, hasLength(1));
     expect(windowCalls.where((c) => c == 'destroy'), hasLength(1));
   });
 

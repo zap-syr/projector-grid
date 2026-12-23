@@ -235,8 +235,7 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
     FocusRing.hideUntilNextKey();
     return _endOnce(() async {
       ref.read(panelOpenEditsProvider).settle();
-      if (!await _confirmClose()) return false;
-      await _releaseProjectors();
+      if (!await _prepareToEnd()) return false;
       AppLog.stop();
       return true;
     });
@@ -329,30 +328,43 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
     await _closeApp();
   }
 
-  /// Whether the app may end. A save still being written is waited for first:
-  /// the app would take it along, and only after it is known what is left to
-  /// ask about. One that fails keeps the app open with its failure shown.
-  Future<bool> _confirmClose() async {
-    if (!await ref.read(projectStateProvider.notifier).savesDone()) {
-      return false;
+  /// Makes everything ready for the app to end; false keeps it open. A save
+  /// still being written is waited for first: the app would take it along, and
+  /// only after it is known what is left to ask about. One that fails keeps the
+  /// app open with its failure shown. Then comes the question, [beforeClose]
+  /// (once) and the projectors. All this takes time and the window stays
+  /// usable, so what was changed or saved meanwhile starts another round.
+  /// Projectors already put back are left alone then.
+  Future<bool> _prepareToEnd({Future<bool> Function()? beforeClose}) async {
+    final project = ref.read(projectStateProvider.notifier);
+    var pending = beforeClose;
+    int? asked;
+    while (true) {
+      if (!await project.savesDone()) return false;
+      if (!mounted) return true;
+      if (project.unsavedSince(asked)) {
+        if (!await TopMenuBar.confirmUnsavedChanges(context, ref)) return false;
+        asked = project.changes();
+        // A save may have begun while the question was up.
+        continue;
+      }
+      if (pending != null && !await pending()) return false;
+      pending = null;
+      await _releaseProjectors();
+      if (!project.saving() && !project.unsavedSince(asked)) return true;
     }
-    if (!mounted) return true;
-    return TopMenuBar.confirmUnsavedChanges(context, ref);
   }
 
   /// The one close sequence: the window close, the Exit shortcut and the
   /// update install all end the app here. Settles a panel name still being
-  /// typed, asks about unsaved changes (Cancel leaves the app as it is), then
-  /// [beforeClose] (false leaves the app as it is too), puts the projectors
-  /// back and destroys the window. Does nothing while a close or quit is under
-  /// way. Returns whether it closed the app.
+  /// typed, runs [_prepareToEnd] (Cancel or a [beforeClose] that gives false
+  /// leave the app open) and destroys the window. Does nothing while a close
+  /// or quit is under way. Returns whether it closed the app.
   Future<bool> _closeApp({Future<bool> Function()? beforeClose}) async {
     if (_ending != null) return false;
     return _endOnce(() async {
       ref.read(panelOpenEditsProvider).settle();
-      if (!await _confirmClose()) return false;
-      if (beforeClose != null && !await beforeClose()) return false;
-      await _releaseProjectors();
+      if (!await _prepareToEnd(beforeClose: beforeClose)) return false;
       await _markTerminationApproved();
       AppLog.stop();
       await windowManager.destroy();

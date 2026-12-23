@@ -136,6 +136,13 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
     state = state.copyWith(isDirty: true);
   }
 
+  /// The changes so far, for [unsavedSince] later on.
+  int changes() => _changes;
+
+  /// Whether there are unsaved changes the user has not answered for: [asked]
+  /// is what [changes] gave when he did, null when he was not asked.
+  bool unsavedSince(int? asked) => state.isDirty && _changes != asked;
+
   bool _configurableStateChanged(
     List<ProjectorNode> prev,
     List<ProjectorNode> next,
@@ -255,7 +262,7 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
         content = await file.readAsString();
         if (dropped()) return;
         if (_savesBegun != saves) continue;
-        if (!state.isDirty || _changes == asked) break;
+        if (!unsavedSince(asked)) break;
         if (confirmChanges == null || !await confirmChanges()) return;
         // Read again: the answer may have been a save of this file.
         asked = _changes;
@@ -428,6 +435,9 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
   /// temp file, so each waits for the one before it.
   final _saves = <String, Future<bool>>{};
   int _savesBegun = 0;
+
+  /// Whether a save is under way.
+  bool saving() => _saves.isNotEmpty;
 
   /// Waits for the saves under way, if there are any. False when one failed.
   Future<bool> savesDone() async {

@@ -7,8 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:projector_grid/core/services/desktop_notification_service.dart';
 import 'package:projector_grid/features/workspace/domain/projector_group.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/alert_delivery_providers.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/alignment_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/project_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/warp_window_close_guard_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
 import '../helpers/app_harness.dart';
@@ -16,7 +20,36 @@ import '../helpers/fake_protocol_service.dart';
 import '../helpers/held_project_write.dart';
 import '../helpers/poll.dart';
 import '../helpers/press_guard.dart';
+import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
+
+/// Something the close has to put right on a projector, for as long as [gate]
+/// is not completed.
+class _SlowRelease implements WarpCloseParticipant {
+  final gate = Completer<void>();
+  bool waits = false;
+
+  @override
+  bool needsCloseSettle() => !gate.isCompleted;
+
+  @override
+  Future<void> settleForClose() {
+    waits = true;
+    return gate.future;
+  }
+}
+
+class _NoNotifications implements DesktopNotificationService {
+  @override
+  void Function()? onClick;
+
+  @override
+  Future<void> show({
+    required String title,
+    required String body,
+    required NoticeIcon icon,
+  }) async {}
+}
 
 /// The window close, the macOS quit and the unsaved changes question while a
 /// save is still being written.
@@ -25,6 +58,9 @@ void main() {
 
   late List<String> windowCalls;
   late ProviderContainer c;
+
+  /// What the save dialog answers.
+  late Future<String?> Function() saveDialog;
 
   String at(String name) => '${configDir().path}${Platform.pathSeparator}$name';
 
@@ -58,7 +94,22 @@ void main() {
 
   /// The app with `a.pgrid` open and one group added to it.
   Future<void> pump(WidgetTester tester) async {
-    windowCalls = await pumpApp(tester, FakeProtocolService());
+    saveDialog = () => throw StateError('no Save As in this test');
+    windowCalls = await pumpApp(
+      tester,
+      FakeProtocolService(),
+      overrides: [
+        projectSaveDialogProvider.overrideWithValue(
+          ({
+            required title,
+            required defaultName,
+            required filterLabel,
+            required extension,
+            initialDirectory,
+          }) => saveDialog(),
+        ),
+      ],
+    );
     c = appContainer(tester);
     await openFile(tester, 'a.pgrid');
     addGroup('x');
@@ -411,6 +462,176 @@ void main() {
       expect(find.text('Unsaved changes'), findsOneWidget);
       expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
     });
+  });
+
+  /// What a close waits for while the projectors are put back.
+  _SlowRelease slowRelease() {
+    final slow = _SlowRelease();
+    c.read(warpWindowCloseGuardProvider).register(slow);
+    return slow;
+  }
+
+  /// Real time for whatever would close the window too early.
+  Future<void> breathe(WidgetTester tester) async {
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pumpAndSettle();
+    }
+  }
+
+  group('nothing is left behind when the app ends:', () {
+    testWidgets('a save pressed while Save of the question is written', (
+      tester,
+    ) async {
+      await pump(tester);
+      await sendWindowEvent(tester, 'close');
+      final first = await pressSaveAndHold(tester);
+      final second = HeldProjectWrite();
+      unawaited(second.run(project().saveProject));
+      first.finish.complete();
+      await waitWritten(tester, second);
+      await breathe(tester);
+      expect(destroyed(), 0);
+
+      second.finish.complete();
+      await waitForClose(tester);
+      expect(find.text('Unsaved changes'), findsNothing);
+      expect(destroyed(), 1);
+    });
+
+    testWidgets('a Save As that is written while Discard is answered', (
+      tester,
+    ) async {
+      await pump(tester);
+      final dialog = Completer<String?>();
+      saveDialog = () => dialog.future;
+      final hold = HeldProjectWrite();
+      unawaited(hold.run(project().saveProjectAs));
+      await sendWindowEvent(tester, 'close');
+      dialog.complete(at('copy.pgrid'));
+      await waitWritten(tester, hold);
+      await press(tester, 'Discard');
+      await breathe(tester);
+      expect(destroyed(), 0);
+
+      hold.finish.complete();
+      await waitForClose(tester);
+      expect(groupsIn('copy.pgrid'), ['a.pgrid', 'x']);
+    });
+
+    testWidgets('a change made while the projectors are put back', (
+      tester,
+    ) async {
+      await pump(tester);
+      final slow = slowRelease();
+      await sendWindowEvent(tester, 'close');
+      await press(tester, 'Discard');
+      expect(slow.waits, isTrue);
+      addGroup('y');
+      slow.gate.complete();
+      await waitForQuestion(tester);
+      expect(destroyed(), 0);
+
+      await press(tester, 'Cancel');
+      expect(destroyed(), 0);
+      // Closing works again, and saves the change.
+      await sendWindowEvent(tester, 'close');
+      await press(tester, 'Save');
+      await waitForClose(tester);
+      expect(groupsIn('a.pgrid'), ['a.pgrid', 'x', 'y']);
+      expect(destroyed(), 1);
+    });
+
+    testWidgets('what was discarded is not asked about again', (tester) async {
+      await pump(tester);
+      final slow = slowRelease();
+      await sendWindowEvent(tester, 'close');
+      await press(tester, 'Discard');
+      slow.gate.complete();
+      await waitForClose(tester);
+      expect(find.text('Unsaved changes'), findsNothing);
+    });
+
+    testWidgets('a save begun while the projectors are put back', (
+      tester,
+    ) async {
+      await pump(tester);
+      final slow = slowRelease();
+      await sendWindowEvent(tester, 'close');
+      await press(tester, 'Discard');
+      final hold = await holdSave(tester);
+      slow.gate.complete();
+      await breathe(tester);
+      expect(destroyed(), 0);
+
+      hold.finish.complete();
+      await waitForClose(tester);
+      expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
+    });
+
+    testWidgets('the macOS quit asks about a change made while the projectors '
+        'are put back', (tester) async {
+      mockNativeMenu(tester);
+      await pump(tester);
+      final slow = slowRelease();
+      final answers = <Object?>[];
+      quit(tester, answers.add);
+      await tester.pumpAndSettle();
+      await press(tester, 'Discard');
+      addGroup('y');
+      slow.gate.complete();
+      await waitForQuestion(tester);
+      expect(answers, isEmpty);
+      await press(tester, 'Cancel');
+      expect(answers, [false]);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  });
+
+  testWidgets('asked again after Alignment mode was left: the projectors are '
+      'put back once', (tester) async {
+    final fake = FakeProtocolService()
+      ..rawResponses.addAll({
+        'QSH': '0',
+        'QTS': '00',
+        'QVX:SEFS1': 'SEFS1=0.5',
+        'QVX:SEFS2': 'SEFS2=0.5',
+      });
+    windowCalls = await pumpApp(
+      tester,
+      fake,
+      overrides: [
+        desktopNotificationServiceProvider.overrideWithValue(
+          _NoNotifications(),
+        ),
+      ],
+    );
+    c = appContainer(tester);
+    c.read(workspaceProvider.notifier).setNodes([node('1'), node('2')]);
+    await tester.pumpAndSettle();
+    await c.read(alignmentProvider.notifier).enter();
+    await tester.pumpAndSettle();
+    fake.sentCommands.clear();
+    final hold = fake.holdCommands[node('2').ipAddress] = Completer<void>();
+
+    await sendWindowEvent(tester, 'close');
+    await passPressGuard(tester);
+    await tester.tap(find.text('Discard'), kind: PointerDeviceKind.mouse);
+    // Not until it settles: a spinner runs while projectors are put back.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(destroyed(), 0);
+    addGroup('y');
+    hold.complete();
+    await waitForQuestion(tester);
+    final restored = [...fake.sentCommands];
+    expect(restored, contains((node('2').ipAddress, 'VXX:SEFS1=0.5')));
+
+    await press(tester, 'Discard');
+    await waitForClose(tester);
+    expect(fake.sentCommands, restored);
+    expect(destroyed(), 1);
   });
 
   group('Save in the question', () {
