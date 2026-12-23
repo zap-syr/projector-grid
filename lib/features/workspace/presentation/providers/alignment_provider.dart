@@ -92,6 +92,9 @@ class AlignmentState {
 /// connection details are copied too: a card deleted (or a project closed)
 /// mid-mode must still be restorable.
 class _Managed {
+  /// The [WorkspaceNotifier.projectGeneration] the card belongs to: a copy of
+  /// the project has cards with the same ids for other projectors.
+  final int project;
   final String id;
   final String name;
   final String ip;
@@ -105,6 +108,7 @@ class _Managed {
   final ShutterFade? fade;
 
   const _Managed({
+    required this.project,
     required this.id,
     required this.name,
     required this.ip,
@@ -142,6 +146,10 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   /// loops themselves so exit can wait for them.
   final Set<String> _syncing = {};
   final Map<String, Future<void>> _syncs = {};
+
+  /// The cards entry is reading, each with its project. Null once they are
+  /// read, or when none of them is left and entry was stopped.
+  Set<(int project, String id)>? _reading;
 
   @override
   AlignmentState build() {
@@ -185,8 +193,14 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     }
 
     state = state.copyWith(busy: true);
-    final captured = await _captureAll(reachable);
-    if (!ref.mounted) return;
+    final project = _project();
+    final reading = _reading = {for (final n in reachable) (project, n.id)};
+    final read = await _captureAll(reachable, project);
+    if (!ref.mounted || !identical(_reading, reading)) return;
+    _reading = null;
+    // A card deleted while it was read stays out of the mode.
+    final present = {for (final n in ref.read(workspaceProvider)) n.id};
+    final captured = read.where((m) => present.contains(m.id)).toList();
     if (captured.isEmpty) {
       state = state.copyWith(busy: false);
       _log(LogSeverity.error, 'Alignment mode: no projector answered');
@@ -201,6 +215,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     if (!ref.mounted) return;
 
     final order = _order();
+    if (order.isEmpty) return _restoreAll();
     final focusedId =
         order.where((n) => selected.contains(n.id)).firstOrNull?.id ??
         order.first.id;
@@ -230,6 +245,10 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     state = state.copyWith(active: false, busy: true, roles: const {});
     await Future.wait(_syncs.values);
     _syncs.clear();
+    await _restoreAll();
+  }
+
+  Future<void> _restoreAll() async {
     final managed = _managed.values.toList();
     await Future.wait(managed.map(_restore));
     if (!ref.mounted) return;
@@ -272,7 +291,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   }
 
   List<ProjectorNode> _order() => alignmentOrder(
-    ref.read(workspaceProvider).where((n) => _managed.containsKey(n.id)),
+    ref.read(workspaceProvider).where(_manages),
     state.stepOrder,
   );
 
@@ -353,10 +372,20 @@ class AlignmentNotifier extends _$AlignmentNotifier {
 
   void _onNodesChanged(List<ProjectorNode> nodes) {
     _restorePendingFades(nodes);
+    // At once: the reads can wait seconds for a projector that dropped off.
+    if (_reading case final reading?
+        when !nodes.any((n) => reading.contains((_project(), n.id)))) {
+      _reading = null;
+      state = state.copyWith(busy: false);
+      _log(
+        LogSeverity.warning,
+        'Alignment mode not entered: its projectors are no longer open',
+      );
+    }
     if (!state.active) return;
-    // A deleted focused card (or a closed project) moves the focus on, or
-    // ends the mode when nothing managed is left.
-    final present = nodes.where((n) => _managed.containsKey(n.id)).toList();
+    // A deleted focused card moves the focus on. The mode ends when nothing
+    // managed is left, as when another project (or the same file) is opened.
+    final present = nodes.where(_manages).toList();
     if (present.isEmpty) {
       unawaited(exit());
       return;
@@ -453,7 +482,9 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     // off a disposed container: they only run on a true result or after this.
     if (!ref.mounted) return false;
     if (ok) {
-      ref.read(workspaceProvider.notifier).noteCommandSent(m.id, cmd);
+      if (m.project == _project()) {
+        ref.read(workspaceProvider.notifier).noteCommandSent(m.id, cmd);
+      }
     } else {
       _log(
         LogSeverity.error,
@@ -471,11 +502,17 @@ class AlignmentNotifier extends _$AlignmentNotifier {
       n.connectionStatus == ConnectionStatus.connected ||
       n.connectionStatus == ConnectionStatus.unprotected;
 
-  Future<List<_Managed>> _captureAll(List<ProjectorNode> nodes) async {
+  Future<List<_Managed>> _captureAll(
+    List<ProjectorNode> nodes,
+    int project,
+  ) async {
     final results = <_Managed>[];
     for (var i = 0; i < nodes.length; i += _captureConcurrency) {
       final batch = nodes.skip(i).take(_captureConcurrency);
-      final captured = await Future.wait(batch.map(_capture));
+      final captured = await Future.wait(
+        batch.map((n) => _capture(n, project)),
+      );
+      if (!ref.mounted || project != _project()) break;
       results.addAll(captured.nonNulls);
     }
     return results;
@@ -483,7 +520,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
 
   /// Null when the shutter can't be read — without it the projector can't
   /// be restored, so it stays out of the mode.
-  Future<_Managed?> _capture(ProjectorNode n) async {
+  Future<_Managed?> _capture(ProjectorNode n, int project) async {
     Future<String?> query(String cmd) =>
         _protocol.sendRawCommand(n.ipAddress, n.port, n.login, n.password, cmd);
     final shutter = await query('QSH');
@@ -496,6 +533,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
         fadeOut != null &&
         !(isZeroFade(fadeIn) && isZeroFade(fadeOut));
     return _Managed(
+      project: project,
       id: n.id,
       name: n.name,
       ip: n.ipAddress,
@@ -514,7 +552,9 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     final fade = m.fade!;
     ref.read(appSettingsProvider.notifier).setPendingFadeRestore(m.ip, fade);
     final ok =
-        await _send(m, 'VXX:SEFS1=0.0') && await _send(m, 'VXX:SEFS2=0.0');
+        await _send(m, 'VXX:SEFS1=0.0') &&
+        m.project == _project() &&
+        await _send(m, 'VXX:SEFS2=0.0');
     if (ok) {
       _log(
         LogSeverity.info,
@@ -568,6 +608,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
         continue;
       }
       final m = _Managed(
+        project: _project(),
         id: n.id,
         name: n.name,
         ip: n.ipAddress,
@@ -585,6 +626,11 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   }
 
   // ── Helpers ──────────────────────────────────────────────────────────────
+
+  int _project() => ref.read(workspaceProvider.notifier).projectGeneration();
+
+  /// Whether [n], a card of the open project, is one the mode manages.
+  bool _manages(ProjectorNode n) => _managed[n.id]?.project == _project();
 
   void _log(LogSeverity severity, String message, {String? ip, String? name}) {
     ref
