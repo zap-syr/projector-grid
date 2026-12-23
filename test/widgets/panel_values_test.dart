@@ -412,6 +412,134 @@ void main() {
       expect(h.item('mode').pick, 'standard');
     });
 
+    group('an open list closed by a press', () {
+      Future<TestGesture> pressWhileOpen(WidgetTester tester, Offset at) async {
+        await h.tap(tester, byKey('panel-choice-mode'));
+        await h.changed(tester, {'QPM': 'NAT'});
+        final press = await tester.startGesture(
+          at,
+          kind: PointerDeviceKind.mouse,
+        );
+        // The list is gone and the button still down.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(MenuItemButton), findsNothing);
+        return press;
+      }
+
+      /// The list is closed and the value not changed yet.
+      void unchanged() {
+        expect(h.option('mode'), 'cinema');
+        expect(h.words('mode'), 'Current');
+      }
+
+      Offset setAt(WidgetTester tester) =>
+          tester.getCenter(h.dropdownSet('mode'));
+
+      testWidgets('on Set sends what is seen', (tester) async {
+        await h.open(tester);
+        final down = await pressWhileOpen(tester, setAt(tester));
+        unchanged();
+        await down.up();
+        await tester.pump();
+        expect(h.sent(), ['VPM:CIN']);
+        expect(h.option('mode'), 'cinema');
+        await h.read(tester);
+        expect(h.option('mode'), 'cinema');
+        expect(h.words('mode'), 'Current');
+        // The next press sends what is there then.
+        await h.changed(tester, {'QPM': 'NAT'});
+        expect(h.option('mode'), 'natural');
+        await press(tester, h.dropdownSet('mode'));
+        expect(h.sent(), ['VPM:CIN', 'VPM:NAT']);
+      });
+
+      testWidgets('that leaves Set sends nothing and shows the new value', (
+        tester,
+      ) async {
+        await h.open(tester);
+        final press = await pressWhileOpen(tester, setAt(tester));
+        unchanged();
+        await press.moveTo(const Offset(100, 100));
+        await press.up();
+        await tester.pumpAndSettle();
+        expect(h.sent(), isEmpty);
+        expect(h.option('mode'), 'natural');
+        expect(h.words('mode'), 'Current');
+      });
+
+      testWidgets('on Set and cancelled shows the new value', (tester) async {
+        await h.open(tester);
+        final press = await pressWhileOpen(tester, setAt(tester));
+        unchanged();
+        await press.cancel();
+        await tester.pumpAndSettle();
+        expect(h.option('mode'), 'natural');
+        expect(h.sent(), isEmpty);
+      });
+
+      testWidgets('elsewhere shows the new value at once', (tester) async {
+        await h.open(tester);
+        final press = await pressWhileOpen(tester, const Offset(100, 100));
+        expect(h.option('mode'), 'natural');
+        await press.up();
+        await tester.pumpAndSettle();
+        expect(h.option('mode'), 'natural');
+        expect(h.sent(), isEmpty);
+      });
+
+      testWidgets('on its own field, let go elsewhere, keeps the list', (
+        tester,
+      ) async {
+        await h.open(tester);
+        final field = byKey('panel-choice-mode');
+        await h.tap(tester, field);
+        final press = await tester.startGesture(
+          tester.getTopLeft(field) + const Offset(30, 40),
+          kind: PointerDeviceKind.mouse,
+        );
+        await press.moveTo(const Offset(100, 100));
+        await press.up();
+        await tester.pumpAndSettle();
+        expect(find.byType(MenuItemButton), findsWidgets);
+        await h.changed(tester, {'QPM': 'NAT'});
+        expect(find.byType(MenuItemButton), findsWidgets);
+        unchanged();
+      });
+
+      testWidgets('while another projector gets selected shows that one\'s', (
+        tester,
+      ) async {
+        h.projectors.answer('QPM', 'DYN', ip: '10.0.0.2');
+        await h.open(tester);
+        final press = await pressWhileOpen(tester, setAt(tester));
+        await h.select(tester, {'2'});
+        await h.read(tester);
+        expect(h.option('mode'), 'dynamic');
+        await press.up();
+        await h.read(tester);
+        expect(h.option('mode'), 'dynamic');
+        expect([
+          for (final (_, c) in h.fake.sentCommands) c,
+        ], isNot(contains('VPM:CIN')));
+      });
+
+      testWidgets('by the page that goes away leaves nothing behind', (
+        tester,
+      ) async {
+        await h.open(tester);
+        final press = await pressWhileOpen(tester, setAt(tester));
+        h.container
+            .read(commandPanelProvider.notifier)
+            .edit((p) => showPage(p, 'p-2'));
+        await tester.pumpAndSettle();
+        await press.up();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(h.sent(), isEmpty);
+      });
+    });
+
     testWidgets('an open list from which an option is picked', (tester) async {
       await h.open(tester);
       await h.tap(tester, byKey('panel-choice-mode'));

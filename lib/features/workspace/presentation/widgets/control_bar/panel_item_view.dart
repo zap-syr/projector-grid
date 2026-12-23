@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -73,12 +75,31 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
   /// and the value under it stay as the user found them.
   ({String id, PanelValue? value, PanelPick? pick})? _listed;
 
+  var _listOpen = false;
+
+  /// A press on the row is not over. The one that closes the list can be on
+  /// Set: until it ends the value stays, or Set would send one the user has
+  /// not seen.
+  var _pressed = false;
+
   void _onListOpen(bool open) {
+    _listOpen = open;
     if (open) {
       _listed = _seen;
-    } else if (_listed != null) {
-      setState(() => _listed = null);
+    } else {
+      _endListed();
     }
+  }
+
+  void _onRelease(PointerEvent _) {
+    _pressed = false;
+    // This hears of the release before the button's tap fires.
+    scheduleMicrotask(_endListed);
+  }
+
+  void _endListed() {
+    if (!mounted || _listOpen || _pressed || _listed == null) return;
+    setState(() => _listed = null);
   }
 
   /// The id of the projector to show the value of; null for none, several, or
@@ -203,17 +224,22 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
           ),
         ),
       final ChoiceKind kind => OncePerPress(
-        child: _ChoiceDropdownRow(
-          item: item,
-          name: name,
-          kind: kind,
-          inert: inert,
-          disabled: disabled,
-          deadOptions: support.deadOptions,
-          face: face,
-          onOpenChanged: _onListOpen,
-          onPick: (option) => _pick(id, option),
-          onSend: (o) => _sendOption(entry, name, o, shown: true),
+        child: Listener(
+          onPointerDown: (_) => _pressed = true,
+          onPointerUp: _onRelease,
+          onPointerCancel: _onRelease,
+          child: _ChoiceDropdownRow(
+            item: item,
+            name: name,
+            kind: kind,
+            inert: inert,
+            disabled: disabled,
+            deadOptions: support.deadOptions,
+            face: face,
+            onOpenChanged: _onListOpen,
+            onPick: (option) => _pick(id, option),
+            onSend: (o) => _sendOption(entry, name, o, shown: true),
+          ),
         ),
       ),
       final ValueKind kind => PanelValueRow(
