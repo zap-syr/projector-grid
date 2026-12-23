@@ -57,6 +57,34 @@ void main() {
     expect(hub.clientCount, 0);
   });
 
+  test('a named stream is reached alone and reports its end once', () async {
+    final ended = <String>[];
+    final hub = WebEventHub(onEnd: ended.add);
+    final a = <String>[];
+    final b = <String>[];
+    final first = hub
+        .subscribe('t', const [], id: '1')
+        .map(utf8.decode)
+        .listen(a.add);
+    hub.subscribe('t', const [], id: '2').map(utf8.decode).listen(b.add);
+    hub.subscribe('t', const []).listen((_) {});
+    expect(hub.isOpen('t', '1'), isTrue);
+    expect(hub.isOpen('other', '1'), isFalse);
+
+    hub.sendToStream('1', (name: 'x', data: 1));
+    await pumpEventQueue();
+    expect(a, ['retry: 3000\n\n', 'event: x\ndata: 1\n\n']);
+    expect(b, ['retry: 3000\n\n']);
+
+    await first.cancel();
+    expect(ended, ['1']);
+    expect(hub.isOpen('t', '1'), isFalse);
+    hub.sendToStream('1', (name: 'x', data: 2));
+    hub.close('t');
+    await pumpEventQueue();
+    expect(ended, ['1', '2']);
+  });
+
   test('onIdle fires once the last client leaves', () async {
     var idle = 0;
     final hub = WebEventHub(onIdle: () => idle++);

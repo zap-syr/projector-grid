@@ -37,6 +37,17 @@ Json accessJson(WebRole role, {required bool controlAllowed}) => {
 /// SSE event name for [accessJson], sent to one session's pages.
 const accessEvent = 'access';
 
+/// The name of one event stream: what a tab says who it is with, where its
+/// session has several. [renewWithin] is how long the app keeps what the tab
+/// asked for without hearing from it again.
+Json streamJson(String id, {required Duration renewWithin}) => {
+  'id': id,
+  'renewWithin': renewWithin.inSeconds,
+};
+
+/// SSE event name for [streamJson].
+const streamEvent = 'stream';
+
 Json errorJson(String error, {int? retryAfter}) => {
   'error': error,
   'retryAfter': ?retryAfter,
@@ -76,6 +87,15 @@ abstract interface class WebApiSource {
 
   /// The app's command panel without any command string (`GET /api/panel`).
   Json panel();
+
+  /// How long a tab's [panelValues] request holds without being repeated.
+  Duration get panelValuesLease;
+
+  /// `POST /api/panel/values` from an operator: what the tab of one event
+  /// stream shows of one projector from now on; [body] is the decoded JSON.
+  /// Null when it is invalid, else what is known by now. Throws [WebConflict]
+  /// when the stream has ended or the session was locked meanwhile.
+  Json? panelValues(Object? body, WebSession session);
 
   /// The active alerts with the app's clock (`GET /api/alerts`).
   Json alerts();
@@ -148,6 +168,17 @@ class WebApi {
           )
           ..get('/api/panel', _authed((_, s) => _operatorGet(s, source.panel)))
           ..post(
+            '/api/panel/values',
+            _authed(
+              (r, s) => _operatorPost(
+                r,
+                s,
+                (body) async => source.panelValues(body, s),
+                maxBytes: maxPanelValuesBodyBytes,
+              ),
+            ),
+          )
+          ..post(
             '/api/alignment/<op>',
             (Request r, String op) =>
                 _authed((r, s) => _alignment(r, s, op))(r),
@@ -213,15 +244,26 @@ class WebApi {
   /// could otherwise make the app hold an arbitrarily large body.
   static const maxPinBodyBytes = 1024;
 
-  /// `{"pin": "<string>"}` → the PIN; null for anything else.
-  static Future<String?> _readPin(Request request) async {
+  /// Room for the ids of a thousand panel items, which pages send again and
+  /// again.
+  static const maxPanelValuesBodyBytes = 64 * 1024;
+
+  /// The body, or null once it is longer than [max]; the rest is not read.
+  static Future<List<int>?> _readBytes(Request request, int max) async {
     final length = request.contentLength;
-    if (length != null && length > maxPinBodyBytes) return null;
+    if (length != null && length > max) return null;
     final bytes = <int>[];
     await for (final chunk in request.read()) {
       bytes.addAll(chunk);
-      if (bytes.length > maxPinBodyBytes) return null;
+      if (bytes.length > max) return null;
     }
+    return bytes;
+  }
+
+  /// `{"pin": "<string>"}` → the PIN; null for anything else.
+  static Future<String?> _readPin(Request request) async {
+    final bytes = await _readBytes(request, maxPinBodyBytes);
+    if (bytes == null) return null;
     try {
       final body = jsonDecode(utf8.decode(bytes));
       final pin = body is Map ? body['pin'] : null;
@@ -297,20 +339,29 @@ class WebApi {
   /// The guards every control route shares: no route while *Allow control*
   /// is off, 403 for a viewer, 400 for a body that isn't JSON or that
   /// [handle] rejects (null), 409 when [handle] throws [WebConflict].
-  /// [allowEmpty] lets a body-less op through as null.
+  /// [allowEmpty] lets a body-less op through as null; a body longer than
+  /// [maxBytes] is refused as invalid.
   Future<Response> _operatorPost(
     Request request,
     WebSession session,
     Future<Json?> Function(Object? body) handle, {
     bool allowEmpty = false,
+    int? maxBytes,
   }) async {
     if (!_controlAllowed) return _json(404, errorJson('not_found'));
     if (session.role != WebRole.operator) {
       return _json(403, errorJson('forbidden'));
     }
-    final text = await request.readAsString();
     final Object? body;
     try {
+      final String text;
+      if (maxBytes == null) {
+        text = await request.readAsString();
+      } else {
+        final bytes = await _readBytes(request, maxBytes);
+        if (bytes == null) return _json(400, errorJson('bad_request'));
+        text = utf8.decode(bytes);
+      }
       body = allowEmpty && text.trim().isEmpty ? null : jsonDecode(text);
     } on FormatException {
       return _json(400, errorJson('bad_request'));
@@ -373,8 +424,20 @@ class WebApi {
     );
   }
 
-  Response _events(WebSession session) =>
-      _sse(hub.subscribe(session.token, source.snapshotEvents()));
+  int _streams = 0;
+
+  Response _events(WebSession session) {
+    final id = '${++_streams}';
+    return _sse(
+      hub.subscribe(session.token, [
+        ...source.snapshotEvents(),
+        (
+          name: streamEvent,
+          data: streamJson(id, renewWithin: source.panelValuesLease),
+        ),
+      ], id: id),
+    );
+  }
 
   Response _preview(WebSession session, String id) {
     final stream = source.preview(id, session);

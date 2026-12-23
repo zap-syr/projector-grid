@@ -380,6 +380,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/panel/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show what one projector has now (operator only)
+         * @description Only exists while *Allow control* is on (404 otherwise). A viewer session gets 403.
+         *     The app reads these values for the tab from now on: 300 ms after another projector
+         *     was named, at once what is new of the same one, and again after a command, a change
+         *     of signal or input and every regular poll. The answer has what is known already;
+         *     everything after it comes as `panelValues` events on the tab's own stream. The page
+         *     names items only: no command and no query goes in either direction.
+         *
+         *     It ends with a request whose `projector` is null, with the event stream, when the
+         *     session is locked or signed out, when the projector leaves the project, and
+         *     `StreamEvent.renewWithin` seconds after the last request. Sending the same request
+         *     again reads nothing. One request at a time per tab: the last to arrive counts.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PanelValuesRequest"];
+                };
+            };
+            responses: {
+                /** @description What is known by now. For a projector the app no longer has, `projector` is null. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PanelValues"];
+                    };
+                };
+                /** @description Not such a request, more than 1000 items, or a body over 64 KB. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description Viewer session. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description *Allow control* is off, or an app from before this route. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /**
+                 * @description The event stream has ended or is not this session's. The page asks again with the
+                 *     `stream` event of its next one.
+                 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/alignment": {
         parameters: {
             query?: never;
@@ -892,6 +985,8 @@ export interface paths {
          *     | `alerts` | `Alerts` | after `alignment`, and whenever an alert is raised, changes, clears or is acknowledged |
          *     | `confirmations` | `Confirmations` | after `alerts` (so a page that was away is current again on every reconnect), and whenever the app's confirmation choices for the page change |
          *     | `panel` | `PanelEvent` | after `confirmations`, and whenever the app's panel changes (an edit, a dropdown pick, a projector added or removed, or a changed model); an operator's page fetches `GET /api/panel` again, a viewer's has nothing to fetch |
+         *     | `stream` | `StreamEvent` | once, after the first `panel` |
+         *     | `panelValues` | `PanelValues` | to the tab that sent `POST /api/panel/values` only: whenever what it asked for changes, and when that ends without its doing while the stream goes on |
          *     | `access` | `Access` | this session was unlocked / locked (in another tab too), or *Allow control* was switched |
          *     | `signedOut` | `SignedOutEvent` | the session ended (PIN changed, *Sign out all clients*, Web Access off); the stream then closes |
          */
@@ -1583,6 +1678,78 @@ export interface components {
         };
         /** @description No data. The page fetches `GET /api/panel` again. */
         PanelEvent: Record<string, never>;
+        /** @description The name of this event stream, which `POST /api/panel/values` asks for. */
+        StreamEvent: {
+            id: string;
+            /**
+             * @description Seconds a `POST /api/panel/values` request holds. A page that still shows the
+             *     values sends it again before that.
+             */
+            renewWithin: number;
+        };
+        /** @description What this browser tab shows from now on; it replaces what it said before. */
+        PanelValuesRequest: {
+            /** @description The `id` of the tab's own `stream` event. */
+            stream: string;
+            /** @description The one projector selected in the tab; null when it shows no values. */
+            projector: string | null;
+            /**
+             * @description The ids of the panel items in sight, in the order of the page. Those that have
+             *     nothing to read are left out: unknown, raw, or without a value to ask for.
+             */
+            items: string[];
+            /** @description Whether the tab shows the detected lens. */
+            lens: boolean;
+        };
+        /**
+         * @description All that is known now of what the tab asked for; it replaces what the tab had. A
+         *     `projector` of null: nothing is read for this tab any more.
+         */
+        PanelValues: {
+            /**
+             * @description Goes up with every answer and event. The answer to a request can arrive after an
+             *     event that is newer: the lower one of two is dropped.
+             */
+            revision: number;
+            projector: string | null;
+            /**
+             * @description By item id. An item that is not in it awaits its first answer, or is not read:
+             *     it has nothing to read or the projector does not take it.
+             */
+            values: {
+                [key: string]: components["schemas"]["PanelValue"];
+            };
+            /** @description The name of the detected lens; null when there is nothing to show. */
+            lens: string | null;
+        };
+        PanelValue: {
+            /**
+             * @description `awaited`: something was sent, no answer yet says what the projector has.
+             *     `known`: `option` or `number` is what it has. `unknown`: it has something that is
+             *     none of the item's values. `notReadable`: it does not say its value now.
+             * @enum {string}
+             */
+            state: "awaited" | "known" | "unknown" | "notReadable";
+            /** @description A choice's option id, or `on` / `off` of a toggle, as `Action.panel` names it. */
+            option: string | null;
+            /** @description A value's number, in the form of `PanelRange`. */
+            number: number | null;
+            /**
+             * @description The last command of this item that got through to the projector, from any source,
+             *     until an answer shows that it was taken; null without one.
+             */
+            sent: components["schemas"]["PanelSentValue"] | null;
+        };
+        PanelSentValue: {
+            option: string | null;
+            number: number | null;
+            /**
+             * @description `awaited`: no answer yet. `notTaken`: read twice, and the projector still has
+             *     something else. `notReadable`: it does not say its value now.
+             * @enum {string}
+             */
+            outcome: "awaited" | "notTaken" | "notReadable";
+        };
         ActionRequest: {
             targets: components["schemas"]["Targets"];
             action: components["schemas"]["Action"];

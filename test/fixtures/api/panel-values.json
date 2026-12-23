@@ -1,0 +1,55 @@
+{
+  "revision": 7,
+  "projector": "n2",
+  "values": {
+    "i-1": {
+      "state": "known",
+      "option": "cinema",
+      "number": null,
+      "sent": {
+        "option": "standard",
+        "number": null,
+        "outcome": "notTaken"
+      }
+    },
+    "i-2": {
+      "state": "known",
+      "option": "on",
+      "number": null,
+      "sent": null
+    },
+    "i-4": {
+      "state": "unknown",
+      "option": null,
+      "number": null,
+      "sent": null
+    },
+    "i-7": {
+      "state": "awaited",
+      "option": null,
+      "number": null,
+      "sent": {
+        "option": "front-desk",
+        "number": null,
+        "outcome": "awaited"
+      }
+    },
+    "i-10": {
+      "state": "known",
+      "option": null,
+      "number": 40,
+      "sent": null
+    },
+    "i-11": {
+      "state": "notReadable",
+      "option": null,
+      "number": null,
+      "sent": {
+        "option": null,
+        "number": 1.25,
+        "outcome": "notReadable"
+      }
+    }
+  },
+  "lens": "ET-D75LE20"
+}

@@ -8,8 +8,9 @@ List<int> encodeSseEvent(WebEvent e) =>
 
 class _Client {
   final String token;
+  final String? id;
   final StreamController<List<int>> controller;
-  _Client(this.token, this.controller);
+  _Client(this.token, this.id, this.controller);
 }
 
 /// Server-Sent Events fan-out: one stream per connected page, a heartbeat
@@ -20,6 +21,7 @@ class WebEventHub {
     this.onHeartbeat,
     this.onIdle,
     this.onChange,
+    this.onEnd,
   });
 
   final Duration heartbeat;
@@ -29,6 +31,9 @@ class WebEventHub {
 
   /// Called whenever a page connects or its stream ends.
   final void Function()? onChange;
+
+  /// Called with the id of a stream that ended, if it was given one.
+  final void Function(String id)? onEnd;
 
   /// Called per client on every heartbeat — keeps the session of a page
   /// that only listens from idling out. Returning false (session gone)
@@ -43,12 +48,22 @@ class WebEventHub {
   /// Open pages (tabs) of [token]'s session.
   int pagesOf(String token) => _clients.where((c) => c.token == token).length;
 
-  Stream<List<int>> subscribe(String token, Iterable<WebEvent> initial) {
+  /// Whether the stream [id] is open and belongs to [token]'s session.
+  bool isOpen(String token, String id) =>
+      _clients.any((c) => c.id == id && c.token == token);
+
+  /// [id] names the stream for [sendToStream]: one tab, where a session can
+  /// have several.
+  Stream<List<int>> subscribe(
+    String token,
+    Iterable<WebEvent> initial, {
+    String? id,
+  }) {
     late final _Client client;
     final controller = StreamController<List<int>>(
       onCancel: () => _remove(client),
     );
-    client = _Client(token, controller);
+    client = _Client(token, id, controller);
     _clients.add(client);
     _timer ??= Timer.periodic(heartbeat, (_) => _beat());
     controller.add(utf8.encode('retry: 3000\n\n'));
@@ -73,6 +88,13 @@ class WebEventHub {
     }
   }
 
+  /// Sends [event] to the stream [id] only; one that ended gets nothing.
+  void sendToStream(String id, WebEvent event) => _clients
+      .where((c) => c.id == id)
+      .firstOrNull
+      ?.controller
+      .add(encodeSseEvent(event));
+
   /// Ends the streams of [token]'s pages, after sending [last] if given.
   void close(String token, {WebEvent? last}) =>
       _closeWhere((c) => c.token == token, last);
@@ -90,6 +112,7 @@ class WebEventHub {
   void _remove(_Client c) {
     // A closed stream's onCancel lands here again after _closeWhere did.
     if (!_clients.remove(c)) return;
+    if (c.id case final id?) onEnd?.call(id);
     if (_clients.isEmpty) {
       _timer?.cancel();
       _timer = null;

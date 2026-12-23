@@ -50,6 +50,13 @@ class _Source implements WebApiSource {
   Json panel() => {'page': 'p-1', 'pages': const <Json>[]};
 
   @override
+  Duration get panelValuesLease => const Duration(seconds: 60);
+
+  /// `test/providers/web_panel_watches_test.dart` goes through this route.
+  @override
+  Json? panelValues(Object? body, WebSession session) => null;
+
+  @override
   Json alerts() => {'now': 'T', 'alerts': const <Json>[]};
 
   /// Bodies [acknowledgeAlerts] was handed; only `{"all": true}` is valid.
@@ -652,8 +659,21 @@ void main() {
       );
       expect(r.headers['content-type'], startsWith('text/event-stream'));
       expect(r.context['shelf.io.buffer_output'], isFalse);
-      final chunks = await r.read().map(utf8.decode).take(2).toList();
-      expect(chunks, ['retry: 3000\n\n', 'event: snapshot\ndata: "S"\n\n']);
+      final chunks = await r.read().map(utf8.decode).take(3).toList();
+      expect(chunks, [
+        'retry: 3000\n\n',
+        'event: snapshot\ndata: "S"\n\n',
+        'event: stream\ndata: {"id":"1","renewWithin":60}\n\n',
+      ]);
+    });
+
+    test('every /api/events stream has a name of its own', () async {
+      final h = {'authorization': 'Bearer ${await loginToken()}'};
+      for (final id in ['1', '2']) {
+        final r = await send('GET', '/api/events', headers: h);
+        final chunks = await r.read().map(utf8.decode).take(3).toList();
+        expect(chunks.last, contains('"id":"$id"'));
+      }
     });
 
     test('logout ends the session and clears the cookie', () async {

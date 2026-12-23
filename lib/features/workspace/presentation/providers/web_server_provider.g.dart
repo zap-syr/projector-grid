@@ -50,7 +50,7 @@ final class WebServerNotifierProvider
   }
 }
 
-String _$webServerNotifierHash() => r'ae957736c45872601ab6ff76349c27480add507f';
+String _$webServerNotifierHash() => r'd62716c9357fa3bace7c59b98102a7ef872dd11c';
 
 /// Web Access server lifecycle; state = whether it's listening. Also the
 /// [WebApiSource] the routes read from, so the API reports exactly what the
