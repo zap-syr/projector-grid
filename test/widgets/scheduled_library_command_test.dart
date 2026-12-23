@@ -365,6 +365,110 @@ void main() {
     }, variant: windows);
   });
 
+  group('projectors that change under the open picker', () {
+    late ProviderContainer c;
+    void models(List<String> models) =>
+        c.read(workspaceProvider.notifier).setNodes([
+          for (final (i, model) in models.indexed)
+            node('${i + 1}').copyWith(name: model),
+        ]);
+
+    for (final (what, before, after) in [
+      ('added', ['PT-RZ970'], ['PT-RZ970', 'PT-RQ35K']),
+      ('removed', ['PT-RZ970', 'PT-RQ35K'], ['PT-RZ970']),
+      ('read as another model', ['Projector'], ['PT-RZ970']),
+    ]) {
+      for (final query in ['', 'mode']) {
+        testWidgets('$what, search "$query": the lit tile stays lit and in '
+            'view, and Enter picks it', (tester) async {
+          c = await _open(tester, models: before);
+          await _click(tester, _key('new-task'));
+          await _click(tester, _field);
+          await _searchFor(tester, query);
+          for (var i = 0; i < 5; i++) {
+            await _press(tester, LogicalKeyboardKey.arrowDown);
+          }
+          // One that both lists have.
+          models(after);
+          await tester.pumpAndSettle();
+          final both = _tiles(tester).toSet();
+          final tiles = _tiles(tester);
+          models(before);
+          await tester.pumpAndSettle();
+          while (!both.contains(_lit(tester).single)) {
+            await _press(tester, LogicalKeyboardKey.arrowDown);
+          }
+          final lit = _lit(tester).single;
+          final was = _tiles(tester);
+          models(after);
+          await tester.pumpAndSettle();
+          expect(_tiles(tester), tiles);
+          expect(tiles, isNot(was));
+          expect(_lit(tester), [lit]);
+          expect(_tile(lit).hitTestable(), findsOneWidget);
+          await _press(tester, LogicalKeyboardKey.enter);
+          expect(
+            find.descendant(of: _field, matching: find.text(lit)),
+            findsOneWidget,
+          );
+        }, variant: windows);
+      }
+    }
+
+    testWidgets('the best match stays lit too, and Left still moves in the '
+        'text', (tester) async {
+      // Hidden for the first projector, `Lens memory load` is an earlier
+      // match than what is lit.
+      c = await _open(tester, models: ['PT-RZ970']);
+      await _click(tester, _key('new-task'));
+      await _click(tester, _field);
+      await _searchFor(tester, 'lens');
+      final lit = _lit(tester).single;
+      expect(lit, isNot('Lens memory load'));
+      models(['PT-RZ970', 'PT-RQ35K']);
+      await tester.pumpAndSettle();
+      expect(_tiles(tester), contains('Lens memory load'));
+      expect(_lit(tester), [lit]);
+      final text = tester.widget<TextField>(_search).controller!;
+      await _press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(text.selection.baseOffset, 3);
+      expect(_lit(tester), [lit]);
+      // Typing on looks for the best match again.
+      await _searchFor(tester, 'lens m');
+      expect(_lit(tester), ['Lens memory load']);
+    }, variant: windows);
+
+    testWidgets('a lit tile that leaves gives the light to the best match, '
+        'and an Enter held since before picks nothing', (tester) async {
+      c = await _open(tester, models: ['PT-RZ970', 'PT-RQ35K']);
+      await _click(tester, _key('new-task'));
+      await _click(tester, _field);
+      await _press(tester, LogicalKeyboardKey.escape);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await _searchFor(tester, 'lens');
+      while (_lit(tester).single != 'Lens memory load') {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+      }
+      models(['PT-RZ970']);
+      await tester.pumpAndSettle();
+      expect(_tiles(tester), isNot(contains('Lens memory load')));
+      final best = _lit(tester).single;
+      expect(best, startsWith('Lens'));
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+      }
+      expect(find.byType(CommandPicker), findsOneWidget);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      // It does not come back to it by itself.
+      models(['PT-RZ970', 'PT-RQ35K']);
+      await tester.pumpAndSettle();
+      expect(_lit(tester), [best]);
+    }, variant: windows);
+  });
+
   group('held keys', () {
     testWidgets('the Enter that opens the picker picks nothing', (
       tester,

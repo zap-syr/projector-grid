@@ -66,9 +66,13 @@ class _CommandPickerState extends State<CommandPicker> {
   late var _support = ScheduledCommandSupport(widget.models);
   CommandCategory? _category;
 
-  /// The tile the arrows went to, or the task's command on opening; -1 while
-  /// the best match is lit instead.
-  int _highlight = -1;
+  /// The lit command: where the arrows went, the task's command on opening,
+  /// or what was lit when the projectors changed. Null while it is the best
+  /// match.
+  ScheduledCommand? _highlight;
+
+  /// The arrows went to the tiles since the list was last searched.
+  bool _inTiles = false;
 
   @override
   void initState() {
@@ -78,18 +82,28 @@ class _CommandPickerState extends State<CommandPicker> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _searchFocus.requestFocus();
     });
-    final selected = widget.selected;
-    if (selected == null) return;
-    _highlight = _list.shown.indexOf(selected);
-    if (_highlight >= 0) _revealHighlight();
+    if (_list.shown.contains(widget.selected)) {
+      _highlight = widget.selected;
+      _revealHighlight();
+    }
   }
 
   @override
   void didUpdateWidget(CommandPicker old) {
     super.didUpdateWidget(old);
-    if (!listEquals(old.models, widget.models)) {
-      _support = ScheduledCommandSupport(widget.models);
+    if (listEquals(old.models, widget.models) &&
+        listEquals(old.catalog, widget.catalog)) {
+      return;
     }
+    // The light stays with its command, wherever that stands now: Enter must
+    // not pick another one because a projector came or went.
+    final before = _listOf(old).shown;
+    final lit = before.isEmpty ? null : before[_lit(before)];
+    _support = ScheduledCommandSupport(widget.models);
+    final stays = _list.shown.contains(lit);
+    _highlight = stays ? lit : null;
+    _inTiles = _inTiles && stays;
+    _revealHighlight();
   }
 
   @override
@@ -100,18 +114,21 @@ class _CommandPickerState extends State<CommandPicker> {
     super.dispose();
   }
 
-  CommandPickerList get _list => commandPickerList(
-    widget.catalog,
+  CommandPickerList get _list => _listOf(widget);
+
+  CommandPickerList _listOf(CommandPicker picker) => commandPickerList(
+    picker.catalog,
     _query.text,
     category: _category,
-    hides: widget.onlySupported ? _support.hides : null,
+    hides: picker.onlySupported ? _support.hides : null,
   );
 
   /// The tile Enter picks.
-  int _lit(List<ScheduledCommand> shown) =>
-      _highlight >= 0 && _highlight < shown.length
-      ? _highlight
-      : bestMatchIndex(shown, _query.text);
+  int _lit(List<ScheduledCommand> shown) {
+    final highlight = _highlight;
+    final at = highlight == null ? -1 : shown.indexOf(highlight);
+    return at >= 0 ? at : bestMatchIndex(shown, _query.text);
+  }
 
   BuildContext? _litTile() {
     final shown = _list.shown;
@@ -123,7 +140,8 @@ class _CommandPickerState extends State<CommandPicker> {
   /// Another list: from its top, or as far down as its best match needs. In
   /// one jump, so the tile is in view before the next key.
   void _listChanged() {
-    _highlight = -1;
+    _highlight = null;
+    _inTiles = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
       _scroll.jumpTo(0);
@@ -208,10 +226,13 @@ class _CommandPickerState extends State<CommandPicker> {
     // up or down went to the tiles.
     if ((across == 0 && down == 0) ||
         shown.isEmpty ||
-        (across != 0 && _query.text.isNotEmpty && _highlight < 0)) {
+        (across != 0 && _query.text.isNotEmpty && !_inTiles)) {
       return KeyEventResult.ignored;
     }
-    setState(() => _highlight = _moved(shown, across: across, down: down));
+    setState(() {
+      _highlight = shown[_moved(shown, across: across, down: down)];
+      _inTiles = true;
+    });
     _revealHighlight();
     return KeyEventResult.handled;
   }
