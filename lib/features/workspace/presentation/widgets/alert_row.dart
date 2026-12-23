@@ -7,6 +7,7 @@ import 'common/dialog_parts.dart';
 import 'common/ring_focus.dart';
 import 'common/severity_pill.dart';
 import 'custom_tooltip.dart';
+import 'network_setup/activation_key_guard.dart';
 
 /// Severity icons and colours of the alerts panels and the card badge. The
 /// colours are the app's status colours, the same as the
@@ -324,27 +325,32 @@ class _AcknowledgeButtonState extends State<AcknowledgeButton> {
         label: widget.label,
         container: true,
         excludeSemantics: true,
-        child: RingFocus(
-          radius: AcknowledgeButton.radius,
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              onTap: widget.onPressed,
-              onHover: (h) => setState(() => _hover = h),
-              borderRadius: BorderRadius.circular(AcknowledgeButton.radius),
-              // The ring is the focus look; the hover fill stays.
-              focusColor: Colors.transparent,
-              child: Ink(
-                width: AcknowledgeButton.size,
-                height: AcknowledgeButton.size,
-                decoration: BoxDecoration(
-                  color: _hover ? cs.primaryContainer : null,
-                  borderRadius: BorderRadius.circular(AcknowledgeButton.radius),
-                ),
-                child: Icon(
-                  widget.icon,
-                  size: 18,
-                  color: _hover ? cs.onPrimaryContainer : cs.onSurfaceVariant,
+        // A held key must not take an alert that comes after the press.
+        child: OncePerPress(
+          child: RingFocus(
+            radius: AcknowledgeButton.radius,
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: widget.onPressed,
+                onHover: (h) => setState(() => _hover = h),
+                borderRadius: BorderRadius.circular(AcknowledgeButton.radius),
+                // The ring is the focus look; the hover fill stays.
+                focusColor: Colors.transparent,
+                child: Ink(
+                  width: AcknowledgeButton.size,
+                  height: AcknowledgeButton.size,
+                  decoration: BoxDecoration(
+                    color: _hover ? cs.primaryContainer : null,
+                    borderRadius: BorderRadius.circular(
+                      AcknowledgeButton.radius,
+                    ),
+                  ),
+                  child: Icon(
+                    widget.icon,
+                    size: 18,
+                    color: _hover ? cs.onPrimaryContainer : cs.onSurfaceVariant,
+                  ),
                 ),
               ),
             ),

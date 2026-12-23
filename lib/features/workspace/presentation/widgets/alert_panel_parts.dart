@@ -8,6 +8,7 @@ import 'common/focus_hold.dart';
 import 'common/ring_focus.dart';
 import 'common/severity_pill.dart';
 import 'custom_tooltip.dart';
+import 'network_setup/activation_key_guard.dart';
 
 /// The surface both alert panels sit on: the menus' surface
 /// and border, radius 14, the popover's shadow, no inset, so the list and
@@ -392,14 +393,17 @@ class AlertPanelFooter extends StatelessWidget {
           ),
           const Spacer(),
           if (onAcknowledgeAll case final ack?)
-            RingFocus(
-              radius: RingFocus.buttonRadius,
-              child: FilledButton.icon(
-                key: const ValueKey('alerts-acknowledge-all'),
-                onPressed: ack,
-                style: RingFocus.style(),
-                icon: const Icon(Icons.done_all, size: 18),
-                label: const Text('Acknowledge all'),
+            // A held key must not take an alert that comes after the press.
+            OncePerPress(
+              child: RingFocus(
+                radius: RingFocus.buttonRadius,
+                child: FilledButton.icon(
+                  key: const ValueKey('alerts-acknowledge-all'),
+                  onPressed: ack,
+                  style: RingFocus.style(),
+                  icon: const Icon(Icons.done_all, size: 18),
+                  label: const Text('Acknowledge all'),
+                ),
               ),
             ),
         ],

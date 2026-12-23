@@ -25,6 +25,7 @@ import 'common/focus_hold.dart';
 import 'common/ring_focus.dart';
 import 'common/segmented_tabs.dart';
 import 'dialog_title_bar.dart';
+import 'network_setup/activation_key_guard.dart';
 import 'preferences/confirmations_section.dart';
 import 'settings_dropdown.dart';
 import 'settings_rows.dart';
@@ -832,22 +833,25 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
                 hint: 'Forces every browser to enter the PIN again',
                 // Just the button's width, so the hint keeps one line.
                 controlWidth: 140,
-                control: RingFocus(
-                  // The theme's compact density takes 8 px off the 36: the
-                  // face is 28 px.
-                  radius: 14,
-                  child: OutlinedButton(
-                    style: RingFocus.style(
-                      OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 36),
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                // A held key must not sign out who signs in after the press.
+                control: OncePerPress(
+                  child: RingFocus(
+                    // The theme's compact density takes 8 px off the 36: the
+                    // face is 28 px.
+                    radius: 14,
+                    child: OutlinedButton(
+                      style: RingFocus.style(
+                        OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
                       ),
+                      onPressed: running
+                          ? ref.read(webServerProvider.notifier).signOutAll
+                          : null,
+                      child: const Text('Sign out all'),
                     ),
-                    onPressed: running
-                        ? ref.read(webServerProvider.notifier).signOutAll
-                        : null,
-                    child: const Text('Sign out all'),
                   ),
                 ),
               ),
@@ -882,15 +886,17 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
           hint: _clientStatus(c),
           leading: _ClientDot(online: c.online),
           controlWidth: 40,
-          control: RingFocus(
-            // The 34 x 32 px face is a pill.
-            radius: 16,
-            child: IconButton(
-              icon: const Icon(Icons.logout, size: 18),
-              tooltip: 'Sign out ${c.ip}',
-              style: RingFocus.style(),
-              visualDensity: VisualDensity.compact,
-              onPressed: () => notifier.signOut(c.id),
+          control: OncePerPress(
+            child: RingFocus(
+              // The 34 x 32 px face is a pill.
+              radius: 16,
+              child: IconButton(
+                icon: const Icon(Icons.logout, size: 18),
+                tooltip: 'Sign out ${c.ip}',
+                style: RingFocus.style(),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => notifier.signOut(c.id),
+              ),
             ),
           ),
         ),
