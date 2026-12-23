@@ -144,10 +144,45 @@ Future<void> _searchFor(WidgetTester tester, String query) async {
   await tester.pumpAndSettle();
 }
 
-/// A search that finds [name] first. Its own name finds *Default picture
-/// mode* before *Picture mode*, an earlier category.
-String _queryFor(String name) =>
-    name == 'Picture mode' ? 'picture look' : name.toLowerCase();
+/// The tiles of the picker in the order they stand.
+List<String> _tiles(WidgetTester tester) => [
+  for (final e
+      in find.descendant(of: _grid, matching: find.byType(InkWell)).evaluate())
+    _tileName(e.widget),
+];
+
+/// The names of the tiles that wear the keyboard's border.
+List<String> _lit(WidgetTester tester) {
+  final outline = Theme.of(tester.element(_grid)).colorScheme.outline;
+  return [
+    for (final e
+        in find
+            .descendant(of: _grid, matching: find.byType(InkWell))
+            .evaluate())
+      if ((e.widget as InkWell).child
+          case Container(
+            foregroundDecoration: BoxDecoration(border: Border(:final top)),
+          )
+          when top.color == outline)
+        _tileName(e.widget),
+  ];
+}
+
+Finder get _grid => find
+    .ancestor(
+      of: find.descendant(
+        of: find.byType(CommandPicker),
+        matching: find.byType(Wrap),
+      ),
+      matching: find.byType(SingleChildScrollView),
+    )
+    .first;
+
+String _tileName(Widget tile) {
+  final row = ((tile as InkWell).child! as Container).child! as Row;
+  final name = row.children.whereType<Expanded>().single.child as Text;
+  return name.data!;
+}
 
 /// Opens the picker, finds [name] and picks it, with the mouse or by keys.
 Future<void> _pick(
@@ -158,7 +193,7 @@ Future<void> _pick(
   await tester.ensureVisible(_field);
   await tester.pumpAndSettle();
   await _click(tester, _field);
-  await _searchFor(tester, _queryFor(name));
+  await _searchFor(tester, name.toLowerCase());
   if (!keys) return _click(tester, _tile(name));
   await _press(tester, LogicalKeyboardKey.enter);
 }
@@ -224,6 +259,112 @@ void main() {
     }, variant: windows);
   });
 
+  group('the search', () {
+    Future<void> openPicker(WidgetTester tester) async {
+      await _open(tester);
+      await _click(tester, _key('new-task'));
+      await _click(tester, _field);
+    }
+
+    Finder picked(String name) =>
+        find.descendant(of: _field, matching: find.text(name));
+
+    testWidgets('lights the best match, leaves the tiles in their order, and '
+        'Enter picks it', (tester) async {
+      await openPicker(tester);
+      await _searchFor(tester, ' Picture MODE ');
+      expect(
+        _tiles(tester),
+        containsAllInOrder(['Digital Link mode', 'Picture mode']),
+      );
+      expect(_lit(tester), ['Picture mode']);
+      await _press(tester, LogicalKeyboardKey.enter);
+      expect(picked('Picture mode'), findsOneWidget);
+    }, variant: windows);
+
+    testWidgets('lights the first tile when no name starts with it', (
+      tester,
+    ) async {
+      await openPicker(tester);
+      expect(_lit(tester), ['On']);
+      await _searchFor(tester, 'mode picture');
+      final first = _tiles(tester).first;
+      expect(_lit(tester), [first]);
+      await _press(tester, LogicalKeyboardKey.enter);
+      expect(picked(first), findsOneWidget);
+    }, variant: windows);
+
+    testWidgets('has the lit tile clear of the fades with the next frame, and '
+        'is back at the top when it is the first', (tester) async {
+      await openPicker(tester);
+      final position = tester
+          .widget<SingleChildScrollView>(_grid)
+          .controller!
+          .position;
+      // Names far down a long list.
+      for (final (query, name) in [
+        ('m', 'Menu mode'),
+        ('w', 'Warning message'),
+      ]) {
+        await tester.enterText(_search, query);
+        await tester.pump();
+        expect(_lit(tester), [name]);
+        expect(position.pixels, greaterThan(0));
+        final view = tester.getRect(_grid);
+        final tile = tester.getRect(
+          find.ancestor(of: _tile(name), matching: find.byType(InkWell)),
+        );
+        expect(tile.top, greaterThanOrEqualTo(view.top + 24));
+        expect(tile.bottom, lessThanOrEqualTo(view.bottom - 24));
+      }
+      await _searchFor(tester, '');
+      expect(position.pixels, 0);
+      expect(_lit(tester), ['On']);
+    }, variant: windows);
+
+    testWidgets('the arrows move on from the best match and then decide', (
+      tester,
+    ) async {
+      await openPicker(tester);
+      await _searchFor(tester, 'w');
+      final tiles = _tiles(tester);
+      expect(_lit(tester), ['Warning message']);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      final up = _lit(tester).single;
+      expect(
+        tiles.indexOf('Warning message') - tiles.indexOf(up),
+        inInclusiveRange(1, 2),
+      );
+      await _press(tester, LogicalKeyboardKey.enter);
+      expect(picked(up), findsOneWidget);
+    }, variant: windows);
+
+    testWidgets('left and right stay in the text until up or down is used', (
+      tester,
+    ) async {
+      await openPicker(tester);
+      await _searchFor(tester, 'hdmi');
+      final text = tester.widget<TextField>(_search).controller!;
+      expect(text.selection.baseOffset, 4);
+      await _press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(text.selection.baseOffset, 3);
+      expect(_lit(tester), ['HDMI 1']);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      expect(text.selection.baseOffset, 3);
+      expect(_lit(tester), ['HDMI 2']);
+    }, variant: windows);
+
+    testWidgets('a category lights the best match in it', (tester) async {
+      await openPicker(tester);
+      await _searchFor(tester, 'picture mode');
+      await _click(tester, _rail('Input and Signal'));
+      expect(_lit(tester), [_tiles(tester).first]);
+      await _click(tester, _rail('Picture'));
+      expect(_lit(tester), ['Picture mode']);
+    }, variant: windows);
+  });
+
   group('held keys', () {
     testWidgets('the Enter that opens the picker picks nothing', (
       tester,
@@ -253,7 +394,7 @@ void main() {
         final c = await _open(tester);
         await _click(tester, _key('new-task'));
         await _click(tester, _field);
-        await _searchFor(tester, _queryFor(name));
+        await _searchFor(tester, name.toLowerCase());
         await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
         await tester.pumpAndSettle();
         for (var i = 0; i < 5; i++) {
@@ -701,8 +842,9 @@ void main() {
       await _click(tester, _primary);
       expect(tester.takeException(), isNull);
       for (final (name, query) in [
-        for (final name in ['Picture mode', 'Freeze', 'Contrast'])
-          (name, _queryFor(name)),
+        ('Picture mode', 'picture mode'),
+        ('Freeze', 'freeze'),
+        ('Contrast', 'contrast'),
         ('HDR HLG system gamma', 'hlg system'),
         ('Lens memory save', 'lens memory save'),
         ('Status screen', 'status screen'),

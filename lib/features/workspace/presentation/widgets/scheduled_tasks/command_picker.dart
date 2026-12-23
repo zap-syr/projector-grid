@@ -26,7 +26,8 @@ const _columns = 2;
 /// search on top, categories with counts on the left, the commands as tiles
 /// in two columns, and under them a way out to a typed command string and the
 /// switch that hides what no projector of the project supports. The search
-/// has the focus; arrows move through the tiles, Enter picks, Esc closes.
+/// has the focus and the best match is lit; arrows move from it through the
+/// tiles, Enter picks the lit one, Esc closes.
 class CommandPicker extends StatefulWidget {
   const CommandPicker({
     super.key,
@@ -64,6 +65,9 @@ class _CommandPickerState extends State<CommandPicker> {
   final _tileKeys = <ScheduledCommand, GlobalKey>{};
   late var _support = ScheduledCommandSupport(widget.models);
   CommandCategory? _category;
+
+  /// The tile the arrows went to, or the task's command on opening; -1 while
+  /// the best match is lit instead.
   int _highlight = -1;
 
   @override
@@ -103,10 +107,31 @@ class _CommandPickerState extends State<CommandPicker> {
     hides: widget.onlySupported ? _support.hides : null,
   );
 
-  /// Another list: from its top, with no tile lit.
+  /// The tile Enter picks.
+  int _lit(List<ScheduledCommand> shown) =>
+      _highlight >= 0 && _highlight < shown.length
+      ? _highlight
+      : bestMatchIndex(shown, _query.text);
+
+  BuildContext? _litTile() {
+    final shown = _list.shown;
+    if (shown.isEmpty) return null;
+    final tile = _tileKeys[shown[_lit(shown)]]?.currentContext;
+    return tile != null && tile.mounted ? tile : null;
+  }
+
+  /// Another list: from its top, or as far down as its best match needs. In
+  /// one jump, so the tile is in view before the next key.
   void _listChanged() {
     _highlight = -1;
-    if (_scroll.hasClients) _scroll.jumpTo(0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.jumpTo(0);
+      final tile = _litTile();
+      if (tile != null) {
+        scrollClearOfFade(tile, margin: ScrollFade.defaultExtent + 2);
+      }
+    });
   }
 
   void _setCategory(CommandCategory? category) => setState(() {
@@ -128,10 +153,9 @@ class _CommandPickerState extends State<CommandPicker> {
 
   void _revealHighlight() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final shown = _list.shown;
-      if (!mounted || _highlight < 0 || _highlight >= shown.length) return;
-      final tile = _tileKeys[shown[_highlight]]?.currentContext;
-      if (tile != null && tile.mounted) revealClearOfFade(tile, _scroll);
+      if (!mounted) return;
+      final tile = _litTile();
+      if (tile != null) revealClearOfFade(tile, _scroll);
     });
   }
 
@@ -152,11 +176,11 @@ class _CommandPickerState extends State<CommandPicker> {
   }
 
   int _moved(List<ScheduledCommand> shown, {int across = 0, int down = 0}) {
-    if (_highlight < 0) return 0;
-    if (across != 0) return (_highlight + across).clamp(0, shown.length - 1);
+    final lit = _lit(shown);
+    if (across != 0) return (lit + across).clamp(0, shown.length - 1);
     final rows = _rows(shown);
-    final row = rows.indexWhere((r) => r.contains(_highlight));
-    final column = rows[row].indexOf(_highlight);
+    final row = rows.indexWhere((r) => r.contains(lit));
+    final column = rows[row].indexOf(lit);
     final next = rows[(row + down).clamp(0, rows.length - 1)];
     return next[column.clamp(0, next.length - 1)];
   }
@@ -169,7 +193,7 @@ class _CommandPickerState extends State<CommandPicker> {
         key == LogicalKeyboardKey.numpadEnter) {
       // Not a repeat: the Enter that opened the picker is still down.
       if (event is KeyDownEvent && shown.isNotEmpty) {
-        widget.onPick(shown[_highlight < 0 ? 0 : _highlight]);
+        widget.onPick(shown[_lit(shown)]);
       }
       return KeyEventResult.handled;
     }
@@ -180,7 +204,8 @@ class _CommandPickerState extends State<CommandPicker> {
       LogicalKeyboardKey.arrowUp => (0, -1),
       _ => (0, 0),
     };
-    // Left and right stay with the text while there's text to move in.
+    // Left and right stay with the text while there's text to move in, until
+    // up or down went to the tiles.
     if ((across == 0 && down == 0) ||
         shown.isEmpty ||
         (across != 0 && _query.text.isNotEmpty && _highlight < 0)) {
@@ -354,6 +379,7 @@ class _CommandPickerState extends State<CommandPicker> {
       const pad = EdgeInsets.fromLTRB(10, 4, 11, 8);
       final tileWidth =
           (box.maxWidth - pad.horizontal - (_columns - 1) * _gap) / _columns;
+      final lit = shown[_lit(shown)];
 
       Widget tiles(Iterable<ScheduledCommand> commands) => Wrap(
         spacing: _gap,
@@ -368,10 +394,7 @@ class _CommandPickerState extends State<CommandPicker> {
                 width: tileWidth,
                 marked: !widget.onlySupported && _support.marks(c),
                 selected: c == widget.selected,
-                highlighted:
-                    _highlight >= 0 &&
-                    _highlight < shown.length &&
-                    shown[_highlight] == c,
+                highlighted: c == lit,
                 onTap: () => widget.onPick(c),
               ),
             ),

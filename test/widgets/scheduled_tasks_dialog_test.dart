@@ -369,7 +369,9 @@ void main() {
         'shutter',
       );
       await tester.pump();
+      // Down leaves the lit first tile, up comes back to it.
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();

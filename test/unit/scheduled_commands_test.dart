@@ -180,6 +180,50 @@ void main() {
     });
   });
 
+  group('the best match', () {
+    String best(String query) {
+      final shown = searchScheduledCommands(catalog, query);
+      return shown[bestMatchIndex(shown, query)].label;
+    }
+
+    test('is the name equal to the search, not the first that holds it', () {
+      expect(
+        labels(searchScheduledCommands(catalog, 'picture mode')),
+        containsAllInOrder(['Digital Link mode', 'Picture mode']),
+      );
+      expect(best('picture mode'), 'Picture mode');
+      expect(best('  PICTURE Mode '), 'Picture mode');
+    });
+
+    test('is found by the word on the tile too', () {
+      expect(best('standby'), 'Power standby');
+      expect(best('close'), 'Shutter close');
+      expect(best('shutter close'), 'Shutter close');
+    });
+
+    test('is else the first name that starts with the search', () {
+      expect(best('picture mo'), 'Picture mode');
+      expect(best('default'), 'Default picture mode');
+      expect(best('w'), 'Warning message');
+    });
+
+    test('an equal name wins over an earlier one that starts with it', () {
+      const shown = [
+        ScheduledCommand('Look two', 'A', CommandCategory.custom),
+        ScheduledCommand('Look', 'B', CommandCategory.custom),
+      ];
+      expect(bestMatchIndex(shown, 'look'), 1);
+      expect(bestMatchIndex(shown, 'loo'), 0);
+    });
+
+    test('is else the first command, also without a search', () {
+      final shown = searchScheduledCommands(catalog, 'mode picture');
+      expect(shown.length, greaterThan(1));
+      expect(bestMatchIndex(shown, 'mode picture'), 0);
+      expect(bestMatchIndex(catalog, ' '), 0);
+    });
+  });
+
   group('the picker list', () {
     const models = ['PT-RZ570'];
     final support = ScheduledCommandSupport(models);
