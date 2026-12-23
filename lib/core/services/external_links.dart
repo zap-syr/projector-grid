@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'desktop_process.dart';
+
 /// Replaces [openInBrowser] in tests, so a link can be checked without
 /// starting a browser.
 @visibleForTesting
@@ -16,8 +18,8 @@ void openInBrowser(String url) {
     return;
   }
   if (Platform.isWindows) {
-    Process.run('cmd', ['/c', 'start', url]);
+    runProcess('cmd', ['/c', 'start', url]);
   } else {
-    Process.run('open', [url]);
+    runProcess('open', [url]);
   }
 }

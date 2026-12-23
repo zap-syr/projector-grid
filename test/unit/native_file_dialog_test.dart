@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/native_file_dialog.dart';
 
+import '../helpers/desktop_start_guard.dart';
+
 void main() {
   group('windowsOpenDialogScript', () {
     test('starts with the UTF-8 output line and names the filter', () {
@@ -46,6 +48,11 @@ void main() {
         // "Proverka" (a test) in Cyrillic, as a folder name.
         const folder = '\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430';
         final path = 'C:\\$folder\\\u043F\u0440\u043E\u0435\u043A\u0442.pgrid';
+        // The real PowerShell is the point here; the script only prints.
+        allowRealRun(
+          (exe, args) =>
+              exe == 'powershell' && !args.last.contains('ShowDialog'),
+        );
         final printed = await runWindowsDialogScript(
           "$windowsUtf8OutputPrelude\nWrite-Output '$path'",
         );

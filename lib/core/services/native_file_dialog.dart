@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'desktop_process.dart';
+
 /// The signature of [showNativeSaveDialog], so a provider can hand it out and
 /// a test can replace it with a function that opens nothing.
 typedef NativeSaveDialog = Future<String?> Function({
@@ -32,7 +34,7 @@ Future<String?> runNativeDialog(
   String executable,
   List<String> arguments,
 ) async {
-  final result = await Process.run(executable, arguments, stdoutEncoding: utf8);
+  final result = await runProcess(executable, arguments, stdoutEncoding: utf8);
   final path = result.stdout.toString().trim();
   return path.isEmpty ? null : path;
 }

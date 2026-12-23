@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../docs/osc_reference_html.dart';
 import 'app_config_dir.dart';
+import 'desktop_process.dart';
 
 class DocsService {
   static String get _oscReferencePath =>
@@ -18,11 +19,11 @@ class DocsService {
       await file.writeAsString(oscReferenceHtml);
       final path = file.path;
       if (Platform.isWindows) {
-        await Process.run('cmd', ['/c', 'start', '', path]);
+        await runProcess('cmd', ['/c', 'start', '', path]);
       } else if (Platform.isMacOS) {
-        await Process.run('open', [path]);
+        await runProcess('open', [path]);
       } else {
-        await Process.run('xdg-open', [path]);
+        await runProcess('xdg-open', [path]);
       }
     } catch (e) {
       debugPrint('DocsService: error opening OSC reference — $e');
