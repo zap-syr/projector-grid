@@ -808,7 +808,8 @@ void main() {
             ('panel-value-field-contrast', 'Contrast, $words', number),
           ]) {
             final nodes = around(tester, key);
-            expect(nodes.first.$1, startsWith(label), reason: key);
+            // An empty field says its placeholder too.
+            expect(nodes.first.$1.split('\n'), contains(label), reason: key);
             expect(nodes.first.$2, value, reason: key);
             expect(
               [for (final n in nodes.skip(1)) n.$1.toLowerCase()],

@@ -72,6 +72,7 @@ class AppDropdown<T> extends StatefulWidget {
     this.menuHeight = 260,
     this.hintText,
     this.error = false,
+    this.semanticLabel,
     this.onOpenChanged,
   });
 
@@ -84,6 +85,9 @@ class AppDropdown<T> extends StatefulWidget {
   /// The error border of a field that still needs a value. The focused and
   /// open looks stay on top of it.
   final bool error;
+
+  /// What a screen reader says at the field beside its value.
+  final String? semanticLabel;
 
   /// Called after the frame in which the list opened or closed: a caller whose
   /// [value] can change by itself keeps it still meanwhile, as another value
@@ -442,6 +446,15 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
               prefixIcon: leading,
               hintText: widget.hintText,
               hintStyle: TextStyle(color: cs.outline),
+              // Has no size and takes no room. The field is a node of its own
+              // that a label around it never reaches, and the open list hangs
+              // on that node, so it cannot be merged from outside either.
+              counter: widget.semanticLabel == null
+                  ? null
+                  : Semantics(
+                      label: widget.semanticLabel,
+                      child: const SizedBox.shrink(),
+                    ),
               enabledBorder: _menuController.isOpen
                   ? border(cs.primary, 2)
                   : null,
