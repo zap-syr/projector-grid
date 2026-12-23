@@ -1,11 +1,23 @@
 import { connectEvents } from '../api/events';
-import type { Alignment, Group, Projector } from '../api/types';
+import type { Alignment, Group, PanelValues, Projector, StreamEvent } from '../api/types';
 import { alerts } from './alerts.svelte';
 import { commandPanel } from './commandPanel.svelte';
 import { confirmations } from './confirmations.svelte';
 import { session } from './session.svelte';
 
 type Connection = 'connecting' | 'live' | 'reconnecting';
+
+/** What the stream says that matters to the panel's current values. */
+export interface ValuesListener {
+  /** A stream has begun; [stream] follows, unless the app is an older one. */
+  began(): void;
+  stream(d: StreamEvent): void;
+  values(d: PanelValues): void;
+  /** Control was locked, unlocked, allowed or switched off. */
+  access(): void;
+  /** The stream has ended, whether or not another one follows. */
+  ended(): void;
+}
 
 /**
  * Projectors and groups as the app reports them. The SSE stream is the only
@@ -18,6 +30,15 @@ class LiveState {
   alignment = $state<Alignment | null>(null);
   connection = $state<Connection>('connecting');
   #close: (() => void) | null = null;
+  #values: ValuesListener | null = null;
+
+  /**
+   * Registered by the state that keeps the values (`panelValues`): it imports
+   * this module, not the other way round.
+   */
+  onValues(listener: ValuesListener): void {
+    this.#values = listener;
+  }
 
   connect(): void {
     this.disconnect();
@@ -29,6 +50,7 @@ class LiveState {
         this.groups = d.groups;
         session.projectName = d.projectName;
         this.connection = 'live';
+        this.#values?.began();
       },
       projectors: (d) => (this.projectors = d),
       projector: (d) => {
@@ -41,10 +63,16 @@ class LiveState {
       alerts: (d) => alerts.apply(d),
       confirmations: (d) => confirmations.fromStream(d),
       panel: () => void commandPanel.refresh(),
-      access: (d) => session.applyAccess(d),
+      stream: (d) => this.#values?.stream(d),
+      panelValues: (d) => this.#values?.values(d),
+      access: (d) => {
+        session.applyAccess(d);
+        this.#values?.access();
+      },
       signedOut: () => void session.ended(),
       reconnecting: () => {
         this.connection = 'reconnecting';
+        this.#values?.ended();
         // Alerts raised while the page was away shouldn't all go off at once.
         alerts.reset();
       },
@@ -55,6 +83,7 @@ class LiveState {
   disconnect(): void {
     this.#close?.();
     this.#close = null;
+    this.#values?.ended();
     confirmations.streamClosed();
   }
 }

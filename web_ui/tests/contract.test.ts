@@ -27,6 +27,9 @@ const schemaFor: Record<string, string> = {
   'dispatch-result': 'DispatchResult',
   'dispatch-result-panel': 'DispatchResult',
   panel: 'Panel',
+  'panel-values': 'PanelValues',
+  'panel-values-none': 'PanelValues',
+  'event-stream': 'StreamEvent',
   error: 'Error',
   'error-locked-out': 'Error',
   'event-snapshot': 'SnapshotEvent',
@@ -102,6 +105,20 @@ describe('fixtures match openapi.yaml', () => {
     expect(
       validate({ targets: 'all', action: { panel: { item: 'i-1', command: 'VPM:CIN' } } }),
     ).toBe(false);
+  });
+
+  test('a request for values names items, never a command', () => {
+    const validate = ajv.compile({ $ref: 'openapi.json#/components/schemas/PanelValuesRequest' });
+    const good = { stream: '3', projector: 'n1', items: ['i-1', 'i-10'], lens: false };
+    expect(validate(good), JSON.stringify(validate.errors)).toBe(true);
+    expect(validate({ ...good, projector: null, items: [] })).toBe(true);
+    for (const bad of [
+      { ...good, projector: undefined },
+      { ...good, items: Array.from({ length: 1001 }, (_, i) => `i-${i}`) },
+      { ...good, query: 'QPM' },
+    ]) {
+      expect(validate(JSON.parse(JSON.stringify(bad)))).toBe(false);
+    }
   });
 
   test('acknowledge requests: the page sends ids; one way at a time', () => {

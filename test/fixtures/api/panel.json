@@ -110,6 +110,7 @@
               "sendLabel": "Set",
               "range": null,
               "steps": null,
+              "hasValue": true,
               "confirm": "customCommands",
               "dangerous": false,
               "notOn": []
@@ -124,6 +125,7 @@
               "sendLabel": null,
               "range": null,
               "steps": null,
+              "hasValue": true,
               "confirm": "customCommands",
               "dangerous": false,
               "notOn": [
@@ -140,6 +142,7 @@
               "sendLabel": null,
               "range": null,
               "steps": null,
+              "hasValue": false,
               "confirm": "customCommands",
               "dangerous": false,
               "notOn": []
@@ -177,6 +180,7 @@
               "sendLabel": "Load",
               "range": null,
               "steps": null,
+              "hasValue": false,
               "confirm": "lensHome",
               "dangerous": false,
               "notOn": [
@@ -264,6 +268,7 @@
               "sendLabel": "Save",
               "range": null,
               "steps": null,
+              "hasValue": false,
               "confirm": "customCommands",
               "dangerous": true,
               "notOn": [
@@ -288,6 +293,7 @@
               "sendLabel": null,
               "range": null,
               "steps": null,
+              "hasValue": false,
               "confirm": "customCommands",
               "dangerous": false,
               "notOn": []
@@ -347,6 +353,7 @@
               "sendLabel": "Set",
               "range": null,
               "steps": null,
+              "hasValue": true,
               "confirm": "customCommands",
               "dangerous": true,
               "notOn": []
@@ -361,6 +368,7 @@
               "sendLabel": null,
               "range": null,
               "steps": null,
+              "hasValue": false,
               "confirm": "customCommands",
               "dangerous": false,
               "notOn": []
@@ -375,6 +383,7 @@
               "sendLabel": null,
               "range": null,
               "steps": null,
+              "hasValue": false,
               "confirm": "customCommands",
               "dangerous": false,
               "notOn": []
@@ -404,6 +413,7 @@
                 "value": 40
               },
               "steps": null,
+              "hasValue": true,
               "confirm": "customCommands",
               "dangerous": false,
               "notOn": []
@@ -425,6 +435,7 @@
                 "value": null
               },
               "steps": null,
+              "hasValue": true,
               "confirm": "customCommands",
               "dangerous": false,
               "notOn": [
@@ -444,6 +455,7 @@
                 "minus": "Near",
                 "plus": "Far"
               },
+              "hasValue": false,
               "confirm": "lensSteps",
               "dangerous": false,
               "notOn": [

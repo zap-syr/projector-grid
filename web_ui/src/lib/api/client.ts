@@ -11,6 +11,8 @@ import type {
   Group,
   LoginResponse,
   Panel,
+  PanelValues,
+  PanelValuesRequest,
   PreShowRequest,
   Projector,
   RefreshResult,
@@ -26,9 +28,15 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+async function request<T>(
+  method: 'GET' | 'POST',
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   const res = await fetch(path, {
     method,
+    signal,
     credentials: 'same-origin',
     headers: body === undefined ? undefined : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -52,6 +60,9 @@ export const api = {
   config: () => request<Config>('GET', '/api/config'),
   /** The app's command panel (operators only). */
   panel: () => request<Panel>('GET', '/api/panel'),
+  /** What this tab shows of one projector from now on, and what is known of it. */
+  panelValues: (req: PanelValuesRequest, signal: AbortSignal) =>
+    request<PanelValues>('POST', '/api/panel/values', req, signal),
   projectors: () => request<Projector[]>('GET', '/api/projectors'),
   groups: () => request<Group[]>('GET', '/api/groups'),
   alignment: (op: AlignmentOp, body?: Record<string, unknown>) =>

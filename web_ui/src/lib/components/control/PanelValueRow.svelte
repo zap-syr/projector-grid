@@ -4,12 +4,16 @@
   number, which belongs to this browser tab (state/commandPanel) and starts
   from the app's. An item without a number shows an empty field with the range
   as its placeholder, and Set waits for one.
+
+  For one selected projector the field shows the number that projector has,
+  until another one is typed or stepped to here (state/panelPicks).
 -->
 <script lang="ts">
   import { onDestroy, untrack, type Snippet } from 'svelte';
 
   import type { PanelItem, PanelRange } from '../../api/types';
   import { noRepeat } from '../../logic/panel';
+  import { EMPTIED, panelItemFace, spoken } from '../../logic/panelFace';
   import {
     clampNumber,
     formatNumber,
@@ -20,10 +24,14 @@
     typingAllowed,
   } from '../../logic/panelValue';
   import { commandPanel } from '../../state/commandPanel.svelte';
+  import { panelPicks } from '../../state/panelPicks.svelte';
+  import { panelValues } from '../../state/panelValues.svelte';
   import Icon from '../Icon.svelte';
+  import PanelLabel from './PanelLabel.svelte';
 
   let {
     item,
+    projector = null,
     touch = false,
     disabled = false,
     caption,
@@ -31,6 +39,8 @@
   }: {
     /** A `value` item: its `range` is set. */
     item: PanelItem;
+    /** The projector whose number shows; null shows this tab's own. */
+    projector?: string | null;
     touch?: boolean;
     /** No selected projector takes the item: the whole row is off. */
     disabled?: boolean;
@@ -44,37 +54,113 @@
   const REPEAT_MS = 50;
 
   const range = $derived(item.range as PanelRange);
-  const kept = $derived(commandPanel.number(item));
+  const value = $derived(projector === null ? undefined : panelValues.value(item.id));
+  /** How the number on show stands with the projector while nothing is typed. */
+  const settled = $derived(
+    projector === null ? null : panelItemFace(item, value, panelPicks.pick(projector, item.id)),
+  );
+  /** The number the field shows on its own. */
+  const kept = $derived.by(() => {
+    if (settled === null) return commandPanel.number(item);
+    return typeof settled.shown === 'number' ? settled.shown : null;
+  });
   const shown = $derived(kept === null ? '' : formatNumber(range, kept));
-  /** What has been typed and not taken yet, else null. */
+  /** What has been typed or stepped to and not taken yet, else null. */
   let draft = $state<string | null>(null);
+  /** What the field read when Set was pressed, until that press ends. */
+  let pressed = $state<string | null>(null);
   /**
-   * What the field reads. A new app number never replaces text being typed,
-   * which is what Set sends; with nothing typed the field follows it.
+   * What the field reads. A new number from the app never replaces text being
+   * typed, which is what Set sends; with nothing typed the field follows it.
    */
-  const text = $derived(draft ?? shown);
+  const text = $derived(draft ?? pressed ?? shown);
   const typed = $derived(parseNumber(range, text));
   /** The number on the field: what is typed, else the one kept. Not yet held to the range. */
   const current = $derived(typed ?? kept);
+  /** An emptied field is a choice too, of no number yet. */
+  const face = $derived(
+    settled === null || draft === null ? settled : panelItemFace(item, value, typed ?? EMPTIED),
+  );
+  // While the first answer is awaited the button looks on, and sends nothing.
+  const setOff = $derived(typed === null && !(text === '' && face?.state === 'awaited'));
 
   let field = $state<HTMLInputElement>();
   /** A typed number not taken yet: a row that goes away keeps it. */
   let pending: number | null = null;
-  /** What the tab had when this edit started, which Escape brings back. */
-  let editStart: number | null = null;
+  /** What Escape gives up: the changes since the field got the focus, Enter or Set. */
+  let edit: { own: number | null } | null = null;
+  /** A - or +, or a key that steps, is down. */
+  let holding = false;
+  /** The key that is down may have stepped for the projector before: its repeats do nothing. */
+  let dropRepeats = false;
   /** The press that focused the field must not undo the selection. */
   let fresh = false;
 
+  const focused = () => field !== undefined && document.activeElement === field;
+
   // Another number from the app loses the selection of a focused field, and the
   // next digit would add to it.
-  const appNumber = $derived(item.range?.value ?? null);
+  const followed = $derived(projector === null ? (item.range?.value ?? null) : shown);
   $effect(() => {
-    if (appNumber === null) return;
+    if (followed === null) return;
     untrack(() => {
-      const followed = draft === null && commandPanel.ownNumber(item) === null;
-      if (followed && document.activeElement === field) field?.select();
+      const follows =
+        draft === null && (projector !== null || commandPanel.ownNumber(item) === null);
+      if (follows && focused()) field?.select();
     });
   });
+
+  // Another projector is shown, or none or several are. What was typed or held
+  // for the one before ends here: as when the field is left the tab keeps it,
+  // but for the one shown now it is no choice.
+  let before = untrack(() => projector);
+  $effect.pre(() => {
+    if (projector === before) return;
+    before = projector;
+    untrack(() => {
+      const left = draft === null || typed === null ? null : clampNumber(range, typed);
+      dropRepeats = true;
+      holding = false;
+      stopTimers();
+      draft = null;
+      pressed = null;
+      pending = null;
+      edit = null;
+      if (left !== null) commandPanel.keepNumber(item, left);
+    });
+  });
+
+  /** The number in the field is changed here; it is not taken yet. */
+  function change(next: string) {
+    if (edit === null) {
+      edit = { own: commandPanel.ownNumber(item) };
+      if (projector !== null) panelPicks.beginEdit(projector, item.id);
+    }
+    draft = next;
+    const n = parseNumber(range, next);
+    pending = n === null ? null : clampNumber(range, n);
+  }
+
+  /** The number in the field is taken, or left: Escape does not go back behind it. */
+  function endEdit() {
+    edit = null;
+    if (projector !== null) panelPicks.endEdit(item.id);
+  }
+
+  /** The number is as if the edit had never begun. */
+  function giveUpEdit() {
+    if (edit !== null) {
+      commandPanel.restoreNumber(item, edit.own);
+      if (projector !== null) panelPicks.giveUpEdit(projector, item.id);
+      edit = null;
+    }
+    show(kept);
+  }
+
+  function keep(n: number) {
+    if (projector !== null) panelPicks.set(projector, item.id, n);
+    commandPanel.keepNumber(item, n);
+  }
 
   function show(n: number | null) {
     draft = null;
@@ -84,21 +170,24 @@
 
   /**
    * Takes what is typed: a number held to the range, or for text that is no
-   * number the last one.
+   * number the last one. A number that only showed is the projector's or the
+   * app's, not a choice made here.
    */
   function commit(): number | null {
     const n = typed === null ? kept : clampNumber(range, typed);
-    if (n !== null) commandPanel.keepNumber(item, n);
+    if (n !== null && draft !== null && typed !== null) keep(n);
     show(n);
     return n;
   }
 
   function step(delta: 1 | -1) {
-    const n = stepped(range, current, delta);
-    commandPanel.keepNumber(item, n);
-    show(n);
+    const next = formatNumber(range, stepped(range, current, delta));
+    if (next !== text) change(next);
+    if (field) field.value = next;
+    // While it is held nothing that the app sends may come between two steps.
+    if (!holding || atLimit(delta)) commit();
     // Typing replaces the stepped number too.
-    if (field && document.activeElement === field) field.select();
+    if (focused()) field?.select();
   }
 
   const atLimit = (delta: 1 | -1): boolean =>
@@ -107,20 +196,29 @@
   let delay: ReturnType<typeof setTimeout> | undefined;
   let repeat: ReturnType<typeof setInterval> | undefined;
 
-  function stop() {
+  function stopTimers() {
     clearTimeout(delay);
     clearInterval(repeat);
   }
 
+  /** The end of a hold, by pointer or key. */
+  function stop() {
+    stopTimers();
+    if (!holding) return;
+    holding = false;
+    commit();
+  }
+
   // Nor may one that the selection turns off under the finger.
   $effect(() => {
-    if (disabled) stop();
+    if (disabled) untrack(stop);
   });
 
   function hold(e: PointerEvent, delta: 1 | -1) {
     if (e.button !== 0) return;
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
     stop();
+    holding = true;
     const tick = () => {
       step(delta);
       // A button that turns disabled under the finger may never see it lift.
@@ -132,23 +230,38 @@
 
   /**
    * A press from the keyboard (no click count); a held Enter repeats it by
-   * itself. A focused button that reaches its limit turns disabled and would
-   * drop the focus to the page, so the field takes it. Never for a pointer: the
-   * focus would open a phone's keyboard.
+   * itself. At the limit the button turns off, and the field takes the focus
+   * (state/focusHold).
    */
-  function keyPress(e: MouseEvent & { currentTarget: HTMLButtonElement }, delta: 1 | -1) {
-    if (e.detail !== 0) return;
-    const focused = document.activeElement === e.currentTarget;
-    step(delta);
-    if (focused && atLimit(delta)) field?.focus();
+  function keyPress(e: MouseEvent, delta: 1 | -1) {
+    if (e.detail === 0) step(delta);
+  }
+
+  /** Whether [e] only repeats a key that is down since another projector was shown. */
+  function dropsRepeat(e: KeyboardEvent): boolean {
+    if (!e.repeat) dropRepeats = false;
+    if (dropRepeats) e.preventDefault();
+    return dropRepeats;
+  }
+
+  /** Enter and Space on - or +: the click does the step, this marks the hold. */
+  function onStepKey(e: KeyboardEvent) {
+    if (e.key === 'Enter' || e.key === ' ') holding = !dropsRepeat(e);
   }
 
   function send() {
-    const n = commit();
+    // An empty field has nothing to send, also when a number came with the press.
+    const n = text === '' ? null : commit();
+    pressed = null;
     if (n === null) return;
     // A number that was sent is not undone by Escape.
-    editStart = commandPanel.ownNumber(item);
+    endEdit();
     onsend(n);
+  }
+
+  function onrelease() {
+    // The click of this press comes after its release.
+    if (pressed !== null) setTimeout(() => (pressed = null));
   }
 
   function oninput(e: Event & { currentTarget: HTMLInputElement }) {
@@ -157,14 +270,14 @@
       e.currentTarget.value = text;
       return;
     }
-    draft = next;
-    const n = parseNumber(range, next);
-    pending = n === null ? null : clampNumber(range, n);
+    change(next);
   }
 
   function onkeydown(e: KeyboardEvent & { currentTarget: HTMLInputElement }) {
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
+      if (dropsRepeat(e)) return;
+      holding = true;
       step(e.key === 'ArrowUp' ? 1 : -1);
     } else if (e.key === 'Enter') {
       // Keeps the number and sends nothing. The repeats of a held key, which
@@ -172,7 +285,7 @@
       e.preventDefault();
       if (e.repeat) return;
       commit();
-      editStart = commandPanel.ownNumber(item);
+      endEdit();
     } else if (e.key === ' ') {
       // No number holds one, and refusing it as text would drop the selection.
       e.preventDefault();
@@ -182,22 +295,26 @@
       e.stopPropagation();
       // A - or + still held must not step on from the restored number.
       stop();
-      commandPanel.restoreNumber(item, editStart);
-      show(commandPanel.number(item));
+      giveUpEdit();
       e.currentTarget.blur();
     }
+  }
+
+  function onkeyup(e: KeyboardEvent) {
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') stop();
   }
 
   // Keeping the focus in the field: its buttons belong to it.
   const keepFocus = (e: MouseEvent) => e.preventDefault();
 
   onDestroy(() => {
-    stop();
-    if (pending !== null) commandPanel.keepNumber(item, pending);
+    stopTimers();
+    if (pending !== null) keep(pending);
+    endEdit();
   });
 </script>
 
-<svelte:window onblur={stop} />
+<svelte:window onblur={stop} onpointerup={onrelease} onpointercancel={onrelease} />
 
 {#snippet stepButton(delta: 1 | -1)}
   {@const word = delta < 0 ? 'Decrease' : 'Increase'}
@@ -213,6 +330,9 @@
     onlostpointercapture={stop}
     onmousedown={keepFocus}
     oncontextmenu={keepFocus}
+    onkeydown={onStepKey}
+    onkeyup={stop}
+    onblur={stop}
     onclick={(e) => keyPress(e, delta)}
   >
     <Icon name={delta < 0 ? 'minus' : 'plus'} size={18} />
@@ -220,7 +340,7 @@
 {/snippet}
 
 <div class="vr" class:touch>
-  <span class="cap" class:off={disabled} title={item.label}>{@render caption()}</span>
+  <PanelLabel name={item.label} {caption} {face} off={disabled} />
   <div class="row">
     {@render stepButton(-1)}
     <input
@@ -229,15 +349,16 @@
       inputmode={numberInputMode(range)}
       value={text}
       placeholder={rangeText(range)}
-      aria-label={item.label}
+      aria-label={spoken(item.label, face?.words ?? '')}
       {disabled}
       autocomplete="off"
       spellcheck="false"
       data-own-escape
       {oninput}
       {onkeydown}
+      {onkeyup}
       onfocus={(e) => {
-        editStart = commandPanel.ownNumber(item);
+        endEdit();
         fresh = true;
         e.currentTarget.select();
       }}
@@ -247,14 +368,17 @@
       }}
       onblur={() => {
         fresh = false;
+        holding = false;
         commit();
+        endEdit();
       }}
     />
     {@render stepButton(1)}
     <button
       type="button"
       class="set"
-      disabled={disabled || typed === null}
+      disabled={disabled || setOff}
+      onpointerdown={() => (pressed = text)}
       onmousedown={keepFocus}
       onkeydown={noRepeat}
       onclick={send}>{item.sendLabel ?? 'Set'}</button
@@ -267,15 +391,6 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-  }
-
-  .cap {
-    overflow: hidden;
-    color: var(--muted);
-    font-size: 12.5px;
-    font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   /* - field + in 6 px steps, the send button 8 px further: its column holds the
@@ -327,10 +442,6 @@
   input:disabled {
     opacity: 0.45;
     cursor: default;
-  }
-
-  .cap.off {
-    color: var(--disabled);
   }
 
   input {

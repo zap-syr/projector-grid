@@ -21,6 +21,7 @@ import '../../domain/web_alignment.dart';
 import '../../domain/web_api_dto.dart';
 import '../../domain/web_clients.dart';
 import '../../domain/web_panel_dto.dart';
+import '../../domain/web_panel_values.dart';
 import 'alerts_provider.dart';
 import 'alignment_provider.dart';
 import 'app_settings_provider.dart';
@@ -33,6 +34,7 @@ import 'pre_show_provider.dart';
 import 'project_provider.dart';
 import 'remote_preview_provider.dart';
 import 'web_clients_provider.dart';
+import 'web_panel_watches.dart';
 import 'web_preview_feeds.dart';
 import 'workspace_provider.dart';
 
@@ -49,11 +51,19 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
       LogSeverity.warning,
       '$ip locked out for ${lockout.inSeconds} s after wrong PINs',
     ),
-    onChange: _publishClients,
+    onChange: () {
+      _endLockedWatches();
+      _publishClients();
+    },
   );
   late final WebEventHub _hub = WebEventHub(
     onHeartbeat: (token) => _auth.touch(token) != null,
     onChange: _publishClients,
+    onEnd: (stream) => _watches.end(stream),
+  );
+  late final WebPanelWatches _watches = WebPanelWatches(
+    ref,
+    send: _hub.sendToStream,
   );
   var _disposed = false;
   late final WebPreviewFeeds _previews = WebPreviewFeeds(
@@ -64,6 +74,10 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
   /// The pages' event stream, for tests to listen to.
   @visibleForTesting
   WebEventHub get hub => _hub;
+
+  /// The sessions, for tests to sign in without a server.
+  @visibleForTesting
+  WebAuth get auth => _auth;
 
   /// What the connected pages were last sent, to push only the changes.
   List<Json> _sentProjectors = const [];
@@ -87,7 +101,10 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
       _previews.refresh();
     });
     // Every edit, and a dropdown pick the app remembers.
-    ref.listen(commandPanelProvider, (_, _) => _pushPanel());
+    ref.listen(commandPanelProvider, (_, _) {
+      _pushPanel();
+      _watches.onPanelChanged();
+    });
     // Projectors go out from here, not from the workspace listener: that one
     // can run before this provider sees the change, so a just-added node
     // would have no status yet. It rebuilds on every workspace change, and
@@ -233,6 +250,12 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
     _log(LogSeverity.info, '${session.ip} signed out from the app');
   }
 
+  /// A session that was signed out or may no longer control has no values.
+  void _endLockedWatches() => _watches.keepOnly({
+    for (final s in _auth.sessions)
+      if (s.role == WebRole.operator) s.token,
+  });
+
   void _publishClients() {
     // Ending every stream on dispose lands here, when no provider may change.
     if (_disposed) return;
@@ -363,6 +386,22 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
   Json panel() => panelJson(ref.read(commandPanelProvider), [
     for (final n in ref.read(workspaceProvider)) (id: n.id, model: n.name),
   ]);
+
+  @override
+  Duration get panelValuesLease => WebPanelWatches.lease;
+
+  @override
+  Json? panelValues(Object? body, WebSession session) {
+    final ask = parsePanelAsk(body);
+    if (ask == null) return null;
+    // The session can be locked while the body comes in, and a tab whose
+    // stream has ended would be read for until its request runs out.
+    if (session.role != WebRole.operator ||
+        !_hub.isOpen(session.token, ask.stream)) {
+      throw const WebConflict();
+    }
+    return _watches.take(session.token, ask);
+  }
 
   @override
   Json alerts() => alertsJson(

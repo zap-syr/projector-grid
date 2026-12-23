@@ -35,6 +35,8 @@ interface Pending {
   projector: string | null;
   /** A lens step: approving it lets the next ones for these targets go unasked. */
   arms: boolean;
+  /** Called once the press is sent, or is not going to be. */
+  done: () => void;
 }
 
 const PANEL_CHANGED = 'Not sent, the panel has changed';
@@ -77,8 +79,10 @@ class ControlState {
    * An item of the lens step group asks once per set of targets, as the lens
    * buttons do and as the app does. The dialog counts and names only the
    * projectors the press reaches; the app skips the others and logs why.
+   * [hold] runs when the press is asked about or sent, and what it returns
+   * once that is over: until then the control goes on showing what it sends.
    */
-  requestPanel(item: PanelItem, press?: PanelPress): boolean {
+  requestPanel(item: PanelItem, press?: PanelPress, hold?: () => () => void): boolean {
     const series = commandPanel.data?.series ?? {};
     const notOn = pressNotOn(item, press);
     return this.#ask(
@@ -86,6 +90,7 @@ class ControlState {
       (count, hidden) => panelConfirmationFor(item, press, count, hidden, confirmations.value),
       item.confirm === 'lensSteps' && !item.dangerous,
       (id) => takesPanel(series, id, notOn),
+      hold,
     );
   }
 
@@ -94,6 +99,7 @@ class ControlState {
     confirmationOf: (count: number, hidden: readonly string[]) => Confirmation | null,
     arms = isLensStep(action),
     takes: (id: string) => boolean = () => true,
+    hold: () => () => void = () => () => {},
   ): boolean {
     // One question at a time: a held lens button keeps pressing behind it.
     if (this.pending) return false;
@@ -103,13 +109,13 @@ class ControlState {
     const takers = reached.map((p) => p.id);
     // With none reached there is nothing to ask about.
     if (takers.length === 0 || (arms && this.#isArmed(takers))) {
-      void this.#send(action, ids);
+      void this.#send(action, ids, hold());
       return true;
     }
     const hidden = view.hiddenSelected.filter((p) => takes(p.id)).map((p) => p.ip);
     const confirmation = confirmationOf(takers.length, hidden);
     if (!confirmation) {
-      void this.#send(action, ids);
+      void this.#send(action, ids, hold());
       return true;
     }
     const one = reached.length === 1 ? reached[0] : undefined;
@@ -120,6 +126,7 @@ class ControlState {
       confirmation,
       projector: one ? projectorLabel(one.name, one.ip) : null,
       arms,
+      done: hold(),
     };
     return false;
   }
@@ -133,12 +140,13 @@ class ControlState {
     if (p.arms) this.#armed = { key: setKey(p.takers), version: confirmations.version };
     // Only those the dialog named get it: a model read while it was open may
     // have made another one take the item.
-    void this.#send(p.action, p.ids, p.takers.length < p.ids.length ? p.takers : undefined);
+    const named = p.takers.length < p.ids.length ? p.takers : undefined;
+    void this.#send(p.action, p.ids, p.done, named);
   }
 
   /** Signed out: a dialog left open and an approval belong to that sign-in only. */
   reset(): void {
-    this.pending = null;
+    this.cancel();
     this.#armed = null;
   }
 
@@ -147,7 +155,9 @@ class ControlState {
   }
 
   cancel(): void {
+    const p = this.pending;
     this.pending = null;
+    p?.done();
   }
 
   /**
@@ -159,11 +169,11 @@ class ControlState {
     const a = this.pending?.action;
     if (!a || !('panel' in a)) return;
     if (panelPressValid(panel, a.panel.item, pressOf(a))) return;
-    this.pending = null;
+    this.cancel();
     this.notify({ text: PANEL_CHANGED, ok: false });
   }
 
-  async #send(action: Action, ids: string[], named?: string[]): Promise<void> {
+  async #send(action: Action, ids: string[], done: () => void, named?: string[]): Promise<void> {
     // Read before the await: the item as the page showed it when it was pressed.
     const pressed =
       'panel' in action && commandPanel.data
@@ -185,6 +195,8 @@ class ControlState {
       // event updates the page, this just explains why nothing happened.
       this.notify({ text: 'Not sent, control is locked', ok: false });
       return;
+    } finally {
+      done();
     }
     // The result's label is the app's own words for the log (`QPD: On`); the
     // toast names the press by what this page showed, like the other toasts

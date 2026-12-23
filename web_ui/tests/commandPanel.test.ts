@@ -40,6 +40,7 @@ import { device } from '../src/lib/state/device.svelte';
 import { live } from '../src/lib/state/live.svelte';
 import { selection } from '../src/lib/state/selection.svelte';
 import { session } from '../src/lib/state/session.svelte';
+import { onPagePointerdown } from '../src/lib/state/shortcuts.svelte';
 
 const fixture = <T>(name: string): T =>
   JSON.parse(
@@ -1214,6 +1215,7 @@ describe('a value item', () => {
     await type(field(), '62');
     field().blur();
     // A mouse or a finger: the focus would open a phone's keyboard.
+    window.addEventListener('pointerdown', onPagePointerdown, { capture: true, once: true });
     plus().focus();
     await fireEvent.pointerDown(plus(), { button: 0 });
     await fireEvent.pointerUp(plus(), { button: 0 });
@@ -1515,8 +1517,11 @@ describe('the buttons row rule', () => {
   });
 
   describe('as the page draws them', () => {
-    /** Every label is seven px a character in a 294 px block, as a stand-in for a measured font. */
-    const measured = () => {
+    /**
+     * Every label is [char] px a character in a 294 px block, as a stand-in for a measured font,
+     * drawn with [spacing] between the characters.
+     */
+    const measured = (char = 7, spacing = 'normal') => {
       beforeRender = () => {
         vi.stubGlobal(
           'ResizeObserver',
@@ -1532,8 +1537,14 @@ describe('the buttons row rule', () => {
         vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(294);
         vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
           font: '',
-          measureText: (t: string) => ({ width: t.length * 7 }),
+          measureText: (t: string) => ({ width: t.length * char }),
         } as unknown as CanvasRenderingContext2D);
+        const real = window.getComputedStyle.bind(window);
+        vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+          const style = real(el, pseudo);
+          if (el.matches('.ob')) style.letterSpacing = spacing;
+          return style;
+        });
       };
     };
     const withButtons = (labels: string[]): Panel => {
@@ -1578,14 +1589,27 @@ describe('the buttons row rule', () => {
 
     test('a label that does not fit steps the row down, one at a time', async () => {
       measured();
-      // 4 labels of 7 characters: 4 a row needs (294 - 24) / 4 = 67 px, a label takes 49 + 24 = 73.
+      // 4 labels of 7 characters: 4 a row needs (294 - 24) / 4 = 67 px, a label takes 49 + 26 = 75.
       await openPanel('p-1', 'operator', withButtons(['Dynamic', 'Natural', 'Cinema', 'Graphic']));
       expect(cols()).toBe('3');
     });
 
+    test.each([
+      // 3 a row gives (294 - 16) / 3 = 92.67 px. 10 characters take 66 + 26 = 92.
+      ['fits to the last pixel', 6.6, 'normal', '3'],
+      // 68 + 24 would fit, but the button has a border of 1 px on each side too.
+      ['lacks the room of the border', 6.8, 'normal', '2'],
+      // And 0.14 px more for each character make it 93.4.
+      ['lacks the space between its characters', 6.6, '0.14px', '2'],
+    ])('a label that %s', async (_, char, spacing, perRow) => {
+      measured(char, spacing);
+      await openPanel('p-1', 'operator', withButtons(['Blue', 'Black', 'Front/Desk']));
+      expect(cols()).toBe(perRow);
+    });
+
     test('a label that does not fit two a row puts every button on its own row', async () => {
       measured();
-      // 2 a row gives (294 - 8) / 2 = 143 px; 20 characters take 140 + 24.
+      // 2 a row gives (294 - 8) / 2 = 143 px; 20 characters take 140 + 26.
       await openPanel('p-1', 'operator', withButtons(['Short', 'Twenty characters ok']));
       expect(cols()).toBe('1');
     });

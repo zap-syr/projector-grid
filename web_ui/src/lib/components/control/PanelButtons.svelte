@@ -5,7 +5,7 @@
   (logic/panel `buttonsPerRow`), as in the app.
 -->
 <script lang="ts">
-  import type { PanelItem } from '../../api/types';
+  import type { PanelItem, PanelValue } from '../../api/types';
   import {
     BUTTON_FACE_EXTRA,
     BUTTON_GAP,
@@ -14,16 +14,27 @@
     buttonsPerRow,
     noRepeat,
   } from '../../logic/panel';
+  import {
+    MARK_WORDS,
+    panelButtonMark,
+    type PanelButtonMark,
+    panelItemFace,
+    spoken,
+  } from '../../logic/panelFace';
   import { textWidth } from '../../logic/textWidth';
+  import PanelLabel from './PanelLabel.svelte';
 
   let {
     item,
+    value,
     touch = false,
     dead = new Set(),
     off = false,
     onpress,
   }: {
     item: PanelItem;
+    /** What the one selected projector has, as far as it is known. */
+    value?: PanelValue;
     touch?: boolean;
     /** The options no selected projector takes: their buttons are off. */
     dead?: ReadonlySet<string>;
@@ -34,11 +45,20 @@
   } = $props();
 
   const opts = $derived(buttonOptions(item).map((o) => ({ ...o, text: buttonLabel(o.label) })));
+  const markOf = (id: string): PanelButtonMark =>
+    dead.has(id) ? 'none' : panelButtonMark(value, id);
+  /** The marks say which one it is; words only while none can. */
+  const face = $derived(
+    value?.state === 'notReadable' || value?.state === 'unknown'
+      ? panelItemFace(item, value, null)
+      : null,
+  );
 
   /** The width of the grid, and the font of its buttons: measured once drawn. */
   let width = $state(0);
   let grid = $state<HTMLElement>();
   let font = $state('');
+  let spacing = $state(0);
   /** Bumped when the page's font has loaded: the same labels measure wider or narrower. */
   let fontsLoaded = $state(0);
 
@@ -50,7 +70,11 @@
     void touch;
     void fontsLoaded;
     const first = grid?.querySelector('button');
-    if (first) font = getComputedStyle(first).font;
+    if (!first) return;
+    const style = getComputedStyle(first);
+    font = style.font;
+    // `normal` is none.
+    spacing = parseFloat(style.letterSpacing) || 0;
   });
 
   // Until the grid has a width there is nothing to fit the labels into: the
@@ -60,19 +84,22 @@
       opts.map((o) => o.text),
       (label, perRow) =>
         width === 0 ||
-        textWidth(label, font) + BUTTON_FACE_EXTRA <= (width - BUTTON_GAP * (perRow - 1)) / perRow,
+        textWidth(label, font, spacing) + BUTTON_FACE_EXTRA <=
+          (width - BUTTON_GAP * (perRow - 1)) / perRow,
     ),
   );
 </script>
 
 <div class="group" class:touch role="group" aria-label={item.label}>
-  <span class="cap" class:off>{item.label}</span>
+  <PanelLabel name={item.label} {face} {off} />
   <div class="grid" style:--cols={cols} bind:this={grid} bind:clientWidth={width}>
     {#each opts as o (o.id)}
+      {@const mark = markOf(o.id)}
+      <!-- The words of the other marks are in the label row above. -->
       <button
-        class="ob"
-        title={o.label}
-        aria-label={o.label}
+        class="ob mark-{mark}"
+        title={mark === 'current' ? spoken(o.label, MARK_WORDS[mark]) : o.label}
+        aria-label={spoken(o.label, MARK_WORDS[mark])}
         disabled={dead.has(o.id)}
         onkeydown={noRepeat}
         onclick={() => onpress(o.id)}><span>{o.text}</span></button
@@ -86,12 +113,6 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-  }
-
-  .cap {
-    color: var(--muted);
-    font-size: 12.5px;
-    font-weight: 600;
   }
 
   .grid {
@@ -120,10 +141,6 @@
   .ob:disabled {
     opacity: 0.45;
     cursor: default;
-  }
-
-  .cap.off {
-    color: var(--disabled);
   }
 
   .ob span {

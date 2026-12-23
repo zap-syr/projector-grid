@@ -42,6 +42,9 @@ abstract final class WebEvents {
   /// The panel changed: no data, the page fetches `GET /api/panel` again
   /// (a viewer's page gets the event too and has nothing to fetch).
   static const panel = 'panel';
+
+  /// What the projector one tab looks at has now; sent to that tab only.
+  static const panelValues = 'panelValues';
   static const signedOut = 'signedOut';
 }
 

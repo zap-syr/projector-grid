@@ -31,6 +31,8 @@
   --warn: #8a5300;
   --err: #ba1a1a;
   --on-err: #ffffff;
+  /* The button of a panel item that the selected projector has now. */
+  --mark: color-mix(in srgb, var(--primary) 10%, transparent);
   /* The selected tab of a segmented strip (controls.css): a lifted field with
      an outlineVariant edge; the dark theme uses primaryContainer instead. */
   --seg-on: var(--field);
@@ -66,6 +68,7 @@
     --warn: #f5b544;
     --err: #ffb4ab;
     --on-err: #690005;
+    --mark: color-mix(in srgb, var(--primary) 12%, transparent);
     --seg-on: var(--pc);
     --seg-on-line: color-mix(in srgb, var(--primary) 50%, transparent);
     --seg-on-text: var(--on-pc);
@@ -98,6 +101,7 @@
   --warn: #f5b544;
   --err: #ffb4ab;
   --on-err: #690005;
+  --mark: color-mix(in srgb, var(--primary) 12%, transparent);
   --seg-on: var(--pc);
   --seg-on-line: color-mix(in srgb, var(--primary) 50%, transparent);
   --seg-on-text: var(--on-pc);

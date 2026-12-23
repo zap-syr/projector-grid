@@ -10,13 +10,17 @@ import 'package:projector_grid/core/theme/status_thresholds.dart';
 import 'package:projector_grid/features/workspace/domain/alert_rule.dart';
 import 'package:projector_grid/features/workspace/domain/alerts.dart';
 import 'package:projector_grid/features/workspace/domain/alignment.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_entry.dart';
 import 'package:projector_grid/features/workspace/domain/confirmation_policy.dart';
 import 'package:projector_grid/features/workspace/domain/dispatch_result.dart';
 import 'package:projector_grid/features/workspace/domain/monitoring_status.dart';
+import 'package:projector_grid/features/workspace/domain/panel_values.dart';
 import 'package:projector_grid/features/workspace/domain/projector_group.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/domain/web_api_dto.dart';
 import 'package:projector_grid/features/workspace/domain/web_panel_dto.dart';
+import 'package:projector_grid/features/workspace/domain/web_panel_values.dart';
 
 import '../helpers/sample_panel.dart';
 
@@ -296,6 +300,10 @@ void main() {
       );
       expectFixture('event-project', {'name': 'Main Hall'});
       expectFixture(
+        'event-stream',
+        streamJson('3', renewWithin: const Duration(minutes: 1)),
+      );
+      expectFixture(
         'event-confirmations',
         confirmationsJson(
           const ConfirmationPolicy()
@@ -434,6 +442,61 @@ void main() {
             (id: _nodes[i].id, model: model),
         ]),
       );
+    });
+
+    test('the panel\'s values: every state and outcome', () {
+      PanelReading option(String entry, String id) => OptionReading(
+        (libraryEntryById(entry)!.kind as ChoiceKind).optionById(id)!,
+      );
+      final items = [
+        for (final page in samplePanel.pages)
+          for (final card in page.cards) ...card.items,
+      ];
+      expectFixture('panel-values', {
+        'revision': 7,
+        ...panelValuesJson(
+          projector: 'n2',
+          items: items,
+          readings: PanelReadings(
+            projectorId: 'n2',
+            values: {
+              'picture-mode': PanelValue(
+                reading: option('picture-mode', 'cinema'),
+                sent: SentValue(
+                  option('picture-mode', 'standard'),
+                  SentOutcome.notTaken,
+                ),
+              ),
+              'quad-pixel-drive': const PanelValue(
+                reading: SwitchReading(on: true),
+              ),
+              'lens-memory-load': const PanelValue(
+                reading: UnknownReading('+00042'),
+              ),
+              'projection-method': PanelValue(
+                sent: SentValue(
+                  option('projection-method', 'front-desk'),
+                  SentOutcome.awaited,
+                ),
+              ),
+              'contrast': const PanelValue(reading: NumberReading(40)),
+              'hlg-system-gamma': const PanelValue(
+                reading: NotReadable(),
+                sent: SentValue(NumberReading(125), SentOutcome.notReadable),
+              ),
+            },
+            lens: 'ET-D75LE20',
+          ),
+        ),
+      });
+      expectFixture('panel-values-none', {
+        'revision': 8,
+        ...panelValuesJson(
+          projector: null,
+          items: const [],
+          readings: const PanelReadings(),
+        ),
+      });
     });
 
     test('dispatch result of a panel action', () {
