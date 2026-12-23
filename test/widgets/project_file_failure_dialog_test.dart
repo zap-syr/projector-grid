@@ -416,6 +416,47 @@ void main() {
         expect(saveCalls, 1);
         expect(File(path).existsSync(), isFalse);
       });
+
+      testWidgets('the Save As... of a failed save after a project was $name '
+          'saves nothing', (tester) async {
+        await pump(tester);
+        final path = unwritablePath();
+        await failSave(tester, path: path);
+        final project = container.read(projectStateProvider.notifier);
+        await tester.runAsync(() => replace(project));
+        await tester.pumpAndSettle();
+        final open = container.read(projectStateProvider).currentFilePath;
+
+        await mouseTap(tester, find.text('Save As...'));
+        await check(
+          tester,
+          path: path,
+          sentence:
+              'The file could not be written. Its project is no longer open.',
+        );
+        await mouseTap(tester, find.text('OK'));
+        expect(find.byType(Dialog), findsNothing);
+        expect(saveCalls, 1, reason: 'no file dialog for the open project');
+        expect(container.read(projectStateProvider).currentFilePath, open);
+      });
+
+      testWidgets('the Save As... of a failed save answered after a project '
+          'was $name saves nothing', (tester) async {
+        await pump(tester);
+        await failSave(tester);
+        final dialog = saveDialog = Completer<String?>();
+        await mouseTap(tester, find.text('Save As...'));
+        expect(saveCalls, 2);
+        final project = container.read(projectStateProvider.notifier);
+        await tester.runAsync(() => replace(project));
+        final open = container.read(projectStateProvider).currentFilePath;
+        final path = inConfigDir('late.pgrid');
+        dialog.complete(path);
+
+        await check(tester, path: path, sentence: sentence);
+        expect(File(path).existsSync(), isFalse);
+        expect(container.read(projectStateProvider).currentFilePath, open);
+      });
     }
 
     testWidgets('a write that fails after a project was started', (

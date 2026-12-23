@@ -310,10 +310,22 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
   /// stays with [onWindowClose].
   Future<void> _showProjectFailure(ProjectFileFailure failure) async {
     final project = ref.read(projectStateProvider.notifier);
+    final workspace = ref.read(workspaceProvider.notifier);
+    final failed = workspace.projectGeneration();
     project.clearFailure();
-    if (await showProjectFileFailure(context, failure) && mounted) {
+    if (!await showProjectFileFailure(context, failure) || !mounted) return;
+    if (workspace.projectGeneration() == failed) {
       await project.saveProjectAs();
+      return;
     }
+    // Another project was opened under the dialog: Save As would save that.
+    await showProjectFileFailure(
+      context,
+      ProjectFileFailure(
+        ProjectFileFailureKind.saveClosedProject,
+        failure.path,
+      ),
+    );
   }
 
   @override
