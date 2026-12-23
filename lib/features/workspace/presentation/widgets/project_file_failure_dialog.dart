@@ -34,8 +34,8 @@ String pathBreakingAtSeparators(String path) {
 enum _FailureAnswer { saveAs }
 
 /// Tells the user that a project file could not be saved or opened, with the
-/// path that was tried. A failed save offers Save As, which the caller runs
-/// when this returns true.
+/// path that was tried. A failed save of the open project offers Save As,
+/// which the caller runs when this returns true.
 Future<bool> showProjectFileFailure(
   BuildContext context,
   ProjectFileFailure failure,
@@ -78,19 +78,31 @@ class _ProjectFileFailureDialogState extends State<_ProjectFileFailureDialog> {
   @override
   Widget build(BuildContext context) {
     final failure = widget.failure;
-    final saving = failure.kind == ProjectFileFailureKind.save;
+    final opening = switch (failure.kind) {
+      ProjectFileFailureKind.openMissing ||
+      ProjectFileFailureKind.openUnreadable => true,
+      _ => false,
+    };
     return ActivationKeyGuarded(
       guard: _guard,
       child: ConfirmDialog<_FailureAnswer?>(
         icon: Icons.error_outline,
         destructive: true,
-        title: saving ? 'Project not saved' : 'Project not opened',
+        title: opening ? 'Project not opened' : 'Project not saved',
         subtitle: pathBreakingAtSeparators(failure.path),
         monoSubtitle: true,
         details: [
           switch (failure.kind) {
             ProjectFileFailureKind.save =>
               'The file could not be written. Choose another folder or name.',
+            ProjectFileFailureKind.saveClosedProject =>
+              'The file could not be written. Its project is no longer open.',
+            ProjectFileFailureKind.saveAsAfterOpen =>
+              'A project was opened in the meantime. '
+                  'This file was not written.',
+            ProjectFileFailureKind.saveAsAfterNew =>
+              'A new project was started in the meantime. '
+                  'This file was not written.',
             ProjectFileFailureKind.openMissing =>
               'The file no longer exists. It was removed from Recent.',
             ProjectFileFailureKind.openUnreadable =>
@@ -98,7 +110,7 @@ class _ProjectFileFailureDialogState extends State<_ProjectFileFailureDialog> {
           },
         ],
         actions: [
-          if (saving) ...[
+          if (failure.kind == ProjectFileFailureKind.save) ...[
             const ConfirmAction(label: 'Cancel', value: null),
             const ConfirmAction(
               label: 'Save As...',

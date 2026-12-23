@@ -10,6 +10,7 @@ import '../../../../core/services/lenient_json.dart';
 import '../../../../core/services/native_file_dialog.dart';
 import '../../domain/free_grid_curves.dart';
 import '../../domain/log_event.dart';
+import '../../domain/project_file_key.dart';
 import '../../domain/projector_group.dart';
 import '../../domain/projector_node.dart';
 import '../../domain/scheduled_task.dart';
@@ -21,7 +22,22 @@ import 'workspace_provider.dart';
 part 'project_provider.g.dart';
 
 /// Why a project file could not be saved or opened.
-enum ProjectFileFailureKind { save, openMissing, openUnreadable }
+enum ProjectFileFailureKind {
+  /// The file of the open project could not be written.
+  save,
+
+  /// The same, but the project was replaced during the write: a Save As now
+  /// would save the other one.
+  saveClosedProject,
+
+  /// The Save As dialog was answered after another project was opened, or a new
+  /// one started: nothing was written.
+  saveAsAfterOpen,
+  saveAsAfterNew,
+
+  openMissing,
+  openUnreadable,
+}
 
 /// The latest save or open that failed. The window shows it once and clears
 /// it; a new failure is a new instance, so two in a row are told apart.
@@ -77,6 +93,9 @@ NativeSaveDialog projectSaveDialog(Ref ref) => showNativeSaveDialog;
 @Riverpod(keepAlive: true)
 class ProjectStateNotifier extends _$ProjectStateNotifier {
   bool _suppressDirty = false;
+
+  /// Whether the open project came from New Project, not from a file.
+  bool _startedNew = false;
 
   // Groups live beside the node list, not in it: a group edit only rebuilds
   // the list, so the listener compares them with the last ones it saw.
@@ -180,12 +199,17 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
     _groupsSeen = wsNotifier.groups;
     ref.read(scheduledTasksProvider.notifier).loadTasks([]);
     _suppressDirty = false;
+    _startedNew = true;
     state = state.copyWith(clearCurrentFilePath: true, isDirty: false);
     AppLog.note('New project');
   }
 
   Future<void> openProject(String path) async {
     try {
+      // A save of this very file has to land first, or the window would show
+      // what the file held before it.
+      if (_saves[projectFileKey(path)] case final save?) await save;
+      if (!ref.mounted) return;
       final file = File(path);
       final exists = await file.exists();
       if (!ref.mounted) return;
@@ -216,6 +240,7 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
       wsNotifier.refreshAll();
       ref.read(scheduledTasksProvider.notifier).loadTasks(tasks, file: path);
       _suppressDirty = false;
+      _startedNew = false;
 
       final updated = _addToRecent(path, state.recentProjects);
       state = state.copyWith(
@@ -296,6 +321,7 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
     final defaultName = state.currentFilePath != null
         ? _fileName(state.currentFilePath!)
         : 'project.pgrid';
+    final project = _generation();
 
     String? path;
     try {
@@ -322,14 +348,73 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
     }
     if (path == null || !ref.mounted) return false;
     final filePath = path.endsWith('.pgrid') ? path : '$path.pgrid';
-    return _writeToFile(filePath);
+    // The dialog does not block the window: the name was chosen for a project
+    // that is closed now, and the one that is open must not get it.
+    if (_generation() != project) {
+      _dropSaveAs(filePath);
+      return false;
+    }
+    return _writeToFile(filePath, rename: true);
   }
 
-  Future<bool> _writeToFile(String path) async {
+  void _dropSaveAs(String path) {
+    ref
+        .read(eventLogProvider.notifier)
+        .log(
+          LogEvent(
+            severity: LogSeverity.warning,
+            type: LogEventType.command,
+            message:
+                'Project not saved to $path: '
+                '${_startedNew ? 'a new project was started' : 'a project was opened'}'
+                ' in the meantime',
+          ),
+        );
+    state = state.copyWith(
+      failure: ProjectFileFailure(
+        _startedNew
+            ? ProjectFileFailureKind.saveAsAfterNew
+            : ProjectFileFailureKind.saveAsAfterOpen,
+        path,
+      ),
+    );
+  }
+
+  int _generation() => ref.read(workspaceProvider.notifier).projectGeneration();
+
+  /// The saves under way, by [projectFileKey]. Two saves of one file share its
+  /// temp file, so each waits for the one before it.
+  final _saves = <String, Future<bool>>{};
+
+  /// Waits for the saves under way, if there are any. False when one failed.
+  Future<bool> savesDone() async {
+    var ok = true;
+    while (_saves.isNotEmpty) {
+      ok = await _saves.values.first && ok;
+    }
+    return ok;
+  }
+
+  /// Saves the project as it is now to [path]; with [rename] that becomes its
+  /// file.
+  Future<bool> _writeToFile(String path, {bool rename = false}) {
+    final key = projectFileKey(path);
+    final save = _write(path, rename: rename, before: _saves[key]);
+    _saves[key] = save;
+    return save.whenComplete(() {
+      if (identical(_saves[key], save)) _saves.remove(key);
+    });
+  }
+
+  Future<bool> _write(
+    String path, {
+    required bool rename,
+    required Future<bool>? before,
+  }) async {
+    final project = _generation();
     try {
-      final wsNotifier = ref.read(workspaceProvider.notifier);
       final nodes = ref.read(workspaceProvider);
-      final groups = wsNotifier.groups;
+      final groups = ref.read(workspaceProvider.notifier).groups;
       final tasks = ref.read(scheduledTasksProvider);
       final json = jsonEncode({
         'version': 2,
@@ -338,19 +423,34 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
         'scheduledTasks': tasks.map(scheduledTaskToJson).toList(),
       });
 
+      if (before != null) await before;
       await writeFileAtomic(path, json);
       // Written, so a save: only the recent list and dirty flag are lost.
       if (!ref.mounted) return true;
-      ref.read(scheduledTasksProvider.notifier).savedAs(path);
 
-      final renamed = path != state.currentFilePath;
-      final updated = _addToRecent(path, state.recentProjects);
-      state = state.copyWith(
-        currentFilePath: path,
-        isDirty: false,
-        recentProjects: updated,
-      );
-      _saveRecentProjects(updated);
+      final recent = _addToRecent(path, state.recentProjects);
+      final renamed = rename && path != state.currentFilePath;
+      // Not when another project was opened during the write, or a Save As
+      // gave this one another file.
+      if (_generation() == project &&
+          (rename || path == state.currentFilePath)) {
+        ref.read(scheduledTasksProvider.notifier).savedAs(path);
+        state = state.copyWith(
+          currentFilePath: path,
+          // Only what was written is saved, not a change made since.
+          isDirty:
+              _configurableStateChanged(nodes, ref.read(workspaceProvider)) ||
+              !_listsEqual(
+                groups,
+                ref.read(workspaceProvider.notifier).groups,
+              ) ||
+              _taskConfigChanged(tasks, ref.read(scheduledTasksProvider)),
+          recentProjects: recent,
+        );
+      } else {
+        state = state.copyWith(recentProjects: recent);
+      }
+      _saveRecentProjects(recent);
       if (renamed) AppLog.note('Project saved as: $path');
       return true;
     } catch (e, stack) {
@@ -358,7 +458,12 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
       if (!ref.mounted) return false;
       _logError('Failed to save project to $path: $e');
       state = state.copyWith(
-        failure: ProjectFileFailure(ProjectFileFailureKind.save, path),
+        failure: ProjectFileFailure(
+          _generation() == project
+              ? ProjectFileFailureKind.save
+              : ProjectFileFailureKind.saveClosedProject,
+          path,
+        ),
       );
       return false;
     }

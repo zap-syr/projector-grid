@@ -14,6 +14,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/schedul
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/held_project_write.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -351,6 +352,29 @@ void main() {
       await nextTick(tester);
       expect(fake.sentCommands, sentTo(_old, ['1']));
     });
+
+    scheduleTest(
+      'after a save of the project before it ended: not sent again',
+      (tester) async {
+        final file = write('a.pgrid', _old, []);
+        final other = write('b.pgrid', _new, [_once('1')]);
+        await open(tester, file);
+        await tester.runAsync(() async {
+          // Made here: its futures complete in the zone they were made in.
+          final hold = HeldProjectWrite();
+          final saving = hold.run(() => project().saveProject());
+          await hold.written.future;
+          await project().openProject(other.path);
+          hold.finish.complete();
+          await saving;
+          await pumpEventQueue();
+        });
+        await tickUntilSent(tester, 1);
+        await open(tester, other);
+        await nextTick(tester);
+        expect(fake.sentCommands, sentTo(_new, ['1']));
+      },
+    );
 
     scheduleTest(
       'a waiting daily task has missed its minute and says so',

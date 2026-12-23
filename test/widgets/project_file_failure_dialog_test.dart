@@ -17,6 +17,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/project_f
 import '../helpers/app_fonts.dart';
 import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/held_project_write.dart';
 import '../helpers/poll.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
@@ -37,6 +38,9 @@ void main() {
 
   /// What the injected Save As dialog answers, one entry per call.
   late List<String?> saveAnswers;
+
+  /// Set when the dialog stays open until the test answers it.
+  Completer<String?>? saveDialog;
   late int saveCalls;
   late List<String> windowCalls;
   late ProviderContainer container;
@@ -64,6 +68,7 @@ void main() {
           initialDirectory,
         }) async {
           final i = saveCalls++;
+          if (saveDialog case final dialog?) return dialog.future;
           return i < saveAnswers.length ? saveAnswers[i] : null;
         }),
       ],
@@ -109,7 +114,10 @@ void main() {
     await waitForText(tester, 'Project not saved');
   }
 
-  setUp(() => saveAnswers = []);
+  setUp(() {
+    saveAnswers = [];
+    saveDialog = null;
+  });
 
   for (final mode in [ThemeMode.dark, ThemeMode.light]) {
     testWidgets('a failed save shows the dialog in ${mode.name}', (
@@ -319,6 +327,126 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(saveCalls, 2, reason: 'a new press works');
+  });
+
+  group('a save of a project that is closed since', () {
+    /// Shows the dialog the way it comes up in the app, and checks that it
+    /// only informs: [sentence], the path and OK, no Save As.
+    Future<void> check(
+      WidgetTester tester, {
+      required String path,
+      required String sentence,
+    }) async {
+      await waitForText(tester, 'Project not saved');
+      expect(find.text(pathBreakingAtSeparators(path)), findsOneWidget);
+      expect(find.text(sentence), findsOneWidget);
+      expect(find.text('OK'), findsOneWidget);
+      expect(find.text('Save As...'), findsNothing);
+      expect(find.text('Cancel'), findsNothing);
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      final card = tester.getRect(_dialogCard());
+      final text = tester.getRect(find.text(sentence));
+      expect(text.right, lessThanOrEqualTo(card.right));
+      expect(tester.takeException(), isNull);
+    }
+
+    /// Answers the Save As dialog only after [replace] put another project in
+    /// place of the one it was opened for.
+    Future<String> answerLate(
+      WidgetTester tester,
+      Future<void> Function(ProjectStateNotifier project) replace,
+    ) async {
+      final path = inConfigDir('late.pgrid');
+      final dialog = saveDialog = Completer<String?>();
+      makeDirty();
+      final project = container.read(projectStateProvider.notifier);
+      unawaited(project.saveProjectAs());
+      await tester.runAsync(() => replace(project));
+      dialog.complete(path);
+      return path;
+    }
+
+    Future<void> openAnother(ProjectStateNotifier project) {
+      final other = File(inConfigDir('b.pgrid'))
+        ..writeAsStringSync(
+          jsonEncode({'version': 2, 'groups': [], 'nodes': []}),
+        );
+      return project.openProject(other.path);
+    }
+
+    for (final (name, replace, sentence) in [
+      (
+        'opened',
+        openAnother,
+        'A project was opened in the meantime. This file was not written.',
+      ),
+      (
+        'started',
+        (ProjectStateNotifier project) async => project.newProject(),
+        'A new project was started in the meantime. '
+            'This file was not written.',
+      ),
+    ]) {
+      testWidgets('a Save As answered after a project was $name; Escape closes '
+          'it', (tester) async {
+        await pump(tester);
+        final path = await answerLate(tester, replace);
+        await check(tester, path: path, sentence: sentence);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(Dialog), findsNothing);
+        expect(saveCalls, 1);
+        expect(File(path).existsSync(), isFalse);
+      });
+
+      testWidgets('a Save As answered after a project was $name; Enter closes '
+          'it', (tester) async {
+        await pump(tester);
+        tester.view.physicalSize = const Size(800, 600);
+        final path = await answerLate(tester, replace);
+        await check(tester, path: path, sentence: sentence);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(Dialog), findsNothing);
+        expect(saveCalls, 1);
+        expect(File(path).existsSync(), isFalse);
+      });
+    }
+
+    testWidgets('a write that fails after a project was started', (
+      tester,
+    ) async {
+      await pump(tester);
+      final path = inConfigDir('a.pgrid');
+      saveAnswers = [path];
+      makeDirty();
+      final hold = HeldProjectWrite(
+        error: const FileSystemException('disk is gone'),
+      );
+      final project = container.read(projectStateProvider.notifier);
+      unawaited(hold.run(project.saveProjectAs));
+      await pollUntilPumped(
+        tester,
+        () => hold.written.isCompleted,
+        reason: 'the save to be written',
+      );
+      project.newProject();
+      hold.finish.complete();
+      await check(
+        tester,
+        path: path,
+        sentence:
+            'The file could not be written. Its project is no longer open.',
+      );
+
+      await mouseTap(tester, find.text('OK'));
+      expect(find.byType(Dialog), findsNothing);
+      expect(saveCalls, 1);
+    });
   });
 
   group('a failed open', () {
