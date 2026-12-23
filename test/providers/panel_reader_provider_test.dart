@@ -33,6 +33,9 @@ const _ms = Duration(milliseconds: 1);
 class _Projectors extends FakeProtocolService {
   Duration latency = const Duration(milliseconds: 14);
 
+  /// From a command's arrival, when it takes effect, to its reply.
+  Duration commandLatency = Duration.zero;
+
   /// Every quick query with the time it was sent at.
   final List<({String ip, String cmd, Duration at})> log = [];
   final Map<String, int> _out = {};
@@ -72,9 +75,13 @@ class _Projectors extends FakeProtocolService {
     String login,
     String password,
     String cmd,
-  ) {
+  ) async {
     onCommand?.call(ip, cmd);
-    return super.sendCommand(ip, port, login, password, cmd);
+    final taken = await super.sendCommand(ip, port, login, password, cmd);
+    if (commandLatency > Duration.zero) {
+      await Future<void>.delayed(commandLatency);
+    }
+    return taken;
   }
 
   void answer(String ip, String cmd, String? reply) =>
@@ -327,9 +334,12 @@ void main() {
         fake.onCommand = (ip, cmd) => fake.answer(ip, 'QVR', '045');
         send('VCN:045');
         async.elapse(const Duration(milliseconds: 100));
+        expect(fake.sent, [..._pageQueries, 'QVR']);
+        // The page once the commands pause: a second answer, but too early.
+        async.elapse(const Duration(milliseconds: 300));
         expect(fake.sent, [..._pageQueries, 'QVR', 'QPM', 'QFZ']);
         expect(sent('picture-mode')!.outcome, SentOutcome.awaited);
-        async.elapse(const Duration(milliseconds: 500));
+        async.elapse(const Duration(milliseconds: 200));
         expect(sent('picture-mode')!.outcome, SentOutcome.notTaken);
         expect(sent('contrast'), isNull);
         expect(fake.log, hasLength(7));
@@ -887,6 +897,196 @@ void main() {
           _pageQueries,
         );
         expect(fake.sentTo(_ip('1')), contains('QVX:NSGS1'));
+      });
+    });
+  });
+
+  group('while commands keep coming', () {
+    /// Thirty items the model takes, contrast among them.
+    final thirty = [
+      for (final e in kLibraryCatalog)
+        if (e.query != null && projectorTakes(e, _model)) e,
+    ].take(30).toList();
+
+    /// Shows the thirty items and the lens of projector 1 and reads them.
+    void readThirty(FakeAsync async) {
+      fake.commandLatency = const Duration(milliseconds: 14);
+      for (final e in thirty) {
+        fake.rawResponses.putIfAbsent(e.query!, () => 'ER401');
+      }
+      reader.show(bar, items: [for (final e in thirty) _item(e.id)]);
+      reader.show('setup', lens: true);
+      select('1');
+      async.elapse(const Duration(seconds: 2));
+      expect(fake.log, hasLength(31));
+      fake.log.clear();
+    }
+
+    /// Sends [command] thirty times a second for three seconds.
+    void stream(FakeAsync async, String Function(int i) command) {
+      for (var i = 0; i < 90; i++) {
+        send(command(i));
+        async.elapse(const Duration(microseconds: 33333));
+      }
+    }
+
+    String contrast(int i) => 'VCN:0${10 + i % 50}';
+
+    test('a held lens step reads nothing and forgets nothing', () {
+      run((async) {
+        readThirty(async);
+        final before = state();
+        for (final step in ['VXX:LNSI2=+00000', 'VXX:LNSI4=+00201', 'lpn']) {
+          stream(async, (_) => step);
+        }
+        async.elapse(const Duration(seconds: 5));
+        expect(fake.sentCommands, hasLength(270));
+        expect(fake.log, isEmpty);
+        expect(state(), same(before));
+
+        // Nor on a projector that is not shown now.
+        select('2');
+        async.elapse(const Duration(seconds: 1));
+        send('VXX:LNSI2=+00000');
+        async.elapse(const Duration(milliseconds: 100));
+        select('1');
+        expect(state(), before);
+      });
+    });
+
+    test('a lens step does not hold back the page either', () {
+      run((async) {
+        readThirty(async);
+        send('OSH:1');
+        stream(async, (_) => 'VXX:LNSI2=+00000');
+        expect(fake.log, hasLength(30));
+      });
+    });
+
+    test('the lens throw type is a value, not a step', () {
+      run((async) {
+        fake
+          ..rawResponses['QVX:LNSI6'] = 'LNSI6=+00000'
+          ..onCommand = (ip, cmd) =>
+              fake.answer(ip, 'QVX:LNSI6', 'LNSI6=+00001');
+        reader.show(bar, items: [_item('freeze'), _item('lens-throw-type')]);
+        select('1');
+        async.elapse(const Duration(seconds: 1));
+        fake.log.clear();
+        send('VXX:LNSI6=+00001');
+        async.elapse(const Duration(seconds: 2));
+        expect(fake.sent, ['QVX:LNSI6', 'QFZ']);
+        expect(
+          reading('lens-throw-type'),
+          option('lens-throw-type', 'ultra-short-throw'),
+        );
+      }, nodes: [_on('1', model: 'PT-RZ970')]);
+    });
+
+    test('only the sent item is read, once each, and the page when they '
+        'rest', () {
+      run((async) {
+        readThirty(async);
+        fake.onCommand = (ip, cmd) => fake.answer(ip, 'QVR', cmd.substring(4));
+        // The newest value a command is known to have set.
+        PanelReading? newest;
+        c.read(workspaceProvider.notifier).commandsSent.listen((sent) {
+          newest = NumberReading(int.parse(sent.cmd.substring(4)));
+        });
+        var last = reading('contrast');
+        var shown = 0;
+        c.listen(panelReaderProvider, (_, s) {
+          final value = s.values['contrast']!;
+          expect(value.sent?.outcome, isNot(SentOutcome.notTaken));
+          if (value.reading == last) return;
+          last = value.reading;
+          shown++;
+          expect(last, newest);
+        });
+        stream(async, contrast);
+        expect(fake.sent, List.filled(90, 'QVR'));
+        expect(shown, 90);
+
+        fake.log.clear();
+        async.elapse(const Duration(milliseconds: 280));
+        expect(fake.log, isEmpty);
+        async.elapse(const Duration(seconds: 5));
+        expect(fake.sent, [
+          for (final e in thirty)
+            if (e.id != 'contrast') e.query,
+        ]);
+        expect(sent('contrast'), isNull);
+        expect(reading('contrast'), newest);
+      });
+    });
+
+    test('an answer slower than the next command is not shown', () {
+      run((async) {
+        readThirty(async);
+        fake
+          ..latency = const Duration(milliseconds: 60)
+          ..onCommand = (ip, cmd) => fake.answer(ip, 'QVR', cmd.substring(4));
+        final shown = <PanelReading?>{};
+        c.listen(panelReaderProvider, (_, s) {
+          shown.add(s.values['contrast']!.reading);
+        });
+        stream(async, contrast);
+        expect(fake.sent.toSet(), {'QVR'});
+        expect(fake.log.length, lessThanOrEqualTo(50));
+        expect(shown, {const NumberReading(40)});
+        async.elapse(const Duration(seconds: 5));
+        expect(shown, {const NumberReading(40), const NumberReading(49)});
+        expect(sent('contrast'), isNull);
+      });
+    });
+
+    test('nothing is called not taken before they rest', () {
+      run((async) {
+        readThirty(async);
+        // The projector keeps its 40.
+        final outcomes = <SentOutcome?>{};
+        c.listen(panelReaderProvider, (_, s) {
+          outcomes.add(s.values['contrast']!.sent?.outcome);
+        });
+        stream(async, (i) => 'VCN:0${41 + i % 20}');
+        expect(outcomes, {SentOutcome.awaited});
+        async.elapse(const Duration(milliseconds: 900));
+        expect(outcomes, {SentOutcome.awaited});
+        async.elapse(const Duration(seconds: 1));
+        expect(sent('contrast')!.outcome, SentOutcome.notTaken);
+      });
+    });
+
+    test('nor one sent once, while others stream', () {
+      run((async) {
+        readThirty(async);
+        send('VCN:045');
+        async.elapse(const Duration(milliseconds: 20));
+        stream(async, (i) => i.isEven ? 'OSH:1' : 'OSH:0');
+        expect(fake.sent, ['QVR']);
+        expect(sent('contrast')!.outcome, SentOutcome.awaited);
+        async.elapse(const Duration(seconds: 2));
+        expect(sent('contrast')!.outcome, SentOutcome.notTaken);
+        expect(fake.log, hasLength(31));
+      });
+    });
+
+    test('two items that stream together are both read', () {
+      run((async) {
+        readThirty(async);
+        stream(
+          async,
+          (i) => i.isEven ? contrast(i) : contrast(i).replaceAll('VCN', 'VBR'),
+        );
+        expect([
+          for (final q in fake.sent)
+            if (q == 'QVR') q,
+        ], hasLength(45));
+        expect([
+          for (final q in fake.sent)
+            if (q == 'QVB') q,
+        ], hasLength(45));
+        expect(fake.log, hasLength(90));
       });
     });
   });

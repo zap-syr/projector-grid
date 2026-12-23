@@ -17,6 +17,11 @@ part of 'panel_reader_provider.dart';
 /// new is shown (only that), after any command that got through to the
 /// projector, when its signal or input changed, and after every regular poll.
 ///
+/// After a command only the item it belongs to is read right away. The rest
+/// waits until no command has reached the projector for [settle], so a fader
+/// that streams values costs one query for each and the page once at its end.
+/// Commands that move the lens are left out altogether.
+///
 /// One query at a time per projector, and only while nothing else of the app
 /// talks to it: the reader looks at [WorkspaceNotifier.isNodeBusy] before each
 /// query. It never claims the projector, as the regular poll would then leave
@@ -36,6 +41,11 @@ final panelReaderProvider = PanelReaderNotifierProvider._();
 /// new is shown (only that), after any command that got through to the
 /// projector, when its signal or input changed, and after every regular poll.
 ///
+/// After a command only the item it belongs to is read right away. The rest
+/// waits until no command has reached the projector for [settle], so a fader
+/// that streams values costs one query for each and the page once at its end.
+/// Commands that move the lens are left out altogether.
+///
 /// One query at a time per projector, and only while nothing else of the app
 /// talks to it: the reader looks at [WorkspaceNotifier.isNodeBusy] before each
 /// query. It never claims the projector, as the regular poll would then leave
@@ -52,6 +62,11 @@ final class PanelReaderNotifierProvider
   /// runs. It reads [settle] after the selection came to rest, when something
   /// new is shown (only that), after any command that got through to the
   /// projector, when its signal or input changed, and after every regular poll.
+  ///
+  /// After a command only the item it belongs to is read right away. The rest
+  /// waits until no command has reached the projector for [settle], so a fader
+  /// that streams values costs one query for each and the page once at its end.
+  /// Commands that move the lens are left out altogether.
   ///
   /// One query at a time per projector, and only while nothing else of the app
   /// talks to it: the reader looks at [WorkspaceNotifier.isNodeBusy] before each
@@ -87,7 +102,7 @@ final class PanelReaderNotifierProvider
 }
 
 String _$panelReaderNotifierHash() =>
-    r'df5635d3ffecb9b4c3ecf29a33929d94147d6db5';
+    r'bc5e179922fa1453f994193c8386c33df8a24ba8';
 
 /// Reads what the one selected projector has now for the panel items on
 /// screen, and the name of its detected lens.
@@ -97,6 +112,11 @@ String _$panelReaderNotifierHash() =>
 /// runs. It reads [settle] after the selection came to rest, when something
 /// new is shown (only that), after any command that got through to the
 /// projector, when its signal or input changed, and after every regular poll.
+///
+/// After a command only the item it belongs to is read right away. The rest
+/// waits until no command has reached the projector for [settle], so a fader
+/// that streams values costs one query for each and the page once at its end.
+/// Commands that move the lens are left out altogether.
 ///
 /// One query at a time per projector, and only while nothing else of the app
 /// talks to it: the reader looks at [WorkspaceNotifier.isNodeBusy] before each

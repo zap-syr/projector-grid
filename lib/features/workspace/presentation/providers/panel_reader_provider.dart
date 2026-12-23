@@ -8,6 +8,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../../core/services/panasonic_protocol_service.dart';
 import '../../domain/command_library/library_entry.dart';
 import '../../domain/command_panel.dart';
+import '../../domain/lens_commands.dart';
 import '../../domain/panel_support.dart';
 import '../../domain/panel_values.dart';
 import '../../domain/projector_node.dart';
@@ -28,6 +29,11 @@ part 'panel_reader_provider.g.dart';
 /// new is shown (only that), after any command that got through to the
 /// projector, when its signal or input changed, and after every regular poll.
 ///
+/// After a command only the item it belongs to is read right away. The rest
+/// waits until no command has reached the projector for [settle], so a fader
+/// that streams values costs one query for each and the page once at its end.
+/// Commands that move the lens are left out altogether.
+///
 /// One query at a time per projector, and only while nothing else of the app
 /// talks to it: the reader looks at [WorkspaceNotifier.isNodeBusy] before each
 /// query. It never claims the projector, as the regular poll would then leave
@@ -38,7 +44,8 @@ part 'panel_reader_provider.g.dart';
 class PanelReaderNotifier extends _$PanelReaderNotifier {
   /// How long the selection has to rest, so projectors that are only clicked
   /// through are not asked. A signal and an input that change together are
-  /// taken together by the same wait.
+  /// taken together by the same wait, and it is how long commands have to
+  /// pause before the items they do not belong to are read again.
   static const settle = Duration(milliseconds: 300);
 
   /// How long an answer is good enough to show again when the user comes back
@@ -89,9 +96,10 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
   final Map<String, _Sent> _sent = {};
   String? _lens;
 
-  /// What is still to be asked, [_first] before the rest.
+  /// What is still to be asked. The entries in [_justSent] go first, in the
+  /// order their commands came, and do not wait for the commands to pause.
   final Set<String> _pending = {};
-  String? _first;
+  final Set<String> _justSent = {};
   Timer? _next;
 
   @override
@@ -248,8 +256,14 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
       if (node == null) return;
       known = _known[c.nodeId] = _Known(_factsOf(node));
     }
+    // Moving the lens changes no value on the panel, and a held arrow sends
+    // one step after the other. The lens throw type counts as a motion too,
+    // but it is a value of the panel.
+    if (isLensMotionCommand(cmd) && !isLensThrowType(cmd)) return;
     // One command may change other values too. It cannot change the lens.
-    known.forget(lens: false);
+    known
+      ..forget(lens: false)
+      ..quietBy = _time.elapsed + settle;
     if (switchesInput) known.signalBy = _time.elapsed + signalWait;
     if (c.nodeId != _targetId || !_asked || !known.facts.readable) return;
 
@@ -263,7 +277,7 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
       _endSent(sentTo.id);
       final value = readingAfter(sentTo, cmd, model: known.facts.model);
       if (value != null) _sent[sentTo.id] = _Sent(value);
-      _first = sentTo.id;
+      _justSent.add(sentTo.id);
     }
     _pending.addAll(_shown.keys);
     _publish();
@@ -315,6 +329,7 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
     _pending.removeWhere(
       (id) => id == _lensId ? !_lensShown : !_shown.containsKey(id),
     );
+    _justSent.retainAll(_pending);
     _pending.addAll(_shown.keys.where((id) => all || !before.containsKey(id)));
     if (_lensShown && (all || !lensBefore)) _pending.add(_lensId);
     _publish();
@@ -340,7 +355,7 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
     _next?.cancel();
     _next = null;
     _pending.clear();
-    _first = null;
+    _justSent.clear();
     _shown = const {};
     _lensShown = false;
     _readings.clear();
@@ -357,7 +372,7 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
     _next?.cancel();
     _next = null;
     _pending.clear();
-    _first = null;
+    _justSent.clear();
     for (final id in _shown.keys) {
       _readings[id] = const NotReadable();
     }
@@ -398,18 +413,23 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
     final known = _known[id];
     // A query that is out comes back here.
     if (id == null || known == null || _pending.isEmpty || known.asking) return;
+    final sent = _justSent.firstOrNull;
     final wait =
-        max(_settledAt.inMicroseconds, known.signalBy.inMicroseconds) -
+        [
+          _settledAt,
+          known.signalBy,
+          if (sent == null) known.quietBy,
+        ].map((at) => at.inMicroseconds).reduce(max) -
         _time.elapsedMicroseconds;
     if (wait > 0) {
       _next = Timer(Duration(microseconds: wait), _pump);
     } else if (ref.read(workspaceProvider.notifier).isNodeBusy(id)) {
       _next = Timer(busyCheck, _pump);
     } else {
-      final what = _pending.contains(_first)
-          ? _first!
-          : _shown.keys.firstWhere(_pending.contains, orElse: () => _lensId);
-      _first = null;
+      final what =
+          sent ??
+          _shown.keys.firstWhere(_pending.contains, orElse: () => _lensId);
+      _justSent.remove(what);
       _pending.remove(what);
       unawaited(_read(id, known, what));
     }
@@ -493,9 +513,10 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
         if (sent.lastLook) {
           sent.outcome = SentOutcome.notTaken;
         } else {
+          // Waits for a pause in the commands like the rest of the page: while
+          // they still come, "not taken" could be wrong the next moment.
           sent.again ??= Timer(secondLook, () {
             sent.lastLook = true;
-            _first = id;
             _pending.add(id);
             _pump();
           });
@@ -528,6 +549,9 @@ class _Known {
 
   /// Until when to wait for a signal after an input switch.
   Duration signalBy = Duration.zero;
+
+  /// Until when to wait for the next command.
+  Duration quietBy = Duration.zero;
 
   /// The answers by entry id, each with its time.
   final Map<String, ({PanelReading reading, Duration at})> values = {};
