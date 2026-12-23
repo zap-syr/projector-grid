@@ -61,6 +61,7 @@ function choiceItem(
     sendLabel: 'Set',
     range: null,
     steps: null,
+    hasValue: true,
     confirm: 'customCommands',
     dangerous: false,
     notOn,

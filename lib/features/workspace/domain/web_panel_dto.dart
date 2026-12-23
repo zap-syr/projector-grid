@@ -99,6 +99,10 @@ Json _itemJson(
     'steps': kind is StepKind
         ? {'minus': kind.minus.word, 'plus': kind.plus.word}
         : null,
+    'hasValue': switch (kind) {
+      ToggleKind() || ChoiceKind() || ValueKind() => entry!.query != null,
+      ActionKind() || StepKind() || null => false,
+    },
     'confirm': (entry?.confirm ?? ConfirmGroup.customCommands).name,
     'dangerous': entry?.dangerous ?? false,
     'notOn': notOn(entry),

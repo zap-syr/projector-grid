@@ -890,6 +890,7 @@ components:
         - sendLabel
         - range
         - steps
+        - hasValue
         - confirm
         - dangerous
         - notOn
@@ -935,6 +936,11 @@ components:
           oneOf:
             - $ref: '#/components/schemas/PanelSteps'
             - type: 'null'
+        hasValue:
+          type: boolean
+          description: |
+            Whether a projector can be asked what it has of this item (`/api/panel/values`).
+            An item without a value shows the page's own pick or number whatever is selected.
         confirm:
           type: string
           enum: [power, shutter, lensHome, lensSteps, testPattern, input, customCommands]

@@ -1635,6 +1635,11 @@ export interface components {
             /** @description A step's two words; null for any other kind. */
             steps: components["schemas"]["PanelSteps"] | null;
             /**
+             * @description Whether a projector can be asked what it has of this item (`/api/panel/values`).
+             *     An item without a value shows the page's own pick or number whatever is selected.
+             */
+            hasValue: boolean;
+            /**
              * @description The `Confirmations` group that decides whether the page asks before sending.
              *     A dangerous item asks whatever the group says.
              * @enum {string}

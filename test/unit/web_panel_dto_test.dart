@@ -240,6 +240,17 @@ void main() {
       expect(step['sendLabel'], isNull);
     });
 
+    test('an item says whether a projector can be asked for its value', () {
+      bool has(String id) => item(id)['hasValue']! as bool;
+      for (final id in ['i-1', 'i-2', 'i-7', 'i-10', 'i-11']) {
+        expect(has(id), isTrue, reason: id);
+      }
+      // One that only does something, a save, a step, a raw and an unknown one.
+      for (final id in ['i-3', 'i-5', 'i-8', 'i-9', 'i-12']) {
+        expect(has(id), isFalse, reason: id);
+      }
+    });
+
     test('dangerous items say so, raw and unknown ones never', () {
       expect(item('i-5')['dangerous'], isTrue);
       expect(item('i-7')['dangerous'], isTrue);
