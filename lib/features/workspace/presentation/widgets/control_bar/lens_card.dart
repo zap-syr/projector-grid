@@ -5,6 +5,7 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/command_source.dart';
 import '../../../domain/control_options.dart';
 import '../../../domain/lens_commands.dart';
+import '../../providers/panel_reader_provider.dart';
 import '../../providers/selected_lens_lock_provider.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/dialog_parts.dart';
@@ -14,6 +15,8 @@ import '../custom_tooltip.dart';
 import '../network_setup/activation_key_guard.dart';
 import 'confirm_send.dart';
 import 'control_bar_parts.dart';
+import 'panel_cut_text.dart';
+import 'panel_reader_part.dart';
 
 /// Direction of one lens step button, named after its chevron SVG.
 enum LensDirection { up, down, left, right }
@@ -387,15 +390,22 @@ class _LensCardState extends ConsumerState<LensCard> {
   Widget _setup({required bool locked}) {
     return Padding(
       padding: const EdgeInsets.only(top: 4),
-      child: OncePerPress(
-        child: DropdownSendRow<String>(
-          label: 'Calibration',
-          items: _calibrationItems,
-          value: _calibration,
-          onChanged: (v) => setState(() => _calibration = v),
-          onSend: locked ? null : () => _send(_calibration),
-          sendChange: locked,
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const _DetectedLens(),
+          const SizedBox(height: 10),
+          OncePerPress(
+            child: DropdownSendRow<String>(
+              label: 'Calibration',
+              items: _calibrationItems,
+              value: _calibration,
+              onChanged: (v) => setState(() => _calibration = v),
+              onSend: locked ? null : () => _send(_calibration),
+              sendChange: locked,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -430,15 +440,52 @@ class _LensCardState extends ConsumerState<LensCard> {
           _linear('Zoom', LensAxis.zoom, locked: locked),
           const CardRowDivider(),
           _setupToggle(),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 150),
-            curve: Curves.easeOut,
-            alignment: Alignment.topCenter,
-            child: _setupOpen
-                ? _setup(locked: locked)
-                : const SizedBox(width: double.infinity),
+          PanelReaderPart(
+            lens: _setupOpen,
+            child: AnimatedSize(
+              duration: const Duration(milliseconds: 150),
+              curve: Curves.easeOut,
+              alignment: Alignment.topCenter,
+              child: _setupOpen
+                  ? _setup(locked: locked)
+                  : const SizedBox(width: double.infinity),
+            ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The name of the lens the one selected projector reports, a minus sign when
+/// there is none to show: the row stays, so nothing below it moves.
+class _DetectedLens extends ConsumerWidget {
+  const _DetectedLens();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lens = ref.watch(panelReaderProvider.select((r) => r.lens));
+    final t = AppText.of(context);
+    return MergeSemantics(
+      child: SizedBox(
+        key: const ValueKey('detected-lens'),
+        height: 24,
+        child: Row(
+          children: [
+            Text('Detected lens', style: t.label),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: PanelCutText(
+                  lens ?? '-',
+                  marked: false,
+                  style: t.body.copyWith(fontWeight: FontWeight.w500),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
