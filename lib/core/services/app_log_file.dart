@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'app_config_dir.dart';
+import 'desktop_process.dart';
 import 'log_files.dart';
 
 /// Both daily logs live here, next to the settings.
@@ -219,9 +220,9 @@ abstract final class AppLog {
     final folder = Directory(logsFolderPath);
     await folder.create(recursive: true);
     if (Platform.isWindows) {
-      await Process.run('explorer', [folder.path]);
+      await runProcess('explorer', [folder.path]);
     } else {
-      await Process.run('open', [folder.path]);
+      await runProcess('open', [folder.path]);
     }
   }
 

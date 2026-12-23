@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import '../../features/workspace/domain/update_check.dart';
+import 'desktop_process.dart';
 import 'update_service.dart';
 
 /// How the installer step ended, as far as the app can tell before it closes.
@@ -85,17 +86,17 @@ class _SystemProcess implements SpawnedProcess {
 /// in a job that ends with the app, so Setup outlives it. Its output pipes are
 /// drained so it can never block on a full pipe.
 Future<SpawnedProcess> _defaultSpawn(String exe, List<String> args) async {
-  final process = await Process.start(exe, args);
+  final process = await startProcess(exe, args);
   process.stdout.drain<void>();
   process.stderr.drain<void>();
   return _SystemProcess(process);
 }
 
 Future<ProcessResult> _defaultRun(String exe, List<String> args) =>
-    Process.run(exe, args);
+    runProcess(exe, args);
 
 Future<void> _defaultStartDetached(String exe, List<String> args) =>
-    Process.start(exe, args, mode: ProcessStartMode.detached);
+    startProcess(exe, args, mode: ProcessStartMode.detached);
 
 /// The installer step of the running computer.
 class SystemUpdateInstaller implements UpdateInstaller {
