@@ -53,8 +53,27 @@ class _ControlBarState extends ConsumerState<ControlBar> {
   /// nothing better is left.
   final _menuButton = FocusNode(debugLabel: 'panel menu button');
 
+  /// Whether the newest Escape event is a repeat of one held down: an action
+  /// is not told.
+  var _escapeRepeats = false;
+
+  bool _noteEscape(KeyEvent event) {
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      _escapeRepeats = event is KeyRepeatEvent;
+    }
+    // Only watching: the key still goes to the focused widget.
+    return false;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_noteEscape);
+  }
+
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_noteEscape);
     _editButton.dispose();
     _menuButton.dispose();
     super.dispose();
@@ -121,7 +140,11 @@ class _ControlBarState extends ConsumerState<ControlBar> {
           actions: {
             DismissIntent: _EscapeAction(
               isActive: () => _editing || _searching,
-              run: _escape,
+              // The Escape that closed a dialog of the panel menu may still
+              // be down as the focus comes back to the menu's button.
+              run: () {
+                if (!_escapeRepeats) _escape();
+              },
             ),
             OpenPanelSearchIntent: CallbackAction<OpenPanelSearchIntent>(
               onInvoke: (_) {
