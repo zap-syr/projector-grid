@@ -220,8 +220,8 @@ export function panelPressValid(panel: Panel, itemId: string, press: PanelPress)
 const WORDS_PER_ROW = 4;
 const SHORT_PER_ROW = 5;
 
-/** What a button's face takes besides its label: 12 px of air on each side. */
-export const BUTTON_FACE_EXTRA = 24;
+/** What a button takes besides its label: 12 px of air and 1 px of border on each side. */
+export const BUTTON_FACE_EXTRA = 26;
 
 /** The gap between two buttons, across and down. */
 export const BUTTON_GAP = 8;

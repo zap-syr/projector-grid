@@ -58,6 +58,7 @@
   let width = $state(0);
   let grid = $state<HTMLElement>();
   let font = $state('');
+  let spacing = $state(0);
   /** Bumped when the page's font has loaded: the same labels measure wider or narrower. */
   let fontsLoaded = $state(0);
 
@@ -69,7 +70,11 @@
     void touch;
     void fontsLoaded;
     const first = grid?.querySelector('button');
-    if (first) font = getComputedStyle(first).font;
+    if (!first) return;
+    const style = getComputedStyle(first);
+    font = style.font;
+    // `normal` is none.
+    spacing = parseFloat(style.letterSpacing) || 0;
   });
 
   // Until the grid has a width there is nothing to fit the labels into: the
@@ -79,7 +84,8 @@
       opts.map((o) => o.text),
       (label, perRow) =>
         width === 0 ||
-        textWidth(label, font) + BUTTON_FACE_EXTRA <= (width - BUTTON_GAP * (perRow - 1)) / perRow,
+        textWidth(label, font, spacing) + BUTTON_FACE_EXTRA <=
+          (width - BUTTON_GAP * (perRow - 1)) / perRow,
     ),
   );
 </script>
