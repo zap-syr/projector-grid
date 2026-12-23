@@ -244,9 +244,10 @@ void main() {
       await h.tap(tester, key('manage-page-new'));
       expect(h.panel.pages.length, 3);
       expect(h.panel.page, 'p-1');
-      expect(key('manage-page-name-p-3'), findsOneWidget);
-      await tester.enterText(key('manage-page-name-p-3'), 'Rear');
-      await h.tap(tester, key('manage-page-save-p-3'));
+      final id = h.panel.pages.last.id;
+      expect(key('manage-page-name-$id'), findsOneWidget);
+      await tester.enterText(key('manage-page-name-$id'), 'Rear');
+      await h.tap(tester, key('manage-page-save-$id'));
       expect(pageNames(), ['Show', 'Stage', 'Rear']);
     });
 

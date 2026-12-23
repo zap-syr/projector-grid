@@ -258,7 +258,7 @@ void main() {
 
       container
           .read(commandPanelProvider.notifier)
-          .edit((p) => addPage(p, 'Stage'));
+          .edit((p) => addPage(p, 'Stage', id: 'p-2'));
       await tester.pumpAndSettle();
       expect(switcher, findsOneWidget);
       expect(pageLabel('Stage'), findsOneWidget);
@@ -275,7 +275,7 @@ void main() {
     ) async {
       await pumpBar(tester);
       final notifier = container.read(commandPanelProvider.notifier);
-      notifier.edit((p) => addPage(p, 'Stage'));
+      notifier.edit((p) => addPage(p, 'Stage', id: 'p-2'));
       notifier.edit((p) => showPage(p, 'p-1'));
       await tester.pumpAndSettle();
       final switcher = find.byKey(const ValueKey('panel-page-switcher'));
@@ -307,7 +307,9 @@ void main() {
       await pumpBar(tester);
       container
           .read(commandPanelProvider.notifier)
-          .edit((p) => addCard(addPage(p, 'Stage'), 'p-2', 'Second'));
+          .edit(
+            (p) => addCard(addPage(p, 'Stage', id: 'p-2'), 'p-2', 'Second'),
+          );
       container
           .read(commandPanelProvider.notifier)
           .edit((p) => showPage(p, 'p-1'));

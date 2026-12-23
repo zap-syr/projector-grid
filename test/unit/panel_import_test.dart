@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
@@ -453,9 +454,10 @@ void main() {
     final own = _panel([
       ('Mine', [_entry('fan')]),
     ]);
-    final json = addPanelFile(own, file).panel.items.last.toJson();
-    expect(json, {
-      'id': 'i-2',
+    final added = addPanelFile(own, file).panel.items.last;
+    expect(added.id, isNot(own.items.single.id));
+    expect(added.toJson(), {
+      'id': added.id,
       'entry': 'fan-boost',
       'osc': 'fan-2',
       'speed': {
@@ -473,6 +475,38 @@ void main() {
       addPanelFile(own, nameless).panel.items.last.toJson(),
       isNot(contains('osc')),
     );
+  });
+
+  test('an id that was given never comes again', () {
+    // One moment for all of it: the clock of a PC can stand still between two
+    // imports.
+    withClock(Clock.fixed(DateTime(2026, 3, 4)), () {
+      final file = _fileOf(samplePanel);
+      var own = CommandPanel.empty();
+      final seen = <String>{};
+      void allNew(CommandPanel panel, Iterable<PanelPage> pages) {
+        final added = panel.copyWith(pages: pages.toList());
+        for (final id in [
+          ..._ids(added),
+          for (final r in added.rawCommands) 'raw ${r.id}',
+        ]) {
+          expect(seen.add(id), isTrue, reason: '$id again');
+        }
+      }
+
+      for (var i = 0; i < 3; i++) {
+        final added = addPanelFile(own, file).panel;
+        allNew(added, own.isBlank ? added.pages : added.pages.skip(1));
+        // All of it is deleted by hand, but for one empty page.
+        own = addPage(added, 'Mine');
+        for (final p in added.pages) {
+          own = deletePage(own, p.id);
+        }
+        allNew(own, own.pages);
+        final replaced = replaceWithPanelFile(own, file).panel;
+        allNew(replaced, replaced.pages);
+      }
+    });
   });
 
   test('an own address reaches its own command after an add', () {

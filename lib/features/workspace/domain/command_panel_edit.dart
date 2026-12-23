@@ -1,45 +1,36 @@
 /// The edits of a [CommandPanel] as pure functions: each returns a new panel
 /// and leaves its argument alone. An id that matches nothing returns the
 /// panel as it is. The functions that add something take an optional `id`
-/// for tests; by default the next free one is used.
+/// for tests; by default [nextPanelId] gives it.
 library;
 
 import 'command_library/library_entry.dart';
 import 'command_library/library_osc.dart';
 import 'command_panel.dart';
 import 'custom_command.dart';
+import 'id_numbers.dart';
 import 'panel_icons.dart';
 
 final RegExp _idNumber = RegExp(r'-(\d+)$');
 
-/// The next free id with [prefix] (`p`, `c`, `i`): one more than the highest
-/// number in use, over the whole panel, so an id is never reused after a
-/// delete while its neighbours exist.
+/// A new id with [prefix] (`p`, `c`, `i`), one that nothing in the panel has
+/// or had.
 String nextPanelId(CommandPanel panel, String prefix) =>
     newPanelIds(panel, prefix).first;
 
-/// Ids with [prefix] that the panel does not have, one after the other, from
-/// [nextPanelId] on.
-Iterable<String> newPanelIds(CommandPanel panel, String prefix) sync* {
-  var highest = 0;
-  void see(String id) {
-    if (!id.startsWith('$prefix-')) return;
-    final n = int.tryParse(_idNumber.firstMatch(id)?.group(1) ?? '');
-    if (n != null && n > highest) highest = n;
-  }
-
-  for (final p in panel.pages) {
-    see(p.id);
-    for (final c in p.cards) {
-      see(c.id);
-      for (final i in c.items) {
-        see(i.id);
-      }
-    }
-  }
-  while (true) {
-    yield '$prefix-${++highest}';
-  }
+/// Such ids one after the other, for several parts at once.
+Iterable<String> newPanelIds(CommandPanel panel, String prefix) {
+  final ids = [
+    for (final p in panel.pages) ...[
+      p.id,
+      for (final c in p.cards) ...[c.id, for (final i in c.items) i.id],
+    ],
+  ];
+  return newIdNumbers([
+    for (final id in ids)
+      if (id.startsWith('$prefix-'))
+        ?int.tryParse(_idNumber.firstMatch(id)?.group(1) ?? ''),
+  ]).map((n) => '$prefix-$n');
 }
 
 // ---- Pages ----

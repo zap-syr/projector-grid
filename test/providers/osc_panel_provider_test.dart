@@ -243,7 +243,7 @@ void main() {
     expect(oscRows(), hasLength(1));
   });
 
-  test('or when another command has taken its address, and its freed '
+  test('or when another command has taken its address, even with its '
       'id', () async {
     final panel = c.read(commandPanelProvider.notifier);
     final card = c.read(commandPanelProvider).pages.first.cards.first.id;
@@ -263,6 +263,7 @@ void main() {
               card,
               libraryEntryById('brightness')!,
               label: 'Contrast 2',
+              id: first.id,
             ),
           );
         expect((last().id, last().osc), (first.id, first.osc));
