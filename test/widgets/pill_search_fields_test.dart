@@ -178,7 +178,10 @@ void main() {
               width: 700,
               child: CommandPicker(
                 catalog: builtInScheduledCommands,
+                models: const [],
                 selected: null,
+                onlySupported: true,
+                onOnlySupported: (_) {},
                 onPick: (_) {},
                 onCommandString: () {},
                 onClose: () {},

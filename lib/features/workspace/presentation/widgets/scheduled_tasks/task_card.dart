@@ -5,11 +5,12 @@ import '../../../domain/projector_group.dart';
 import '../../../domain/schedule_labels.dart';
 import '../../../domain/schedule_next_run.dart';
 import '../../../domain/schedule_status.dart';
-import '../../../domain/scheduled_commands.dart';
 import '../../../domain/scheduled_task.dart';
+import '../../../domain/scheduled_task_command.dart';
 import '../common/app_switch.dart';
 import '../common/dashed_border.dart';
 import '../common/dialog_parts.dart';
+import '../common/name_value_text.dart';
 import '../common/ring_focus.dart';
 import 'target_chip.dart';
 
@@ -63,7 +64,7 @@ class TaskCard extends StatelessWidget {
         status == TaskStatus.completed || status == TaskStatus.notRun;
     final paused = status == TaskStatus.paused;
     final quiet = finished ? t.secondary : null;
-    final command = scheduledCommandLabel(task.command, task.commandLabel);
+    final (:name, :value) = taskCommandName(task);
 
     // A paused card dims its text and pills, not its switch: the switch is
     // what resumes it, and its focus ring stays at full strength.
@@ -113,13 +114,12 @@ class TaskCard extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(
-                    command.isEmpty ? 'No command yet' : command,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  child: NameValueText(
+                    name: name.isEmpty ? 'No command yet' : name,
+                    tail: value == null ? '' : ': $value',
                     style: t.body.copyWith(
                       fontWeight: FontWeight.w600,
-                      color: command.isEmpty ? t.tertiary : quiet,
+                      color: name.isEmpty ? t.tertiary : quiet,
                     ),
                   ),
                 ),

@@ -125,6 +125,150 @@ void main() {
     expect((draft.hour, draft.minute), (22, 30));
   });
 
+  group('a Command Library entry', () {
+    ScheduledCommand entry(String id) =>
+        _catalog.firstWhere((c) => c.entry?.id == id);
+    TaskDraft picked(String id) => const TaskDraft.blank().pick(entry(id));
+
+    test('starts with nothing set, and says what is missing', () {
+      for (final (id, error, message) in [
+        ('picture-mode', DraftError.option, 'Select an option'),
+        ('freeze', DraftError.onOff, 'Select On or Off'),
+        ('contrast', DraftError.number, 'Enter a number from 1 to 63'),
+        ('balance', DraftError.number, 'Enter a number from -16 to 16'),
+        (
+          'hlg-system-gamma',
+          DraftError.number,
+          'Enter a number from 1.00 to 1.62',
+        ),
+      ]) {
+        final d = picked(id);
+        expect((d.optionId, d.number), (null, null));
+        expect(d.errors(now), [error], reason: id);
+        expect(d.messageOf(error), message);
+        expect(d.commandLabel, entry(id).label);
+      }
+      expect(picked('auto-setup').errors(now), isEmpty);
+    });
+
+    test('to a task and back, for every kind', () {
+      for (final (draft, command, label, option, value) in [
+        (
+          picked('picture-mode').copyWith(optionId: 'cinema'),
+          'VPM:CIN',
+          'Picture mode: Cinema',
+          'cinema',
+          null,
+        ),
+        (
+          picked('quad-pixel-drive').copyWith(optionId: 'off'),
+          'VXX:QPDI1=+00000',
+          '${entry('quad-pixel-drive').label}: Off',
+          'off',
+          null,
+        ),
+        (
+          picked('contrast').copyWith(number: 40),
+          'VCN:040',
+          'Contrast: 40',
+          null,
+          40,
+        ),
+        (
+          picked('hlg-system-gamma').copyWith(number: 120),
+          'VXX:HLGS1=1.20',
+          'HDR HLG system gamma: 1.20',
+          null,
+          1.2,
+        ),
+        (picked('auto-setup'), 'OAS', 'Auto setup', null, null),
+      ]) {
+        expect(draft.errors(now), isEmpty, reason: label);
+        final task = draft.toTask(id: 't', groups: _groups);
+        expect(task.command, command);
+        expect(task.commandLabel, label);
+        expect(task.name, '$label, 08:00');
+        expect(task.entryId, draft.entry!.id);
+        expect(task.optionId, option);
+        expect(task.value, value);
+        expect(TaskDraft.fromTask(task, _catalog, _groups), draft);
+      }
+    });
+
+    test('another command drops the value, the same one keeps it', () {
+      final d = picked('contrast').copyWith(number: 40);
+      expect(d.pick(entry('contrast')).number, 40);
+      expect(d.pick(entry('brightness')).number, isNull);
+      final option = picked('picture-mode').copyWith(optionId: 'cinema');
+      expect(option.pick(_powerOn).optionId, isNull);
+      expect(option.pick(_powerOn).errors(now), isEmpty);
+    });
+
+    test('what it is set to makes a draft differ', () {
+      final d = picked('contrast').copyWith(number: 40);
+      expect(d.copyWith(number: 41), isNot(d));
+      expect(d.copyWith(clearValue: true), isNot(d));
+      final option = picked('picture-mode').copyWith(optionId: 'cinema');
+      expect(option.copyWith(optionId: 'natural'), isNot(option));
+    });
+
+    test('a built-in, custom or typed command stores no entry', () {
+      for (final draft in [
+        const TaskDraft.blank().pick(_powerOn),
+        const TaskDraft(
+          useCommandString: true,
+          stringName: 'Look',
+          stringCommand: 'VPM:CIN',
+        ),
+        // The entry picked before the string was typed.
+        picked('picture-mode').copyWith(
+          optionId: 'cinema',
+          useCommandString: true,
+          stringName: 'Look',
+          stringCommand: 'VPM:NAT',
+        ),
+      ]) {
+        final task = draft.toTask(id: 't', groups: _groups);
+        expect((task.entryId, task.optionId, task.value), (null, null, null));
+      }
+    });
+
+    test('ids this version does not know: the saved command, nothing to set, '
+        'kept on saving', () {
+      for (final (id, option, value) in [
+        ('from-the-future', 'x', null),
+        ('picture-mode', 'from-the-future', null),
+        ('contrast', null, 900),
+      ]) {
+        final task = ScheduledTask(
+          id: 't',
+          name: 'Some look: Bright, 08:00',
+          command: 'VXX:NEWI1=+00001',
+          commandLabel: 'Some look: Bright',
+          target: ScheduleTarget.all,
+          scheduleType: ScheduleType.daily,
+          timeOfDay: '08:00',
+          entryId: id,
+          optionId: option,
+          value: value,
+        );
+        final draft = TaskDraft.fromTask(task, _catalog, _groups);
+        expect(draft.useCommandString, isFalse);
+        expect(draft.entry, isNull);
+        expect(draft.commandLabel, 'Some look: Bright');
+        expect(draft.commandName, (name: 'Some look', value: 'Bright'));
+        expect(draft.errors(now), isEmpty);
+        expect(draft.toTask(id: 't', groups: _groups), task);
+        // Another command takes the ids away.
+        final other = draft.pick(_powerOn).toTask(id: 't', groups: _groups);
+        expect(
+          (other.entryId, other.optionId, other.value),
+          (null, null, null),
+        );
+      }
+    });
+  });
+
   test('next run of the draft', () {
     final daily = TaskDraft(command: _powerOn, hour: 13);
     expect(daily.nextRun(now), DateTime(2026, 10, 19, 13));

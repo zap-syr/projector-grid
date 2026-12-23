@@ -144,6 +144,9 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
       if (p.name != t.name ||
           p.command != t.command ||
           p.commandLabel != t.commandLabel ||
+          p.entryId != t.entryId ||
+          p.optionId != t.optionId ||
+          p.value != t.value ||
           p.target != t.target ||
           !_listsEqual(p.targetGroupIds, t.targetGroupIds) ||
           p.scheduleType != t.scheduleType ||

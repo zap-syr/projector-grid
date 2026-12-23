@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/projector_group.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
+import 'package:projector_grid/features/workspace/domain/scheduled_commands.dart';
 import 'package:projector_grid/features/workspace/domain/scheduled_task.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/scheduled_tasks_provider.dart';
@@ -22,7 +23,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/common/ap
 import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/command_field.dart';
-import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/command_picker.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/command_picker_rail.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/scheduled_tasks_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/task_list.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/task_parts.dart';
@@ -796,6 +797,7 @@ void main() {
           day(d),
           radius: DayToggle.size / 2,
           reach: _ringReach,
+          scrollsOnFocus: true,
         );
         expect(tester.getSize(day(d)), const Size.square(DayToggle.size));
         // The Days label sits 6 px over the toggles (its line box, the glyphs
@@ -842,104 +844,114 @@ void main() {
 
     /// A command category in the open picker's rail, found by its label.
     Finder rail(String label) => find.descendant(
-      of: find.byType(CommandPicker),
+      of: find.byType(CommandPickerRail),
       matching: find.widgetWithText(InkWell, label),
     );
 
-    testWidgets('a rail item wears an 8 px ring and picks its category', (
+    /// The rail, as the one Tab stop it is.
+    bool railFocused() =>
+        FocusManager.instance.primaryFocus?.debugLabel == 'command picker rail';
+
+    Future<void> tabToRail(WidgetTester tester) async {
+      for (var i = 0; i < 10 && !railFocused(); i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(railFocused(), isTrue, reason: 'Tab reaches the rail');
+    }
+
+    testWidgets('the rail is one Tab stop: its selected item wears an 8 px '
+        'ring, which Up and Down move', (tester) async {
+      await openTasks(tester);
+      await editTask(tester, 'o');
+      await tester.tap(_key('command-field'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      await tabToRail(tester);
+
+      void expectRing(String label) {
+        final ring = shownFocusRingOrNull(tester, rail(label));
+        expect(ring, isNotNull, reason: label);
+        expect(shownRingCount(tester), 1);
+        expect((ring!.radius, ring.distance, ring.outside), (8, 2, true));
+        expect(
+          _airToContent(tester, rail(label)),
+          greaterThanOrEqualTo(_wantedAir),
+        );
+        expect(
+          clipCuttingRing(tester, find.byWidget(ring), reach: _ringReach),
+          isNull,
+        );
+      }
+
+      expectRing('All');
+      for (final label in ['Power', 'Shutter', 'Input and Signal']) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expectRing(label);
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expectRing('Shutter');
+      // The next Tab leaves it.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(railFocused(), isFalse);
+    }, variant: windows);
+
+    testWidgets('Up and Down stop at the ends of the rail and keep the '
+        'selected item in view', (tester) async {
+      await openTasks(tester);
+      await editTask(tester, 'o');
+      await tester.tap(_key('command-field'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      await tabToRail(tester);
+      final view = tester.getRect(find.byType(CommandPickerRail));
+      for (final (key, last) in [
+        (LogicalKeyboardKey.arrowDown, 'Custom'),
+        (LogicalKeyboardKey.arrowUp, 'All'),
+      ]) {
+        for (var i = 0; i < CommandCategory.values.length + 2; i++) {
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+        }
+        expect(railFocused(), isTrue);
+        expect(shownFocusRingOrNull(tester, rail(last)), isNotNull);
+        final item = tester.getRect(rail(last)).inflate(_ringReach);
+        expect(item.top, greaterThanOrEqualTo(view.top));
+        expect(item.bottom, lessThanOrEqualTo(view.bottom));
+      }
+    }, variant: windows);
+
+    testWidgets('a click on a rail item leaves the focus in the search', (
       tester,
     ) async {
       await openTasks(tester);
       await editTask(tester, 'o');
       await tester.tap(_key('command-field'), kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
-      for (final label in ['Shutter', 'Input']) {
-        await expectRingedInk(tester, rail(label), reach: _ringReach);
-        expect(tester.getSize(rail(label)).height, 30);
-        expect(
-          _airToContent(tester, rail(label)),
-          greaterThanOrEqualTo(_wantedAir),
-        );
-      }
-      await _expectKeepsFocusOnKeys(tester, rail('Shutter'));
-      await expectNoRingAfterClick(tester, rail('Input'));
-    }, variant: windows);
-
-    testWidgets('the rail items are 30 px with 6 px between, labels and icons '
-        'where they were with 34 px items 2 px apart', (tester) async {
-      await openTasks(tester);
-      await editTask(tester, 'o');
-      await tester.tap(_key('command-field'), kind: PointerDeviceKind.mouse);
-      await tester.pumpAndSettle();
-      // The label's right edge, per item, as it was (800 x 600 picker).
-      const labels = ['All', 'Power', 'Shutter', 'Input', 'Custom'];
-      const labelRight = [662.1, 666.8, 666.8, 664.2, 666.5];
-      final items = [for (final l in labels) tester.getRect(rail(l))];
-      for (final (i, label) in labels.indexed) {
-        final item = rail(label);
-        final icon = find.descendant(of: item, matching: find.byType(Icon));
-        final texts = find.descendant(of: item, matching: find.byType(Text));
-        final top = 436.0 + 36 * i;
-        // Recorded with 34 px items 2 px apart (the 36 px pitch).
-        _expectRect(tester.getRect(icon), 560, top + 2, 576, top + 18);
-        _expectRect(
-          tester.getRect(texts.at(0)),
-          586,
-          top,
-          labelRight[i],
-          top + 20,
-        );
-        _expectRect(
-          tester.getRect(texts.at(1)),
-          labelRight[i],
-          top + 2,
-          674,
-          top + 18,
-        );
-        expect(items[i].height, 30);
-        if (i > 0) {
-          expect(items[i].top - items[i - 1].bottom, 6);
-        }
-      }
-    }, variant: windows);
-
-    testWidgets('a rail item ring clears the items around it', (tester) async {
-      await openTasks(tester);
-      await editTask(tester, 'o');
-      await tester.tap(_key('command-field'), kind: PointerDeviceKind.mouse);
-      await tester.pumpAndSettle();
-      // Under the selected All and above the rest.
-      for (final label in ['Power', 'Shutter', 'Input']) {
-        await expectRingedInk(tester, rail(label), reach: _ringReach);
-        final ring = tester.getRect(rail(label)).inflate(_ringReach);
-        for (final other in ['All', 'Power', 'Shutter', 'Input', 'Custom']) {
-          if (other == label) continue;
-          expect(
-            ring.overlaps(tester.getRect(rail(other))),
-            isFalse,
-            reason: 'the ring of $label over the item $other',
-          );
-        }
-      }
-    }, variant: windows);
-
-    testWidgets('a rail item switches the category on Enter', (tester) async {
-      await openTasks(tester);
-      await editTask(tester, 'o');
-      await tester.tap(_key('command-field'), kind: PointerDeviceKind.mouse);
-      await tester.pumpAndSettle();
-      await expectActivatedByKeys(
-        tester,
-        rail('Power'),
-        state: () => tester
-            .widget<Material>(
-              find
-                  .ancestor(of: rail('Power'), matching: find.byType(Material))
-                  .first,
-            )
-            .color!,
-        spaceToo: false,
+      await expectNoRingAfterClick(tester, rail('Shutter'));
+      expect(
+        tester.widget<TextField>(_key('command-search')).focusNode!.hasFocus,
+        isTrue,
       );
+    }, variant: windows);
+
+    testWidgets('the rail items are 30 px with 6 px between, whichever is '
+        'selected', (tester) async {
+      await openTasks(tester);
+      await editTask(tester, 'o');
+      await tester.tap(_key('command-field'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      final labels = ['All', for (final c in CommandCategory.values) c.label];
+      List<Rect> rects() => [for (final l in labels) tester.getRect(rail(l))];
+      final items = rects();
+      for (final (i, item) in items.indexed) {
+        expect(item.height, 30);
+        if (i > 0) expect(item.top - items[i - 1].bottom, 6);
+      }
+      await tester.tap(rail('Shutter'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(rects(), items);
     }, variant: windows);
   });
 

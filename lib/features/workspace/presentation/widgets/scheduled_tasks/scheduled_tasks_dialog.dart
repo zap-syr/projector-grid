@@ -11,11 +11,13 @@ import '../../../domain/schedule_status.dart';
 import '../../../domain/scheduled_commands.dart';
 import '../../../domain/scheduled_task.dart';
 import '../../../domain/task_draft.dart';
+import '../../../domain/task_support.dart';
 import '../../providers/custom_commands_provider.dart';
 import '../../providers/scheduled_tasks_provider.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/confirm_dialog.dart';
 import '../common/dialog_parts.dart';
+import '../control_bar/answer_guard.dart';
 import '../dialog_title_bar.dart';
 import 'editor_placeholder.dart';
 import 'task_editor.dart';
@@ -155,7 +157,10 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
     return false;
   }
 
+  // The key that pressed Create or Save is still down when the button turns
+  // into another one: its repeats are dropped.
   void _create() {
+    swallowHeldAnswerKeys();
     if (!_validate()) return;
     final task = _draft!.toTask(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -166,6 +171,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
   }
 
   void _save() {
+    swallowHeldAnswerKeys();
     final previous = _taskById(_selectedId)!;
     if (!_validate()) return;
     final task = _draft!.toTask(
@@ -248,9 +254,15 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
   Widget build(BuildContext context) {
     final tasks = ref.watch(scheduledTasksProvider);
     ref.watch(customCommandsProvider);
-    final membership = ref.watch(
+    final projectors = ref.watch(
       workspaceProvider.select(
-        (nodes) => _Membership.of(nodes.map((n) => n.groupId)),
+        (nodes) => _Projectors([
+          for (final n in nodes)
+            (
+              projector: (id: n.id, model: n.name, address: n.ipAddress),
+              groupId: n.groupId,
+            ),
+        ]),
       ),
     );
     final groups = _groups;
@@ -288,9 +300,12 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
                   onClose: _close,
                 ),
                 Expanded(
-                  child: ColoredBox(
-                    color: DialogSurfaces.of(context).body,
-                    child: Padding(
+                  child: Focus(
+                    canRequestFocus: false,
+                    skipTraversal: true,
+                    onKeyEvent: dropHeldAnswerKeyRepeats,
+                    child: Container(
+                      color: DialogSurfaces.of(context).body,
                       padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
                       child: LayoutBuilder(
                         builder: (context, box) {
@@ -328,7 +343,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
                                   selected,
                                   tasks,
                                   groups,
-                                  membership,
+                                  projectors.list,
                                   now,
                                 ),
                               ),
@@ -352,7 +367,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
     ScheduledTask? selected,
     List<ScheduledTask> tasks,
     List<ProjectorGroup> groups,
-    _Membership membership,
+    List<TaskProjector> projectors,
     DateTime now,
   ) {
     if (draft == null) {
@@ -381,8 +396,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
       now: now,
       catalog: _catalog,
       groups: groups,
-      projectorCount: membership.total,
-      membersByGroup: membership.byGroup,
+      projectors: projectors,
       showErrors: _showErrors,
       generation: _generation,
       onChanged: (update) => setState(() => _draft = update(_draft!)),
@@ -403,31 +417,18 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
   }
 }
 
-/// Projectors per group and in all, compared by value so a polling tick
-/// that changes only telemetry doesn't rebuild the dialog.
+/// The project's projectors with their models and groups, compared by value so
+/// a polling tick that changes only telemetry doesn't rebuild the dialog.
 @immutable
-class _Membership {
-  const _Membership(this.total, this.byGroup);
+class _Projectors {
+  const _Projectors(this.list);
 
-  factory _Membership.of(Iterable<String?> groupIds) {
-    var total = 0;
-    final byGroup = <String, int>{};
-    for (final id in groupIds) {
-      total++;
-      if (id != null) byGroup[id] = (byGroup[id] ?? 0) + 1;
-    }
-    return _Membership(total, byGroup);
-  }
-
-  final int total;
-  final Map<String, int> byGroup;
+  final List<TaskProjector> list;
 
   @override
   bool operator ==(Object other) =>
-      other is _Membership &&
-      other.total == total &&
-      mapEquals(other.byGroup, byGroup);
+      other is _Projectors && listEquals(other.list, list);
 
   @override
-  int get hashCode => Object.hash(total, byGroup.length);
+  int get hashCode => Object.hashAll(list);
 }

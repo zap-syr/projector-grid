@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../domain/command_source.dart';
+import '../../domain/panel_support.dart';
 import '../../domain/schedule_due.dart';
 import '../../domain/schedule_status.dart';
 import '../../domain/scheduled_task.dart';
+import '../../domain/scheduled_task_command.dart';
 import 'workspace_provider.dart';
 
 part 'scheduled_tasks_provider.g.dart';
@@ -56,14 +58,23 @@ class ScheduledTasksNotifier extends _$ScheduledTasksNotifier {
     final wsNotifier = ref.read(workspaceProvider.notifier);
     // The command's row names the task, so no line of its own follows.
     final source = CommandSource.schedule(task.name);
+    // Only a Library entry says who takes it; any other command goes to
+    // every projector of the target.
+    final sent = taskLibrarySend(task);
+    final entry = sent?.entry;
+    final command = sent?.command ?? task.command;
+    final takes = entry == null
+        ? null
+        : (String model) => projectorTakes(entry, model, sent!.option);
 
     if (task.target == ScheduleTarget.all) {
-      await wsNotifier.sendCommandToAll(task.command, source: source);
+      await wsNotifier.sendCommandToAll(command, source: source, takes: takes);
     } else if (task.targetGroupIds.isNotEmpty) {
       await wsNotifier.sendCommandToGroups(
         task.targetGroupIds.toSet(),
-        task.command,
+        command,
         source: source,
+        takes: takes,
       );
     }
     if (!ref.mounted) return;

@@ -31,17 +31,24 @@ ScheduledTask scheduledTaskFromJson(Map<String, dynamic> j) {
     lastRunAt: j['lastRunAt'] != null
         ? DateTime.tryParse(j['lastRunAt'] as String)
         : null,
+    entryId: j['entry'] as String?,
+    optionId: j['option'] as String?,
+    value: j['value'] as num?,
   );
 }
 
 /// The task as the project file stores it. The first group is also written
 /// as the old single `targetGroupId`, so an older app opening the file
-/// still keeps one target group.
+/// still keeps one target group. The Library entry is written beside the
+/// command string it stands for, which is what an older app sends.
 Map<String, dynamic> scheduledTaskToJson(ScheduledTask t) => {
   'id': t.id,
   'name': t.name,
   'command': t.command,
   'commandLabel': t.commandLabel,
+  if (t.entryId != null) 'entry': t.entryId,
+  if (t.optionId != null) 'option': t.optionId,
+  if (t.value != null) 'value': t.value,
   'target': t.target.name,
   if (t.targetGroupIds.isNotEmpty) ...{
     'targetGroupId': t.targetGroupIds.first,

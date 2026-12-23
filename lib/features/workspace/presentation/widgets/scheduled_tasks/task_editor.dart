@@ -7,8 +7,10 @@ import '../../../domain/schedule_status.dart';
 import '../../../domain/scheduled_commands.dart';
 import '../../../domain/scheduled_task.dart';
 import '../../../domain/task_draft.dart';
+import '../../../domain/task_support.dart';
 import '../common/dialog_parts.dart';
 import '../common/focus_clear_of_fade.dart';
+import '../common/name_value_text.dart';
 import '../common/ring_focus.dart';
 import '../common/status_pill.dart';
 import 'command_section.dart';
@@ -42,8 +44,7 @@ class TaskEditor extends StatelessWidget {
     required this.now,
     required this.catalog,
     required this.groups,
-    required this.projectorCount,
-    required this.membersByGroup,
+    required this.projectors,
     required this.showErrors,
     required this.generation,
     required this.onChanged,
@@ -61,8 +62,9 @@ class TaskEditor extends StatelessWidget {
   final DateTime now;
   final List<ScheduledCommand> catalog;
   final List<ProjectorGroup> groups;
-  final int projectorCount;
-  final Map<String, int> membersByGroup;
+
+  /// The project's projectors, in workspace order.
+  final List<TaskProjector> projectors;
 
   /// Errors show only after a save was tried.
   final bool showErrors;
@@ -91,7 +93,7 @@ class TaskEditor extends StatelessWidget {
         children: [
           _Header(
             title: mode == TaskEditorMode.creating
-                ? 'New task'
+                ? (name: 'New task', tail: '')
                 : _title(draft, groups),
             pill: _pill(context, status),
           ),
@@ -123,6 +125,8 @@ class TaskEditor extends StatelessWidget {
                     CommandSection(
                       draft: draft,
                       catalog: catalog,
+                      models: [for (final p in projectors) p.projector.model],
+                      targets: taskTargets(draft, projectors),
                       errors: shown,
                       onChanged: onChanged,
                     ),
@@ -130,8 +134,8 @@ class TaskEditor extends StatelessWidget {
                     TargetSection(
                       draft: draft,
                       groups: groups,
-                      projectorCount: projectorCount,
-                      membersByGroup: membersByGroup,
+                      projectorCount: projectors.length,
+                      membersByGroup: _membersByGroup(projectors),
                       errors: shown,
                       onChanged: onChanged,
                     ),
@@ -152,10 +156,25 @@ class TaskEditor extends StatelessWidget {
     );
   }
 
-  static String _title(TaskDraft draft, List<ProjectorGroup> groups) {
-    final command = draft.commandLabel;
+  static Map<String, int> _membersByGroup(List<TaskProjector> projectors) {
+    final counts = <String, int>{};
+    for (final p in projectors) {
+      if (p.groupId case final id?) counts[id] = (counts[id] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  static ({String name, String tail}) _title(
+    TaskDraft draft,
+    List<ProjectorGroup> groups,
+  ) {
+    final command = draft.commandName;
     final target = targetLabel(draft.target, draft.groupIds, groups);
-    return command == null || command.isEmpty ? target : '$command, $target';
+    if (command == null) return (name: target, tail: '');
+    final (:name, :value) = command;
+    return value == null
+        ? (name: '$name, $target', tail: '')
+        : (name: name, tail: ': $value, $target');
   }
 
   Widget? _pill(BuildContext context, TaskStatus? status) {
@@ -210,7 +229,7 @@ class TaskEditor extends StatelessWidget {
     };
     final secondaryEnabled = mode != TaskEditorMode.editing || dirty;
     return _EditorFooter(
-      error: error?.message,
+      error: error == null ? null : draft.messageOf(error),
       onDelete: onDelete,
       secondary: RingFocus(
         radius: RingFocus.buttonRadius,
@@ -429,7 +448,8 @@ class _WidestLabel extends StatelessWidget {
 class _Header extends StatelessWidget {
   const _Header({required this.title, this.pill});
 
-  final String title;
+  /// The name, which a narrow header cuts, and what stays whole after it.
+  final ({String name, String tail}) title;
   final Widget? pill;
 
   /// Below this the pill goes under the title, in the same 64 px.
@@ -439,11 +459,10 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppText.of(context);
     final pill = this.pill;
-    final titleText = Text(
-      title,
-      key: const ValueKey('editor-title'),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
+    final titleText = NameValueText(
+      name: title.name,
+      tail: title.tail,
+      textKey: const ValueKey('editor-title'),
       style: t.cardTitle,
     );
     return SizedBox(

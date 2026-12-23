@@ -1,5 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_entry.dart';
 import 'package:projector_grid/features/workspace/domain/custom_command.dart';
+import 'package:projector_grid/features/workspace/domain/library_search.dart';
+import 'package:projector_grid/features/workspace/domain/library_support.dart';
 import 'package:projector_grid/features/workspace/domain/scheduled_commands.dart';
 
 void main() {
@@ -11,29 +15,84 @@ void main() {
     for (final c in list) c.label,
   ];
 
-  test('the catalog: the built-in table, then the custom commands', () {
-    expect(catalog, hasLength(17));
+  Iterable<ScheduledCommand> of(CommandCategory category) =>
+      catalog.where((c) => c.category == category);
+
+  test('the catalog: every built-in command and Library entry but the two '
+      'steps, then the custom commands', () {
+    expect(catalog.where((c) => c.entry == null && c.command != null), [
+      ...builtInScheduledCommands,
+      ...catalog.skip(catalog.length - 2),
+    ]);
     expect(
-      catalog.where((c) => c.category == CommandCategory.power),
-      hasLength(2),
+      {for (final c in catalog) ?c.entry?.id},
+      {
+        for (final e in kLibraryCatalog)
+          if (e.kind is! StepKind) e.id,
+      },
     );
+    expect([
+      for (final e in kLibraryCatalog)
+        if (e.kind is StepKind) e.id,
+    ], unorderedEquals(['periphery-focus', 'volume-step']));
+    expect(labels(catalog.skip(catalog.length - 2)), [
+      'Dynamic contrast',
+      'Lamp eco',
+    ]);
+  });
+
+  test('the rail: Power, the Library categories, Custom', () {
     expect(
-      catalog.where((c) => c.category == CommandCategory.shutter),
-      hasLength(2),
+      [for (final c in CommandCategory.values) c.label],
+      [
+        'Power',
+        'Shutter',
+        'Input and Signal',
+        'Picture',
+        'Display and OSD',
+        'Lens',
+        'Light output and sync',
+        'Installation and system',
+        'Audio',
+        '3D',
+        'P in P',
+        'Advanced',
+        'Custom',
+      ],
     );
+    expect({
+      for (final c in CommandCategory.values) ?c.library,
+    }, LibraryCategory.values.toSet());
+    // The list follows the rail.
+    expect({for (final c in catalog) c.category}, CommandCategory.values);
+  });
+
+  test('the built-in commands stand first in their category', () {
+    expect(labels(of(CommandCategory.power)), ['Power on', 'Power standby']);
+    expect(labels(of(CommandCategory.shutter).take(2)), [
+      'Shutter open',
+      'Shutter close',
+    ]);
     expect(
-      catalog.where((c) => c.category == CommandCategory.input),
-      hasLength(11),
+      of(CommandCategory.shutter).skip(2).every((c) => c.entry != null),
+      isTrue,
     );
-    expect(labels(catalog.skip(15)), ['Dynamic contrast', 'Lamp eco']);
+    expect(labels(of(CommandCategory.input).take(11)), [
+      for (final c in builtInScheduledCommands.skip(4)) c.label,
+    ]);
+    expect(
+      of(CommandCategory.input).skip(11).every((c) => c.entry != null),
+      isTrue,
+    );
   });
 
   test('Power and Shutter tiles take the control bar word, the rest the '
       'name', () {
     expect(
-      [for (final c in catalog.take(5)) c.tileLabel],
-      ['On', 'Standby', 'Open', 'Close', 'HDMI 1'],
+      [for (final c in catalog.take(4)) c.tileLabel],
+      ['On', 'Standby', 'Open', 'Close'],
     );
+    expect(catalog[4].tileLabel, catalog[4].entry!.name);
     expect(catalog.last.tileLabel, 'Lamp eco');
     // The full name stays the command's name everywhere else.
     expect(catalog[1].label, 'Power standby');
@@ -44,25 +103,48 @@ void main() {
       expect(searchScheduledCommands(catalog, '  '), catalog);
     });
 
+    /// The found commands that are no Library entries.
+    List<String> own(String query) => [
+      for (final c in searchScheduledCommands(catalog, query))
+        if (c.entry == null) c.label,
+    ];
+
     test('matches names, ignoring case', () {
-      expect(labels(searchScheduledCommands(catalog, 'hdmi')), [
-        'HDMI 1',
-        'HDMI 2',
-      ]);
-      expect(labels(searchScheduledCommands(catalog, 'LAMP')), ['Lamp eco']);
+      expect(own('hdmi'), ['HDMI 1', 'HDMI 2']);
+      expect(own('LAMP'), ['Lamp eco']);
     });
 
     test('every word must match', () {
-      expect(labels(searchScheduledCommands(catalog, 'hdmi 2')), ['HDMI 2']);
-      expect(labels(searchScheduledCommands(catalog, 'power close')), isEmpty);
+      expect(own('hdmi 2'), ['HDMI 2']);
+      expect(own('power close'), isEmpty);
     });
 
     test('a category name finds its commands', () {
-      expect(labels(searchScheduledCommands(catalog, 'shutter')), [
-        'Shutter open',
-        'Shutter close',
-      ]);
-      expect(searchScheduledCommands(catalog, 'input'), hasLength(11));
+      expect(own('shutter'), ['Shutter open', 'Shutter close']);
+      expect(own('input'), hasLength(11));
+    });
+
+    test('finds what the search of the Command Library finds', () {
+      for (final query in ['cinema', 'lens', 'picture mode', 'hdmi', '3d']) {
+        expect(
+          {
+            for (final c in searchScheduledCommands(catalog, query))
+              ?c.entry?.id,
+          },
+          {
+            for (final e in kLibraryCatalog)
+              if (e.kind is! StepKind &&
+                  libraryEntryMatches(e, libraryQueryWords(query)))
+                e.id,
+          },
+          reason: query,
+        );
+      }
+    });
+
+    test('an entry that is not offered is not found', () {
+      final step = kLibraryCatalog.firstWhere((e) => e.id == 'periphery-focus');
+      expect(searchScheduledCommands(catalog, step.name), isEmpty);
     });
 
     test('never matches the command strings', () {
@@ -98,7 +180,94 @@ void main() {
     });
   });
 
+  group('the picker list', () {
+    const models = ['PT-RZ570'];
+    final support = ScheduledCommandSupport(models);
+
+    test('without a search or the switch it counts the whole catalog', () {
+      final list = commandPickerList(catalog, '');
+      expect(list.shown, catalog);
+      expect(list.hidden, 0);
+      expect(list.counts[null], catalog.length);
+      for (final c in CommandCategory.values) {
+        expect(list.counts[c], of(c).length, reason: c.label);
+      }
+    });
+
+    test('the counts follow the search, in every category at once', () {
+      final list = commandPickerList(
+        catalog,
+        'hdmi 2',
+        category: CommandCategory.lens,
+      );
+      expect(list.shown, isEmpty);
+      expect(list.counts[CommandCategory.input], greaterThan(0));
+      expect(list.counts[CommandCategory.lens], 0);
+      expect(
+        list.counts[null],
+        CommandCategory.values.fold(0, (sum, c) => sum + list.counts[c]!),
+      );
+    });
+
+    test('the switch hides what the Command Library hides, and says how '
+        'many', () {
+      final all = commandPickerList(
+        catalog,
+        '',
+        category: CommandCategory.lens,
+      );
+      final list = commandPickerList(
+        catalog,
+        '',
+        category: CommandCategory.lens,
+        hides: support.hides,
+      );
+      final hidden = [
+        for (final c in of(CommandCategory.lens))
+          if (LibrarySupport.of(c.entry!, models).hiddenBySwitch) c,
+      ];
+      expect(hidden, isNotEmpty);
+      expect(list.hidden, hidden.length);
+      expect(list.shown, [
+        for (final c in all.shown)
+          if (!hidden.contains(c)) c,
+      ]);
+      expect(list.counts[CommandCategory.lens], list.shown.length);
+    });
+
+    test('built-in and custom commands are never hidden or marked', () {
+      for (final c in catalog.where((c) => c.entry == null)) {
+        expect(support.hides(c), isFalse, reason: c.label);
+        expect(support.marks(c), isFalse, reason: c.label);
+      }
+    });
+
+    test('a mark is for what no projector takes; none without projectors or '
+        'with an unknown model', () {
+      final load = catalog.firstWhere((c) => c.entry?.id == 'lens-memory-load');
+      expect(support.marks(load), isTrue);
+      expect(
+        ScheduledCommandSupport(['PT-RZ570', 'PT-RQ35K']).marks(load),
+        isFalse,
+      );
+      expect(
+        ScheduledCommandSupport(['PT-RZ570', 'PT-ZZ9999']).marks(load),
+        isFalse,
+      );
+      expect(ScheduledCommandSupport(const []).marks(load), isFalse);
+      expect(ScheduledCommandSupport(const []).hides(load), isFalse);
+    });
+  });
+
   group('a saved task back to its catalog entry', () {
+    test('never a Library entry, even by its exact command', () {
+      expect(
+        scheduledCommandFor(catalog, 'VPM:CIN', 'Picture mode: Cinema'),
+        isNull,
+      );
+      expect(scheduledCommandLabel('VPM:CIN', 'Cinema look'), 'Cinema look');
+    });
+
     test('a built-in command, whatever label an older file saved', () {
       final c = scheduledCommandFor(catalog, 'PON', 'Power On');
       expect(c?.label, 'Power on');

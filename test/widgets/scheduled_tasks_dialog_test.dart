@@ -197,6 +197,10 @@ void main() {
     expect(find.text('2 of 2 selected, 3 projectors'), findsOneWidget);
     expect(_enabled(tester, _primary), isTrue);
 
+    // The test platform's caret handle hangs under the time field, over the
+    // footer.
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pumpAndSettle();
     await tester.tap(_primary);
     await tester.pumpAndSettle();
     final task = c.read(scheduledTasksProvider).single;
