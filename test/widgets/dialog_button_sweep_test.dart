@@ -298,14 +298,22 @@ void main() {
       await tester.tap(_key('task-card-o'));
       await tester.pumpAndSettle();
       await expectAllRinged(tester, 'Scheduled tasks, editing a one-time task');
+      // The Tab walk of each sweep leaves the list where its last stop is.
+      Future<void> openCard(String id) async {
+        await tester.ensureVisible(
+          find.byKey(ValueKey('task-card-$id'), skipOffstage: false),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(_key('task-card-$id'));
+        await tester.pumpAndSettle();
+      }
+
       // The weekly task's day toggles and presets.
-      await tester.tap(_key('task-card-w'));
-      await tester.pumpAndSettle();
+      await openCard('w');
       await expectAllRinged(tester, 'Scheduled tasks, editing a weekly task');
       expect(find.byType(DayToggle), findsNWidgets(7));
       // The group task's chips.
-      await tester.tap(_key('task-card-g'));
-      await tester.pumpAndSettle();
+      await openCard('g');
       await expectAllRinged(tester, 'Scheduled tasks, editing a group task');
       expect(_key('target-group-g1'), findsOneWidget);
       await tester.tap(_key('command-field'));

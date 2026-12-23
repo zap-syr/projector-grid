@@ -40,8 +40,11 @@ final _ran = ScheduledTask(
   enabled: false,
 );
 
-Future<ProviderContainer> _open(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(1280, 900);
+Future<ProviderContainer> _open(
+  WidgetTester tester, {
+  Size size = const Size(1280, 900),
+}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
@@ -271,6 +274,75 @@ void main() {
       expectOnField(tester);
     }, variant: windows);
   });
+
+  /// The key of the control the focus is in, null for one without a key.
+  String? stop() {
+    String? name;
+    FocusManager.instance.primaryFocus!.context!.visitAncestorElements((e) {
+      if (e.widget.key case ValueKey<String>(:final value)) name = value;
+      return name == null;
+    });
+    return name;
+  }
+
+  for (final size in const [Size(1280, 900), Size(800, 600)]) {
+    for (final picker in [false, true]) {
+      testWidgets('Tab goes through the fields, the footer and the list, '
+          '${size.width.round()} x ${size.height.round()}'
+          '${picker ? ', the picker open' : ''}', (tester) async {
+        await _open(tester, size: size);
+        await _click(tester, _key('task-card-b'));
+        if (picker) await _click(tester, _key('command-field'));
+
+        final forward = <String?>[stop()];
+        while (forward.length < 60) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pumpAndSettle();
+          if (stop() == forward.first) break;
+          forward.add(stop());
+        }
+        final keys = forward.nonNulls.toList();
+        expect(
+          keys.sublist(keys.indexOf('target-all')),
+          containsAllInOrder([
+            'target-all',
+            'repeat',
+            'task-time',
+            'editor-delete',
+            'new-task',
+            // Each card, then its Active switch.
+            'task-card-a',
+            'task-card-a',
+            'task-card-b',
+            'task-card-b',
+            'task-card-c',
+            'task-card-c',
+          ]),
+        );
+        for (final once in ['target-all', 'editor-delete', 'new-task']) {
+          expect(keys.where((k) => k == once), hasLength(1), reason: once);
+        }
+        if (picker) {
+          expect(keys.first, 'command-search');
+          expect(
+            keys.indexOf('command-support-switch'),
+            lessThan(keys.indexOf('target-all')),
+          );
+        }
+
+        // And back the same way.
+        final back = <String?>[stop()];
+        while (back.length < forward.length) {
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+          await tester.pumpAndSettle();
+          back.add(stop());
+        }
+        expect(back, [forward.first, ...forward.skip(1).toList().reversed]);
+      }, variant: windows);
+    }
+  }
 
   testWidgets('Revert opens no other task and takes no focus', (tester) async {
     await _open(tester);

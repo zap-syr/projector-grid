@@ -107,50 +107,55 @@ class TaskEditor extends StatelessWidget {
                 .withValues(alpha: 0.6),
           ),
           Expanded(
-            child: DialogScrollBody(
-              key: ValueKey('editor-body-$generation'),
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-              // A control that takes keyboard focus is scrolled clear of the
-              // fades, ring included.
-              child: FocusClearOfFade(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (finished) ...[
-                      _Note(
-                        status == TaskStatus.completed
-                            ? 'This one-time task has run. Pick a new date to '
-                                  'schedule it again.'
-                            : 'This one-time task did not run at its time. '
-                                  'Pick a new date to schedule it again.',
+            // Tab goes through all the fields before the footer, also those
+            // scrolled out of view under it. Around the view, not in it: a
+            // group as tall as the fields would lie over the footer.
+            child: FocusTraversalGroup(
+              child: DialogScrollBody(
+                key: ValueKey('editor-body-$generation'),
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                // A control that takes keyboard focus is scrolled clear of the
+                // fades, ring included.
+                child: FocusClearOfFade(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (finished) ...[
+                        _Note(
+                          status == TaskStatus.completed
+                              ? 'This one-time task has run. Pick a new date to '
+                                    'schedule it again.'
+                              : 'This one-time task did not run at its time. '
+                                    'Pick a new date to schedule it again.',
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                      CommandSection(
+                        draft: draft,
+                        catalog: catalog,
+                        models: [for (final p in projectors) p.projector.model],
+                        targets: taskTargets(draft, projectors),
+                        errors: shown,
+                        takeFocus: takeFocus,
+                        onChanged: onChanged,
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 20),
+                      TargetSection(
+                        draft: draft,
+                        groups: groups,
+                        projectorCount: projectors.length,
+                        membersByGroup: _membersByGroup(projectors),
+                        errors: shown,
+                        onChanged: onChanged,
+                      ),
+                      const SizedBox(height: 20),
+                      WhenSection(
+                        draft: draft,
+                        errors: shown,
+                        onChanged: onChanged,
+                      ),
                     ],
-                    CommandSection(
-                      draft: draft,
-                      catalog: catalog,
-                      models: [for (final p in projectors) p.projector.model],
-                      targets: taskTargets(draft, projectors),
-                      errors: shown,
-                      takeFocus: takeFocus,
-                      onChanged: onChanged,
-                    ),
-                    const SizedBox(height: 20),
-                    TargetSection(
-                      draft: draft,
-                      groups: groups,
-                      projectorCount: projectors.length,
-                      membersByGroup: _membersByGroup(projectors),
-                      errors: shown,
-                      onChanged: onChanged,
-                    ),
-                    const SizedBox(height: 20),
-                    WhenSection(
-                      draft: draft,
-                      errors: shown,
-                      onChanged: onChanged,
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),

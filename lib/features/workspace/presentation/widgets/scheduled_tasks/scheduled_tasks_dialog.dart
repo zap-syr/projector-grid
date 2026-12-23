@@ -333,34 +333,40 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
                             children: [
                               SizedBox(
                                 width: listWidth,
-                                child: TaskList(
-                                  tasks: tasks,
-                                  groups: groups,
-                                  now: now,
-                                  selectedId: _creating ? null : _selectedId,
-                                  creating: _creating
-                                      ? draft!.preview(groups)
-                                      : null,
-                                  completedOpen: _completedOpen,
-                                  onSelect: _select,
-                                  onToggleEnabled: _toggleEnabled,
-                                  onNewTask: editorPrimaryEnabled
-                                      ? null
-                                      : _startNew,
-                                  onCompletedOpenChanged: (v) =>
-                                      setState(() => _completedOpen = v),
-                                  onClearCompleted: _clearCompleted,
+                                // Tab goes through the list, then through
+                                // the editor, not across the two.
+                                child: FocusTraversalGroup(
+                                  child: TaskList(
+                                    tasks: tasks,
+                                    groups: groups,
+                                    now: now,
+                                    selectedId: _creating ? null : _selectedId,
+                                    creating: _creating
+                                        ? draft!.preview(groups)
+                                        : null,
+                                    completedOpen: _completedOpen,
+                                    onSelect: _select,
+                                    onToggleEnabled: _toggleEnabled,
+                                    onNewTask: editorPrimaryEnabled
+                                        ? null
+                                        : _startNew,
+                                    onCompletedOpenChanged: (v) =>
+                                        setState(() => _completedOpen = v),
+                                    onClearCompleted: _clearCompleted,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 16),
                               Expanded(
-                                child: _editor(
-                                  draft,
-                                  selected,
-                                  tasks,
-                                  groups,
-                                  projectors.list,
-                                  now,
+                                child: FocusTraversalGroup(
+                                  child: _editor(
+                                    draft,
+                                    selected,
+                                    tasks,
+                                    groups,
+                                    projectors.list,
+                                    now,
+                                  ),
                                 ),
                               ),
                             ],
