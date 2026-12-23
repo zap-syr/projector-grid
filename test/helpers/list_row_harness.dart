@@ -48,14 +48,17 @@ ActiveAlert stagedAlert(
   AlertRule rule, {
   String item = '',
   bool acknowledged = false,
+  DateTime? since,
+  DateTime? restoredAt,
 }) => ActiveAlert(
   nodeId: '$node',
   rule: rule,
   item: item,
   severity: AlertSeverity.critical,
   value: item.isEmpty ? 'No answer' : 'Error $item',
-  since: minutesBeforeNoon(5),
+  since: since ?? minutesBeforeNoon(5),
   acknowledged: acknowledged,
+  restoredAt: restoredAt,
 );
 
 StagedAlerts stagedAlerts(ProviderContainer c) =>
