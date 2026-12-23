@@ -198,7 +198,11 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
 
   // ── Project operations ────────────────────────────────────────────────────
 
+  /// Goes up with every Open and New: of several, the last one counts.
+  int _openings = 0;
+
   void newProject() {
+    _openings++;
     _suppressDirty = true;
     final wsNotifier = ref.read(workspaceProvider.notifier);
     wsNotifier.setNodes([]);
@@ -211,27 +215,52 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
     AppLog.note('New project');
   }
 
-  Future<void> openProject(String path) async {
+  /// Opens [path]. The caller has asked about unsaved changes already;
+  /// [confirmChanges] asks again about those made while the file was read.
+  /// Without it they keep the project, and nothing is opened.
+  Future<void> openProject(
+    String path, {
+    Future<bool> Function()? confirmChanges,
+  }) async {
+    final opening = ++_openings;
+    bool dropped() => !ref.mounted || opening != _openings;
+    final key = projectFileKey(path);
+    var asked = _changes;
     try {
-      // A save of this very file has to land first, or the window would show
-      // what the file held before it.
-      if (_saves[projectFileKey(path)] case final save?) await save;
-      if (!ref.mounted) return;
-      final file = File(path);
-      final exists = await file.exists();
-      if (!ref.mounted) return;
-      if (!exists) {
-        state = state.copyWith(
-          recentProjects: _removeFromRecent(path, state.recentProjects),
-          failure: ProjectFileFailure(ProjectFileFailureKind.openMissing, path),
-        );
-        _saveRecentProjects(state.recentProjects);
-        _logError('Project file not found: $path');
-        return;
+      String content;
+      while (true) {
+        // A save of this very file has to land first, or the window would
+        // show what the file held before it.
+        while (_saves.containsKey(key)) {
+          await _saves[key];
+        }
+        if (dropped()) return;
+        final saves = _savesBegun;
+        final file = File(path);
+        final exists = await file.exists();
+        if (dropped()) return;
+        if (!exists) {
+          state = state.copyWith(
+            recentProjects: _removeFromRecent(path, state.recentProjects),
+            failure: ProjectFileFailure(
+              ProjectFileFailureKind.openMissing,
+              path,
+            ),
+          );
+          _saveRecentProjects(state.recentProjects);
+          _logError('Project file not found: $path');
+          return;
+        }
+
+        content = await file.readAsString();
+        if (dropped()) return;
+        if (_savesBegun != saves) continue;
+        if (!state.isDirty || _changes == asked) break;
+        if (confirmChanges == null || !await confirmChanges()) return;
+        // Read again: the answer may have been a save of this file.
+        asked = _changes;
       }
 
-      final content = await file.readAsString();
-      if (!ref.mounted) return;
       final json = jsonDecode(content) as Map<String, dynamic>;
       final nodes = _deserializeNodes(json);
       final groups = _deserializeGroups(json);
@@ -260,7 +289,7 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
     } catch (e, stack) {
       AppLog.error('Opening the project $path', e, stack);
       // A read that failed because the container went away has no log to go to.
-      if (!ref.mounted) return;
+      if (dropped()) return;
       _logError('Failed to open project: $e');
       state = state.copyWith(
         failure: ProjectFileFailure(
@@ -317,7 +346,7 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
     }
     if (path == null || !ref.mounted) return false;
     if (_changes != changes && !await confirmChanges()) return false;
-    await openProject(path);
+    await openProject(path, confirmChanges: confirmChanges);
     return true;
   }
 
@@ -398,6 +427,7 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
   /// The saves under way, by [projectFileKey]. Two saves of one file share its
   /// temp file, so each waits for the one before it.
   final _saves = <String, Future<bool>>{};
+  int _savesBegun = 0;
 
   /// Waits for the saves under way, if there are any. False when one failed.
   Future<bool> savesDone() async {
@@ -411,6 +441,7 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
   /// Saves the project as it is now to [path]; with [rename] that becomes its
   /// file.
   Future<bool> _writeToFile(String path, {bool rename = false}) {
+    _savesBegun++;
     final key = projectFileKey(path);
     final save = _write(path, rename: rename, before: _saves[key]);
     _saves[key] = save;

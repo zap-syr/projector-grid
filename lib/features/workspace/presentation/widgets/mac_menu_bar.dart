@@ -215,13 +215,11 @@ class MacMenuBar extends ConsumerWidget {
                                   ? null
                                   : () async {
                                       if (!context.mounted) return;
-                                      if (!await TopMenuBar.confirmUnsavedChanges(
+                                      await TopMenuBar.openProject(
                                         context,
                                         ref,
-                                      )) {
-                                        return;
-                                      }
-                                      await projectNotifier.openProject(path);
+                                        path,
+                                      );
                                     },
                             ),
                           ),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +15,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/workspa
 import '../helpers/app_fonts.dart';
 import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/held_project_read.dart';
 import '../helpers/poll.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -127,11 +129,11 @@ void main() {
     }
   }
 
-  Future<void> macMenu(WidgetTester tester) async {
+  Future<void> macMenu(WidgetTester tester, [String? label]) async {
     int? idOf(List<Object?> items) {
       for (final raw in items) {
         final item = raw as Map<Object?, Object?>;
-        if (item['label'] == 'Open\u2026') return item['id'] as int;
+        if (item['label'] == (label ?? 'Open\u2026')) return item['id'] as int;
         final children = item['children'] as List<Object?>?;
         final id = children == null ? null : idOf(children);
         if (id != null) return id;
@@ -273,5 +275,63 @@ void main() {
     await pick(tester, 'b.pgrid');
     expect(shown(), 'c.pgrid: c.pgrid y, changed');
     expect(question, findsOneWidget);
+  });
+
+  /// Opens the menu item of `b.pgrid` under Open Recent; the read of the file
+  /// is held.
+  Future<HeldProjectRead> startRecent(WidgetTester tester) async {
+    await pump(tester);
+    for (final name in ['b.pgrid', 'a.pgrid']) {
+      await tester.runAsync(
+        () => c.read(projectStateProvider.notifier).openProject(at(name)),
+      );
+    }
+    await tester.pumpAndSettle();
+    final hold = HeldProjectRead();
+    IOOverrides.global = hold;
+    addTearDown(() => IOOverrides.global = null);
+    if (debugDefaultTargetPlatformOverride == TargetPlatform.macOS) {
+      await macMenu(tester, 'b.pgrid');
+    } else {
+      for (final label in ['File', 'Open Recent', 'b.pgrid']) {
+        await tester.tap(find.text(label), kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+      }
+    }
+    await pollUntilPumped(
+      tester,
+      () => hold.read.isCompleted,
+      reason: 'the file to be read',
+    );
+    IOOverrides.global = null;
+    return hold;
+  }
+
+  for (final platform in [TargetPlatform.windows, TargetPlatform.macOS]) {
+    testWidgets('Open Recent: a change made while the file is read is asked '
+        'about', (tester) async {
+      final hold = await startRecent(tester);
+      addGroup('x');
+      hold.finish.complete();
+      await pollUntilPumped(
+        tester,
+        () => question.evaluate().isNotEmpty,
+        reason: 'the question',
+      );
+      await tester.pumpAndSettle();
+      expect(shown(), 'a.pgrid: a.pgrid x, changed');
+
+      await press(tester, 'Save');
+      await waitForFile(tester, 'b.pgrid');
+      expect(shown(), 'b.pgrid: b.pgrid');
+      expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
+  testWidgets('Open Recent: without a change nothing is asked', (tester) async {
+    final hold = await startRecent(tester);
+    hold.finish.complete();
+    await waitForFile(tester, 'b.pgrid');
+    expect(question, findsNothing);
   });
 }

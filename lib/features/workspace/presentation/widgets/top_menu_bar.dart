@@ -106,15 +106,22 @@ class TopMenuBar extends ConsumerWidget {
     return true;
   }
 
-  /// Open Project with its dialog, for every menu and shortcut.
-  static Future<void> openProject(BuildContext context, WidgetRef ref) async {
-    if (!await confirmUnsavedChanges(context, ref) || !context.mounted) return;
-    await ref
-        .read(projectStateProvider.notifier)
-        .pickAndOpenProject(
-          confirmChanges: () async =>
-              context.mounted && await confirmUnsavedChanges(context, ref),
-        );
+  /// Opens a project for every menu and shortcut: [path], or without it the
+  /// file picked in the Open dialog.
+  static Future<void> openProject(
+    BuildContext context,
+    WidgetRef ref, [
+    String? path,
+  ]) async {
+    Future<bool> confirm() async =>
+        context.mounted && await confirmUnsavedChanges(context, ref);
+    if (!await confirm() || !context.mounted) return;
+    final project = ref.read(projectStateProvider.notifier);
+    if (path == null) {
+      await project.pickAndOpenProject(confirmChanges: confirm);
+    } else {
+      await project.openProject(path, confirmChanges: confirm);
+    }
   }
 
   @override
@@ -200,15 +207,8 @@ class TopMenuBar extends ConsumerWidget {
                             ...recentProjects.map(
                               (path) => MenuItemButton(
                                 leadingIcon: _leadingGutter(false),
-                                onPressed: () async {
-                                  if (!await confirmUnsavedChanges(
-                                    context,
-                                    ref,
-                                  )) {
-                                    return;
-                                  }
-                                  await notifier.openProject(path);
-                                },
+                                onPressed: () =>
+                                    openProject(context, ref, path),
                                 child: Text(
                                   projectFileName(path),
                                   overflow: TextOverflow.ellipsis,

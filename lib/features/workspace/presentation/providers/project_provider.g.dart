@@ -143,7 +143,7 @@ final class ProjectStateNotifierProvider
 }
 
 String _$projectStateNotifierHash() =>
-    r'e19ab20c88045c09b4d652a5bfb71f7abf15e14e';
+    r'5c6a338632cd6f84e98b32d68a3e1ac23f1cfe94';
 
 abstract class _$ProjectStateNotifier extends $Notifier<ProjectState> {
   ProjectState build();
