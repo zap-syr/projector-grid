@@ -14,6 +14,10 @@ import 'panel_send.dart';
 const String kOscStepUp = 'up';
 const String kOscStepDown = 'down';
 
+/// The address the Library item with the OSC name [name] answers on for every
+/// projector, without a value.
+String panelOscAddress(String name) => '/pgrid/all/panel/$name';
+
 /// What an OSC message asks a panel item to send.
 class PanelOscRequest {
   const PanelOscRequest(

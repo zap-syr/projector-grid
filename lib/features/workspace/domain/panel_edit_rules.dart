@@ -1,13 +1,15 @@
 /// The rules Edit mode asks that are not edits of the panel itself: what a
-/// Choice's Options may offer, which deletes ask a question and what they say,
-/// and where a card or an item can be moved to. Pure, so each is tested
-/// without a widget.
+/// Choice's Options may offer, what is said about an item's OSC name, which
+/// deletes ask a question and what they say, and where a card or an item can be
+/// moved to. Pure, so each is tested without a widget.
 library;
 
 import 'command_library/library_entry.dart';
 import 'command_panel.dart';
+import 'command_panel_edit.dart';
 import 'custom_command.dart';
 import 'panel_button_layout.dart';
+import 'panel_osc.dart';
 import 'panel_send.dart';
 
 // ---- Options of a Choice item ----
@@ -82,11 +84,42 @@ List<String>? tickButtonOption(
   return ordered.length == kind.options.length ? null : ordered;
 }
 
-// ---- Deleting ----
+// ---- OSC addresses ----
 
 /// The OSC address a raw command answers on for every projector.
 String rawOscAddress(CustomCommand command) =>
     '/pgrid/all/custom/${command.oscSlug}';
+
+/// The OSC address [item] answers on for every projector, without a value.
+/// Null for an item of an entry this version does not know: nothing answers
+/// for it.
+String? itemOscAddress(PanelItem item) {
+  final raw = item.raw;
+  if (raw != null) return rawOscAddress(raw);
+  final name = item.osc;
+  return name == null ? null : panelOscAddress(name);
+}
+
+/// What the OSC name's field says under it while the name has [issue].
+String oscNameIssueText(OscNameIssue issue) => switch (issue.problem) {
+  OscNameProblem.character => 'Only a to z, 0 to 9 and hyphens',
+  OscNameProblem.doubleHyphen => 'No two hyphens in a row',
+  OscNameProblem.taken =>
+    'Taken by "${panelItemLabel(issue.item!)}", page ${issue.page!.name}',
+  OscNameProblem.empty => 'Type a name',
+  OscNameProblem.edgeHyphen => 'Start and end with a letter or a digit',
+};
+
+/// Where the value of an item of [kind] goes in an OSC message.
+String panelOscValuePlace(LibraryKind kind) => switch (kind) {
+  ToggleKind() ||
+  ChoiceKind() ||
+  StepKind() => 'At the end after a slash, or as the argument',
+  ValueKind() => 'A number, only as the argument',
+  ActionKind() => 'The address alone runs the command',
+};
+
+// ---- Deleting ----
 
 /// The question a delete asks before it goes through; [addresses] are the OSC
 /// addresses that stop answering with it.
@@ -105,8 +138,7 @@ class PanelDeleteQuestion {
 String _commands(int n) => n == 1 ? '1 command' : '$n commands';
 
 List<String> _addressesOf(Iterable<PanelItem> items) => [
-  for (final i in items)
-    if (i.raw != null) rawOscAddress(i.raw!),
+  for (final i in items) ?itemOscAddress(i),
 ];
 
 /// Deleting a card asks only when it holds commands.

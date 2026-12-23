@@ -31,13 +31,16 @@ List<PanelOscLine> panelOscLines(CommandPanel panel) => [
               name: panelItemLabel(item),
               page: page.name,
               card: card.title,
-              address: '/pgrid/all/panel/${item.osc}',
-              values: _values(entry.kind),
+              address: panelOscAddress(item.osc!),
+              values: panelOscValues(entry.kind),
               note: _note(entry.kind),
             ),
 ];
 
-List<String> _values(LibraryKind kind) => switch (kind) {
+/// The words an item of [kind] takes in its address: every option of a choice,
+/// also those without a button on the panel. None for an action, nor for a
+/// number, which only an argument can carry.
+List<String> panelOscValues(LibraryKind kind) => switch (kind) {
   ToggleKind() => const [kToggleOn, kToggleOff],
   final ChoiceKind choice => optionOscSlugs(choice).values.toList(),
   StepKind() => const [kOscStepUp, kOscStepDown],

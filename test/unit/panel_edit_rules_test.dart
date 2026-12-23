@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_entry.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
+import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
 import 'package:projector_grid/features/workspace/domain/custom_command.dart';
 import 'package:projector_grid/features/workspace/domain/panel_edit_rules.dart';
 
@@ -107,12 +108,72 @@ void main() {
     });
   });
 
+  group('OSC addresses', () {
+    test('the address of an item, none for an unknown entry', () {
+      String? of(String id) => itemOscAddress(findPanelItem(editPanel, id)!);
+      expect(of('i-1'), '/pgrid/all/panel/picture-mode');
+      expect(of('i-2'), '/pgrid/all/panel/qpd');
+      expect(of('i-5'), '/pgrid/all/custom/house-look');
+      expect(
+        itemOscAddress(
+          const PanelItem(
+            id: 'i-9',
+            entry: 'later',
+            unknownJson: {'id': 'i-9', 'entry': 'later', 'osc': 'later'},
+          ),
+        ),
+        isNull,
+      );
+    });
+
+    test('each reason has its message, a taken name says who has it', () {
+      String? text(String name) {
+        final issue = oscNameIssue(editPanel, 'i-1', name);
+        return issue == null ? null : oscNameIssueText(issue);
+      }
+
+      expect(text('main-look'), isNull);
+      expect(text('Main'), 'Only a to z, 0 to 9 and hyphens');
+      expect(text('a--b'), 'No two hyphens in a row');
+      expect(text(''), 'Type a name');
+      expect(text('main-'), 'Start and end with a letter or a digit');
+      // An item without a label of its own, on the other page.
+      expect(
+        text('projection-method'),
+        'Taken by "Projection method", page Stage',
+      );
+      expect(
+        oscNameIssueText(
+          oscNameIssue(renameItem(editPanel, 'i-2', 'QPD'), 'i-1', 'qpd')!,
+        ),
+        'Taken by "QPD", page Show',
+      );
+    });
+
+    test('where the value goes, for each kind', () {
+      String place(String entry) =>
+          panelOscValuePlace(libraryEntryById(entry)!.kind);
+      const both = 'At the end after a slash, or as the argument';
+      expect(place('freeze'), both);
+      expect(place('picture-mode'), both);
+      expect(place('volume-step'), both);
+      expect(place('volume'), 'A number, only as the argument');
+      expect(place('auto-setup'), 'The address alone runs the command');
+    });
+  });
+
   group('delete questions', () {
     const raw = PanelItem(
       id: 'i-9',
       raw: CustomCommand(id: '1', name: 'House look', command: 'X'),
     );
-    const entry = PanelItem(id: 'i-1', entry: 'picture-mode');
+    const entry = PanelItem(id: 'i-1', entry: 'picture-mode', osc: 'look');
+    // Nothing answers for an entry this version does not know.
+    const unknown = PanelItem(
+      id: 'i-2',
+      entry: 'later',
+      unknownJson: {'id': 'i-2', 'entry': 'later', 'osc': 'later'},
+    );
 
     test('a card without commands asks nothing', () {
       expect(
@@ -123,11 +184,11 @@ void main() {
 
     test('a card with commands asks and counts them', () {
       final q = deleteCardQuestion(
-        const PanelCard(id: 'c-1', title: 'Look', items: [entry, entry]),
+        const PanelCard(id: 'c-1', title: 'Look', items: [entry, unknown]),
       )!;
       expect(q.title, 'Delete "Look"?');
       expect(q.subtitle, '2 commands will be deleted.');
-      expect(q.addresses, isEmpty);
+      expect(q.addresses, ['/pgrid/all/panel/look']);
     });
 
     test('a card with one command says command, not commands', () {
@@ -137,11 +198,14 @@ void main() {
       expect(q.subtitle, contains('1 command '));
     });
 
-    test('raw commands name their OSC address', () {
+    test('the OSC addresses are named in the order of the panel', () {
       final q = deleteCardQuestion(
-        const PanelCard(id: 'c-1', title: 'T', items: [entry, raw]),
+        const PanelCard(id: 'c-1', title: 'T', items: [raw, unknown, entry]),
       )!;
-      expect(q.addresses, ['/pgrid/all/custom/house-look']);
+      expect(q.addresses, [
+        '/pgrid/all/custom/house-look',
+        '/pgrid/all/panel/look',
+      ]);
     });
 
     test('a page asks only when it holds cards', () {
@@ -151,12 +215,16 @@ void main() {
           id: 'p',
           name: 'A',
           cards: [
-            PanelCard(id: 'c-1', title: 'T', items: [raw]),
+            PanelCard(id: 'c-1', title: 'T', items: [entry]),
+            PanelCard(id: 'c-2', title: 'U', items: [raw]),
           ],
         ),
       )!;
       expect(q.title, 'Delete "A"?');
-      expect(q.addresses, ['/pgrid/all/custom/house-look']);
+      expect(q.addresses, [
+        '/pgrid/all/panel/look',
+        '/pgrid/all/custom/house-look',
+      ]);
     });
 
     test('a page names the cards it takes with it, four at most', () {

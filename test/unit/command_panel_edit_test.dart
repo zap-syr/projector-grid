@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
+import 'package:projector_grid/features/workspace/domain/custom_command.dart';
 
 /// Two pages: `Show` (cards `Picture` and `Display`) and `Rehearsal` (card
 /// `Other`).
@@ -308,6 +309,29 @@ void main() {
       expect(_item(panel, 'i-1').label, 'House Look!');
     });
 
+    test('a label without a letter a to z gives way to the entry name', () {
+      // `Yarkost 2` and `Rezhim` in Cyrillic, an accent alone, a number.
+      for (final label in [
+        '\u042f\u0440\u043a\u043e\u0441\u0442\u044c 2',
+        '\u0420\u0435\u0436\u0438\u043c',
+        '\u00c9',
+        '16:9',
+        '',
+      ]) {
+        final panel = addEntryItem(_panel(), 'c-1', picture, label: label);
+        expect(_item(panel, 'i-1').osc, 'picture-mode', reason: label);
+        expect(_item(panel, 'i-1').label, label);
+      }
+      // One Latin letter is a name of its own.
+      final panel = addEntryItem(
+        _panel(),
+        'c-1',
+        picture,
+        label: '\u0421\u0446\u0435\u043d\u0430 B 2',
+      );
+      expect(_item(panel, 'i-1').osc, 'b-2');
+    });
+
     test('takes -2, then -3, when the name is taken', () {
       var panel = addEntryItem(_panel(), 'c-1', picture);
       panel = addEntryItem(panel, 'c-2', picture);
@@ -380,6 +404,76 @@ void main() {
       expect(setItemOsc(panel, 'i-1', 'Main Look'), isNull);
       expect(setItemOsc(panel, 'i-1', 'main_look'), isNull);
       expect(setItemOsc(panel, 'i-1', '-x'), isNull);
+    });
+
+    test('oscNameIssue says why a name cannot be used, and setItemOsc takes '
+        'exactly the others', () {
+      var panel = addEntryItem(_panel(), 'c-1', picture);
+      panel = addEntryItem(panel, 'c-3', gamma);
+      for (final (name, problem) in <(String, OscNameProblem?)>[
+        ('main-look', null),
+        ('2', null),
+        ('a-1-b', null),
+        ('picture-mode', null), // its own
+        ('Main', OscNameProblem.character),
+        ('main look', OscNameProblem.character),
+        ('main_look', OscNameProblem.character),
+        ('main/look', OscNameProblem.character),
+        ('\u0441\u0446\u0435\u043d\u0430', OscNameProblem.character),
+        (' ', OscNameProblem.character),
+        ('-A', OscNameProblem.character),
+        ('a--b', OscNameProblem.doubleHyphen),
+        ('--', OscNameProblem.doubleHyphen),
+        ('gamma', OscNameProblem.taken),
+        ('', OscNameProblem.empty),
+        ('-', OscNameProblem.edgeHyphen),
+        ('-main', OscNameProblem.edgeHyphen),
+        ('main-', OscNameProblem.edgeHyphen),
+      ]) {
+        expect(
+          oscNameIssue(panel, 'i-1', name)?.problem,
+          problem,
+          reason: '"$name"',
+        );
+        expect(
+          setItemOsc(panel, 'i-1', name) == null,
+          problem != null,
+          reason: '"$name"',
+        );
+      }
+      final taken = oscNameIssue(panel, 'i-1', 'gamma')!;
+      expect((taken.item!.id, taken.page!.name), ('i-2', 'Rehearsal'));
+    });
+
+    test('the rule is the one a stored name is read back with', () {
+      final panel = addEntryItem(_panel(), 'c-1', picture);
+      // Every text of up to four of these.
+      var texts = [''];
+      final all = [''];
+      for (var i = 0; i < 4; i++) {
+        texts = [
+          for (final t in texts)
+            for (final c in ['a', '7', '-', 'A', '_']) '$t$c',
+        ];
+        all.addAll(texts);
+      }
+      for (final name in all) {
+        expect(
+          oscNameIssue(panel, 'i-1', name) == null,
+          name.isNotEmpty && CustomCommand.slugOf(name) == name,
+          reason: '"$name"',
+        );
+      }
+    });
+
+    test('only an unfinished name waits for Enter to be told', () {
+      expect(
+        [
+          for (final p in OscNameProblem.values)
+            if (p.unfinished) p,
+        ],
+        [OscNameProblem.empty, OscNameProblem.edgeHyphen],
+      );
     });
 
     test('setItemOsc rejects an item that is not there and a raw item', () {

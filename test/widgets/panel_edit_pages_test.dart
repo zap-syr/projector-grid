@@ -102,11 +102,27 @@ void main() {
       await h.menu(tester, 'panel-menu', 'delete-page');
       expect(find.byType(ConfirmDialog<bool>), findsOneWidget);
       expect(find.text('Delete "Show"?'), findsOneWidget);
-      // The raw command's OSC address is named.
-      expect(
-        find.textContaining('/pgrid/all/custom/house-look', findRichText: true),
-        findsOneWidget,
-      );
+      // The OSC addresses that go are named in the order of the panel, four of
+      // them.
+      final shown = tester
+          .widgetList<RichText>(
+            find.descendant(
+              of: find.byType(ConfirmDialog<bool>),
+              matching: find.byType(RichText),
+            ),
+          )
+          .map((t) => t.text.toPlainText())
+          .where((t) => t.startsWith('/pgrid/') || t.startsWith('and '));
+      expect(shown, [
+        for (final name in [
+          'picture-mode',
+          'qpd',
+          'lens-memory-load',
+          'status-screen',
+        ])
+          '/pgrid/all/panel/$name',
+        'and 1 more',
+      ]);
       await h.tap(tester, find.text('Cancel'));
       expect(pageNames(), ['Show', 'Stage']);
 
