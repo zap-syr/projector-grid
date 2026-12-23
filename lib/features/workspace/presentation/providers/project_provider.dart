@@ -204,16 +204,17 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
       final json = jsonDecode(content) as Map<String, dynamic>;
       final nodes = _deserializeNodes(json);
       final groups = _deserializeGroups(json);
+      final tasks = _deserializeTasks(json);
 
+      // Everything is read: from here on nothing may fail, or the window
+      // would show a mix of two projects.
       _suppressDirty = true;
       final wsNotifier = ref.read(workspaceProvider.notifier);
       wsNotifier.setNodes(nodes);
       wsNotifier.setGroups(groups);
       _groupsSeen = wsNotifier.groups;
       wsNotifier.refreshAll();
-      ref
-          .read(scheduledTasksProvider.notifier)
-          .loadTasks(_deserializeTasks(json));
+      ref.read(scheduledTasksProvider.notifier).loadTasks(tasks);
       _suppressDirty = false;
 
       final updated = _addToRecent(path, state.recentProjects);
