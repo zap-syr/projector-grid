@@ -986,7 +986,7 @@ export interface paths {
          *     | `confirmations` | `Confirmations` | after `alerts` (so a page that was away is current again on every reconnect), and whenever the app's confirmation choices for the page change |
          *     | `panel` | `PanelEvent` | after `confirmations`, and whenever the app's panel changes (an edit, a dropdown pick, a projector added or removed, or a changed model); an operator's page fetches `GET /api/panel` again, a viewer's has nothing to fetch |
          *     | `stream` | `StreamEvent` | once, after the first `panel` |
-         *     | `panelValues` | `PanelValues` | to the tab that sent `POST /api/panel/values` only: whenever what it asked for changes, and when that ends without its doing while the stream goes on |
+         *     | `panelValues` | `PanelValues` | to the tab that sent `POST /api/panel/values` only: whenever what it asked for changes, and with a `projector` of null when that one left the project or the request was not renewed in time. Not after a lock: there `access` says that the values have ended, and an unlocked page asks again |
          *     | `access` | `Access` | this session was unlocked / locked (in another tab too), or *Allow control* was switched |
          *     | `signedOut` | `SignedOutEvent` | the session ended (PIN changed, *Sign out all clients*, Web Access off); the stream then closes |
          */
