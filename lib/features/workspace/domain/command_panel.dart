@@ -417,6 +417,11 @@ class CommandPanel {
     if (kind is ValueKind && value == null && map['value'] != null) {
       place.onUnread?.call(place.part.only('value'));
     }
+    // The item gets a new one, as it does without one.
+    final osc = reader.readStringOrNull('osc');
+    if (osc != null && CustomCommand.slugOf(osc) != osc) {
+      place.onUnread?.call(place.part.only('osc'));
+    }
     return PanelItem(
       id: id,
       entry: entryId,
@@ -425,7 +430,7 @@ class CommandPanel {
       options: optionIds,
       pick: reader.readStringOrNull('pick'),
       value: value,
-      osc: reader.readStringOrNull('osc'),
+      osc: osc,
     );
   }
 

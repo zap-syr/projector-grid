@@ -408,6 +408,37 @@ void main() {
       );
     });
 
+    test('an OSC name is lost or taken, never both', () {
+      final own = _panel([
+        ('Mine', [_entry('contrast')]),
+      ]);
+      final file = _fileOf(
+        _panel([
+          (
+            'Show',
+            [
+              // Not a name: the new one is made from the command's own, which
+              // is taken.
+              _entry('My Contrast'),
+              // Good, and taken.
+              _entry('contrast', id: 'i-2'),
+              // Good, and free.
+              _entry('level', id: 'i-3'),
+            ],
+          ),
+        ]),
+      );
+      expect([for (final u in file.unread) u.what], ['OSC name of command 1']);
+      final result = addPanelFile(own, file);
+      expect(_oscNames(result.panel), [
+        'contrast',
+        'contrast-3',
+        'contrast-2',
+        'level',
+      ]);
+      expect(result.renamedOscCount, 1);
+    });
+
     test('a saved copy brings back names with characters not seen', () {
       final names = [
         // An emoji made of two, a Persian word, a flag, a right-to-left mark

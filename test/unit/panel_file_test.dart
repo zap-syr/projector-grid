@@ -430,6 +430,27 @@ void main() {
       );
     });
 
+    test('an OSC name that cannot be one', () {
+      final file = _file([
+        _page([
+          _card([
+            for (final osc in ['My Contrast!', 'a--b', '-a', 'Fan', ' '])
+              {..._item, 'osc': osc},
+            // One that is only missing, or there and good, or of a command
+            // this version does not know: nothing is lost.
+            for (final osc in [null, '', 'main-look']) {..._item, 'osc': osc},
+            {'id': 'i-1', 'entry': 'contrast'},
+            {'id': 'i-1', 'entry': 'fan-boost', 'osc': 'Fan Boost'},
+          ]),
+        ]),
+      ]);
+      expect(file.commandCount, 10);
+      expect(
+        [for (final u in file.unread) u.what],
+        [for (var n = 1; n <= 5; n++) 'OSC name of command $n'],
+      );
+    });
+
     test('a custom command without a name', () {
       expect(
         _unread([
