@@ -8,6 +8,7 @@ import 'package:projector_grid/features/workspace/domain/alerts.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/alerts_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_request_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/active_alerts_panel.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/alert_panel_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/alert_row.dart';
@@ -355,6 +356,76 @@ void main() {
       await tabStep(tester);
       await expectTakesOnly(tester, c, offline[3]);
     }, variant: windows);
+
+    for (final over in ['a question is open', 'the app is inactive']) {
+      testWidgets('its alert goes while $over and the panel changes again', (
+        tester,
+      ) async {
+        for (final (what, then, next)
+            in <(String, void Function(ProviderContainer), ActiveAlert)>[
+              (
+                'another alert clears',
+                (c) => stagedAlerts(c).clear([offline[3]]),
+                offline[2],
+              ),
+              (
+                'a projector is polled',
+                (c) => c.read(workspaceProvider.notifier).setNodes([
+                  for (final n in c.read(workspaceProvider))
+                    n.id == '4' ? n.copyWith(intakeTemp: '31') : n,
+                ]),
+                offline[2],
+              ),
+              (
+                'it comes back',
+                (c) => stagedAlerts(c).raise(offline[1]),
+                offline[1],
+              ),
+            ]) {
+          final c = await pumpAlertPanel(
+            tester,
+            offline,
+            grouping: AlertGrouping.alert,
+          );
+          await tabUntil(tester, acknowledgeOf(offline[1]));
+          final question = over == 'a question is open';
+          if (question) {
+            showDialog<void>(
+              context: tester.element(find.byType(ActiveAlertsPanel)),
+              builder: (_) => AlertDialog(
+                actions: [
+                  TextButton(
+                    autofocus: true,
+                    onPressed: () {},
+                    child: const Text('Yes'),
+                  ),
+                ],
+              ),
+            );
+          } else {
+            tester.binding.handleAppLifecycleStateChanged(
+              AppLifecycleState.inactive,
+            );
+          }
+          await tester.pumpAndSettle();
+          stagedAlerts(c).clear([offline[1]]);
+          await tester.pumpAndSettle();
+          then(c);
+          await tester.pumpAndSettle();
+          if (question) {
+            await pressKey(tester, LogicalKeyboardKey.escape);
+          } else {
+            tester.binding.handleAppLifecycleStateChanged(
+              AppLifecycleState.resumed,
+            );
+            await tester.pumpAndSettle();
+          }
+          await expectWaits(tester, c, reason: what);
+          await tabStep(tester);
+          await expectTakesOnly(tester, c, next, reason: what);
+        }
+      }, variant: windows);
+    }
 
     testWidgets('a group is acknowledged by its header', (tester) async {
       final c = await pumpAlertPanel(tester, offline);

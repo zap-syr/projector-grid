@@ -138,6 +138,7 @@ class _FocusHoldState extends State<FocusHold> with WidgetsBindingObserver {
     super.didUpdateWidget(old);
     if (old.change != widget.change) {
       _place = null;
+      _owedPlace = null;
     } else if (widget.rows == null) {
       return;
     }
@@ -150,7 +151,8 @@ class _FocusHoldState extends State<FocusHold> with WidgetsBindingObserver {
         _byPointer && !FocusRing.keyboardDriven) {
       return;
     }
-    final place = _placeOf(had, old.rows);
+    // A control that is owed is gone already: only its place then is known.
+    final place = had == _owed ? _owedPlace : _placeOf(had, old.rows);
     // After every callback of this frame: a dropdown built anew with its list
     // open focuses its new field in one.
     WidgetsBinding.instance.addPostFrameCallback((_) {
