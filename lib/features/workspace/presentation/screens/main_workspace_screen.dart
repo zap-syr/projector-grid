@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -228,14 +229,32 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
   Future<bool> _handleQuitChannelCall(MethodCall call) async {
     if (call.method != 'confirmQuit') return true;
     if (!mounted) return true;
+    // A "no" here would call off the quit that is still waiting for its
+    // answer, so a second one gets the same.
+    if (_ending case final ending?) return ending;
     FocusRing.hideUntilNextKey();
-    ref.read(panelOpenEditsProvider).settle();
-    final canQuit = await TopMenuBar.confirmUnsavedChanges(context, ref);
-    if (canQuit) {
-      await _releaseProjectors();
+    return _endOnce(() async {
+      ref.read(panelOpenEditsProvider).settle();
+      if (!await _prepareToEnd()) return false;
       AppLog.stop();
+      return true;
+    });
+  }
+
+  /// The close or quit under way, with whether it ends the app. Stays set once
+  /// it does.
+  Future<bool>? _ending;
+
+  Future<bool> _endOnce(Future<bool> Function() end) async {
+    final done = Completer<bool>();
+    _ending = done.future;
+    var ended = false;
+    try {
+      return ended = await end();
+    } finally {
+      if (!ended) _ending = null;
+      done.complete(ended);
     }
-    return canQuit;
   }
 
   /// Puts projectors back before the app goes away. Bounded so an
@@ -291,10 +310,22 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
   /// stays with [onWindowClose].
   Future<void> _showProjectFailure(ProjectFileFailure failure) async {
     final project = ref.read(projectStateProvider.notifier);
+    final workspace = ref.read(workspaceProvider.notifier);
+    final failed = workspace.projectGeneration();
     project.clearFailure();
-    if (await showProjectFileFailure(context, failure) && mounted) {
+    if (!await showProjectFileFailure(context, failure) || !mounted) return;
+    if (workspace.projectGeneration() == failed) {
       await project.saveProjectAs();
+      return;
     }
+    // Another project was opened under the dialog: Save As would save that.
+    await showProjectFileFailure(
+      context,
+      ProjectFileFailure(
+        ProjectFileFailureKind.saveClosedProject,
+        failure.path,
+      ),
+    );
   }
 
   @override
@@ -309,26 +340,70 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
     await _closeApp();
   }
 
+  /// Makes everything ready for the app to end; false keeps it open. A save
+  /// still being written is waited for first: the app would take it along, and
+  /// only after it is known what is left to ask about. One that fails keeps the
+  /// app open with its failure shown. Then come the question and the
+  /// projectors. All this takes time and the window stays usable, so what was
+  /// changed or saved meanwhile starts another round. Projectors already put
+  /// back are left alone then.
+  ///
+  /// [beforeClose] runs once nothing is left to ask or to write. It can wait
+  /// for the user too, so the same is looked at once more after it, but it
+  /// cannot be taken back: from there on the app ends, and the question offers
+  /// no Cancel and is asked until it is answered.
+  Future<bool> _prepareToEnd({Future<bool> Function()? beforeClose}) async {
+    final project = ref.read(projectStateProvider.notifier);
+    var mustEnd = false;
+    int? asked;
+    while (true) {
+      if (!await project.savesDone() && !mustEnd) return false;
+      if (!mounted) return true;
+      if (project.unsavedSince(asked)) {
+        if (await TopMenuBar.confirmUnsavedChanges(
+          context,
+          ref,
+          canCancel: !mustEnd,
+          // They would ask while the projectors are put back.
+          then: project.dropWaiting,
+        )) {
+          asked = project.changes();
+        } else if (!mustEnd) {
+          return false;
+        }
+        // A save may have begun while the question was up.
+        continue;
+      }
+      await _releaseProjectors();
+      if (project.saving() || project.unsavedSince(asked)) continue;
+      if (beforeClose == null || mustEnd) return true;
+      if (!await beforeClose()) return false;
+      mustEnd = true;
+    }
+  }
+
   /// The one close sequence: the window close, the Exit shortcut and the
   /// update install all end the app here. Settles a panel name still being
-  /// typed, asks about unsaved changes (Cancel leaves the app as it is), then
-  /// [beforeClose] (false leaves the app as it is too), puts the projectors
-  /// back and destroys the window. Returns whether it did.
+  /// typed, runs [_prepareToEnd] (Cancel or a [beforeClose] that gives false
+  /// leave the app open) and destroys the window. Does nothing while a close
+  /// or quit is under way. Returns whether it closed the app.
   Future<bool> _closeApp({Future<bool> Function()? beforeClose}) async {
-    ref.read(panelOpenEditsProvider).settle();
-    if (!await TopMenuBar.confirmUnsavedChanges(context, ref)) return false;
-    if (beforeClose != null && !await beforeClose()) return false;
-    await _releaseProjectors();
-    await _markTerminationApproved();
-    AppLog.stop();
-    await windowManager.destroy();
-    return true;
+    if (_ending != null) return false;
+    return _endOnce(() async {
+      ref.read(panelOpenEditsProvider).settle();
+      if (!await _prepareToEnd(beforeClose: beforeClose)) return false;
+      await _markTerminationApproved();
+      AppLog.stop();
+      await windowManager.destroy();
+      return true;
+    });
   }
 
   /// *Install and Restart* of the update dialog: the close sequence with the
-  /// installer started right before the window goes. Cancelling the unsaved
-  /// changes question puts the update back to ready; a failed start has set
-  /// the error state already.
+  /// installer started as its last step, as it waits for the app to end only
+  /// for so long. Cancelling the unsaved changes question, or a close already
+  /// under way, puts the update back to ready; a failed start has set the
+  /// error state already.
   Future<void> _installUpdate() async {
     FocusRing.hideUntilNextKey();
     final notifier = ref.read(updateProvider.notifier);
@@ -397,19 +472,13 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
           actions: {
             _NewProjectIntent: CallbackAction<_NewProjectIntent>(
               onInvoke: (_) async {
-                if (!await TopMenuBar.confirmUnsavedChanges(context, ref)) {
-                  return null;
-                }
-                projectNotifier.newProject();
+                await TopMenuBar.newProject(context, ref);
                 return null;
               },
             ),
             _OpenProjectIntent: CallbackAction<_OpenProjectIntent>(
               onInvoke: (_) async {
-                if (!await TopMenuBar.confirmUnsavedChanges(context, ref)) {
-                  return null;
-                }
-                await projectNotifier.pickAndOpenProject();
+                await TopMenuBar.openProject(context, ref);
                 return null;
               },
             ),

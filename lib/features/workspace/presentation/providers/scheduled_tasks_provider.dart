@@ -4,6 +4,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../domain/log_event.dart';
 import '../../domain/panel_support.dart';
+import '../../domain/project_file_key.dart';
 import '../../domain/schedule_due.dart';
 import '../../domain/schedule_status.dart';
 import '../../domain/scheduled_task.dart';
@@ -147,7 +148,7 @@ class ScheduledTasksNotifier extends _$ScheduledTasksNotifier {
   /// Replaces the project's tasks with those of [file], or of a new project
   /// when it is null.
   void loadTasks(List<ScheduledTask> tasks, {String? file}) {
-    final key = file == null ? null : _fileKey(file);
+    final key = file == null ? null : projectFileKey(file);
     final ran = key == null ? null : _ran[key];
     final loaded = [
       for (final t in tasks)
@@ -163,15 +164,11 @@ class ScheduledTasksNotifier extends _$ScheduledTasksNotifier {
 
   /// The open project is now the one in [file].
   void savedAs(String file) {
-    final key = _fileKey(file);
+    final key = projectFileKey(file);
     if (key == _file) return;
     _ran[key] = {...?_ran[_file]};
     _file = key;
   }
-
-  /// The file systems of Windows and macOS ignore case, and the save dialog
-  /// returns a name as it was typed.
-  static String _fileKey(String file) => file.toLowerCase();
 
   /// One line for each task that waited for its turn and is left out because
   /// the project [key] with the tasks [loaded] replaces its own.

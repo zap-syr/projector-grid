@@ -193,10 +193,15 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
   ProjectorNode? _node(String id) =>
       ref.read(workspaceProvider).where((n) => n.id == id).firstOrNull;
 
+  /// An answer that comes after this has changed belongs to a projector of
+  /// the project before, even if one with its id is there now.
+  int _project() => ref.read(workspaceProvider.notifier).projectGeneration();
+
   Future<void> _query(String id) async {
     final node = _node(id);
     if (node == null) return;
     _inFlight.add(id);
+    final project = _project();
     final switches = _switches[id] ?? 0;
     final String? raw;
     try {
@@ -210,7 +215,7 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
     } finally {
       _inFlight.remove(id);
     }
-    if (!ref.mounted) return;
+    if (!ref.mounted || project != _project()) return;
     final current = _node(id);
     if (raw == null || current == null || !_due.containsKey(id)) return;
     if (!_stillCurrent(id, switches)) return;
@@ -227,6 +232,7 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
   /// itself (remote, its web page), which the app doesn't hear about. One
   /// `QIN` keeps the Input column in step without a full poll.
   Future<void> _readInput(ProjectorNode node) async {
+    final project = _project();
     final raw = await _protocol.sendQuickQuery(
       node.ipAddress,
       node.port,
@@ -234,7 +240,7 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
       node.password,
       'QIN',
     );
-    if (!ref.mounted) return;
+    if (!ref.mounted || project != _project()) return;
     if (raw == null || raw.startsWith('ER') || !_due.containsKey(node.id)) {
       return;
     }
@@ -268,6 +274,7 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
   /// up if it isn't on.
   Future<void> _confirmLoss(ProjectorNode node, DateTime since) async {
     if (!_confirming.add(node.id)) return;
+    final project = _project();
     final switches = _switches[node.id] ?? 0;
     final String? raw;
     try {
@@ -281,7 +288,7 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
     } finally {
       _confirming.remove(node.id);
     }
-    if (!ref.mounted) return;
+    if (!ref.mounted || project != _project()) return;
     if (!_due.containsKey(node.id) || !_armed.contains(node.id)) return;
     if (!_stillCurrent(node.id, switches)) return;
     final power = parsePowerStatus(raw);

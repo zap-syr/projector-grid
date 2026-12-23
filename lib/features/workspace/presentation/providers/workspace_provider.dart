@@ -154,8 +154,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   }
 
   void _restoreSnapshot(_WorkspaceSnapshot snapshot) {
-    state = _mergeWithTelemetry(snapshot.nodes);
+    // Groups first: whoever listens to the list compares them too.
     _groups = List.of(snapshot.groups);
+    state = _mergeWithTelemetry(snapshot.nodes);
     // Tasks aren't in the snapshot: a redo of a group delete must detach
     // the tasks aimed at that group again, an undo of it re-aim them.
     ref.read(scheduledTasksProvider.notifier).syncGroups({
@@ -476,8 +477,20 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   /// project does, so work that waited can tell its project is gone.
   int projectGeneration() => _projectGeneration;
 
+  /// Whether what was asked for while [project] was open is answered too late:
+  /// a projector with the same id may be in the list now, but it is one of
+  /// another project (a copy made with Save As keeps the ids).
+  bool _isOver(int project) => !ref.mounted || project != _projectGeneration;
+
   void setNodes(List<ProjectorNode> nodes) {
     _projectGeneration++;
+    for (final t in _powerTransitionTimers.values) {
+      t.cancel();
+    }
+    _powerTransitionTimers.clear();
+    // An undo would put the projectors of the project before into this one.
+    _undoStack.clear();
+    _redoStack.clear();
     state = List<ProjectorNode>.from(nodes);
     ref.read(selectionProvider.notifier).clear();
   }
@@ -513,6 +526,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     // two full poll cycles could run concurrently over every node.
     if (ref.read(pollStatusProvider).isPolling) return false;
 
+    final project = _projectGeneration;
     ref.read(pollStatusProvider.notifier).started();
     try {
       // We must poll ALL nodes, not just connected ones, so offline nodes can reconnect.
@@ -530,9 +544,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           start,
           (start + _networkBatchSize).clamp(0, currentIds.length),
         );
-        // Container disposed while the last batch was out: the loop below
-        // reads state and would poll on for nobody.
-        if (!ref.mounted) return false;
+        // Container disposed or project replaced while the last batch was
+        // out: the loop below reads state and would poll on for nobody.
+        if (_isOver(project)) break;
         await Future.wait(
           batchIds.map((id) async {
             // refreshNode() only checks isPolling once, at entry — it can
@@ -577,6 +591,10 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     } finally {
       if (ref.mounted) ref.read(pollStatusProvider.notifier).completed();
     }
+    if (!ref.mounted) return false;
+    // The project opened meanwhile found this poll running and did not start
+    // its own.
+    if (_isOver(project)) return _pollAllProjectors();
     return true;
   }
 
@@ -609,6 +627,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     // for the log (see _checkAndSetNodeStatus).
     ConnectionStatus? previousStatus,
   }) async {
+    final project = _projectGeneration;
     final oldStatus = previousStatus ?? node.connectionStatus;
 
     // The serial never changes, so it's asked for only when the projector
@@ -632,7 +651,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
       concurrency: telemetryConcurrency,
       withSerial: withSerial,
     );
-    if (!ref.mounted) return;
+    if (_isOver(project)) return;
 
     if (probe == ProbeResult.unauthorized) {
       // It answered, just not to this login.
@@ -723,7 +742,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           node.login,
           node.password,
         );
-        if (!ref.mounted) return;
+        if (_isOver(project)) return;
       }
 
       _applyPollResult(node.id, (n) {
@@ -869,8 +888,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     int port, {
     bool logCameOnline = true,
   }) async {
+    final project = _projectGeneration;
     final isOnline = await _protocolService.checkConnection(ip, port);
-    if (!ref.mounted) return;
+    if (_isOver(project)) return;
     if (isOnline) {
       // An open port isn't an answer: the node stays offline until the poll
       // gets one. Flipping it to connected here would clear its Offline alert
@@ -973,6 +993,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     bool Function(String model)? takes,
     Set<String>? named,
   }) async {
+    final project = _projectGeneration;
     final all = nodes.toList();
     final targets = <ProjectorNode>[];
     final skipped = <ProjectorNode>[];
@@ -1092,10 +1113,10 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           // The log and the optimistic update below need a live container.
           if (!ref.mounted) return;
           logLine(node, success ? CommandOutcome.sent : CommandOutcome.failed);
-          if (success) {
-            _applyOptimisticUpdate(node.id, cmd);
-          } else {
+          if (!success) {
             failedIds.add(node.id);
+          } else if (!_isOver(project)) {
+            _applyOptimisticUpdate(node.id, cmd);
           }
         }),
       );
@@ -1140,6 +1161,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     ProjectorNode initialNode,
     String command,
   ) async {
+    final project = _projectGeneration;
     // Re-find the node to ensure we have the most current credentials/IP
     final idx = state.indexWhere((n) => n.id == initialNode.id);
     if (idx == -1) return null;
@@ -1164,7 +1186,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
             node.password,
             command,
           );
-    if (response == null || !ref.mounted) return null;
+    if (response == null || _isOver(project)) return null;
 
     state = state.map((n) {
       if (n.id != node.id) return n;
@@ -1325,6 +1347,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
         .toList();
     _notifyStateChanged();
 
+    final project = _projectGeneration;
     final startedAt = DateTime.now();
 
     void scheduleNext() {
@@ -1336,8 +1359,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
         }
 
         await _pollSpecificTelemetry(node, 'QVX:POWI1');
-        // onDispose cancels the timer, not a callback already past it.
-        if (!ref.mounted) return;
+        // onDispose and setNodes cancel the timer, not a callback already
+        // past it.
+        if (_isOver(project)) return;
         _notifyStateChanged();
 
         final updated = state.where((n) => n.id == nodeId).firstOrNull;
@@ -1352,7 +1376,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
         _powerTransitionTimers.remove(nodeId);
         if (settled && updated != null) {
           await _pollSpecificTelemetry(updated, 'QSH');
-          if (!ref.mounted) return;
+          if (_isOver(project)) return;
           if (target == PowerStatus.on) {
             await _refreshSignalAfterPowerOn(nodeId);
           } else {
@@ -1376,6 +1400,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   /// see that constant's doc comment for why a single read right at the
   /// turningOn→on transition isn't enough.
   Future<void> _refreshSignalAfterPowerOn(String nodeId) async {
+    final project = _projectGeneration;
     final deadline = DateTime.now().add(_signalCatchUpTimeout);
     while (true) {
       final node = state.where((n) => n.id == nodeId).firstOrNull;
@@ -1385,7 +1410,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
       if (!isUnusableSignalValue(sig)) return;
       if (DateTime.now().isAfter(deadline)) return;
       await Future.delayed(_powerTransitionPollInterval);
-      if (!ref.mounted) return;
+      if (_isOver(project)) return;
     }
   }
 

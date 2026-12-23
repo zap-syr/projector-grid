@@ -18,6 +18,7 @@ import 'about_dialog.dart';
 import 'update_dialog.dart';
 import 'common/confirm_dialog.dart';
 import 'common/menu_check_gutter.dart';
+import 'control_bar/answer_guard.dart' show swallowHeldAnswerKeys;
 import 'add_projector_dialog.dart';
 import 'projector_network_setup_dialog.dart';
 import 'alignment_banner.dart';
@@ -70,38 +71,89 @@ class TopMenuBar extends ConsumerWidget {
   }
 
   // ── Unsaved changes guard ──────────────────────────────────────────────────
+  /// Whether to go on: the changes were saved or discarded, or there are none.
+  /// Without [canCancel] what follows can no longer be called off; Esc and a
+  /// save that failed still give false, so ask again then. Waits while the
+  /// question is up already; [then] runs on a yes, before the next one is
+  /// asked.
   static Future<bool> confirmUnsavedChanges(
     BuildContext context,
+    WidgetRef ref, {
+    bool canCancel = true,
+    void Function()? then,
+  }) => ref.read(projectStateProvider.notifier).askAlone(() async {
+    final go = await _ask(context, ref, canCancel);
+    if (go) then?.call();
+    return go;
+  });
+
+  /// Starts a new project for every menu and shortcut.
+  static Future<void> newProject(BuildContext context, WidgetRef ref) =>
+      confirmUnsavedChanges(
+        context,
+        ref,
+        then: ref.read(projectStateProvider.notifier).newProject,
+      );
+
+  static Future<bool> _ask(
+    BuildContext context,
     WidgetRef ref,
+    bool canCancel,
   ) async {
-    final projectState = ref.read(projectStateProvider);
-    if (!projectState.isDirty) return true;
-
-    final result = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => const ConfirmDialog<String>(
-        // The barrier does nothing here, so Esc is answered by the dialog.
-        escapeValue: 'cancel',
-        icon: Icons.save_outlined,
-        title: 'Unsaved changes',
-        subtitle: 'Save this project before you continue?',
-        actions: [
-          ConfirmAction(label: 'Cancel', value: 'cancel'),
-          ConfirmAction(label: 'Discard', value: 'discard'),
-          ConfirmAction(
-            label: 'Save',
-            value: 'save',
-            kind: ConfirmActionKind.filled,
-          ),
-        ],
-      ),
-    );
-
-    if (result == 'save') {
-      return ref.read(projectStateProvider.notifier).saveProject();
+    if (!context.mounted) return true;
+    // Again after a save: a change made while it was written has not been
+    // asked about.
+    while (ref.read(projectStateProvider).isDirty) {
+      final result = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => ConfirmDialog<String>(
+          // The barrier does nothing here, so Esc is answered by the dialog.
+          escapeValue: 'cancel',
+          // A key held on a menu item, or on Save of the question before this
+          // one, would answer it.
+          guardPresses: true,
+          icon: Icons.save_outlined,
+          title: 'Unsaved changes',
+          subtitle: 'Save this project before you continue?',
+          actions: [
+            if (canCancel)
+              const ConfirmAction(label: 'Cancel', value: 'cancel'),
+            const ConfirmAction(label: 'Discard', value: 'discard'),
+            const ConfirmAction(
+              label: 'Save',
+              value: 'save',
+              kind: ConfirmActionKind.filled,
+            ),
+          ],
+        ),
+      );
+      swallowHeldAnswerKeys();
+      if (result != 'save') return result == 'discard';
+      if (!await ref.read(projectStateProvider.notifier).saveProject()) {
+        return false;
+      }
+      if (!context.mounted) return true;
     }
-    return result == 'discard';
+    return true;
+  }
+
+  /// Opens a project for every menu and shortcut: [path], or without it the
+  /// file picked in the Open dialog.
+  static Future<void> openProject(
+    BuildContext context,
+    WidgetRef ref, [
+    String? path,
+  ]) async {
+    Future<bool> confirm() async =>
+        context.mounted && await confirmUnsavedChanges(context, ref);
+    if (!await confirm() || !context.mounted) return;
+    final project = ref.read(projectStateProvider.notifier);
+    if (path == null) {
+      await project.pickAndOpenProject(confirmChanges: confirm);
+    } else {
+      await project.openProject(path, confirmChanges: confirm);
+    }
   }
 
   @override
@@ -158,20 +210,14 @@ class TopMenuBar extends ConsumerWidget {
                     label: 'New Project',
                     shortcutLabel: 'Ctrl+N',
                     width: _menuItemWidth,
-                    onPressed: () async {
-                      if (!await confirmUnsavedChanges(context, ref)) return;
-                      notifier.newProject();
-                    },
+                    onPressed: () => newProject(context, ref),
                   ),
                   _menuItem(
                     context,
                     label: 'Open Project',
                     shortcutLabel: 'Ctrl+O',
                     width: _menuItemWidth,
-                    onPressed: () async {
-                      if (!await confirmUnsavedChanges(context, ref)) return;
-                      await notifier.pickAndOpenProject();
-                    },
+                    onPressed: () => openProject(context, ref),
                   ),
 
                   // Open Recent
@@ -190,15 +236,8 @@ class TopMenuBar extends ConsumerWidget {
                             ...recentProjects.map(
                               (path) => MenuItemButton(
                                 leadingIcon: _leadingGutter(false),
-                                onPressed: () async {
-                                  if (!await confirmUnsavedChanges(
-                                    context,
-                                    ref,
-                                  )) {
-                                    return;
-                                  }
-                                  await notifier.openProject(path);
-                                },
+                                onPressed: () =>
+                                    openProject(context, ref, path),
                                 child: Text(
                                   projectFileName(path),
                                   overflow: TextOverflow.ellipsis,

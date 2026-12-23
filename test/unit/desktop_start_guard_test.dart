@@ -128,7 +128,9 @@ void main() {
     test('the open dialog, though the app catches the error', () async {
       final c = makeContainer(FakeProtocolService());
       expect(
-        await c.read(projectStateProvider.notifier).pickAndOpenProject(),
+        await c
+            .read(projectStateProvider.notifier)
+            .pickAndOpenProject(confirmChanges: () async => true),
         isFalse,
       );
       final start = theStart();

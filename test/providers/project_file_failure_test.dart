@@ -270,7 +270,11 @@ void main() {
       ..writeAsStringSync(jsonEncode(_project));
     nextOpenPath = file.path;
 
-    expect(await project().pickAndOpenProject(), isTrue);
+    expect(
+      await project().pickAndOpenProject(confirmChanges: () async => false),
+      isTrue,
+      reason: 'nothing changed, so nothing is asked',
+    );
 
     expect(c.read(projectStateProvider).currentFilePath, file.path);
     expect(c.read(workspaceProvider).map((n) => n.id), ['n1']);
@@ -278,7 +282,10 @@ void main() {
 
   test('a cancelled Open dialog shows no failure', () async {
     nextOpenPath = null;
-    expect(await project().pickAndOpenProject(), isFalse);
+    expect(
+      await project().pickAndOpenProject(confirmChanges: () async => true),
+      isFalse,
+    );
     expect(c.read(projectStateProvider).failure, isNull);
   });
 

@@ -1,16 +1,28 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/services/update_installer.dart';
+import 'package:projector_grid/features/workspace/domain/projector_group.dart';
 import 'package:projector_grid/features/workspace/domain/update_check.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/project_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/update_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/warp_window_close_guard_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/update_dialog.dart';
 
 import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/focus_ring_probe.dart';
+import '../helpers/held_project_write.dart';
+import '../helpers/poll.dart';
+import '../helpers/press_guard.dart';
 import '../helpers/provider_harness.dart';
+import '../helpers/slow_release.dart';
 import '../helpers/test_config_dir.dart';
 import '../helpers/update_fakes.dart';
 
@@ -18,7 +30,7 @@ import '../helpers/update_fakes.dart';
 /// changes question first, then the installer, then the window goes. The
 /// window channel is mocked, so `destroy` shows up in the recorded calls.
 void main() {
-  useTempConfigDir();
+  final configDir = useTempConfigDir();
 
   late FakeUpdateService service;
   late FakeUpdateInstaller installer;
@@ -86,6 +98,7 @@ void main() {
     expect(find.byType(UpdateDialog), findsOneWidget);
     expect(phase(tester), UpdatePhase.installing);
 
+    await passPressGuard(tester);
     await tester.tap(unsaved('Cancel'));
     await tester.pumpAndSettle();
     expect(find.text('Unsaved changes'), findsNothing);
@@ -105,6 +118,7 @@ void main() {
     installer.result = const InstallDeclined();
     await pressInstall(tester);
 
+    await passPressGuard(tester);
     await tester.tap(unsaved('Discard'));
     await tester.pumpAndSettle();
     expect(installer.starts, hasLength(1));
@@ -139,10 +153,237 @@ void main() {
   ) async {
     await pumpReady(tester, dirty: true);
     await pressInstall(tester);
+    await passPressGuard(tester);
     await tester.tap(unsaved('Discard'));
     await tester.pumpAndSettle();
     expect(installer.starts, hasLength(1));
     expect(windowCalls.where((c) => c == 'destroy'), hasLength(1));
+  });
+
+  /// A save of the open project that is held before it lands. It leaves the
+  /// project without unsaved changes.
+  Future<HeldProjectWrite> holdSave(WidgetTester tester, String path) async {
+    File(
+      path,
+    ).writeAsStringSync(jsonEncode({'version': 2, 'groups': [], 'nodes': []}));
+    final project = appContainer(tester).read(projectStateProvider.notifier);
+    await tester.runAsync(() => project.openProject(path));
+    await tester.pumpAndSettle();
+    final hold = HeldProjectWrite();
+    unawaited(hold.run(project.saveProject));
+    await pollUntilPumped(
+      tester,
+      () => hold.written.isCompleted,
+      reason: 'the save to be written',
+    );
+    return hold;
+  }
+
+  Future<void> finish(WidgetTester tester, HeldProjectWrite hold) async {
+    hold.finish.complete();
+    await pollUntilPumped(
+      tester,
+      () => windowCalls.contains('destroy'),
+      reason: 'the window to be destroyed',
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('the close button does nothing while the install waits for a '
+      'save: the update is installed', (tester) async {
+    await pumpReady(tester, dirty: false);
+    final hold = await holdSave(tester, '${configDir().path}/a.pgrid');
+    await pressInstall(tester);
+    await sendWindowEvent(tester, 'close');
+    expect(phase(tester), UpdatePhase.installing);
+    expect(installer.starts, isEmpty);
+
+    await finish(tester, hold);
+    expect(installer.starts, hasLength(1));
+    expect(windowCalls.where((c) => c == 'destroy'), hasLength(1));
+  });
+
+  testWidgets('an install pressed while a close waits for a save: back to '
+      'ready, the app closes without it', (tester) async {
+    await pumpReady(tester, dirty: false);
+    final hold = await holdSave(tester, '${configDir().path}/a.pgrid');
+    await sendWindowEvent(tester, 'close');
+    await pressInstall(tester);
+    expect(phase(tester), UpdatePhase.ready);
+
+    await finish(tester, hold);
+    expect(installer.starts, isEmpty);
+    expect(windowCalls.where((c) => c == 'destroy'), hasLength(1));
+  });
+
+  void addGroup(WidgetTester tester, String id) =>
+      appContainer(tester)
+          .read(workspaceProvider.notifier)
+          .addGroup(ProjectorGroup(id: id, name: id, color: 0));
+
+  /// Something the close waits for once the projectors are put back.
+  SlowRelease slowRelease(WidgetTester tester) {
+    final slow = SlowRelease();
+    appContainer(tester).read(warpWindowCloseGuardProvider).register(slow);
+    addTearDown(() {
+      if (!slow.gate.isCompleted) slow.gate.complete();
+    });
+    return slow;
+  }
+
+  testWidgets('a change made while the projectors are put back is asked about '
+      'before the installer starts, and Cancel puts the update back to '
+      'ready', (tester) async {
+    await pumpReady(tester, dirty: false);
+    final slow = slowRelease(tester);
+    await pressInstall(tester);
+    expect(slow.waits, isTrue);
+    expect(installer.starts, isEmpty);
+
+    addGroup(tester, 'x');
+    slow.gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Unsaved changes'), findsOneWidget);
+    expect(installer.starts, isEmpty);
+    await passPressGuard(tester);
+    await tester.tap(unsaved('Cancel'));
+    await tester.pumpAndSettle();
+    expect(phase(tester), UpdatePhase.ready);
+    expect(installer.starts, isEmpty);
+    expect(windowCalls, isNot(contains('destroy')));
+
+    // And it can be installed later.
+    await tester.pump(const Duration(milliseconds: 600));
+    await pressInstall(tester);
+    await passPressGuard(tester);
+    await tester.tap(unsaved('Discard'));
+    await tester.pumpAndSettle();
+    expect(installer.starts, hasLength(1));
+    expect(windowCalls.where((c) => c == 'destroy'), hasLength(1));
+  });
+
+  group('once the installer runs', () {
+    late String path;
+
+    List<Object?> saved() => [
+      for (final g
+          in (jsonDecode(File(path).readAsStringSync()) as Map)['groups']
+              as List)
+        (g as Map)['id'],
+    ];
+
+    /// The install with a project open; its installer waits for the user.
+    Future<void> startInstaller(WidgetTester tester) async {
+      await pumpReady(tester, dirty: false);
+      path = '${configDir().path}${Platform.pathSeparator}a.pgrid';
+      File(path).writeAsStringSync(
+        jsonEncode({'version': 2, 'groups': [], 'nodes': []}),
+      );
+      final project = appContainer(tester).read(projectStateProvider.notifier);
+      await tester.runAsync(() => project.openProject(path));
+      await tester.pumpAndSettle();
+      installer.gate = Completer<void>();
+      await pressInstall(tester);
+      expect(installer.starts, hasLength(1));
+    }
+
+    /// The user lets the installer run.
+    Future<void> allow(WidgetTester tester) async {
+      installer.gate!.complete();
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> waitForClose(WidgetTester tester) async {
+      await pollUntilPumped(
+        tester,
+        () => windowCalls.contains('destroy'),
+        reason: 'the window to be destroyed',
+      );
+      await tester.pumpAndSettle();
+      expect(installer.starts, hasLength(1));
+      expect(windowCalls.where((c) => c == 'destroy'), hasLength(1));
+    }
+
+    for (final (answer, groups) in [
+      ('Save', ['x']),
+      ('Discard', <String>[]),
+    ]) {
+      testWidgets('a change made meanwhile is asked about without a Cancel, '
+          '$answer ends the app', (tester) async {
+        await startInstaller(tester);
+        addGroup(tester, 'x');
+        await allow(tester);
+        expect(find.text('Unsaved changes'), findsOneWidget);
+        expect(unsaved('Cancel'), findsNothing);
+        expect(windowCalls, isNot(contains('destroy')));
+
+        await passPressGuard(tester);
+        await tester.tap(unsaved(answer), kind: PointerDeviceKind.mouse);
+        await waitForClose(tester);
+        expect(saved(), groups);
+      });
+    }
+
+    testWidgets('Esc does not answer the question', (tester) async {
+      await startInstaller(tester);
+      addGroup(tester, 'x');
+      await allow(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Unsaved changes'), findsOneWidget);
+      expect(windowCalls, isNot(contains('destroy')));
+
+      await passPressGuard(tester);
+      await tester.tap(unsaved('Save'), kind: PointerDeviceKind.mouse);
+      await waitForClose(tester);
+      expect(saved(), ['x']);
+    });
+
+    testWidgets('a save that fails is asked about again', (tester) async {
+      await startInstaller(tester);
+      addGroup(tester, 'x');
+      await allow(tester);
+      // In the way of the temp file of the save.
+      final blocked = Directory('$path.tmp')..createSync();
+      await passPressGuard(tester);
+      await tester.tap(unsaved('Save'), kind: PointerDeviceKind.mouse);
+      await pollUntilPumped(
+        tester,
+        () => find.text('Project not saved').evaluate().isNotEmpty,
+        reason: 'the failure',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Unsaved changes'), findsOneWidget);
+      expect(windowCalls, isNot(contains('destroy')));
+
+      blocked.deleteSync();
+      await passPressGuard(tester);
+      await tester.tap(unsaved('Save'), kind: PointerDeviceKind.mouse);
+      await waitForClose(tester);
+      expect(saved(), ['x']);
+    });
+
+    testWidgets('a projector used meanwhile is put back', (tester) async {
+      await startInstaller(tester);
+      final slow = slowRelease(tester);
+      await allow(tester);
+      expect(slow.waits, isTrue);
+      expect(windowCalls, isNot(contains('destroy')));
+      slow.gate.complete();
+      await waitForClose(tester);
+    });
+
+    testWidgets('refused, a change made meanwhile stays unsaved in the open '
+        'app', (tester) async {
+      await startInstaller(tester);
+      installer.result = const InstallDeclined();
+      addGroup(tester, 'x');
+      await allow(tester);
+      expect(find.text('Unsaved changes'), findsNothing);
+      expect(windowCalls, isNot(contains('destroy')));
+      expect(phase(tester), UpdatePhase.error);
+      expect(appContainer(tester).read(projectStateProvider).isDirty, isTrue);
+    });
   });
 
   testWidgets('the window close button still closes through the same '
@@ -150,12 +391,14 @@ void main() {
     await pumpReady(tester, dirty: true);
     await sendWindowEvent(tester, 'close');
     expect(find.text('Unsaved changes'), findsOneWidget);
+    await passPressGuard(tester);
     await tester.tap(unsaved('Cancel'));
     await tester.pumpAndSettle();
     expect(windowCalls, isNot(contains('destroy')));
     expect(installer.starts, isEmpty);
 
     await sendWindowEvent(tester, 'close');
+    await passPressGuard(tester);
     await tester.tap(unsaved('Discard'));
     await tester.pumpAndSettle();
     expect(windowCalls.where((c) => c == 'destroy'), hasLength(1));

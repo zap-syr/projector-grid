@@ -41,7 +41,7 @@ final class WorkspaceNotifierProvider
   }
 }
 
-String _$workspaceNotifierHash() => r'6a19b096c276a0dbde3f04f171cbb52178f72326';
+String _$workspaceNotifierHash() => r'5e6a394fad6b69b385e03eeed0d518c87b48f80a';
 
 abstract class _$WorkspaceNotifier extends $Notifier<List<ProjectorNode>> {
   List<ProjectorNode> build();
