@@ -277,6 +277,105 @@ void main() {
       expect(logged, isEmpty);
     });
 
+    test('is named by what it is and where, each property in words', () {
+      final broken = {
+        'id': 'i-1',
+        'entry': 'lens-memory-load',
+        for (final key in ['label', 'options', 'pick', 'show', 'osc']) key: 1,
+      };
+      final file = _file([
+        _page([
+          _card([
+            _item,
+            1,
+            broken,
+            {..._item, 'value': 'much'},
+          ]),
+          1,
+          {'id': 'c-2', 'title': 2, 'icon': 3, 'collapsed': 4, 'items': 5},
+          _card([1], title: ' '),
+        ], name: 'Lobby'),
+        1,
+        {'id': 'p-3', 'name': 5, 'cards': 6},
+        {'id': 'p-4', 'name': 'Bar', 'cards': 6},
+      ]);
+      expect(
+        {for (final u in file.unread) u.what: u.where},
+        {
+          'Command 2': 'card Picture, page Lobby',
+          'Options of command 3': 'card Picture, page Lobby',
+          'Label of command 3': 'card Picture, page Lobby',
+          'Layout of command 3': 'card Picture, page Lobby',
+          'Last pick of command 3': 'card Picture, page Lobby',
+          'OSC name of command 3': 'card Picture, page Lobby',
+          'Last number of command 4': 'card Picture, page Lobby',
+          'Card 2': 'page Lobby',
+          'Title of card 3': 'page Lobby',
+          'Icon of card 3': 'page Lobby',
+          'Fold state of card 3': 'page Lobby',
+          'Commands of card 3': 'page Lobby',
+          'Command 1': 'card 4, page Lobby',
+          'Page 2': 'the whole page',
+          'Name of page 3': 'page 3',
+          'Cards of page 3': 'page 3',
+          'Cards of page 4': 'page Bar',
+        },
+      );
+    });
+
+    test('a custom command with something in it that is not seen', () {
+      Map<String, Object?> raw(String name, String command) => {
+        'id': 'i-1',
+        'raw': {'id': '1', 'name': name, 'command': command},
+      };
+      const hidden = [
+        '\r',
+        '\n',
+        '\t',
+        '\u0000',
+        '\u001B',
+        '\u007F',
+        '\u0085',
+        '\u00AD',
+        '\u200B',
+        '\u200E',
+        '\u202E',
+        '\u2028',
+        '\u2029',
+        '\u2066',
+        '\uFEFF',
+        '\u{E0041}',
+      ];
+      final items = [
+        for (final c in hidden) ...[raw('Look$c', 'ABC:1'), raw('L', 'A${c}B')],
+      ];
+      expect(
+        _unread([
+          _page([_card(items)]),
+        ]),
+        [for (var n = 1; n <= items.length; n++) 'command $n, card 1, page 1'],
+      );
+
+      final seen = [
+        raw('House look, 2nd (left)', 'VXX:LOPI2=+00500'),
+        raw('\u0421\u0432\u0435\u0442 \u00E9 \u4E2D \u{1F4A1}', '#%&/ [x]'),
+        raw('No-break\u00A0space', ''),
+      ];
+      expect(
+        _file([
+          _page([_card(seen)]),
+        ]).customCommands,
+        hasLength(3),
+      );
+      // The panel of the app itself is read as ever.
+      final own = CommandPanel.fromJson({
+        'pages': [
+          _page([_card(items)]),
+        ],
+      }, source: 'command_panel.json');
+      expect(own.rawCommands, hasLength(items.length));
+    });
+
     test('the start of the app reads the same pages out of it', () {
       final pages = [
         _page([

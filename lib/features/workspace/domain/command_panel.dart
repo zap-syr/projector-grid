@@ -275,8 +275,11 @@ class CommandPanel {
 
   /// [json] read as [CommandPanel.fromJson] does, with every id and OSC name
   /// as the file has it: doubles are the caller's to sort out. Null when no
-  /// page can be read. With [onUnread] every part that is left out goes there
-  /// instead of the app log.
+  /// page can be read.
+  ///
+  /// [onUnread] is for a file from elsewhere: every part that is left out goes
+  /// there instead of the app log, and a raw command with characters that
+  /// cannot be seen is left out too.
   static CommandPanel? readAsSaved(
     Map<dynamic, dynamic> json, {
     required String source,
@@ -381,9 +384,16 @@ class CommandPanel {
       throw const FormatException('it needs exactly one of entry and raw');
     }
     if (raw != null) {
+      final command = CustomCommand.fromJson(
+        (raw as Map).cast<String, dynamic>(),
+      );
+      // The user takes over a file's commands as they are listed to him.
+      if (place.onUnread != null && command.hasHiddenCharacters) {
+        throw const FormatException('it has characters that cannot be seen');
+      }
       return PanelItem(
         id: id,
-        raw: CustomCommand.fromJson((raw as Map).cast<String, dynamic>()),
+        raw: command,
         label: place.fieldsOf(map).readStringOrNull('label'),
       );
     }
