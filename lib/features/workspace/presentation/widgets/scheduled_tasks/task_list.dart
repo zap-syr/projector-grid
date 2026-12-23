@@ -156,44 +156,56 @@ class _TaskListState extends State<TaskList> {
                     style: t.description,
                   ),
                 )
-              : Scrollbar(
-                  controller: _scroll,
-                  child: ScrollFade(
-                    extent: _fadeExtent,
-                    // A focused card's ring is painted past the list's box.
-                    room: _ringRoom,
-                    child: _ListFocusClear(
-                      child: ListView(
-                        controller: _scroll,
-                        clipBehavior: Clip.none,
-                        // Room for the scrollbar thumb and 2 px of surface
-                        // between it and a focused card's ring.
-                        padding: const EdgeInsets.fromLTRB(0, 0, 14, 4),
-                        children: [
-                          if (creating != null)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: TaskCard.creating(
-                                key: const ValueKey('task-card-new'),
-                                task: creating,
-                                groups: widget.groups,
-                                now: widget.now,
-                              ),
+              // Tab goes from New task to the cards, also those scrolled up
+              // behind it.
+              : FocusTraversalGroup(
+                  child: Scrollbar(
+                    controller: _scroll,
+                    child: ScrollFade(
+                      extent: _fadeExtent,
+                      // A focused card's ring is painted past the list's box.
+                      room: _ringRoom,
+                      child: _ListFocusClear(
+                        child: ListView(
+                          controller: _scroll,
+                          clipBehavior: Clip.none,
+                          // Room for the scrollbar thumb and 2 px of surface
+                          // between it and a focused card's ring.
+                          padding: const EdgeInsets.fromLTRB(0, 0, 14, 4),
+                          children: [
+                            // One child, so every card is built and Tab finds
+                            // those scrolled far away too.
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (creating != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: TaskCard.creating(
+                                      key: const ValueKey('task-card-new'),
+                                      task: creating,
+                                      groups: widget.groups,
+                                      now: widget.now,
+                                    ),
+                                  ),
+                                for (final task in open) card(task),
+                                if (finished.isNotEmpty) ...[
+                                  _CompletedHeader(
+                                    count: finished.length,
+                                    open: widget.completedOpen,
+                                    onOpenChanged:
+                                        widget.onCompletedOpenChanged,
+                                    onClear: widget.onClearCompleted,
+                                  ),
+                                  if (widget.completedOpen) ...[
+                                    const SizedBox(height: 6),
+                                    for (final task in finished) card(task),
+                                  ],
+                                ],
+                              ],
                             ),
-                          for (final task in open) card(task),
-                          if (finished.isNotEmpty) ...[
-                            _CompletedHeader(
-                              count: finished.length,
-                              open: widget.completedOpen,
-                              onOpenChanged: widget.onCompletedOpenChanged,
-                              onClear: widget.onClearCompleted,
-                            ),
-                            if (widget.completedOpen) ...[
-                              const SizedBox(height: 6),
-                              for (final task in finished) card(task),
-                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
                   ),

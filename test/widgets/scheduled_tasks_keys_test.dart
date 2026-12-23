@@ -4,12 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
+import 'package:projector_grid/features/workspace/domain/schedule_status.dart';
 import 'package:projector_grid/features/workspace/domain/scheduled_task.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/scheduled_tasks_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/press_lock.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/scheduled_tasks_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/task_card.dart';
 
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/test_config_dir.dart';
@@ -43,6 +45,7 @@ final _ran = ScheduledTask(
 Future<ProviderContainer> _open(
   WidgetTester tester, {
   Size size = const Size(1280, 900),
+  List<ScheduledTask>? tasks,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -69,12 +72,17 @@ Future<ProviderContainer> _open(
     ),
   );
   final c = ProviderScope.containerOf(tester.element(find.text('open')));
-  c.read(scheduledTasksProvider.notifier).loadTasks([
-    _daily('a', '08:00'),
-    _daily('b', '09:00'),
-    _daily('c', '10:00'),
-    _ran,
-  ]);
+  c
+      .read(scheduledTasksProvider.notifier)
+      .loadTasks(
+        tasks ??
+            [
+              _daily('a', '08:00'),
+              _daily('b', '09:00'),
+              _daily('c', '10:00'),
+              _ran,
+            ],
+      );
   await _click(tester, find.text('open'));
   return c;
 }
@@ -285,12 +293,74 @@ void main() {
     return name;
   }
 
+  /// The stops of the open tasks in the order of the list, which goes by the
+  /// next run and so by the time of day: each card, then its Active switch.
+  List<String> cards(ProviderContainer c) => [
+    for (final t in orderTaskList(
+      c.read(scheduledTasksProvider),
+      DateTime.now(),
+    ).open)
+      for (var i = 0; i < 2; i++) 'task-card-${t.id}',
+  ];
+
+  for (final open in [false, true]) {
+    testWidgets('Tab reaches New task and every card wherever the list is '
+        'scrolled to, ${open ? 'a task open' : 'no task open'}', (
+      tester,
+    ) async {
+      for (final scrolled in [0.0, 20.0, 150.0, 400.0, 900.0]) {
+        for (final back in [false, true]) {
+          final c = await _open(
+            tester,
+            size: const Size(800, 600),
+            tasks: [for (var i = 10; i < 22; i++) _daily('$i', '$i:00')],
+          );
+          tester
+              .state<ScrollableState>(
+                find.descendant(
+                  of: find.byType(ListView),
+                  matching: find.byType(Scrollable),
+                ),
+              )
+              .position
+              .jumpTo(scrolled);
+          await tester.pumpAndSettle();
+          if (open) {
+            await _click(tester, find.byType(TaskCard).hitTestable().first);
+          }
+          await _tabTo(tester, find.byTooltip('Close'));
+          final stops = <String?>[];
+          for (var i = 0; i < 80; i++) {
+            if (back) {
+              await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+            }
+            await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+            if (back) {
+              await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+            }
+            await tester.pumpAndSettle();
+            if (_focused(tester, find.byTooltip('Close'))) break;
+            stops.add(stop());
+          }
+          final order = back ? stops.reversed.toList() : stops;
+          final wanted = ['new-task', ...cards(c)];
+          expect(
+            order.take(wanted.length),
+            wanted,
+            reason: 'at $scrolled, back $back',
+          );
+          await tester.pumpWidget(const SizedBox());
+        }
+      }
+    }, variant: windows);
+  }
+
   for (final size in const [Size(1280, 900), Size(800, 600)]) {
     for (final picker in [false, true]) {
       testWidgets('Tab goes through the fields, the footer and the list, '
           '${size.width.round()} x ${size.height.round()}'
           '${picker ? ', the picker open' : ''}', (tester) async {
-        await _open(tester, size: size);
+        final c = await _open(tester, size: size);
         await _click(tester, _key('task-card-b'));
         if (picker) await _click(tester, _key('command-field'));
 
@@ -310,13 +380,7 @@ void main() {
             'task-time',
             'editor-delete',
             'new-task',
-            // Each card, then its Active switch.
-            'task-card-a',
-            'task-card-a',
-            'task-card-b',
-            'task-card-b',
-            'task-card-c',
-            'task-card-c',
+            ...cards(c),
           ]),
         );
         for (final once in ['target-all', 'editor-delete', 'new-task']) {
