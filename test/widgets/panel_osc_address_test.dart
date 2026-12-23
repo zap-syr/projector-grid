@@ -20,7 +20,10 @@ import 'package:projector_grid/features/workspace/presentation/providers/selecti
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/scroll_fade.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/control_bar.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_options_form.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_osc_form.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/panel/panel_icon_grid.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/app_harness.dart';
@@ -1093,6 +1096,127 @@ void main() {
       expect(osc('toggle'), 'main-look');
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
+    group('under a dialog', () {
+      /// Opens a dialog as a shortcut of the window does: a question that
+      /// answers Escape itself, or a plain one that Flutter dismisses.
+      Future<void> openDialog(
+        WidgetTester tester, {
+        required bool question,
+      }) async {
+        unawaited(
+          showDialog<String>(
+            context: tester.element(find.byType(ControlBar)),
+            barrierDismissible: !question,
+            builder: (_) => question
+                ? const ConfirmDialog<String>(
+                    icon: Icons.save_outlined,
+                    title: 'Question',
+                    escapeValue: 'cancel',
+                    actions: [
+                      ConfirmAction(label: 'Cancel', value: 'cancel'),
+                      ConfirmAction(
+                        label: 'Save',
+                        value: 'save',
+                        kind: ConfirmActionKind.filled,
+                      ),
+                    ],
+                  )
+                : const AlertDialog(
+                    title: Text('Question'),
+                    content: TextField(autofocus: true),
+                  ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Question'), findsOneWidget);
+      }
+
+      for (final question in [true, false]) {
+        final kind = question ? 'a question' : 'a plain dialog';
+
+        testWidgets('one Escape closes $kind, not the popover, held too', (
+          tester,
+        ) async {
+          await start(tester);
+          await open(tester, 'toggle');
+          await tester.enterText(field('toggle'), 'still');
+          await openDialog(tester, question: question);
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          for (var i = 0; i < 3; i++) {
+            await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+            await tester.pumpAndSettle();
+          }
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(find.text('Question'), findsNothing);
+          expect(isOpen(), isTrue);
+          expect(input(tester, 'toggle').controller!.text, 'still');
+          expect(input(tester, 'toggle').focusNode!.hasFocus, isTrue);
+          expect(osc('toggle'), 'freeze');
+          // The next Escape is the popover's.
+          await press(tester, LogicalKeyboardKey.escape);
+          expect(isOpen(), isFalse);
+          expect(osc('toggle'), 'freeze');
+          expect(editing(), isTrue);
+        });
+      }
+
+      testWidgets(
+        'a click on its button leaves the popover, Enter then saves',
+        (tester) async {
+          await start(tester);
+          await open(tester, 'toggle');
+          await tester.enterText(field('toggle'), 'still');
+          await openDialog(tester, question: true);
+          await tester.tap(find.text('Cancel'), kind: PointerDeviceKind.mouse);
+          await tester.pumpAndSettle();
+          expect(isOpen(), isTrue);
+          await press(tester, LogicalKeyboardKey.enter);
+          expect(isOpen(), isFalse);
+          expect(osc('toggle'), 'still');
+        },
+      );
+
+      testWidgets('Options and the card icons stay as well', (tester) async {
+        await start(tester);
+        for (final (popover, openIt) in <(Type, Future<void> Function())>[
+          (
+            PanelOptionsForm,
+            () => h.menu(tester, 'panel-item-menu-choice', 'options'),
+          ),
+          (PanelIconGrid, () => h.tap(tester, key('panel-card-icon-c-1'))),
+        ]) {
+          await openIt();
+          expect(find.byType(popover), findsOneWidget);
+          await openDialog(tester, question: true);
+          await press(tester, LogicalKeyboardKey.escape);
+          expect(find.text('Question'), findsNothing);
+          expect(find.byType(popover), findsOneWidget, reason: '$popover');
+          await press(tester, LogicalKeyboardKey.escape);
+          expect(find.byType(popover), findsNothing, reason: '$popover');
+          expect(editing(), isTrue);
+        }
+      });
+
+      testWidgets('an open menu leaves the arrows and Escape to it', (
+        tester,
+      ) async {
+        await start(tester);
+        await h.menu(tester, 'panel-item-menu-toggle');
+        await openDialog(tester, question: false);
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        expect(
+          hasFocusInside(tester, find.byType(AlertDialog)),
+          isTrue,
+          reason: 'the focus did not go to a row under the dialog',
+        );
+        await press(tester, LogicalKeyboardKey.escape);
+        expect(find.text('Question'), findsNothing);
+        expect(row('toggle', 'osc'), findsOneWidget);
+      });
+    });
+
     testWidgets('Remove still asks nothing', (tester) async {
       await start(tester);
       await h.menu(tester, 'panel-item-menu-toggle', 'remove');
@@ -1133,6 +1257,29 @@ void main() {
 
     String file() =>
         File('${configDir().path}/command_panel.json').readAsStringSync();
+
+    for (final (shortcut, letter) in [
+      ('Ctrl+N', LogicalKeyboardKey.keyN),
+      ('Ctrl+O', LogicalKeyboardKey.keyO),
+    ]) {
+      testWidgets('$shortcut asks about unsaved changes, and Escape there '
+          'leaves the name being typed', (tester) async {
+        await typeName(tester, 'still');
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(letter);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+        expect(find.text('Unsaved changes'), findsOneWidget);
+        await press(tester, LogicalKeyboardKey.escape);
+        expect(find.text('Unsaved changes'), findsNothing);
+        expect(isOpen(), isTrue);
+        expect(input(tester, 'toggle').controller!.text, 'still');
+        expect(input(tester, 'toggle').focusNode!.hasFocus, isTrue);
+        expect(name(), 'freeze');
+        await press(tester, LogicalKeyboardKey.enter);
+        expect(name(), 'still');
+      });
+    }
 
     testWidgets('closing the window keeps it, before the question about '
         'unsaved changes', (tester) async {

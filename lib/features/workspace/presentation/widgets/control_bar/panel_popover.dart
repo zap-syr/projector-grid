@@ -131,9 +131,11 @@ class _PanelPopoverState extends State<PanelPopover> {
   // Escape is taken before the focus tree sees it, whatever has the focus:
   // with a mouse nothing in the popover may have it, and the key must still
   // close the popover and not go on to end Edit mode.
+  // Not while a dialog is over the popover: that Escape is the dialog's.
   bool _onKey(KeyEvent event) {
     if (event is! KeyDownEvent ||
-        event.logicalKey != LogicalKeyboardKey.escape) {
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        ModalRoute.isCurrentOf(context) == false) {
       return false;
     }
     widget.onEscape?.call();
@@ -173,6 +175,13 @@ class _PanelPopoverState extends State<PanelPopover> {
           key: _contentKey,
           canRequestFocus: false,
           skipTraversal: true,
+          // The Escape that closed a dialog over the popover may be held: its
+          // repeats would be a dismiss for the menu around the form.
+          onKeyEvent: (_, event) =>
+              event is KeyRepeatEvent &&
+                  event.logicalKey == LogicalKeyboardKey.escape
+              ? KeyEventResult.handled
+              : KeyEventResult.ignored,
           child: SizedBox(width: widget.width, child: widget.content),
         ),
       ],

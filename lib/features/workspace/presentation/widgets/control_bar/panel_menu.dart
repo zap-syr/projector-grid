@@ -232,9 +232,10 @@ class _PanelMenuState extends State<PanelMenu> {
   /// Escape closes only the menu. Taken before the focus tree sees them, or
   /// the arrow would move the focus to a control behind the menu and the
   /// Escape would reach the bar and end Edit mode as well. With a row focused
-  /// the menu's own handling stays.
+  /// the menu's own handling stays. Under a dialog the keys are the dialog's.
   bool _onMenuKey(KeyEvent event) {
     if (event is! KeyDownEvent || !_menu.isOpen || _focusInRows) return false;
+    if (ModalRoute.isCurrentOf(context) == false) return false;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape) {
       _openedByKey = true; // the focus goes back to the button on close
