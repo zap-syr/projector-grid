@@ -1,7 +1,8 @@
 <!--
   The Panel tab of the operator's control panel: the app's command panel, read
   only. A page dropdown with two or more pages, then the page's cards (icon,
-  title, fold chevron) and their items. Folding, the page and the dropdown
+  title, fold chevron) and their items. The search button of the find bar
+  stands in the panel's header. Folding, the page and the dropdown
   choices belong to this browser tab (state/commandPanel); editing is the
   app's. An item sends to the selection, like the Control tab, and the
   server looks the command up: the page only ever names the item and option.
@@ -42,16 +43,28 @@
   import { panelPicks } from '../../state/panelPicks.svelte';
   import { panelValues } from '../../state/panelValues.svelte';
   import { selection } from '../../state/selection.svelte';
+  import { passPressed } from '../../state/shortcuts.svelte';
   import Icon from '../Icon.svelte';
   import PanelButtons from './PanelButtons.svelte';
   import PanelDropdown from './PanelDropdown.svelte';
   import PanelIcon from './PanelIcon.svelte';
   import PanelValueRow from './PanelValueRow.svelte';
 
-  let { touch = false }: { touch?: boolean } = $props();
+  let {
+    touch = false,
+    searchButton,
+    panelTab,
+  }: {
+    touch?: boolean;
+    /** The header's search button: the find bar gives the focus back to it. */
+    searchButton: HTMLButtonElement | undefined;
+    /** The tab's own button: takes the focus when the search button is off. */
+    panelTab: HTMLButtonElement | undefined;
+  } = $props();
 
   const panel = $derived(commandPanel.data);
   const page = $derived(commandPanel.page);
+  const severalPages = $derived(!!panel && !!page && panel.pages.length >= 2);
   /** No card on any page: the panel itself is empty, not just this page. */
   const bare = $derived(!panel || panel.pages.every((p) => p.cards.length === 0));
   let menuOpen = $state(false);
@@ -65,7 +78,6 @@
   let searching = $state(false);
   let query = $state('');
   let field = $state<HTMLInputElement>();
-  let opener = $state<HTMLElement>();
   /** The page list's scroll offset when the bar opened. */
   let heldScroll = 0;
   const words = $derived(searching ? panelSearchWords(query) : []);
@@ -74,13 +86,8 @@
   const countText = $derived(showResults ? panelSearchCountLabel(panelSearchCount(found)) : '');
 
   const openSearch = async () => {
-    if (!panel || bare) return;
-    if (searching) {
-      field?.focus();
-      field?.select();
-      return;
-    }
     heldScroll = scroller?.scrollTop ?? 0;
+    menuOpen = false;
     searching = true;
     await tick();
     field?.focus();
@@ -93,8 +100,35 @@
     await tick();
     if (scroller) scroller.scrollTop = heldScroll;
     measure();
-    opener?.focus();
+    searchButton?.focus();
   };
+
+  // The button is the header's, the search is this tab's: closed with it.
+  /** Whether the find bar is open. */
+  export const searchOpen = (): boolean => searching;
+  /** Whether there is anything to search. */
+  export const searchable = (): boolean => !bare;
+  /** What a press of the search button does. */
+  export const toggleSearch = (e: MouseEvent): void => {
+    if (e.detail > 1) {
+      // The second click of a double click would undo the first.
+      if (searching) field?.focus();
+    } else void (searching ? closeSearch() : openSearch());
+  };
+
+  // A panel that is emptied or taken away closes the bar: its button is off
+  // then, so the focus goes to the tab. Before the update, while what had the
+  // focus is still there.
+  $effect.pre(() => {
+    if (!searching || !bare) return;
+    const had = document.activeElement;
+    searching = false;
+    query = '';
+    if (!had || !panelTab || !root?.contains(had)) return;
+    // Else a tab that was clicked earlier would let the next arrow drive the lens.
+    passPressed(had, panelTab);
+    void tick().then(() => panelTab?.focus());
+  });
 
   // Fetched again whenever the tab opens: events reach only operators, so
   // this one may be showing a panel from before it was unlocked.
@@ -150,10 +184,14 @@
     if (menuOpen) {
       e.preventDefault();
       menuOpen = false;
-    } else if (searching && e.target instanceof Element && root?.contains(e.target)) {
+    } else if (
+      searching &&
+      e.target instanceof Element &&
+      (root?.contains(e.target) || e.target === searchButton)
+    ) {
       // A value field takes its own first: it restores its number.
       if (e.target.hasAttribute('data-own-escape')) return;
-      // From the field, the close button or a control in the results.
+      // From the field, either button or a control in the results.
       e.preventDefault();
       e.stopPropagation();
       void closeSearch();
@@ -187,8 +225,9 @@
     fadeBottom = scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1;
   };
   $effect(() => {
-    // What can change the list's height: the page, folding, a new panel.
+    // What can change the list's height: the page, folding, a new panel, the find bar.
     void panel;
+    void searching;
     void found;
     void page?.cards.map((c) => commandPanel.collapsed(c));
     if (scroller) measure();
@@ -328,70 +367,57 @@
 {/snippet}
 
 <div class="pv" class:touch bind:this={root}>
-  <div class="head">
-    {#if panel && page && panel.pages.length >= 2}
-      <div class="pick" class:gone={showResults} bind:this={pick}>
-        {#if touch}
-          <button
-            class="pill"
-            aria-haspopup="listbox"
-            aria-expanded={menuOpen}
-            onclick={() => (menuOpen = !menuOpen)}
-          >
-            <span class="cur">Page: <b>{page.name}</b></span>
-            <Icon name="chevron" size={18} />
-          </button>
-          {#if menuOpen}
-            <ul class="menu" role="listbox" aria-label="Page">
-              {#each panel.pages as p (p.id)}
-                {@const here = p.id === page.id}
-                <li role="option" aria-selected={here}>
-                  <button class="mi" class:sel={here} onclick={() => pickPage(p.id)}>
-                    <span class="e"
-                      >{#if here}<Icon name="checkmark" size={18} />{/if}</span
-                    >
-                    <span class="n">{p.name}</span>
-                    <small>{itemsText(itemCount(p))}</small>
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        {:else}
-          <label class="pill">
-            <span class="cur">Page: <b>{page.name}</b></span>
-            <select
-              aria-label="Page"
-              value={page.id}
-              onchange={(e) => pickPage(e.currentTarget.value)}
-            >
-              {#each panel.pages as p (p.id)}
-                <option value={p.id}>{p.name}</option>
-              {/each}
-            </select>
-            <Icon name="chevron" size={18} />
-          </label>
-        {/if}
-      </div>
-    {/if}
-    {#if panel}
-      <button
-        class="sb"
-        bind:this={opener}
-        aria-label="Search panel"
-        title="Search panel"
-        aria-expanded={searching}
-        disabled={bare}
-        onclick={openSearch}><Icon name="search" size={touch ? 20 : 18} /></button
-      >
-    {/if}
-  </div>
-
-  <!-- The find bar slides in under the header: its row grows from 0 to its height. -->
-  <div class="find" class:open={searching} inert={!searching}>
+  <!-- One row for the page field and the find bar that takes its place. With one
+       page there is no field: the row grows from 0 to the bar's height and back. -->
+  <div class="find" class:several={severalPages} class:open={searching} ontransitionend={measure}>
     <div class="find-in">
       <div class="fbar">
-        <div class="field">
+        {#if severalPages && panel && page}
+          <div class="pick" class:gone={searching} bind:this={pick}>
+            {#if touch}
+              <button
+                class="pill"
+                aria-haspopup="listbox"
+                aria-expanded={menuOpen}
+                onclick={() => (menuOpen = !menuOpen)}
+              >
+                <span class="cur">Page: <b>{page.name}</b></span>
+                <Icon name="chevron" size={18} />
+              </button>
+              {#if menuOpen}
+                <ul class="menu" role="listbox" aria-label="Page">
+                  {#each panel.pages as p (p.id)}
+                    {@const here = p.id === page.id}
+                    <li role="option" aria-selected={here}>
+                      <button class="mi" class:sel={here} onclick={() => pickPage(p.id)}>
+                        <span class="e"
+                          >{#if here}<Icon name="checkmark" size={18} />{/if}</span
+                        >
+                        <span class="n">{p.name}</span>
+                        <small>{itemsText(itemCount(p))}</small>
+                      </button>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            {:else}
+              <label class="pill">
+                <span class="cur">Page: <b>{page.name}</b></span>
+                <select
+                  aria-label="Page"
+                  value={page.id}
+                  onchange={(e) => pickPage(e.currentTarget.value)}
+                >
+                  {#each panel.pages as p (p.id)}
+                    <option value={p.id}>{p.name}</option>
+                  {/each}
+                </select>
+                <Icon name="chevron" size={18} />
+              </label>
+            {/if}
+          </div>
+        {/if}
+        <div class="field" class:gone={severalPages && !searching} inert={!searching}>
           <span class="si"><Icon name="search" size={18} /></span>
           <input
             bind:this={field}
@@ -498,27 +524,15 @@
     flex-direction: column;
   }
 
-  /* The page field and the search button share one row, as tall as the field. */
-  .head {
-    flex: none;
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    padding: 0 12px 10px;
-  }
-
   .pick {
     position: relative;
-    flex: 1;
-    min-width: 0;
   }
 
-  /* With results the page field is out of the way; the button keeps its place. */
-  .pick.gone {
+  /* Whichever of the page field and the find bar is not in use. */
+  .gone {
     visibility: hidden;
   }
 
-  .sb,
   .fx {
     flex: none;
     display: flex;
@@ -532,25 +546,12 @@
     cursor: pointer;
   }
 
-  /* The header's round buttons: 32 px, an 18 px glyph (a finger's 44 px on touch). */
-  .sb {
-    width: 32px;
-    height: 32px;
-    margin: 2px 0 2px auto;
-  }
-
-  .sb:hover:not(:disabled),
   .fx:hover {
     background: var(--hover);
     color: var(--text);
   }
 
-  .sb:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-
-  /* The find bar's row: a grid row that grows from 0 to the field's height. */
+  /* A grid row that grows from 0 to the field's height. */
   .find {
     flex: none;
     display: grid;
@@ -567,14 +568,31 @@
     overflow: hidden;
   }
 
+  /* With a page field the row is always there, and the page list hangs out of it. */
+  .find.several {
+    grid-template-rows: 1fr;
+    transition: none;
+  }
+
+  .several .find-in {
+    overflow: visible;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .find {
       transition: none;
     }
   }
 
+  /* The page field and the find bar lie on each other. */
   .fbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     padding: 0 12px 10px;
+  }
+
+  .fbar > * {
+    grid-area: 1 / 1;
   }
 
   .field {
@@ -647,14 +665,6 @@
   .fx {
     width: 32px;
     height: 32px;
-  }
-
-  .touch .sb {
-    width: 44px;
-    height: 44px;
-    margin: 0 0 0 auto;
-    background: var(--hover);
-    color: var(--text);
   }
 
   .touch .field {
