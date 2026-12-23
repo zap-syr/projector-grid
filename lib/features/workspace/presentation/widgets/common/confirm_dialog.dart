@@ -346,7 +346,7 @@ class _ConfirmDialogState<T> extends State<ConfirmDialog<T>> {
             ],
             if (w.changes.isNotEmpty) ...[
               const SizedBox(height: 18),
-              _ChangesBox(changes: w.changes),
+              WhatChangesBox(changes: w.changes),
             ],
             const SizedBox(height: 22),
             Row(
@@ -605,36 +605,41 @@ class _LockedTag extends StatelessWidget {
   }
 }
 
-/// A change row kept to one line: cut with an ellipsis, with the whole text in
-/// a tooltip only when it is cut.
-class _OneLineChange extends StatelessWidget {
-  const _OneLineChange({required this.text, required this.style});
+/// A change row kept to [maxLines]: cut with an ellipsis, with the whole text
+/// in a tooltip only when it is cut.
+class _CutChange extends StatelessWidget {
+  const _CutChange({required this.text, this.maxLines = 1, this.mono = false});
 
-  final String text;
-  final TextStyle style;
+  final TextSpan text;
+  final int maxLines;
+
+  /// The tooltip is in Plex Mono, as the text is.
+  final bool mono;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final painter = TextPainter(
-          text: TextSpan(text: text, style: style),
-          maxLines: 1,
+          text: TextSpan(
+            style: DefaultTextStyle.of(context).style,
+            children: [text],
+          ),
+          maxLines: maxLines,
           textDirection: Directionality.of(context),
-        )..layout();
-        final cut = painter.width > constraints.maxWidth;
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout(maxWidth: constraints.maxWidth);
+        final cut = painter.didExceedMaxLines;
         painter.dispose();
         return CustomTooltip(
-          message: text,
+          message: text.toPlainText(),
           enabled: cut,
-          monoMessage: true,
+          monoMessage: mono,
           insideDialog: true,
-          child: Text(
+          child: Text.rich(
             text,
-            maxLines: 1,
+            maxLines: maxLines,
             overflow: TextOverflow.ellipsis,
-            softWrap: false,
-            style: style,
           ),
         );
       },
@@ -642,67 +647,118 @@ class _OneLineChange extends StatelessWidget {
   }
 }
 
-class _ChangesBox extends StatelessWidget {
-  const _ChangesBox({required this.changes});
+/// The "What changes" box of a confirmation: a heading and one row for each
+/// change.
+class WhatChangesBox extends StatelessWidget {
+  WhatChangesBox({super.key, required List<ConfirmChange> changes})
+    : sets = [changes],
+      shown = 0,
+      _choice = false;
 
-  final List<ConfirmChange> changes;
+  /// For a dialog that asks which of several things to do: the changes of the
+  /// [shown] one, in a box as tall as the tallest of the [sets], so another
+  /// pick moves nothing under it. A row takes two lines at most.
+  const WhatChangesBox.choice({
+    super.key,
+    required this.sets,
+    required this.shown,
+  }) : _choice = true;
+
+  final List<List<ConfirmChange>> sets;
+  final int shown;
+  final bool _choice;
+
+  static const double _rowHeight = 20;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = AppText.of(context);
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      padding: _choice
+          ? const EdgeInsets.fromLTRB(13, 11, 13, 9)
+          : const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: _boxDecoration(cs),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('What changes', style: t.label),
-          for (final c in changes) ...[
-            SizedBox(height: c.oneLine ? 6 : 10),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: c.icon == null
-                      ? const SizedBox(width: 16, height: 16)
-                      : Icon(c.icon, size: 16, color: t.secondary),
+          IndexedStack(
+            index: shown,
+            children: [
+              for (final changes in sets)
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [for (final c in changes) ..._row(context, t, c)],
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: c.oneLine
-                      ? _OneLineChange(text: c.lead, style: t.mono)
-                      : Text.rich(
-                          TextSpan(
-                            style: t.body,
-                            children: [
-                              TextSpan(
-                                text: c.lead,
-                                style: c.monoLead
-                                    ? t.mono
-                                    : const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                              ),
-                              // A rest that starts with a comma follows the lead
-                              // directly.
-                              if (c.rest.isNotEmpty)
-                                TextSpan(
-                                  text: c.rest.startsWith(',')
-                                      ? c.rest
-                                      : ' ${c.rest}',
-                                ),
-                            ],
-                          ),
-                        ),
-                ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ],
       ),
     );
+  }
+
+  List<Widget> _row(BuildContext context, AppText t, ConfirmChange c) {
+    // The least height of a row: one without an icon in another font is as
+    // tall as the others.
+    final height = _choice
+        ? MediaQuery.textScalerOf(context).scale(_rowHeight)
+        : 0.0;
+    return [
+      SizedBox(
+        height: _choice
+            ? 8
+            : c.oneLine
+            ? 6
+            : 10,
+      ),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(top: _choice ? (height - 16) / 2 : 2),
+            child: c.icon == null
+                ? const SizedBox(width: 16, height: 16)
+                : Icon(c.icon, size: 16, color: t.secondary),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: height),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                heightFactor: 1,
+                child: _text(t, c),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ];
+  }
+
+  Widget _text(AppText t, ConfirmChange c) {
+    if (c.oneLine) {
+      return _CutChange(
+        text: TextSpan(text: c.lead, style: t.mono),
+        mono: true,
+      );
+    }
+    final text = TextSpan(
+      style: t.body,
+      children: [
+        TextSpan(
+          text: c.lead,
+          style: c.monoLead
+              ? t.mono
+              : const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        // A rest that starts with a comma follows the lead directly.
+        if (c.rest.isNotEmpty)
+          TextSpan(text: c.rest.startsWith(',') ? c.rest : ' ${c.rest}'),
+      ],
+    );
+    return _choice ? _CutChange(text: text, maxLines: 2) : Text.rich(text);
   }
 }
 

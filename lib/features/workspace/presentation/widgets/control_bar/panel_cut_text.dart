@@ -11,7 +11,10 @@ bool panelTextIsCut(
   String text,
   TextStyle style,
   double maxWidth,
-) {
+) => panelTextWidth(context, text, style) > maxWidth;
+
+/// The width of [text] on one line, measured the same way.
+double panelTextWidth(BuildContext context, String text, TextStyle style) {
   final painter = TextPainter(
     text: TextSpan(
       text: text,
@@ -21,9 +24,9 @@ bool panelTextIsCut(
     textDirection: Directionality.of(context),
     textScaler: MediaQuery.textScalerOf(context),
   )..layout();
-  final cut = painter.width > maxWidth;
+  final width = painter.width;
   painter.dispose();
-  return cut;
+  return width;
 }
 
 /// One line that ends in an ellipsis when its column is too narrow and then
@@ -43,7 +46,11 @@ class PanelCutText extends StatelessWidget {
     this.lead,
     this.leadStyle,
     this.placement = TooltipPlacement.top,
+    this.monoTooltip = false,
   });
+
+  /// The tooltip is in Plex Mono: the text is a command string.
+  final bool monoTooltip;
 
   /// Where the tooltip opens (below, for a title under a search field).
   final TooltipPlacement placement;
@@ -67,7 +74,7 @@ class PanelCutText extends StatelessWidget {
           // the name that follows it keeps the rest.
           final ownLeadStyle = style.merge(leadStyle);
           final leadMax = width * leadShare;
-          final leadWidth = _plainWidth(context, leadText, ownLeadStyle);
+          final leadWidth = panelTextWidth(context, leadText, ownLeadStyle);
           final cut =
               leadWidth > leadMax ||
               panelTextIsCut(
@@ -120,6 +127,7 @@ class PanelCutText extends StatelessWidget {
           message: whole,
           placement: placement,
           enabled: panelTextIsCut(context, whole, style, width),
+          monoMessage: monoTooltip,
           child: words.isEmpty
               ? Text(
                   text,
@@ -147,19 +155,4 @@ class PanelCutText extends StatelessWidget {
 
   /// The most of the width a [lead] takes.
   static const double leadShare = 0.4;
-
-  static double _plainWidth(BuildContext context, String s, TextStyle style) {
-    final painter = TextPainter(
-      text: TextSpan(
-        text: s,
-        style: DefaultTextStyle.of(context).style.merge(style),
-      ),
-      maxLines: 1,
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    )..layout();
-    final w = painter.width;
-    painter.dispose();
-    return w;
-  }
 }

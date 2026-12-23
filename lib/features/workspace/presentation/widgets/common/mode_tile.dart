@@ -49,7 +49,7 @@ class ModeTileData<T> {
 /// A row of equal-width mode tiles. The icon sits over the label when there
 /// is no [ModeTileData.detail], left of label and detail otherwise. Tile
 /// heights are per dialog: Brightness 60, Color Temperature 44, Geometry 46,
-/// Edge Blending 54.
+/// Edge Blending and Import Panel 54.
 class ModeTileRow<T> extends StatelessWidget {
   const ModeTileRow({
     super.key,
@@ -60,7 +60,11 @@ class ModeTileRow<T> extends StatelessWidget {
     this.iconAbove = true,
     this.shortLabelsBelow = 0,
     this.horizontalPadding = 10,
+    this.autofocus = false,
   });
+
+  /// The selected tile takes the focus when the dialog opens.
+  final bool autofocus;
 
   /// Space between a tile's edge and its content; Geometry's five tiles take
   /// less, so `Corner Correction` fits a fifth of the row.
@@ -112,6 +116,7 @@ class ModeTileRow<T> extends StatelessWidget {
                     iconAbove: iconAbove,
                     horizontalPadding: horizontalPadding,
                     selected: t.value == selected,
+                    autofocus: autofocus && t.value == selected,
                     onTap: onSelected == null || !t.enabled
                         ? null
                         : () => onSelected!(t.value),
@@ -138,12 +143,14 @@ class ModeTile extends StatefulWidget {
     this.iconAbove = true,
     this.horizontalPadding = 10,
     this.partialCount,
+    this.autofocus = false,
   });
 
   final IconData icon;
   final String label;
   final String? detail;
   final String? tooltip;
+  final bool autofocus;
 
   /// Some of several projectors are in this mode: the border is a dashed
   /// outline drawn over the tile (no size change) and the count sits in the
@@ -245,6 +252,7 @@ class _ModeTileState extends State<ModeTile> {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        autofocus: widget.autofocus,
         // The ring is the focus look; the InkWell's fill would compete.
         focusColor: Colors.transparent,
         onFocusChange: (f) => setState(() => _focused = f),
