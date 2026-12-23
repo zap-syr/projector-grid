@@ -4,23 +4,33 @@ import '../../../../core/theme/app_theme.dart';
 import '../../domain/alerts.dart';
 import 'alert_scroll_area.dart';
 import 'common/dialog_parts.dart';
+import 'common/focus_hold.dart';
 import 'common/ring_focus.dart';
 import 'common/severity_pill.dart';
 import 'custom_tooltip.dart';
 
 /// The surface both alert panels sit on: the menus' surface
 /// and border, radius 14, the popover's shadow, no inset, so the list and
-/// the footer run edge to edge.
+/// the footer run edge to edge. It holds the keyboard when an alert goes with
+/// the focus on it: around everything, as the list goes with its last alert.
 class AlertPanelSurface extends StatelessWidget {
   const AlertPanelSurface({
     super.key,
     required this.width,
+    required this.view,
+    required this.entries,
     required this.child,
   });
 
   static const double radius = 14;
 
   final double width;
+
+  /// How the list is grouped and filtered, compared by value.
+  final Object view;
+
+  /// What the list in [child] shows.
+  final List<AlertScrollEntry> entries;
   final Widget child;
 
   @override
@@ -48,7 +58,15 @@ class AlertPanelSurface extends StatelessWidget {
         color: cs.surfaceContainerHigh,
         shape: shape,
         clipBehavior: Clip.antiAlias,
-        child: child,
+        child: FocusHold(
+          change: view,
+          radius: null,
+          rows: [
+            for (final e in entries)
+              if (e.key is ValueKey<AlertKey>) e.key,
+          ],
+          child: child,
+        ),
       ),
     );
   }

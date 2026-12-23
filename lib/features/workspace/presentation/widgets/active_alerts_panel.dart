@@ -330,7 +330,7 @@ class _ActiveAlertsPanelState extends ConsumerState<ActiveAlertsPanel> {
       if (ackedOpen)
         for (final a in acked)
           (
-            key: ValueKey(a.key),
+            key: ValueKey(('acknowledged', a.key)),
             child: AcknowledgedAlertLine(
               alert: a,
               now: now,
@@ -349,6 +349,8 @@ class _ActiveAlertsPanelState extends ConsumerState<ActiveAlertsPanel> {
 
     return AlertPanelSurface(
       width: ActiveAlertsPanel.width,
+      view: (grouping, sectioned, _filter),
+      entries: entries,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

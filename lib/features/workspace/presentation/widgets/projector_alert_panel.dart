@@ -119,7 +119,7 @@ class _ProjectorAlertPanelState extends ConsumerState<ProjectorAlertPanel> {
       if (ackedOpen)
         for (final a in acked)
           (
-            key: ValueKey(a.key),
+            key: ValueKey(('acknowledged', a.key)),
             child: AcknowledgedAlertLine(alert: a, now: now),
             height: AcknowledgedAlertLine.height,
             counts: true,
@@ -128,6 +128,8 @@ class _ProjectorAlertPanelState extends ConsumerState<ProjectorAlertPanel> {
 
     return AlertPanelSurface(
       width: ProjectorAlertPanel.width,
+      view: node.id,
+      entries: entries,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

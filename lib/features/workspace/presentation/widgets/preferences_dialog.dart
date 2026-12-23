@@ -21,6 +21,7 @@ import '../providers/workspace_provider.dart';
 import 'common/app_switch.dart';
 import 'common/dialog_parts.dart';
 import 'common/focus_clear_of_fade.dart';
+import 'common/focus_hold.dart';
 import 'common/ring_focus.dart';
 import 'common/segmented_tabs.dart';
 import 'dialog_title_bar.dart';
@@ -818,35 +819,41 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
           ],
         ),
         const _PlainHttpNote(),
-        SettingsGroup(
-          title: 'Sessions',
-          children: [
-            SettingsRow(
-              label: 'Signed-in clients',
-              hint: 'Forces every browser to enter the PIN again',
-              // Just the button's width, so the hint keeps one line.
-              controlWidth: 140,
-              control: RingFocus(
-                // The theme's compact density takes 8 px off the 36: the
-                // face is 28 px.
-                radius: 14,
-                child: OutlinedButton(
-                  style: RingFocus.style(
-                    OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 36),
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        // A client can leave while the focus is on its Sign out.
+        FocusHold(
+          change: running,
+          radius: null,
+          rows: [for (final c in ref.watch(webClientsProvider)) ValueKey(c.id)],
+          child: SettingsGroup(
+            title: 'Sessions',
+            children: [
+              SettingsRow(
+                label: 'Signed-in clients',
+                hint: 'Forces every browser to enter the PIN again',
+                // Just the button's width, so the hint keeps one line.
+                controlWidth: 140,
+                control: RingFocus(
+                  // The theme's compact density takes 8 px off the 36: the
+                  // face is 28 px.
+                  radius: 14,
+                  child: OutlinedButton(
+                    style: RingFocus.style(
+                      OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
                     ),
+                    onPressed: running
+                        ? ref.read(webServerProvider.notifier).signOutAll
+                        : null,
+                    child: const Text('Sign out all'),
                   ),
-                  onPressed: running
-                      ? ref.read(webServerProvider.notifier).signOutAll
-                      : null,
-                  child: const Text('Sign out all'),
                 ),
               ),
-            ),
-            if (running) ..._clientRows(),
-          ],
+              if (running) ..._clientRows(),
+            ],
+          ),
         ),
       ],
     );
