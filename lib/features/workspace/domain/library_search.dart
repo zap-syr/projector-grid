@@ -61,11 +61,12 @@ List<LibraryEntry> searchLibrary(
   return [
     for (final e in rows)
       if (category == null || e.category == category)
-        if (_matches(e, words)) e,
+        if (libraryEntryMatches(e, words)) e,
   ];
 }
 
-bool _matches(LibraryEntry e, List<String> words) {
+/// Whether [e] holds every one of [words] (see [libraryQueryWords]).
+bool libraryEntryMatches(LibraryEntry e, List<String> words) {
   final haystack = '${e.name} ${e.description} ${e.category.label}'
       .toLowerCase();
   return words.every(haystack.contains);

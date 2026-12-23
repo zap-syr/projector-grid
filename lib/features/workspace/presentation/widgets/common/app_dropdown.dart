@@ -70,10 +70,19 @@ class AppDropdown<T> extends StatefulWidget {
     this.radius = 10,
     this.valueInset = fieldDropdownValueInset,
     this.menuHeight = 260,
+    this.hintText,
+    this.error = false,
   });
 
   final List<AppDropdownItem<T>> items;
   final T? value;
+
+  /// The placeholder while [value] is none of [items].
+  final String? hintText;
+
+  /// The error border of a field that still needs a value. The focused and
+  /// open looks stay on top of it.
+  final bool error;
 
   /// Null disables the field.
   final ValueChanged<T>? onChanged;
@@ -245,7 +254,8 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     // closes without a pick (Escape, a click outside) shows the real value
     // again in this very build: only the field's own text is touched, which
     // is built after this, so there is no frame with the wrong text.
-    if (valueLabel != null && _text.text != valueLabel) _text.text = valueLabel;
+    final shown = valueLabel ?? '';
+    if (_text.text != shown) _text.text = shown;
     // A close by a key (a pick or Escape) keeps the place: the focus goes to
     // the arrow, which shows the focused border and where Tab goes on from.
     // The pick re-keys the field, so the arrow is looked up after the frame.
@@ -301,8 +311,8 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
       // This Escape closes the list without a pick: the arrow keys wrote the
       // highlighted row into the field, so the real value goes back now, a
       // frame before the field notices the close.
-      final label = _valueLabel;
-      if (event is KeyDownEvent && label != null && _text.text != label) {
+      final label = _valueLabel ?? '';
+      if (event is KeyDownEvent && _text.text != label) {
         _text.text = label;
       }
       return KeyEventResult.ignored;
@@ -419,6 +429,8 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
             // build as the open itself.
             return InputDecoration(
               prefixIcon: leading,
+              hintText: widget.hintText,
+              hintStyle: TextStyle(color: cs.outline),
               enabledBorder: _menuController.isOpen
                   ? border(cs.primary, 2)
                   : null,
@@ -459,6 +471,8 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
             border: border(idle),
             enabledBorder: focusedByKeyboard
                 ? border(cs.primary, 2)
+                : widget.error
+                ? border(cs.error, 2)
                 : border(idle),
             disabledBorder: border(idle.withValues(alpha: 0.3)),
             focusedBorder: border(cs.primary, 2),

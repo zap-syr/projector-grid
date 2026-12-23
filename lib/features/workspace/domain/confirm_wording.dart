@@ -100,6 +100,19 @@ class ConfirmWording {
   String title(int count) => count == 1 ? single : many(count);
 }
 
+/// The [LibraryEntry.risk] of a dangerous entry with its places filled in:
+/// [targets] are the projectors it reaches (`the projector`), [option] the
+/// label of the option that is sent. Null for an entry without one.
+String? entryRiskText(
+  LibraryEntry entry, {
+  required String targets,
+  String? option,
+}) => entry.dangerous
+    ? entry.risk
+          ?.replaceAll('{targets}', targets)
+          .replaceAll('{option}', option ?? 'the chosen option')
+    : null;
+
 /// The question for sending a Library item from the panel. [what] is what
 /// the send does as the card reads it (`Projection method: Rear, ceiling`),
 /// [button] the item's own send label (`Set`, `Save`). The item asks by the
@@ -117,7 +130,6 @@ ConfirmWording panelEntryWording({
   // move the lens.
   final command = entry.commands.first;
   final lensMotion = isLensMotionCommand(command) && !isLensThrowType(command);
-  final risk = entry.risk;
   return ConfirmWording(
     kind: entry.dangerous
         ? ConfirmKind.panelDangerous
@@ -128,13 +140,12 @@ ConfirmWording panelEntryWording({
     many: (n) => '$what on $n projectors?',
     button: button,
     warning: lensMotion && !entry.dangerous ? 'The lens will move.' : null,
-    warningFor: entry.dangerous && risk != null
-        ? (n) => risk
-              .replaceAll(
-                '{targets}',
-                n == 1 ? 'the projector' : 'every projector below',
-              )
-              .replaceAll('{option}', option ?? 'the chosen option')
+    warningFor: entry.dangerous && entry.risk != null
+        ? (n) => entryRiskText(
+            entry,
+            targets: n == 1 ? 'the projector' : 'every projector below',
+            option: option,
+          )!
         : null,
     panelGroup: entry.confirm,
   );

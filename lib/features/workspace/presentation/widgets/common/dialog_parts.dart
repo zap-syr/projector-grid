@@ -278,9 +278,10 @@ class LabeledField extends StatelessWidget {
   }
 }
 
-enum FieldHelpTone { muted, success, warning, error }
+enum FieldHelpTone { muted, success, warning, error, danger }
 
-/// One line under a field: plain help, a green check, a warning or an error.
+/// One line under a field: plain help, a green check, a warning, an error, or
+/// in the error colour with the warning icon what a valid value will do.
 class FieldHelp extends StatelessWidget {
   const FieldHelp(
     this.text, {
@@ -324,12 +325,13 @@ class FieldHelp extends StatelessWidget {
       FieldHelpTone.muted => cs.onSurfaceVariant,
       FieldHelpTone.success => AppStatusColors.of(context).success,
       FieldHelpTone.warning => AppStatusColors.of(context).warning,
-      FieldHelpTone.error => cs.error,
+      FieldHelpTone.error || FieldHelpTone.danger => cs.error,
     };
     final icon = switch (tone) {
       FieldHelpTone.muted => null,
       FieldHelpTone.success => Icons.check,
-      FieldHelpTone.warning => Icons.warning_amber_rounded,
+      FieldHelpTone.warning ||
+      FieldHelpTone.danger => Icons.warning_amber_rounded,
       FieldHelpTone.error => Icons.error_outline,
     };
     return Row(

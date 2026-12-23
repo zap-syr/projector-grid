@@ -11,6 +11,7 @@ import '../../../domain/command_panel.dart';
 import '../../providers/command_panel_provider.dart';
 import '../common/dialog_parts.dart';
 import '../common/step_buttons.dart';
+import '../common/value_number_formatter.dart';
 import '../network_setup/activation_key_guard.dart';
 import 'answer_guard.dart';
 import 'control_bar_parts.dart';
@@ -275,22 +276,6 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     return KeyEventResult.ignored;
   }
 
-  /// Digits, a minus sign only for a range that goes below zero, and a point
-  /// or a comma only for decimals.
-  TextInputFormatter _formatter() {
-    final kind = _kind;
-    final whole = [
-      kind.text(kind.min.abs()),
-      kind.text(kind.max.abs()),
-    ].map((s) => s.split('.').first.length).reduce((a, b) => a > b ? a : b);
-    final sign = kind.min < 0 ? '-?' : '';
-    final fraction = kind.decimals > 0 ? '([.,]\\d{0,${kind.decimals}})?' : '';
-    final allowed = RegExp('^$sign\\d{0,$whole}$fraction\$');
-    return TextInputFormatter.withFunction(
-      (old, next) => allowed.hasMatch(next.text) ? next : old,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final inert = widget.inert;
@@ -317,7 +302,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
         style: monoFieldStyle,
         textAlign: TextAlign.center,
         keyboardType: TextInputType.number,
-        inputFormatters: [_formatter()],
+        inputFormatters: [valueNumberFormatter(_kind)],
         decoration:
             dialogFieldDecoration(
               context,
