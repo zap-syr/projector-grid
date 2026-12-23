@@ -28,7 +28,7 @@ class CommandSection extends StatefulWidget {
     required this.models,
     required this.targets,
     required this.errors,
-    required this.takeFocus,
+    required this.fieldFocus,
     required this.onChanged,
   });
 
@@ -44,9 +44,8 @@ class CommandSection extends StatefulWidget {
   /// The draft's errors to show (empty until the first save attempt).
   final Set<DraftError> errors;
 
-  /// Whether the command field takes the focus from where it is once built:
-  /// the control that opened this task, or the last one's Delete.
-  final bool takeFocus;
+  /// The command field's, which the dialog gives the focus to.
+  final FocusNode fieldFocus;
   final DraftEdit onChanged;
 
   @override
@@ -56,7 +55,6 @@ class CommandSection extends StatefulWidget {
 class _CommandSectionState extends State<CommandSection> {
   late final _name = TextEditingController(text: widget.draft.stringName);
   late final _string = TextEditingController(text: widget.draft.stringCommand);
-  final _fieldFocus = FocusNode(debugLabel: 'command field');
   final _nameFocus = FocusNode();
   final _numberFocus = FocusNode(debugLabel: 'task number');
 
@@ -75,19 +73,9 @@ class _CommandSectionState extends State<CommandSection> {
   BuildContext? _litTile;
 
   @override
-  void initState() {
-    super.initState();
-    if (!widget.takeFocus) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _fieldFocus.requestFocus();
-    });
-  }
-
-  @override
   void dispose() {
     _name.dispose();
     _string.dispose();
-    _fieldFocus.dispose();
     _nameFocus.dispose();
     _numberFocus.dispose();
     _valueFocus.dispose();
@@ -108,7 +96,7 @@ class _CommandSectionState extends State<CommandSection> {
   void _cancelPicker() {
     swallowHeldAnswerKeys();
     setState(() => _open = false);
-    restoreFocusInPlace(_fieldFocus);
+    restoreFocusInPlace(widget.fieldFocus);
   }
 
   void _pick(ScheduledCommand c) {
@@ -116,7 +104,7 @@ class _CommandSectionState extends State<CommandSection> {
     _closePicker(
       () => c.entry?.kind is ValueKind
           ? _numberFocus
-          : _valueFocus.traversalDescendants.firstOrNull ?? _fieldFocus,
+          : _valueFocus.traversalDescendants.firstOrNull ?? widget.fieldFocus,
     );
   }
 
@@ -167,7 +155,7 @@ class _CommandSectionState extends State<CommandSection> {
             useCommandString: draft.useCommandString,
             open: _open,
             error: errors.contains(DraftError.command),
-            focusNode: _fieldFocus,
+            focusNode: widget.fieldFocus,
             onTap: () => setState(() => _open = !_open),
           ),
         ),

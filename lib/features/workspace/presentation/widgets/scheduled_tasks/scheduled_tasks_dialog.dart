@@ -44,11 +44,12 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
   TaskDraft? _baseline;
   bool _showErrors = false;
   int _generation = 0;
-
-  /// The editor of this generation shows a task the user has just opened, not
-  /// the same one again (Revert, Create), so the focus goes into it.
-  bool _opened = false;
   bool _completedOpen = false;
+
+  /// Where the focus goes when its place is gone: the command field of the
+  /// open task, or *New task* when none is open. Neither deletes nor sends.
+  final _commandFocus = FocusNode(debugLabel: 'command field');
+  final _newTaskFocus = FocusNode(debugLabel: 'new task');
 
   /// Statuses follow the clock (a one-time task becomes not run, *Next:
   /// today* becomes *tomorrow*), so the dialog redraws each minute.
@@ -65,7 +66,19 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
   @override
   void dispose() {
     _clock?.cancel();
+    _commandFocus.dispose();
+    _newTaskFocus.dispose();
     super.dispose();
+  }
+
+  /// Moves the focus to [node] once what was changed is built, if [when] still
+  /// holds then. The key that made the change may be down: its repeats do
+  /// nothing there.
+  void _moveFocus(FocusNode node, {bool Function()? when}) {
+    swallowHeldAnswerKeys();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && (when?.call() ?? true)) node.requestFocus();
+    });
   }
 
   bool get _dirty => _draft != null && _draft != _baseline;
@@ -111,10 +124,9 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
     return discard ?? false;
   }
 
-  void _load(ScheduledTask task, {bool opened = false}) {
+  void _load(ScheduledTask task) {
     final draft = TaskDraft.fromTask(task, _catalog, _groups);
     setState(() {
-      _opened = opened;
       _selectedId = task.id;
       _creating = false;
       _draft = draft;
@@ -124,19 +136,24 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
     });
   }
 
-  void _clearSelection() => setState(() {
-    _selectedId = null;
-    _creating = false;
-    _draft = null;
-    _baseline = null;
-    _showErrors = false;
-  });
+  void _clearSelection() {
+    setState(() {
+      _selectedId = null;
+      _creating = false;
+      _draft = null;
+      _baseline = null;
+      _showErrors = false;
+    });
+    _moveFocus(_newTaskFocus);
+  }
 
   Future<void> _select(String id) async {
     if (id == _selectedId && !_creating) return;
     if (!await _confirmLeave() || !mounted) return;
     final task = _taskById(id);
-    if (task != null) _load(task, opened: true);
+    if (task == null) return;
+    _load(task);
+    _moveFocus(_commandFocus);
   }
 
   Future<void> _startNew() async {
@@ -144,15 +161,17 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
     _openNew(const TaskDraft.blank());
   }
 
-  void _openNew(TaskDraft draft) => setState(() {
-    _opened = true;
-    _selectedId = null;
-    _creating = true;
-    _draft = draft;
-    _baseline = draft;
-    _showErrors = false;
-    _generation++;
-  });
+  void _openNew(TaskDraft draft) {
+    setState(() {
+      _selectedId = null;
+      _creating = true;
+      _draft = draft;
+      _baseline = draft;
+      _showErrors = false;
+      _generation++;
+    });
+    _moveFocus(_commandFocus);
+  }
 
   Future<void> _close() async {
     if (!await _confirmLeave() || !mounted) return;
@@ -179,6 +198,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
     );
     ref.read(scheduledTasksProvider.notifier).add(task);
     _load(task);
+    _moveFocus(_commandFocus);
   }
 
   void _save() {
@@ -210,7 +230,6 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
   }
 
   void _revert() => setState(() {
-    _opened = false;
     _draft = _baseline;
     _showErrors = false;
     _generation++;
@@ -237,6 +256,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
         .read(scheduledTasksProvider)
         .where((t) => isTaskFinished(t, now))
         .length;
+    final focused = FocusManager.instance.primaryFocus;
     final confirmed = await confirmDestructive(
       context,
       title: 'Clear completed tasks?',
@@ -250,8 +270,16 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
     if (!confirmed || !mounted) return;
     final selected = _taskById(_selectedId);
     ref.read(scheduledTasksProvider.notifier).clearFinished(now);
-    if (selected != null && isTaskFinished(selected, now)) _clearSelection();
+    if (_draft == null || (selected != null && isTaskFinished(selected, now))) {
+      _clearSelection();
+    } else {
+      _moveFocus(_commandFocus, when: () => _isLost(focused));
+    }
   }
+
+  /// Whether [node], which had the focus, is gone or was no control.
+  bool _isLost(FocusNode? node) =>
+      node is FocusScopeNode || !(node?.context?.mounted ?? false);
 
   /// The card's switch, the only one a task has, applies at once. On the
   /// open task it moves the draft and its baseline with it, so the header's
@@ -351,6 +379,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
                                     onNewTask: editorPrimaryEnabled
                                         ? null
                                         : _startNew,
+                                    newTaskFocus: _newTaskFocus,
                                     onCompletedOpenChanged: (v) =>
                                         setState(() => _completedOpen = v),
                                     onClearCompleted: _clearCompleted,
@@ -422,7 +451,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
       projectors: projectors,
       showErrors: _showErrors,
       generation: _generation,
-      takeFocus: _opened,
+      commandFocus: _commandFocus,
       onChanged: (update) => setState(() => _draft = update(_draft!)),
       onPrimary: switch (mode) {
         TaskEditorMode.creating => _create,

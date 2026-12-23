@@ -13,6 +13,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/network_s
 import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/scheduled_tasks_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/task_card.dart';
 
+import '../helpers/dialog_button_ring.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -151,6 +152,16 @@ void main() {
   List<String> ids(ProviderContainer c) => [
     for (final t in c.read(scheduledTasksProvider)) t.id,
   ];
+
+  /// The key of the control the focus is in, null for one without a key.
+  String? stop() {
+    String? name;
+    FocusManager.instance.primaryFocus!.context!.visitAncestorElements((e) {
+      if (e.widget.key case ValueKey<String>(:final value)) name = value;
+      return name == null;
+    });
+    return name;
+  }
 
   group('a key held over the question it opened does not answer it:', () {
     for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
@@ -326,15 +337,107 @@ void main() {
     }, variant: windows);
   });
 
-  /// The key of the control the focus is in, null for one without a key.
-  String? stop() {
-    String? name;
-    FocusManager.instance.primaryFocus!.context!.visitAncestorElements((e) {
-      if (e.widget.key case ValueKey<String>(:final value)) name = value;
-      return name == null;
-    });
-    return name;
-  }
+  group('the focus has a place after', () {
+    /// How the last button is pressed: null with the mouse, or a key that
+    /// stays down.
+    const keys = [null, LogicalKeyboardKey.enter, LogicalKeyboardKey.space];
+
+    /// Presses [button], and [answer] in the question it opens, if any.
+    Future<void> act(
+      WidgetTester tester,
+      LogicalKeyboardKey? key,
+      Finder button, {
+      String? answer,
+    }) async {
+      if (key == null) {
+        await _click(tester, button);
+      } else {
+        await _tabTo(tester, button);
+        await (answer == null ? _hold(tester, key) : tester.sendKeyEvent(key));
+      }
+      if (answer == null) return;
+      await _wait(tester);
+      expect(question, findsOneWidget);
+      if (key == null) {
+        await _click(
+          tester,
+          find.descendant(
+            of: question,
+            matching: find.widgetWithText(FilledButton, answer),
+          ),
+        );
+      } else {
+        await _hold(tester, key);
+      }
+    }
+
+    /// The focus is on [place], where the key that got there did nothing, and
+    /// shows a ring only when a key moved it.
+    void expectAt(WidgetTester tester, LogicalKeyboardKey? key, String place) {
+      expect(stop(), place);
+      expect(question, findsNothing);
+      expect(_key('command-search'), findsNothing);
+      expect(_key('task-card-new'), findsNothing);
+      expect(shownRingCount(tester), key == null ? 0 : 1);
+    }
+
+    for (final key in keys) {
+      final how = key == null ? 'the mouse' : '${key.debugName} held';
+
+      testWidgets('Delete, $how', (tester) async {
+        final c = await _open(tester);
+        await _click(tester, _key('task-card-a'));
+        await act(tester, key, _key('editor-delete'), answer: 'Delete task');
+        expect(ids(c), ['b', 'c', 'ran']);
+        expectAt(tester, key, 'new-task');
+
+        // A new press is a press.
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(_key('task-card-new'), findsOneWidget);
+      }, variant: windows);
+
+      testWidgets('Discard of a new task, $how', (tester) async {
+        await _open(tester);
+        await _click(tester, _key('new-task'));
+        await act(tester, key, _key('editor-secondary'));
+        expectAt(tester, key, 'new-task');
+      }, variant: windows);
+
+      for (final (name, card, place) in [
+        ('no task open', null, 'new-task'),
+        ('the task open that goes', 'task-card-ran', 'new-task'),
+        ('another task open', 'task-card-a', 'command-field'),
+      ]) {
+        testWidgets('Clear with $name, $how', (tester) async {
+          final c = await _open(tester);
+          await _click(tester, find.text('Completed'));
+          if (card != null) await _click(tester, _key(card));
+          await act(
+            tester,
+            key,
+            find.widgetWithText(TextButton, 'Clear'),
+            answer: 'Clear',
+          );
+          expect(ids(c), ['a', 'b', 'c']);
+          expectAt(tester, key, place);
+        }, variant: windows);
+      }
+
+      testWidgets('Create, $how', (tester) async {
+        final c = await _open(tester);
+        await _click(tester, _key('new-task'));
+        await _click(tester, _key('command-field'));
+        await tester.enterText(_key('command-search'), 'power on');
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        await act(tester, key, _key('editor-primary'));
+        expect(ids(c), hasLength(5));
+        expectAt(tester, key, 'command-field');
+      }, variant: windows);
+    }
+  });
 
   /// The stops of the open tasks in the order of the list, which goes by the
   /// next run and so by the time of day: each card, then its Active switch.
@@ -451,11 +554,13 @@ void main() {
     }
   }
 
-  testWidgets('Revert opens no other task and takes no focus', (tester) async {
+  testWidgets('a click on Revert leaves the focus on the command field', (
+    tester,
+  ) async {
     await _open(tester);
     await _click(tester, _key('task-card-a'));
     await _click(tester, find.text('Weekly'));
     await _click(tester, _key('editor-secondary'));
-    expect(_focused(tester, _key('command-field')), isFalse);
+    expect(stop(), 'command-field');
   }, variant: windows);
 }

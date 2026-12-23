@@ -24,6 +24,7 @@ class TaskList extends StatefulWidget {
     required this.onSelect,
     required this.onToggleEnabled,
     required this.onNewTask,
+    required this.newTaskFocus,
     required this.onCompletedOpenChanged,
     required this.onClearCompleted,
   });
@@ -41,6 +42,7 @@ class TaskList extends StatefulWidget {
 
   /// Null disables *New task* (the editor's filled button is live).
   final VoidCallback? onNewTask;
+  final FocusNode newTaskFocus;
   final ValueChanged<bool> onCompletedOpenChanged;
   final VoidCallback onClearCompleted;
 
@@ -136,6 +138,7 @@ class _TaskListState extends State<TaskList> {
                 radius: RingFocus.buttonRadius,
                 child: FilledButton.icon(
                   key: const ValueKey('new-task'),
+                  focusNode: widget.newTaskFocus,
                   style: RingFocus.style(),
                   onPressed: widget.onNewTask,
                   icon: const Icon(Icons.add, size: 18),
