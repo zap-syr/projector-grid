@@ -554,13 +554,76 @@ void main() {
     }
   }
 
-  testWidgets('a click on Revert leaves the focus on the command field', (
-    tester,
-  ) async {
-    await _open(tester);
-    await _click(tester, _key('task-card-a'));
-    await _click(tester, find.text('Weekly'));
-    await _click(tester, _key('editor-secondary'));
-    expect(stop(), 'command-field');
-  }, variant: windows);
+  group('the footer of a task that stays open:', () {
+    Future<void> change(WidgetTester tester) async {
+      await _click(tester, _key('task-card-a'));
+      await _click(tester, find.text('Weekly'));
+    }
+
+    Future<void> changeFinished(WidgetTester tester) async {
+      await _click(tester, find.text('Completed'));
+      await _click(tester, _key('task-card-ran'));
+      await tester.ensureVisible(find.text('Daily'));
+      await tester.pumpAndSettle();
+      await _click(tester, find.text('Daily'));
+    }
+
+    /// Whether the editor has something to save, revert or schedule.
+    bool pending(WidgetTester tester) =>
+        tester.widget<ButtonStyleButton>(_key('editor-primary')).enabled;
+
+    for (final (name, setUp, button) in [
+      ('Save changes', change, 'editor-primary'),
+      ('Revert', change, 'editor-secondary'),
+      ('Schedule again', changeFinished, 'editor-primary'),
+    ]) {
+      for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
+        testWidgets('$name with ${key.debugName} held moves the focus to the '
+            'command field', (tester) async {
+          final c = await _open(tester);
+          await setUp(tester);
+          await _tabTo(tester, _key(button));
+          await _hold(tester, key);
+          expect(pending(tester), isFalse);
+          expect(stop(), 'command-field');
+          expect(shownRingCount(tester), 1);
+          expect(_key('command-search'), findsNothing);
+          expect(question, findsNothing);
+          expect(ids(c), ['a', 'b', 'c', 'ran']);
+
+          // One more press asks nothing about deleting.
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+          expect(question, findsNothing);
+          expect(_key('command-search'), findsOneWidget);
+        }, variant: windows);
+      }
+
+      testWidgets('a click on $name leaves the focus where it is', (
+        tester,
+      ) async {
+        for (final place in ['task-card-b', 'command-field', 'editor-delete']) {
+          await _open(tester);
+          await setUp(tester);
+          await _tabTo(tester, _key(place));
+          expect(pending(tester), isTrue);
+          await _click(tester, _key(button));
+          expect(pending(tester), isFalse);
+          expect(stop(), place);
+          expect(shownRingCount(tester), 0);
+          await tester.pumpWidget(const SizedBox());
+        }
+      }, variant: windows);
+
+      testWidgets('a click on $name with the focus in a field below keeps it '
+          'in the fields', (tester) async {
+        await _open(tester);
+        await setUp(tester);
+        await _tabTo(tester, _key('target-all'));
+        await _click(tester, _key(button));
+        // Save keeps the fields; the other two build them anew.
+        expect(stop(), name == 'Save changes' ? 'target-all' : 'command-field');
+      }, variant: windows);
+    }
+  });
 }

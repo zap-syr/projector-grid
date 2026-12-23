@@ -48,6 +48,7 @@ class TaskEditor extends StatelessWidget {
     required this.showErrors,
     required this.generation,
     required this.commandFocus,
+    required this.buttonsFocus,
     required this.onChanged,
     required this.onPrimary,
     required this.onSecondary,
@@ -75,6 +76,9 @@ class TaskEditor extends StatelessWidget {
 
   /// The command field's: where the focus goes in a task that is opened.
   final FocusNode commandFocus;
+
+  /// Goes around the primary and secondary buttons; never focused itself.
+  final FocusNode buttonsFocus;
   final DraftEdit onChanged;
 
   /// Create task, Save changes or Schedule again.
@@ -241,6 +245,7 @@ class TaskEditor extends StatelessWidget {
     return _EditorFooter(
       error: error == null ? null : draft.messageOf(error),
       onDelete: onDelete,
+      buttonsFocus: buttonsFocus,
       secondary: RingFocus(
         radius: RingFocus.buttonRadius,
         child: TextButton(
@@ -274,12 +279,14 @@ class _EditorFooter extends StatelessWidget {
   const _EditorFooter({
     required this.error,
     required this.onDelete,
+    required this.buttonsFocus,
     required this.secondary,
     required this.primary,
   });
 
   final String? error;
   final VoidCallback? onDelete;
+  final FocusNode buttonsFocus;
   final Widget secondary;
   final Widget primary;
 
@@ -407,13 +414,18 @@ class _EditorFooter extends StatelessWidget {
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerRight,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              secondary,
-                              const SizedBox(width: 8),
-                              primary,
-                            ],
+                          child: Focus(
+                            focusNode: buttonsFocus,
+                            canRequestFocus: false,
+                            skipTraversal: true,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                secondary,
+                                const SizedBox(width: 8),
+                                primary,
+                              ],
+                            ),
                           ),
                         ),
                       ),

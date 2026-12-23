@@ -51,6 +51,10 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
   final _commandFocus = FocusNode(debugLabel: 'command field');
   final _newTaskFocus = FocusNode(debugLabel: 'new task');
 
+  /// Around the editor's two buttons, to know that one of them was pressed
+  /// with the focus on it.
+  final _buttonsFocus = FocusNode(debugLabel: 'editor buttons');
+
   /// Statuses follow the clock (a one-time task becomes not run, *Next:
   /// today* becomes *tomorrow*), so the dialog redraws each minute.
   Timer? _clock;
@@ -68,6 +72,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
     _clock?.cancel();
     _commandFocus.dispose();
     _newTaskFocus.dispose();
+    _buttonsFocus.dispose();
     super.dispose();
   }
 
@@ -79,6 +84,15 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && (when?.call() ?? true)) node.requestFocus();
     });
+  }
+
+  /// After a button of the footer that leaves its task open: it is disabled
+  /// now, and the focus on it would fall to the next one, *Delete*. A focus
+  /// that is somewhere else stays there, unless its control is built anew.
+  void _leaveFooter() {
+    final focused = FocusManager.instance.primaryFocus;
+    final onButton = _buttonsFocus.hasFocus;
+    _moveFocus(_commandFocus, when: () => onButton || _isLost(focused));
   }
 
   bool get _dirty => _draft != null && _draft != _baseline;
@@ -211,6 +225,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
       previous: previous,
     );
     ref.read(scheduledTasksProvider.notifier).update(task);
+    _leaveFooter();
     // The fields keep their focus and text; only the baseline moves.
     final saved = TaskDraft.fromTask(task, _catalog, _groups);
     setState(() {
@@ -226,14 +241,18 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
         .copyWith(enabled: true)
         .toTask(id: previous.id, groups: _groups);
     ref.read(scheduledTasksProvider.notifier).update(task);
+    _leaveFooter();
     _load(task);
   }
 
-  void _revert() => setState(() {
-    _draft = _baseline;
-    _showErrors = false;
-    _generation++;
-  });
+  void _revert() {
+    _leaveFooter();
+    setState(() {
+      _draft = _baseline;
+      _showErrors = false;
+      _generation++;
+    });
+  }
 
   Future<void> _delete() async {
     final task = _taskById(_selectedId)!;
@@ -452,6 +471,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
       showErrors: _showErrors,
       generation: _generation,
       commandFocus: _commandFocus,
+      buttonsFocus: _buttonsFocus,
       onChanged: (update) => setState(() => _draft = update(_draft!)),
       onPrimary: switch (mode) {
         TaskEditorMode.creating => _create,
