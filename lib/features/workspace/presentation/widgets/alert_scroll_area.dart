@@ -5,8 +5,15 @@ import '../../../../core/theme/app_theme.dart';
 import 'common/focus_clear_of_fade.dart';
 import 'common/focus_ring.dart';
 
-/// A panel row of known height, so the area can tell how many are hidden.
-typedef AlertScrollEntry = ({Widget child, double height, bool counts});
+/// A panel row of known height, so the area can tell how many are hidden. The
+/// key, one per entry of a list, keeps the row's focus with it while the rows
+/// around it come and go.
+typedef AlertScrollEntry = ({
+  Key key,
+  Widget child,
+  double height,
+  bool counts,
+});
 
 /// The alert panels' list: scrolls past [maxHeight] or past the height its
 /// parent leaves it (put it in a `Flexible`), fades the edge where rows are
@@ -161,7 +168,14 @@ class _AlertScrollAreaState extends State<AlertScrollArea> {
                   padding: EdgeInsets.zero,
                   itemCount: widget.entries.length,
                   separatorBuilder: (_, _) => SizedBox(height: widget.gap),
+                  // A row that moves to another index is found by its key, or
+                  // the list would build it anew there and drop its focus.
+                  findItemIndexCallback: (key) {
+                    final i = widget.entries.indexWhere((e) => e.key == key);
+                    return i < 0 ? null : i;
+                  },
                   itemBuilder: (_, i) => SizedBox(
+                    key: widget.entries[i].key,
                     height: widget.entries[i].height,
                     child: widget.entries[i].child,
                   ),

@@ -81,12 +81,14 @@ class _ProjectorAlertPanelState extends ConsumerState<ProjectorAlertPanel> {
     final entries = <AlertScrollEntry>[
       if (active.isEmpty && acked.isNotEmpty)
         (
+          key: const ValueKey('notice'),
           child: const _CompactNote('All acknowledged'),
           height: _CompactNote.height,
           counts: false,
         ),
       for (final a in active)
         (
+          key: ValueKey(a.key),
           child: AlertRow(
             alert: a,
             now: now,
@@ -103,6 +105,7 @@ class _ProjectorAlertPanelState extends ConsumerState<ProjectorAlertPanel> {
         ),
       if (acked.isNotEmpty)
         (
+          key: const ValueKey('acknowledged'),
           child: AcknowledgedHeader(
             count: acked.length,
             open: ackedOpen,
@@ -116,6 +119,7 @@ class _ProjectorAlertPanelState extends ConsumerState<ProjectorAlertPanel> {
       if (ackedOpen)
         for (final a in acked)
           (
+            key: ValueKey(a.key),
             child: AcknowledgedAlertLine(alert: a, now: now),
             height: AcknowledgedAlertLine.height,
             counts: true,

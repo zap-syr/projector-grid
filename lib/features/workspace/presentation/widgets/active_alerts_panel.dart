@@ -172,6 +172,7 @@ class _ActiveAlertsPanelState extends ConsumerState<ActiveAlertsPanel> {
     ) => [
       for (final a in alerts)
         (
+          key: ValueKey(a.key),
           child: indent(
             by,
             AlertRow(
@@ -206,6 +207,7 @@ class _ActiveAlertsPanelState extends ConsumerState<ActiveAlertsPanel> {
           groupOrder,
         )) ...[
           (
+            key: ValueKey('sub|${g.key}|${s.groupId}'),
             child: indent(
               _rowIndent,
               _SectionHeader(
@@ -235,6 +237,7 @@ class _ActiveAlertsPanelState extends ConsumerState<ActiveAlertsPanel> {
       final open = isOpen(g);
       return [
         (
+          key: ValueKey(openKey(g.key)),
           child: indent(
             by,
             _GroupHeader(
@@ -260,6 +263,7 @@ class _ActiveAlertsPanelState extends ConsumerState<ActiveAlertsPanel> {
     final entries = <AlertScrollEntry>[
       if (unacked.isEmpty)
         (
+          key: const ValueKey('notice'),
           child: const AlertPanelNotice(
             icon: Icons.done_all,
             title: 'All acknowledged',
@@ -272,6 +276,7 @@ class _ActiveAlertsPanelState extends ConsumerState<ActiveAlertsPanel> {
         )
       else if (groups.isEmpty && filter != null)
         (
+          key: const ValueKey('notice'),
           child: AlertPanelNotice(
             title: alertFilterEmptyTitle(filter),
             text: alertsHiddenByFilter(unacked, filter),
@@ -290,6 +295,7 @@ class _ActiveAlertsPanelState extends ConsumerState<ActiveAlertsPanel> {
       if (sectioned && byProjector)
         for (final s in sectionByProjectGroup(groups, groupOf, groupOrder)) ...[
           (
+            key: ValueKey('section|${s.groupId}'),
             child: _SectionHeader(
               group: projectGroup(s.groupId),
               projectors: s.groups.length,
@@ -310,6 +316,7 @@ class _ActiveAlertsPanelState extends ConsumerState<ActiveAlertsPanel> {
         for (final g in groups) ...groupEntries(g, 0),
       if (acked.isNotEmpty)
         (
+          key: const ValueKey('acknowledged'),
           child: AcknowledgedHeader(
             count: acked.length,
             open: ackedOpen,
@@ -323,6 +330,7 @@ class _ActiveAlertsPanelState extends ConsumerState<ActiveAlertsPanel> {
       if (ackedOpen)
         for (final a in acked)
           (
+            key: ValueKey(a.key),
             child: AcknowledgedAlertLine(
               alert: a,
               now: now,
