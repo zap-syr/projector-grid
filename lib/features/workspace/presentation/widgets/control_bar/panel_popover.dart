@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../common/focus_clear_of_fade.dart';
+import 'answer_guard.dart';
 
 /// A popover that looks like the panel's menus and holds a form: the card icon
 /// picker, an item's Options. It opens from [builder]'s button through
@@ -23,6 +24,7 @@ class PanelPopover extends StatefulWidget {
     this.focusFirst = false,
     this.onOpen,
     this.onClose,
+    this.onEscape,
   });
 
   final MenuController controller;
@@ -54,6 +56,10 @@ class PanelPopover extends StatefulWidget {
   final bool focusFirst;
   final VoidCallback? onOpen;
   final VoidCallback? onClose;
+
+  /// Called when Escape is about to close the popover, before [onClose]: a
+  /// form that keeps what was typed on any other close drops it here.
+  final VoidCallback? onEscape;
 
   /// The padding the form keeps from the popover's edge.
   static const double padding = 12;
@@ -110,6 +116,8 @@ class _PanelPopoverState extends State<PanelPopover> {
     }
     setState(() {});
     HardwareKeyboard.instance.addHandler(_onKey);
+    // Opened from a menu row, whose place it may not cover.
+    keepOpenUnderGuard(widget.controller);
     widget.onOpen?.call();
     if (widget.focusFirst) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -123,11 +131,14 @@ class _PanelPopoverState extends State<PanelPopover> {
   // Escape is taken before the focus tree sees it, whatever has the focus:
   // with a mouse nothing in the popover may have it, and the key must still
   // close the popover and not go on to end Edit mode.
+  // Not while a dialog is over the popover: that Escape is the dialog's.
   bool _onKey(KeyEvent event) {
     if (event is! KeyDownEvent ||
-        event.logicalKey != LogicalKeyboardKey.escape) {
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        ModalRoute.isCurrentOf(context) == false) {
       return false;
     }
+    widget.onEscape?.call();
     widget.controller.close();
     final back = widget.restoreFocus;
     if (back != null) {
@@ -164,6 +175,13 @@ class _PanelPopoverState extends State<PanelPopover> {
           key: _contentKey,
           canRequestFocus: false,
           skipTraversal: true,
+          // The Escape that closed a dialog over the popover may be held: its
+          // repeats would be a dismiss for the menu around the form.
+          onKeyEvent: (_, event) =>
+              event is KeyRepeatEvent &&
+                  event.logicalKey == LogicalKeyboardKey.escape
+              ? KeyEventResult.handled
+              : KeyEventResult.ignored,
           child: SizedBox(width: widget.width, child: widget.content),
         ),
       ],

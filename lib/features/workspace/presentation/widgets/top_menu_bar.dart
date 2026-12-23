@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/alignment_provider.dart';
 import '../providers/arrange_availability_provider.dart';
+import '../providers/command_panel_provider.dart';
 import '../providers/workspace_provider.dart';
 import '../providers/project_provider.dart';
 import '../providers/app_settings_provider.dart';
@@ -511,7 +512,9 @@ class TopMenuBar extends ConsumerWidget {
                     context,
                     label: 'OSC Reference',
                     width: _menuItemWidth,
-                    onPressed: () => DocsService.openOscReference(),
+                    onPressed: () => DocsService.openOscReference(
+                      ref.read(commandPanelProvider),
+                    ),
                   ),
                   _menuItem(
                     context,

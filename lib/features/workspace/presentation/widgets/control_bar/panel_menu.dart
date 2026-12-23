@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../common/focus_clear_of_fade.dart';
+import '../common/focus_ring.dart';
 import '../network_setup/activation_key_guard.dart';
+import 'answer_guard.dart';
 import 'panel_popover.dart';
 
 /// One line of a [PanelMenu].
@@ -230,9 +232,10 @@ class _PanelMenuState extends State<PanelMenu> {
   /// Escape closes only the menu. Taken before the focus tree sees them, or
   /// the arrow would move the focus to a control behind the menu and the
   /// Escape would reach the bar and end Edit mode as well. With a row focused
-  /// the menu's own handling stays.
+  /// the menu's own handling stays. Under a dialog the keys are the dialog's.
   bool _onMenuKey(KeyEvent event) {
     if (event is! KeyDownEvent || !_menu.isOpen || _focusInRows) return false;
+    if (ModalRoute.isCurrentOf(context) == false) return false;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape) {
       _openedByKey = true; // the focus goes back to the button on close
@@ -289,23 +292,42 @@ class _PanelMenuState extends State<PanelMenu> {
         PanelMenuRow(:final submenu) when submenu != null && submenu.isEmpty =>
           _item(e, null),
         PanelMenuRow(:final submenu) when submenu != null => _submenu(e),
-        PanelMenuRow() => _item(e, e.onPressed),
+        PanelMenuRow(:final onPressed) => _item(
+          e,
+          onPressed == null ? null : () => _pick(onPressed),
+        ),
       },
   ];
+
+  /// Where a row was last pressed with the pointer.
+  var _pressedAt = Offset.zero;
+
+  /// Runs a row's command. The menu is gone by the second click of a double
+  /// click, which would press what was under the row or answer the dialog the
+  /// row opened: it is taken. A key has no second click.
+  void _pick(VoidCallback onPressed) {
+    if (mounted && !FocusRing.keyboardDriven) {
+      absorbSecondClick(context, _pressedAt);
+    }
+    onPressed();
+  }
 
   Widget _item(PanelMenuRow row, VoidCallback? onPressed) =>
       ActivationKeyGuarded(
         guard: _guard,
-        child: _MenuRow(
-          key: ValueKey('${widget.keyPrefix}-${row.id}'),
-          focusNode: _row(row.id),
-          icon: row.icon,
-          label: row.label,
-          onPressed: onPressed,
-          shortcut: row.shortcut,
-          destructive: row.destructive,
-          submenu: row.submenu != null,
-          contentWidth: widget.contentWidth,
+        child: Listener(
+          onPointerDown: (event) => _pressedAt = event.position,
+          child: _MenuRow(
+            key: ValueKey('${widget.keyPrefix}-${row.id}'),
+            focusNode: _row(row.id),
+            icon: row.icon,
+            label: row.label,
+            onPressed: onPressed,
+            shortcut: row.shortcut,
+            destructive: row.destructive,
+            submenu: row.submenu != null,
+            contentWidth: widget.contentWidth,
+          ),
         ),
       );
 

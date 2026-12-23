@@ -43,12 +43,12 @@ void main() {
       send('/pgrid/all/power/on');
       send('/pgrid/all/shutter/close');
       send('/pgrid/all/lens/shift/down/fast');
-      send('/pgrid/all/shutter-fade-in/0.5');
+      send('/pgrid/all/testpattern/white');
       expect(calls, [
         (cmd: 'PON', groupId: null, all: true),
         (cmd: 'OSH:1', groupId: null, all: true),
         (cmd: 'VXX:LNSI3=+00201', groupId: null, all: true),
-        (cmd: 'VXX:SEFS1=0.5', groupId: null, all: true),
+        (cmd: 'OTS:01', groupId: null, all: true),
       ]);
     });
 

@@ -1,6 +1,43 @@
 /// HTML content for the OSC reference documentation page.
 /// Written to the app data directory and opened in the system browser.
-const String oscReferenceHtml = '''<!DOCTYPE html>
+library;
+
+import 'dart:convert';
+
+import '../../features/workspace/domain/panel_osc_reference.dart';
+
+/// The user's own commands as a table, or the one line said when there are
+/// none. Names, pages and cards are typed by the user, so every value from the
+/// panel is escaped.
+String _onYourPanel(List<PanelOscLine> lines) {
+  if (lines.isEmpty) {
+    return '<p>No commands from the Command Library yet. Open the '
+        '<strong>Panel</strong> tab and press <strong>Add command</strong>, '
+        'then open this page again.</p>';
+  }
+  const escape = HtmlEscape(HtmlEscapeMode.element);
+  String code(String text) => '<code>${escape.convert(text)}</code>';
+  final rows = [
+    for (final line in lines)
+      '      <tr><td><strong>${escape.convert(line.name)}</strong>'
+          '<span class="where">Page ${escape.convert(line.page)}, '
+          'card ${escape.convert(line.card)}</span></td>'
+          '<td>${code(line.address)}</td>'
+          '<td>${line.note ?? line.values.map(code).join(' ')}</td></tr>',
+  ].join('\n');
+  return '''<p>The commands on your panel when this page was opened. Open it again from the app after a change.</p>
+  <table class="panel-table">
+    <thead><tr><th>Command</th><th>Address</th><th>Values</th></tr></thead>
+    <tbody>
+$rows
+    </tbody>
+  </table>
+  <p class="example">For one group, write <code>/pgrid/group/{group-name}</code> in place of <code>/pgrid/all</code>. Your own raw commands are under <a href="#custom" style="color: #1e40af;">Custom Commands</a>.</p>''';
+}
+
+/// The page, listing [lines] as they are on the panel now.
+String oscReferenceHtml(List<PanelOscLine> lines) =>
+    '''<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -169,6 +206,28 @@ const String oscReferenceHtml = '''<!DOCTYPE html>
     nav a:hover { text-decoration: underline; }
 
     .fade-values { font-size: 12px; color: #6b7280; }
+
+    .values-table tbody td:first-child { width: auto; }
+
+    /* Fixed widths: a name or an address without a space must wrap, not
+       widen its column. */
+    .panel-table { table-layout: fixed; }
+    .panel-table th:nth-child(1) { width: 22%; }
+    .panel-table th:nth-child(2) { width: 41%; }
+    .panel-table tbody td { overflow-wrap: anywhere; }
+    .panel-table tbody td:first-child { width: auto; }
+    .panel-table tbody td:nth-child(2) code {
+      -webkit-box-decoration-break: clone;
+      box-decoration-break: clone;
+    }
+    .panel-table tbody td:nth-child(3) { line-height: 1.9; padding-top: 4px; }
+    .panel-table tbody td:nth-child(3) code {
+      display: inline-block;
+      max-width: 100%;
+      line-height: 1.6;
+    }
+
+    .where { display: block; font-size: 12px; line-height: 1.4; color: #6b7280; }
   </style>
 </head>
 <body>
@@ -189,11 +248,7 @@ const String oscReferenceHtml = '''<!DOCTYPE html>
       <li><a href="#focus">Focus</a></li>
       <li><a href="#zoom">Zoom</a></li>
       <li><a href="#testpattern">Test Patterns</a></li>
-      <li><a href="#picturemode">Picture Mode</a></li>
-      <li><a href="#backcolor">Back Color</a></li>
-      <li><a href="#startuplogo">Startup Logo</a></li>
-      <li><a href="#projection">Projection Method</a></li>
-      <li><a href="#quadpixel">Quad Pixel Drive</a></li>
+      <li><a href="#panel">Panel Commands</a></li>
       <li><a href="#custom">Custom Commands</a></li>
       <li><a href="#outgoing">Outgoing Status</a></li>
       <li><a href="#alerts">Alert Messages</a></li>
@@ -217,8 +272,8 @@ const String oscReferenceHtml = '''<!DOCTYPE html>
   </p>
 
   <div class="note">
-    The address alone determines the action; any arguments are ignored.<br>
-    OSC bundles are accepted: each message inside runs immediately, in order. Bundle time tags are ignored.
+    The address alone determines the action; any arguments are ignored, except for <a href="#panel">Panel Commands</a>.<br>
+    OSC bundles are accepted: each message inside runs immediately, in order (a panel value may wait its turn). Bundle time tags are ignored.
   </div>
 
   <!-- ─── POWER ─── -->
@@ -238,24 +293,6 @@ const String oscReferenceHtml = '''<!DOCTYPE html>
     <tbody>
       <tr><td><code>shutter/open</code></td><td>Open shutter (image on)</td></tr>
       <tr><td><code>shutter/close</code></td><td>Close shutter (image off)</td></tr>
-      <tr><td><code>shutter-fade-in/0</code></td><td>Set shutter fade-in duration — instant (0 s)</td></tr>
-      <tr><td><code>shutter-fade-in/0.5</code></td><td>Shutter fade-in 0.5 s</td></tr>
-      <tr><td><code>shutter-fade-in/1</code></td><td>Shutter fade-in 1 s</td></tr>
-      <tr><td><code>shutter-fade-in/1.5</code></td><td>Shutter fade-in 1.5 s</td></tr>
-      <tr><td><code>shutter-fade-in/2</code></td><td>Shutter fade-in 2 s</td></tr>
-      <tr><td><code>shutter-fade-in/3</code></td><td>Shutter fade-in 3 s</td></tr>
-      <tr><td><code>shutter-fade-in/5</code></td><td>Shutter fade-in 5 s</td></tr>
-      <tr><td><code>shutter-fade-in/7</code></td><td>Shutter fade-in 7 s</td></tr>
-      <tr><td><code>shutter-fade-in/10</code></td><td>Shutter fade-in 10 s</td></tr>
-      <tr><td><code>shutter-fade-out/0</code></td><td>Set shutter fade-out duration — instant (0 s)</td></tr>
-      <tr><td><code>shutter-fade-out/0.5</code></td><td>Shutter fade-out 0.5 s</td></tr>
-      <tr><td><code>shutter-fade-out/1</code></td><td>Shutter fade-out 1 s</td></tr>
-      <tr><td><code>shutter-fade-out/1.5</code></td><td>Shutter fade-out 1.5 s</td></tr>
-      <tr><td><code>shutter-fade-out/2</code></td><td>Shutter fade-out 2 s</td></tr>
-      <tr><td><code>shutter-fade-out/3</code></td><td>Shutter fade-out 3 s</td></tr>
-      <tr><td><code>shutter-fade-out/5</code></td><td>Shutter fade-out 5 s</td></tr>
-      <tr><td><code>shutter-fade-out/7</code></td><td>Shutter fade-out 7 s</td></tr>
-      <tr><td><code>shutter-fade-out/10</code></td><td>Shutter fade-out 10 s</td></tr>
     </tbody>
   </table>
 
@@ -371,73 +408,46 @@ const String oscReferenceHtml = '''<!DOCTYPE html>
     </tbody>
   </table>
 
-  <!-- ─── PICTURE MODE ─── -->
-  <h2 id="picturemode">Picture Mode</h2>
-  <table>
-    <thead><tr><th>Command</th><th>Description</th></tr></thead>
-    <tbody>
-      <tr><td><code>picture-mode/dynamic</code></td><td>Dynamic mode</td></tr>
-      <tr><td><code>picture-mode/natural</code></td><td>Natural mode</td></tr>
-      <tr><td><code>picture-mode/standard</code></td><td>Standard mode</td></tr>
-      <tr><td><code>picture-mode/cinema</code></td><td>Cinema mode</td></tr>
-      <tr><td><code>picture-mode/graphic</code></td><td>Graphic mode</td></tr>
-      <tr><td><code>picture-mode/dicom-sim</code></td><td>DICOM simulation mode</td></tr>
-      <tr><td><code>picture-mode/rec709</code></td><td>Rec.709 mode</td></tr>
-      <tr><td><code>picture-mode/user</code></td><td>User mode</td></tr>
-    </tbody>
-  </table>
+  <!-- PANEL COMMANDS -->
+  <h2 id="panel">Panel Commands</h2>
 
-  <!-- ─── BACK COLOR ─── -->
-  <h2 id="backcolor">Back Color</h2>
-  <table>
-    <thead><tr><th>Command</th><th>Description</th></tr></thead>
-    <tbody>
-      <tr><td><code>back-color/blue</code></td><td>Blue background when no signal</td></tr>
-      <tr><td><code>back-color/black</code></td><td>Black background when no signal</td></tr>
-      <tr><td><code>back-color/user-logo</code></td><td>User logo when no signal</td></tr>
-      <tr><td><code>back-color/default-logo</code></td><td>Default logo when no signal</td></tr>
-    </tbody>
-  </table>
+  <p>Every command you add to the <strong>Panel</strong> tab from the Command Library gets an address of its own, with the same all/group patterns:</p>
 
-  <!-- ─── STARTUP LOGO ─── -->
-  <h2 id="startuplogo">Startup Logo</h2>
-  <table>
-    <thead><tr><th>Command</th><th>Description</th></tr></thead>
-    <tbody>
-      <tr><td><code>startup-logo/off</code></td><td>No logo on startup</td></tr>
-      <tr><td><code>startup-logo/user-logo</code></td><td>Show user logo on startup</td></tr>
-      <tr><td><code>startup-logo/default-logo</code></td><td>Show default logo on startup</td></tr>
-    </tbody>
-  </table>
+  <div class="pattern-box">
+    /pgrid/all/panel/<span style="color:#a8d8ff">{name}</span><br>
+    /pgrid/group/<span style="color:#a8d8ff">{group-name}</span>/panel/<span style="color:#a8d8ff">{name}</span>
+  </div>
 
-  <!-- ─── PROJECTION METHOD ─── -->
-  <h2 id="projection">Projection Method</h2>
-  <table>
-    <thead><tr><th>Command</th><th>Description</th></tr></thead>
-    <tbody>
-      <tr><td><code>projection/front-desk</code></td><td>Front, desk mounted</td></tr>
-      <tr><td><code>projection/rear-desk</code></td><td>Rear, desk mounted</td></tr>
-      <tr><td><code>projection/front-ceiling</code></td><td>Front, ceiling mounted</td></tr>
-      <tr><td><code>projection/rear-ceiling</code></td><td>Rear, ceiling mounted</td></tr>
-      <tr><td><code>projection/front-auto</code></td><td>Front, auto-detect orientation</td></tr>
-      <tr><td><code>projection/rear-auto</code></td><td>Rear, auto-detect orientation</td></tr>
-    </tbody>
-  </table>
+  <p>The <code>{name}</code> is made once from the label when the command is added. Renaming the command does not change it. To copy or change it, open the command's menu in Edit mode.</p>
 
-  <!-- ─── QUAD PIXEL DRIVE ─── -->
-  <h2 id="quadpixel">Quad Pixel Drive</h2>
-  <table>
-    <thead><tr><th>Command</th><th>Description</th></tr></thead>
+  <h3>Values</h3>
+  <p>Put the value at the end of the address, or send it as the argument. Both do the same.</p>
+  <table class="values-table">
+    <thead><tr><th>Command</th><th>In the address</th><th>As the argument</th></tr></thead>
     <tbody>
-      <tr><td><code>quad-pixel/on</code></td><td>Enable quad pixel drive</td></tr>
-      <tr><td><code>quad-pixel/off</code></td><td>Disable quad pixel drive</td></tr>
+      <tr><td>On / Off</td><td><code>{name}/on</code> <code>{name}/off</code></td><td><code>on</code> <code>off</code> or <code>1</code> <code>0</code></td></tr>
+      <tr><td>Choice</td><td><code>{name}/cinema</code></td><td><code>cinema</code></td></tr>
+      <tr><td>Number</td><td>Not possible</td><td>A number in the range: <code>40</code></td></tr>
+      <tr><td>Up / down</td><td><code>{name}/up</code> <code>{name}/down</code></td><td><code>+</code> <code>-</code></td></tr>
+      <tr><td>Action</td><td><code>{name}</code></td><td>None</td></tr>
     </tbody>
   </table>
+  <p class="example">Example: <code>/pgrid/all/panel/picture-mode/cinema</code> does the same as <code>/pgrid/all/panel/picture-mode</code> with the argument <code>cinema</code></p>
+  <p>While a command is still being sent, for one second at most, only the newest value waits; an up / down step or an action sent meanwhile is ignored.</p>
+
+  <h3>On your panel</h3>
+  ${_onYourPanel(lines)}
+
+  <div class="note">
+    Picture Mode, Back Color, Startup Logo, Projection Method, Quad Pixel Drive and the shutter fades no longer have built-in addresses. They answer while they are on your panel:<br>
+    <code style="background: #fdf0c8; color: #78350f;">/pgrid/all/picture-mode/cinema</code> is now <code style="background: #fdf0c8; color: #78350f;">/pgrid/all/panel/picture-mode/cinema</code><br>
+    Two names changed, <code style="background: #fdf0c8; color: #78350f;">projection/</code> to <code style="background: #fdf0c8; color: #78350f;">projection-method/</code> and <code style="background: #fdf0c8; color: #78350f;">quad-pixel/</code> to <code style="background: #fdf0c8; color: #78350f;">quad-pixel-drive/</code>. Fade times are now <code style="background: #fdf0c8; color: #78350f;">off</code> <code style="background: #fdf0c8; color: #78350f;">0-5-s</code> <code style="background: #fdf0c8; color: #78350f;">1-0-s</code> and so on up to <code style="background: #fdf0c8; color: #78350f;">10-0-s</code>.
+  </div>
 
   <!-- ─── CUSTOM COMMANDS ─── -->
   <h2 id="custom">Custom Commands</h2>
 
-  <p>Commands created in the <strong>Custom</strong> tab of the control bar can be triggered via OSC using the same all/group patterns:</p>
+  <p>Commands you make with <strong>Raw command</strong> in the Command Library (under Advanced) sit on the <strong>Panel</strong> tab. They can be triggered via OSC using the same all/group patterns:</p>
 
   <div class="pattern-box">
     /pgrid/all/custom/<span style="color:#a8d8ff">{slug}</span><br>

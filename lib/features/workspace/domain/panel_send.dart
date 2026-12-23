@@ -92,12 +92,17 @@ class PanelSendStale extends PanelSendResolution {
 /// Toggle and an option id for a Choice, [value] the number of a Value item as
 /// a person reads it, [step] the direction of a Step ([kStepMinus] or
 /// [kStepPlus]). An Action or a raw item takes none of them.
+///
+/// A Choice answers for the options its item shows, as a page only offers
+/// those; with [everyOption] for every option of its entry, as an OSC address
+/// can name any.
 PanelSendResolution resolvePanelSend(
   CommandPanel panel,
   String itemId,
   String? optionId, {
   num? value,
   String? step,
+  bool everyOption = false,
 }) {
   final item = _find(panel, itemId);
   // An item of an entry this version does not know cannot be sent.
@@ -133,10 +138,8 @@ PanelSendResolution resolvePanelSend(
       };
     case final ChoiceKind choice:
       if (optionId == null) return const PanelSendMalformed();
-      final option = shownOptions(
-        item,
-        choice,
-      ).where((o) => o.id == optionId).firstOrNull;
+      final offered = everyOption ? choice.options : shownOptions(item, choice);
+      final option = offered.where((o) => o.id == optionId).firstOrNull;
       return option == null
           ? const PanelSendStale()
           : PanelSendResolved(

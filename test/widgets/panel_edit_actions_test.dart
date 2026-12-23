@@ -118,18 +118,21 @@ void main() {
       expect(cardIds(), ['c-1', 'c-2']);
     });
 
-    testWidgets('Delete Card names the OSC address of a raw command', (
+    testWidgets('Delete Card names the OSC address of every command', (
       tester,
     ) async {
       await editing(tester);
       await h.menu(tester, 'panel-card-menu-c-2', 'delete');
+      Finder address(String a) => find.textContaining(a, findRichText: true);
+      expect(address('/pgrid/all/panel/status-screen'), findsOneWidget);
+      expect(address('/pgrid/all/custom/house-look'), findsOneWidget);
       expect(
-        find.textContaining('/pgrid/all/custom/house-look', findRichText: true),
-        findsOneWidget,
+        tester.getTopLeft(address('/pgrid/all/panel/status-screen')).dy,
+        lessThan(tester.getTopLeft(address('/pgrid/all/custom/house-look')).dy),
       );
-      // One lead line, the address on a row of its own.
-      expect(find.text('This OSC address stops answering'), findsOneWidget);
-      expect(find.textContaining('These OSC addresses'), findsNothing);
+      // One lead line, each address on a row of its own.
+      expect(find.text('These OSC addresses stop answering'), findsOneWidget);
+      expect(find.text('This OSC address stops answering'), findsNothing);
       expect(
         tester
             .getSize(

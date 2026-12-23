@@ -125,6 +125,15 @@ class CommandPanelNotifier extends _$CommandPanelNotifier {
     return true;
   }
 
+  /// Gives the item [itemId] the OSC name [name] when it can have it, and
+  /// saves; anything else is dropped. An editor that goes away with its item
+  /// reports its name after the tree is torn down, when the app may be closing
+  /// or the item gone.
+  void setOsc(String itemId, String name) {
+    if (!ref.mounted || findPanelItem(state, itemId)?.osc == name) return;
+    editChecked((p) => setItemOsc(p, itemId, name));
+  }
+
   /// Remembers the option picked in a dropdown. The state changes at once;
   /// the file is written after [pickSaveDelay] without another pick, or when
   /// anything else is saved, or when the app lets go of the provider.

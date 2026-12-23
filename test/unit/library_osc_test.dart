@@ -60,9 +60,29 @@ void main() {
         libraryEntryById('lamp-select')!.kind as ChoiceKind,
       );
       expect(slugs['dual'], 'dual');
-      expect(slugs['dual-lamps'], 'dual-2');
+      expect(slugs['dual-lamps'], 'dual-lamps');
       expect(slugs['lamp-1'], 'lamp-1');
-      expect(slugs['only-lamp-1'], 'lamp-1-2');
+      expect(slugs['only-lamp-1'], 'only-lamp-1');
+    });
+
+    test('only an option whose label is taken is named by its id', () {
+      final changed = <String>[];
+      for (final e in kLibraryCatalog) {
+        final kind = e.kind;
+        if (kind is! ChoiceKind) continue;
+        final slugs = optionOscSlugs(kind);
+        for (final o in kind.options) {
+          if (slugs[o.id] != optionSlugOf(o.label)) {
+            changed.add('${e.id} ${o.label}: ${slugs[o.id]}');
+          }
+        }
+      }
+      expect(changed, [
+        'lamp-select Dual: dual-lamps',
+        'lamp-select Lamp 1: only-lamp-1',
+        'lamp-select Lamp 2: only-lamp-2',
+        'lamp-select Single: single-lamp',
+      ]);
     });
 
     test('are unique within every entry and are slugs', () {

@@ -98,10 +98,18 @@ class PanelItem {
     unknownJson: unknownJson,
   );
 
+  static final RegExp _latinLetter = RegExp('[a-z]');
+
   /// The slug [osc] starts from when the item is first named: its label, or
-  /// else the entry's name.
-  String get oscBase =>
-      CustomCommand.slugOf(label ?? libraryEntry?.name ?? entry ?? '');
+  /// else the entry's name. A label that leaves no letter a to z (one in
+  /// another alphabet) gives way to the entry's name too: `2` would be all
+  /// that is left of it.
+  String get oscBase {
+    final own = CustomCommand.slugOf(label ?? '');
+    return own.contains(_latinLetter)
+        ? own
+        : CustomCommand.slugOf(libraryEntry?.name ?? entry ?? '');
+  }
 
   Map<String, dynamic> toJson() {
     if (unknownJson != null) return unknownJson!;

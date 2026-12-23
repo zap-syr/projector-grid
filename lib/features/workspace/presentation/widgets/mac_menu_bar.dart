@@ -9,6 +9,7 @@ import '../../domain/arrange_rules.dart';
 import '../providers/alignment_provider.dart';
 import '../providers/app_settings_provider.dart';
 import '../providers/arrange_availability_provider.dart';
+import '../providers/command_panel_provider.dart';
 import '../providers/edit_history_status_provider.dart';
 import '../providers/monitoring_view_provider.dart';
 import '../providers/project_provider.dart';
@@ -570,7 +571,9 @@ class MacMenuBar extends ConsumerWidget {
                 ),
                 PlatformMenuItem(
                   label: 'OSC Reference',
-                  onSelected: () => DocsService.openOscReference(),
+                  onSelected: () => DocsService.openOscReference(
+                    ref.read(commandPanelProvider),
+                  ),
                 ),
                 const PlatformMenuItem(
                   label: 'Open Logs Folder',

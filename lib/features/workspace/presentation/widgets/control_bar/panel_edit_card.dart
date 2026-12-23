@@ -388,16 +388,22 @@ class _IconTileButtonState extends ConsumerState<_IconTileButton> {
 }
 
 /// A 32 px more button of a card or an item in Edit mode: three dots, a
-/// hover fill that stays while its menu is open.
+/// hover fill that stays while its menu is open. The tooltip is its name for a
+/// screen reader too.
 class PanelMoreButton extends StatelessWidget {
   const PanelMoreButton({
     super.key,
     required this.tooltip,
     required this.state,
+    this.copied = false,
   });
 
   final String tooltip;
   final PanelMenuButtonState state;
+
+  /// Right after its menu copied something: a check in place of the dots, and
+  /// `Copied`, which a screen reader says by itself, in place of the name.
+  final bool copied;
 
   static const double size = 32;
 
@@ -405,8 +411,9 @@ class PanelMoreButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppText.of(context);
     final cs = Theme.of(context).colorScheme;
+    final name = copied ? 'Copied' : tooltip;
     return CustomTooltip(
-      message: tooltip,
+      message: name,
       enabled: !state.open,
       child: SizedBox.square(
         dimension: size,
@@ -426,7 +433,13 @@ class PanelMoreButton extends StatelessWidget {
                     : null,
               ),
             ),
-            icon: const Icon(Icons.more_vert),
+            icon: Semantics(
+              liveRegion: copied,
+              child: Icon(
+                copied ? Icons.check : Icons.more_vert,
+                semanticLabel: name,
+              ),
+            ),
             onPressed: state.onPressed,
           ),
         ),

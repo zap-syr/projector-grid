@@ -161,7 +161,8 @@ String commandLabel(String cmd) {
   if (cmd.startsWith('OTS:')) return 'Test Pattern';
   // The panel's own commands (picture mode, back color, shutter fade, ...)
   // take their label from the Library, so the log names the pick
-  // (`Picture mode: Cinema`); PMDI is the OSC-only picture mode code.
+  // (`Picture mode: Cinema`); PMDI is a picture mode code that only a user's
+  // own command can send.
   if (cmd.startsWith('VXX:PMDI')) return 'Picture Mode';
   return libraryCommandLabel(cmd) ?? cmd;
 }

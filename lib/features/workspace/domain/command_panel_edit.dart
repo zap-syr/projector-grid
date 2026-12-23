@@ -159,20 +159,86 @@ CommandPanel setAllCollapsed(
 
 // ---- Items ----
 
-/// The OSC names in use by the Library items of every page.
-Set<String> takenOscNames(CommandPanel panel) {
-  final names = <String>{};
-  for (final p in panel.pages) {
-    for (final c in p.cards) {
-      for (final i in c.items) {
-        // An item of a newer version keeps its name, so a new one never
-        // takes it.
-        final name = i.isUnknownEntry ? i.unknownJson!['osc'] : i.osc;
-        if (name is String && name.isNotEmpty) names.add(name);
+/// The items that hold an OSC name, with the page they are on, in panel order.
+/// An item of a newer version keeps its name, so no other one ever takes it.
+Iterable<({String name, PanelItem item, PanelPage page})> _oscHolders(
+  CommandPanel panel,
+) sync* {
+  for (final page in panel.pages) {
+    for (final card in page.cards) {
+      for (final item in card.items) {
+        final name = item.isUnknownEntry ? item.unknownJson!['osc'] : item.osc;
+        if (name is String && name.isNotEmpty) {
+          yield (name: name, item: item, page: page);
+        }
       }
     }
   }
-  return names;
+}
+
+/// The OSC names in use by the Library items of every page.
+Set<String> takenOscNames(CommandPanel panel) => {
+  for (final holder in _oscHolders(panel)) holder.name,
+};
+
+/// Why a text cannot be the OSC name of an item.
+enum OscNameProblem {
+  /// Something other than a to z, 0 to 9 and the hyphen.
+  character,
+
+  /// Two hyphens in a row.
+  doubleHyphen,
+
+  /// The name of another Library item.
+  taken,
+
+  empty,
+
+  /// A hyphen at the start or the end.
+  edgeHyphen;
+
+  /// Whether the name is what a good one passes through while it is typed:
+  /// nothing to complain about before the user says it is done.
+  bool get unfinished => this == empty || this == edgeHyphen;
+}
+
+/// What stops a text from being an item's OSC name; [item] and [page] say who
+/// holds a taken one.
+class OscNameIssue {
+  const OscNameIssue(this.problem, {this.item, this.page});
+
+  final OscNameProblem problem;
+  final PanelItem? item;
+  final PanelPage? page;
+}
+
+final RegExp _notInOscName = RegExp('[^a-z0-9-]');
+
+/// The one rule for an OSC name typed by the user: null when [name] can be the
+/// name of the Library item [itemId] (its own name can), else what is wrong
+/// with it. A good name is exactly one that `CustomCommand.slugOf` leaves as
+/// it is, the rule a stored name is read back with.
+OscNameIssue? oscNameIssue(CommandPanel panel, String itemId, String name) {
+  if (name.contains(_notInOscName)) {
+    return const OscNameIssue(OscNameProblem.character);
+  }
+  if (name.contains('--')) {
+    return const OscNameIssue(OscNameProblem.doubleHyphen);
+  }
+  for (final holder in _oscHolders(panel)) {
+    if (holder.name == name && holder.item.id != itemId) {
+      return OscNameIssue(
+        OscNameProblem.taken,
+        item: holder.item,
+        page: holder.page,
+      );
+    }
+  }
+  if (name.isEmpty) return const OscNameIssue(OscNameProblem.empty);
+  if (name.startsWith('-') || name.endsWith('-')) {
+    return const OscNameIssue(OscNameProblem.edgeHyphen);
+  }
+  return null;
 }
 
 /// Adds a Library entry to the end of a card (or at [index]), with the OSC
@@ -202,15 +268,14 @@ CommandPanel addEntryItem(
   );
 }
 
-/// Changes the OSC name of a Library item on purpose. Null when [name] is not
-/// a slug, is empty, is the name of another Library item, or the item is not
-/// a Library item the panel can change; the item's own name is accepted.
+/// Changes the OSC name of a Library item on purpose. Null when [oscNameIssue]
+/// has something against [name], or the item is not a Library item the panel
+/// can change; the item's own name is accepted.
 CommandPanel? setItemOsc(CommandPanel panel, String itemId, String name) {
   final item = _findItem(panel, itemId);
   if (item == null || item.isRaw || item.isUnknownEntry) return null;
-  if (name.isEmpty || CustomCommand.slugOf(name) != name) return null;
+  if (oscNameIssue(panel, itemId, name) != null) return null;
   if (name == item.osc) return panel;
-  if (takenOscNames(panel).contains(name)) return null;
   return _mapItem(panel, itemId, (i) => i.copyWith(osc: name));
 }
 

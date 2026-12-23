@@ -90,15 +90,31 @@ OverlayEntry? _absorber;
 /// cancelled. It stands back while another route is open, so a question
 /// opened inside the interval takes its clicks. The entry holds the timer, so
 /// it goes with the window.
-void absorbClicksAfterAnswer(BuildContext context) {
+void absorbClicksAfterAnswer(BuildContext context) =>
+    _absorbClicks(context, null);
+
+/// The same for a menu row pressed at [at] (in the window), whose menu closes
+/// under the pointer. Only the presses around that point are taken, where the
+/// second click of a double click lands: a click elsewhere is a choice of its
+/// own and ends the wait. They are taken over another route as well, so the
+/// second click neither answers nor dismisses a dialog the row opened, and
+/// they count as no click elsewhere: a name field or a popover the row opened
+/// stays as it is ([keepOpenUnderGuard]).
+void absorbSecondClick(BuildContext context, Offset at) =>
+    _absorbClicks(context, at);
+
+void _absorbClicks(BuildContext context, Offset? at) {
   final overlay = Navigator.of(context, rootNavigator: true).overlay;
   if (overlay == null) return;
   _endAbsorber();
   late final OverlayEntry entry;
   entry = OverlayEntry(
     builder: (_) => _ClickAbsorber(
+      at: at,
       onDone: () {
-        if (identical(_absorber, entry)) _absorber = null;
+        // Another one has taken its place, and the entry with it.
+        if (!identical(_absorber, entry)) return;
+        _absorber = null;
         entry.remove();
         entry.dispose();
       },
@@ -124,8 +140,13 @@ _ClickAbsorberState? _running;
 /// of a double click, not a choice.
 bool get clickGuardActive {
   final running = _running;
-  return running != null && !running._done && !running._routeOpen;
+  return running != null && !running._done && running._takesPresses;
 }
+
+/// Keeps the popover of [controller], which has just opened, open through the
+/// second click [absorbSecondClick] waits for: it is no click outside it.
+void keepOpenUnderGuard(MenuController controller) =>
+    _running?._keepOpen(controller);
 
 /// A member of the gesture arena that wins every press it is added to.
 class _ArenaWinner implements GestureArenaMember {
@@ -137,9 +158,14 @@ class _ArenaWinner implements GestureArenaMember {
 }
 
 class _ClickAbsorber extends StatefulWidget {
-  const _ClickAbsorber({required this.onDone});
+  const _ClickAbsorber({required this.at, required this.onDone});
 
+  /// Where the presses are taken; null takes them anywhere.
+  final Offset? at;
   final VoidCallback onDone;
+
+  /// How far from [at] a press still is the second click: half a menu row.
+  static const double spotRadius = 18;
 
   @override
   State<_ClickAbsorber> createState() => _ClickAbsorberState();
@@ -155,15 +181,30 @@ class _ClickAbsorberState extends State<_ClickAbsorber> {
   /// Another route (a question of its own) owns the clicks now.
   bool get _routeOpen => Navigator.maybeOf(context)?.canPop() ?? false;
 
+  /// The press being handled right now is around [_ClickAbsorber.at].
+  bool _onSpot = false;
+
+  bool get _takesPresses => widget.at == null ? !_routeOpen : _onSpot;
+
+  /// The popover that opened inside the interval.
+  MenuController? _popover;
+
+  void _keepOpen(MenuController controller) {
+    if (widget.at != null) setState(() => _popover = controller);
+  }
+
   @override
   void initState() {
     super.initState();
-    _timer = Timer(kDesktopDoubleClickInterval, () {
-      _done = true;
-      widget.onDone();
-    });
+    _timer = Timer(kDesktopDoubleClickInterval, _finish);
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
     _running = this;
+  }
+
+  void _finish() {
+    if (_done) return;
+    _done = true;
+    widget.onDone();
   }
 
   @override
@@ -176,12 +217,44 @@ class _ClickAbsorberState extends State<_ClickAbsorber> {
 
   void _onPointer(PointerEvent event) {
     if (event is! PointerDownEvent) return;
-    if (_routeOpen) return;
+    if (!_takesPresses) {
+      // The press after a menu row went elsewhere: it was no double click.
+      if (widget.at != null) _finish();
+      return;
+    }
     GestureBinding.instance.gestureArena
         .add(event.pointer, _winner)
         .resolve(GestureDisposition.accepted);
+    // A global route hears of a press last, after all that is under it.
+    _onSpot = false;
   }
 
   @override
-  Widget build(BuildContext context) => const SizedBox.shrink();
+  Widget build(BuildContext context) {
+    final at = widget.at;
+    if (at == null) return const SizedBox.shrink();
+    // On top of everything and in the way of nothing. It hears of a press on
+    // the spot first, and the press is then inside the tap region of every
+    // text field and of the popover: none of them takes it for a click
+    // elsewhere.
+    return Positioned.fromRect(
+      rect: Rect.fromCircle(center: at, radius: _ClickAbsorber.spotRadius),
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => _onSpot = true,
+        child: TapRegion(
+          groupId: EditableText,
+          behavior: HitTestBehavior.translucent,
+          child: TapRegion(
+            // A region of a fixed size that only changes its group is left
+            // out of both groups: a new one is made for the popover.
+            key: ObjectKey(_popover),
+            groupId: _popover,
+            behavior: HitTestBehavior.translucent,
+            child: const SizedBox.expand(),
+          ),
+        ),
+      ),
+    );
+  }
 }
