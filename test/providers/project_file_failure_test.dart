@@ -7,6 +7,7 @@ import 'package:projector_grid/features/workspace/domain/log_event.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/project_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/scheduled_tasks_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
 import '../helpers/fake_protocol_service.dart';
@@ -198,6 +199,62 @@ void main() {
         expect(c.read(workspaceProvider), hasLength(1));
       },
     );
+
+    test('a file whose tasks cannot be read: the open project, its file and '
+        'its changes stay', () async {
+      Map<String, Object> task(Object command) => {
+        'id': 't',
+        'name': 'Evening',
+        'command': command,
+        'commandLabel': 'Power off',
+        'target': 'all',
+        'scheduleType': 'daily',
+        'timeOfDay': '22:30',
+      };
+      final good = File(inConfigDir('a.pgrid'))
+        ..writeAsStringSync(
+          jsonEncode({
+            ..._project,
+            'groups': [
+              {'id': 'g', 'name': 'Stage', 'color': 0},
+            ],
+            'scheduledTasks': [task('POF')],
+          }),
+        );
+      final bad = File(inConfigDir('bad.pgrid'))
+        ..writeAsStringSync(
+          jsonEncode({
+            ..._project,
+            'nodes': <Object>[],
+            'scheduledTasks': [task(5)],
+          }),
+        );
+      await project().openProject(good.path);
+
+      Future<void> openBad({required bool dirty}) async {
+        await project().openProject(bad.path);
+        final state = c.read(projectStateProvider);
+        expect(state.failure?.kind, ProjectFileFailureKind.openUnreadable);
+        expect(state.currentFilePath, good.path);
+        expect(state.isDirty, dirty);
+        expect(c.read(workspaceProvider).map((n) => n.id), ['n1']);
+        expect(c.read(workspaceProvider.notifier).groups.single.id, 'g');
+        expect(c.read(scheduledTasksProvider).single.command, 'POF');
+      }
+
+      await openBad(dirty: false);
+      c.read(scheduledTasksProvider.notifier).toggleEnabled('t');
+      expect(c.read(projectStateProvider).isDirty, isTrue);
+      await openBad(dirty: true);
+
+      expect(await project().saveProject(), isTrue);
+      final saved = jsonDecode(good.readAsStringSync()) as Map;
+      expect((saved['nodes'] as List).single, containsPair('id', 'n1'));
+      expect(
+        (saved['scheduledTasks'] as List).single,
+        containsPair('command', 'POF'),
+      );
+    });
 
     test('a file that opens leaves no failure', () async {
       final good = File(inConfigDir('a.pgrid'))
