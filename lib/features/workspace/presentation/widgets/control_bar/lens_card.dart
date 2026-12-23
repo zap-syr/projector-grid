@@ -8,6 +8,7 @@ import '../../../domain/lens_commands.dart';
 import '../../providers/selected_lens_lock_provider.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/dialog_parts.dart';
+import '../common/focus_hold.dart';
 import '../common/ring_focus.dart';
 import '../custom_tooltip.dart';
 import '../network_setup/activation_key_guard.dart';
@@ -94,13 +95,19 @@ class _LensCardState extends ConsumerState<LensCard> {
     required bool plus,
     required bool locked,
     double size = _crossButton,
-  }) => LensStepButton(
-    key: lensButtonKey(keyPrefix, direction, speed),
-    asset: _asset(direction, speed),
-    size: size,
-    onPressed: locked
-        ? null
-        : () => _throttledSend(lensStepCommand(axis, plus: plus, speed: speed)),
+  }) => FocusHold(
+    change: locked,
+    radius: size / 2,
+    distance: LensStepButton.ringDistance,
+    child: LensStepButton(
+      key: lensButtonKey(keyPrefix, direction, speed),
+      asset: _asset(direction, speed),
+      size: size,
+      onPressed: locked
+          ? null
+          : () =>
+                _throttledSend(lensStepCommand(axis, plus: plus, speed: speed)),
+    ),
   );
 
   Widget _cross({required bool locked}) {
@@ -205,20 +212,24 @@ class _LensCardState extends ConsumerState<LensCard> {
       message: 'Home position',
       child: SizedBox.square(
         dimension: 30,
-        child: RingFocus(
+        child: FocusHold(
+          change: locked,
           radius: _roundButtonRadius,
-          child: OutlinedButton(
-            key: const ValueKey('lens-home'),
-            style: RingFocus.style(
-              commandButtonStyle(
-                context,
-                height: 30,
-                padding: EdgeInsets.zero,
-                shape: const CircleBorder(),
+          child: RingFocus(
+            radius: _roundButtonRadius,
+            child: OutlinedButton(
+              key: const ValueKey('lens-home'),
+              style: RingFocus.style(
+                commandButtonStyle(
+                  context,
+                  height: 30,
+                  padding: EdgeInsets.zero,
+                  shape: const CircleBorder(),
+                ),
               ),
+              onPressed: locked ? null : () => _send(kLensHomeCommand),
+              child: const Icon(Icons.home_outlined, size: 16),
             ),
-            onPressed: locked ? null : () => _send(kLensHomeCommand),
-            child: const Icon(Icons.home_outlined, size: 16),
           ),
         ),
       ),
@@ -383,6 +394,7 @@ class _LensCardState extends ConsumerState<LensCard> {
           value: _calibration,
           onChanged: (v) => setState(() => _calibration = v),
           onSend: locked ? null : () => _send(_calibration),
+          sendChange: locked,
         ),
       ),
     );
