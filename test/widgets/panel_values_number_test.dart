@@ -504,6 +504,79 @@ void main() {
     expect(h.words('contrast'), 'Not taken, now 40');
   });
 
+  group('Escape leaves the number the web page stored during the edit,', () {
+    for (final select in [
+      {'1'},
+      {'1', '2'},
+    ]) {
+      final many = '${select.length} selected';
+      // What the field shows then is the projector's for one, else that.
+      Future<void> escape(
+        WidgetTester tester,
+        int stored, {
+        String? shown,
+      }) async {
+        await key(tester, LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(h.item('contrast').value, stored);
+        expect(
+          h.field('contrast'),
+          shown ?? (select.length == 1 ? '40' : '$stored'),
+        );
+        await h.leave(tester);
+        expect(h.item('contrast').value, stored);
+      }
+
+      Future<void> web(WidgetTester tester, int value) async {
+        h.container
+            .read(commandPanelProvider.notifier)
+            .setValue('contrast', value);
+        await tester.pump();
+      }
+
+      testWidgets('also one this row stored once, $many', (tester) async {
+        await h.open(tester, select: select);
+        await h.type(tester, 'contrast', '45');
+        await h.leave(tester);
+        await web(tester, 50);
+        await h.type(tester, 'contrast', '47');
+        await web(tester, 45);
+        // For one it is the pick from before the edit, still not sent.
+        await escape(tester, 45, shown: '45');
+      });
+
+      testWidgets('between two steps, $many', (tester) async {
+        await h.open(tester, select: select);
+        await tester.tap(field, kind: PointerDeviceKind.mouse);
+        await tester.pump();
+        await key(tester, LogicalKeyboardKey.arrowUp);
+        await web(tester, 20);
+        await key(tester, LogicalKeyboardKey.arrowUp);
+        await escape(tester, 20);
+      });
+
+      testWidgets('after the last step, $many', (tester) async {
+        await h.open(tester, select: select);
+        await tester.tap(field, kind: PointerDeviceKind.mouse);
+        await tester.pump();
+        await key(tester, LogicalKeyboardKey.arrowUp);
+        await web(tester, 20);
+        await escape(tester, 20);
+      });
+
+      testWidgets('and its own number else, $many', (tester) async {
+        await h.open(tester, select: select);
+        await tester.tap(field, kind: PointerDeviceKind.mouse);
+        await tester.pump();
+        for (var i = 0; i < 3; i++) {
+          await key(tester, LogicalKeyboardKey.arrowUp);
+        }
+        expect(h.item('contrast').value, select.length == 1 ? 43 : 35);
+        await escape(tester, 32);
+      });
+    }
+  });
+
   // The web page steps on in Alignment mode with the field in use here.
   group('the selection moves without a click and ends', () {
     /// All that was sent, with its projector.

@@ -89,6 +89,19 @@ class PanelValueRow extends ConsumerStatefulWidget {
   ConsumerState<PanelValueRow> createState() => _PanelValueRowState();
 }
 
+/// The panel's number around an edit of the user, which can store it several
+/// times (once per step) while other sources store theirs.
+class _Edit {
+  _Edit(this.found) : wrote = found;
+
+  /// What the panel had without this edit.
+  int? found;
+
+  /// What it has since this edit's last write. Something else by now was
+  /// stored by another source, and stays.
+  int? wrote;
+}
+
 class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   late final TextEditingController _controller = TextEditingController(
     text: _textOf(_baseOf(widget)),
@@ -99,20 +112,9 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   /// the next Escape still reaches it.
   final _left = FocusNode(debugLabel: 'panel value row', skipTraversal: true);
 
-  /// The number the field held when this edit started, which Escape brings
-  /// back.
-  int? _editStart;
-
-  /// The same for one projector: what the panel remembered, which is not what
-  /// the field showed.
-  int? _storedStart;
-
-  /// The user has changed the number since the field got the focus, Enter or
-  /// Set: there is something for Escape to give up.
-  var _editing = false;
-
-  /// The last number this row gave the panel.
-  int? _stored;
+  /// What Escape gives up: the user's changes of the number since the field
+  /// got the focus, Enter or Set. Null without any.
+  _Edit? _edit;
 
   /// The user changed the number in the field and it is not stored yet.
   var _touched = false;
@@ -186,9 +188,6 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
       // Typing still replaces the number.
       if (_focus.hasFocus) _selectAll();
     }
-    // A number another source stored is what giving up this edit leaves.
-    final value = widget.item.value;
-    if (value != old.item.value && value != _stored) _storedStart = value;
   }
 
   /// Another projector is shown, or none or several are. The selection can move
@@ -207,10 +206,8 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     }
     _show(widget.projectorId == null && left != null ? left : _baseOf(widget));
     if (_focus.hasFocus) _selectAll();
-    _markStart();
+    _endEdit();
     if (left == null) return;
-    _stored = left;
-    _storedStart = left;
     // After the frame: a provider cannot change while the tree is built.
     final panel = _panel;
     final id = widget.item.id;
@@ -231,10 +228,9 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
       return;
     }
     // The number changed elsewhere. Text being typed stays, since it is what
-    // Set sends, and Escape now brings back the new number.
+    // Set sends, and Escape then shows the new number.
     final typing =
         _focus.hasFocus && _controller.text != _textOf(old.item.value);
-    _editStart = value;
     if (!typing) _show(value);
   }
 
@@ -287,7 +283,12 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   /// For one projector the number is also what the user chose for it.
   void _remember(int? value) {
     _touched = false;
-    _stored = value;
+    // A hold can end as the row goes away: no Escape can follow.
+    if (_edit case final edit? when mounted) {
+      final now = _remembered;
+      if (now != edit.wrote) edit.found = now;
+      edit.wrote = value;
+    }
     final projectorId = widget.projectorId;
     if (projectorId != null && value != null) {
       _picks.set(projectorId, widget.item, NumberReading(value));
@@ -295,23 +296,22 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     _panel.setValue(widget.item.id, value);
   }
 
-  /// The next change starts an edit; Escape brings this back. Read from the
-  /// provider: the item can be a frame behind a last step.
-  void _markStart() {
-    _editing = false;
+  /// The number the panel has now; the item can be a frame behind it.
+  int? get _remembered =>
+      findPanelItem(ref.read(commandPanelProvider), widget.item.id)?.value;
+
+  /// The number in the field is taken, or left: Escape does not go back
+  /// behind it.
+  void _endEdit() {
+    _edit = null;
     _picks.endEdit(widget.item);
-    _editStart = _current;
-    _storedStart = findPanelItem(
-      ref.read(commandPanelProvider),
-      widget.item.id,
-    )?.value;
   }
 
   /// The user changes the number in the field.
   void _change() {
     _touched = true;
-    if (_editing) return;
-    _editing = true;
+    if (_edit != null) return;
+    _edit = _Edit(_remembered);
     final projectorId = widget.projectorId;
     if (projectorId != null) _picks.beginEdit(projectorId, widget.item);
   }
@@ -337,19 +337,22 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
       ? null
       : ref.read(panelPicksProvider)[widget.item.id];
 
+  /// The field, the panel and the projector's pick are as if the edit had
+  /// never begun; without an edit nothing changes.
   void _giveUpEdit() {
     _touched = false;
+    final edit = _edit;
+    if (edit == null) return;
+    _edit = null;
+    if (_remembered == edit.wrote) {
+      _panel.setValue(widget.item.id, edit.found);
+    }
     final projectorId = widget.projectorId;
     if (projectorId == null) {
-      _show(_editStart);
-      _remember(_editStart);
+      _show(_remembered);
       return;
     }
-    if (!_editing) return;
-    _editing = false;
     _picks.giveUpEdit(projectorId, widget.item);
-    _stored = _storedStart;
-    _panel.setValue(widget.item.id, _storedStart);
     _show(_shownFor(widget, _pickNow));
   }
 
@@ -363,10 +366,10 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     if (!_focus.hasFocus) {
       _held = false;
       _commit();
-      _markStart();
+      _endEdit();
       return;
     }
-    _markStart();
+    _endEdit();
     // Typing replaces the number; after the frame, so the click that focused
     // the field does not undo the selection.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -426,9 +429,9 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   void _send() {
     final value = _commit();
     if (value == null) return;
-    widget.onSend(value);
     // A number that was sent is not undone by Escape.
-    _markStart();
+    _endEdit();
+    widget.onSend(value);
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
@@ -531,7 +534,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
         // also leave the field.
         onEditingComplete: () {
           _commit();
-          _markStart();
+          _endEdit();
         },
         onChanged: (_) => _change(),
       ),
