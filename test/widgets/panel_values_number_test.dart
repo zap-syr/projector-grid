@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
@@ -411,6 +412,96 @@ void main() {
       expect(h.field('contrast'), '63');
       expect(h.words('contrast'), 'Current');
     });
+  });
+
+  group('Escape once 45 was set and the projector has 40 again', () {
+    Future<void> set45(WidgetTester tester, {bool enter = false}) async {
+      await h.open(tester);
+      await h.type(tester, 'contrast', '45');
+      if (enter) {
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pump();
+      }
+      await tester.tap(set, kind: PointerDeviceKind.mouse);
+      await h.read(tester);
+      expect(h.words('contrast'), 'Current');
+    }
+
+    Future<void> escape(WidgetTester tester) async {
+      await key(tester, LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(h.field('contrast'), '40');
+      expect(h.words('contrast'), 'Current');
+      expect(h.container.read(panelPicksProvider), isEmpty);
+      expect(h.item('contrast').value, 45);
+      expect(h.sent(), ['VCN:045']);
+    }
+
+    for (final enter in [false, true]) {
+      testWidgets('changes nothing${enter ? ', also after Enter' : ''}', (
+        tester,
+      ) async {
+        await set45(tester, enter: enter);
+        await h.changed(tester, {'QVR': '040'});
+        expect(h.field('contrast'), '40');
+        await escape(tester);
+      });
+    }
+
+    testWidgets('gives up another number that is typed', (tester) async {
+      await set45(tester);
+      await h.changed(tester, {'QVR': '040'});
+      await tester.enterText(field, '50');
+      await tester.pump();
+      expect(h.words('contrast'), 'Not sent, now 40');
+      await escape(tester);
+    });
+
+    testWidgets('gives up steps made while it had 45', (tester) async {
+      await set45(tester);
+      await key(tester, LogicalKeyboardKey.arrowUp);
+      expect(h.words('contrast'), 'Not sent, now 45');
+      await h.changed(tester, {'QVR': '040'});
+      await escape(tester);
+    });
+
+    testWidgets('gives up a step made before the answer', (tester) async {
+      await h.open(tester);
+      await h.type(tester, 'contrast', '45');
+      final answer = h.fake.holdQueries['10.0.0.1'] = Completer<void>();
+      await tester.tap(set, kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      await key(tester, LogicalKeyboardKey.arrowUp);
+      expect(h.field('contrast'), '46');
+      h.fake.holdQueries.clear();
+      answer.complete();
+      await h.read(tester);
+      await h.changed(tester, {'QVR': '040'});
+      await escape(tester);
+    });
+  });
+
+  testWidgets('Escape right after Set leaves what was sent', (tester) async {
+    await h.open(tester);
+    h.projectors.takes = false;
+    await h.type(tester, 'contrast', '45');
+    await tester.tap(set, kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    await key(tester, LogicalKeyboardKey.escape);
+    await h.read(tester);
+    await tester.pump(PanelReaderNotifier.secondLook);
+    await h.read(tester);
+    expect(h.field('contrast'), '45');
+    expect(h.words('contrast'), 'Not taken, now 40');
+    // A step from there that is given up says it again.
+    await tester.tap(field, kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    await key(tester, LogicalKeyboardKey.arrowUp);
+    expect(h.words('contrast'), 'Not sent, now 40');
+    await key(tester, LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(h.field('contrast'), '45');
+    expect(h.words('contrast'), 'Not taken, now 40');
   });
 
   // The web page steps on in Alignment mode with the field in use here.

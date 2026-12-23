@@ -157,12 +157,65 @@ void main() {
   });
 
   test('an edit given up puts back what was there', () {
-    picks.set('1', _item, other);
-    final before = now()['i'];
-    picks.set('1', _item, const NumberReading(50));
-    picks.restore('1', _item, before);
+    const fifty = NumberReading(50);
+    picks
+      ..set('1', _item, other)
+      ..beginEdit('1', _item)
+      ..set('1', _item, fifty)
+      ..giveUpEdit('1', _item);
     expect(now()['i'], const PanelPick(other));
-    picks.restore('1', _item, null);
+    // It is over: what is chosen then stays.
+    picks
+      ..set('1', _item, fifty)
+      ..giveUpEdit('1', _item);
+    expect(now()['i'], const PanelPick(fifty));
+    // The same for an edit that was taken.
+    picks
+      ..beginEdit('1', _item)
+      ..set('1', _item, other)
+      ..endEdit(_item)
+      ..giveUpEdit('1', _item);
+    expect(now()['i'], const PanelPick(other));
+  });
+
+  test('an edit given up where nothing was picked before leaves no pick', () {
+    picks
+      ..beginEdit('1', _item)
+      ..set('1', _item, other)
+      ..giveUpEdit('1', _item);
+    expect(now(), isEmpty);
+  });
+
+  test('a pick that is done during an edit does not come back with it', () {
+    const fifty = NumberReading(50);
+    // The projector took it and has moved on since.
+    picks
+      ..set('1', _item, other)
+      ..beginEdit('1', _item)
+      ..set('1', _item, fifty);
+    reading(forty, sent: const SentValue(other, SentOutcome.awaited));
+    reading(other);
+    reading(forty);
+    picks.giveUpEdit('1', _item);
+    expect(now(), isEmpty);
+    // Not taken: that is said again.
+    picks
+      ..set('1', _item, other)
+      ..beginEdit('1', _item)
+      ..set('1', _item, fifty);
+    reading(forty, sent: const SentValue(other, SentOutcome.notTaken));
+    picks.giveUpEdit('1', _item);
+    expect(now()['i'], const PanelPick(other, sent: true));
+  });
+
+  test('an edit ends with the selection', () {
+    picks
+      ..set('1', _item, other)
+      ..beginEdit('1', _item);
+    select({'2'});
+    picks
+      ..giveUpEdit('1', _item)
+      ..giveUpEdit('2', _item);
     expect(now(), isEmpty);
   });
 

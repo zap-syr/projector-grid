@@ -27,6 +27,9 @@ class PanelPicksNotifier extends _$PanelPicksNotifier {
   /// The library entry of each item with a pick.
   final Map<String, String> _entries = {};
 
+  /// The items being edited, each with the pick it had before; null for none.
+  final Map<String, PanelPick?> _before = {};
+
   /// The sends that are under way, their questions included, each with its
   /// item. What such an item shows stays as it is.
   final Map<Object, String> _holds = {};
@@ -56,6 +59,7 @@ class PanelPicksNotifier extends _$PanelPicksNotifier {
     if (id == _projectorId) return;
     _projectorId = id;
     _entries.clear();
+    _before.clear();
     _holds.clear();
     if (state.isNotEmpty) state = const {};
   }
@@ -63,10 +67,9 @@ class PanelPicksNotifier extends _$PanelPicksNotifier {
   /// The user chose [value] for [item] while the projector [projectorId] was
   /// the one selected. Another one by now: the choice was not for it.
   void set(String projectorId, PanelItem item, PanelReading value) =>
-      restore(projectorId, item, PanelPick(value));
+      _put(projectorId, item, PanelPick(value));
 
-  /// Puts back what the item had before an edit that was given up.
-  void restore(String projectorId, PanelItem item, PanelPick? pick) {
+  void _put(String projectorId, PanelItem item, PanelPick? pick) {
     // A row that goes away reports its number after the frame.
     if (!ref.mounted || projectorId != _projectorId) return;
     _entries[item.id] = item.entry!;
@@ -77,6 +80,24 @@ class PanelPicksNotifier extends _$PanelPicksNotifier {
       picks[item.id] = pick;
     }
     _reconcile(picks);
+  }
+
+  /// The user starts to change [item], step by step: until [endEdit] the pick
+  /// from before is kept beside the new ones. It goes when it would have gone
+  /// without the edit, so [giveUpEdit] never brings back a pick that is done.
+  void beginEdit(String projectorId, PanelItem item) {
+    if (projectorId != _projectorId) return;
+    _entries[item.id] = item.entry!;
+    _before[item.id] = state[item.id];
+  }
+
+  /// The change of [item] is taken.
+  void endEdit(PanelItem item) => _before.remove(item.id);
+
+  /// [item] is as if the edit had never begun.
+  void giveUpEdit(String projectorId, PanelItem item) {
+    if (projectorId != _projectorId || !_before.containsKey(item.id)) return;
+    _put(projectorId, item, _before.remove(item.id));
   }
 
   /// [value] of [item] is being sent, or asked about: it stays on the control
@@ -94,24 +115,33 @@ class PanelPicksNotifier extends _$PanelPicksNotifier {
     if (_holds.remove(token) != null && ref.mounted) _reconcile();
   }
 
+  /// What [pick] of the item [id] is by now: marked once it was sent, null
+  /// when it is done.
+  PanelPick? _now(String id, PanelPick pick) {
+    final readings = ref.read(panelReaderProvider);
+    final value = readings.projectorId == _projectorId
+        ? readings.values[_entries[id]]
+        : null;
+    final sent = value?.sent?.value == pick.value;
+    if (!_holds.containsValue(id) &&
+        (panelPickIsCurrent(value, pick) || pick.sent && !sent)) {
+      return null;
+    }
+    return sent ? PanelPick(pick.value, sent: true) : pick;
+  }
+
   /// Marks the picks of [picks] that were sent and drops those that are done.
   void _reconcile([Map<String, PanelPick>? picks]) {
     final all = picks ?? state;
-    if (all.isEmpty && state.isEmpty) return;
-    final readings = ref.read(panelReaderProvider);
-    final next = <String, PanelPick>{};
-    for (final MapEntry(key: id, value: pick) in all.entries) {
-      final value = readings.projectorId == _projectorId
-          ? readings.values[_entries[id]]
-          : null;
-      final sent = value?.sent?.value == pick.value;
-      if (!_holds.containsValue(id) &&
-          (panelPickIsCurrent(value, pick) || pick.sent && !sent)) {
-        continue;
-      }
-      next[id] = sent ? PanelPick(pick.value, sent: true) : pick;
-    }
-    _entries.removeWhere((id, _) => !next.containsKey(id));
+    if (all.isEmpty && state.isEmpty && _before.isEmpty) return;
+    _before.updateAll((id, pick) => pick == null ? null : _now(id, pick));
+    final next = <String, PanelPick>{
+      for (final MapEntry(key: id, value: pick) in all.entries)
+        id: ?_now(id, pick),
+    };
+    _entries.removeWhere(
+      (id, _) => !next.containsKey(id) && !_before.containsKey(id),
+    );
     if (next.length == state.length &&
         next.entries.every((e) => state[e.key] == e.value)) {
       return;

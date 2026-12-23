@@ -103,10 +103,13 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   /// back.
   int? _editStart;
 
-  /// The same for one projector: what the panel remembered and what was chosen
-  /// for the projector, which are not what the field showed.
+  /// The same for one projector: what the panel remembered, which is not what
+  /// the field showed.
   int? _storedStart;
-  PanelPick? _pickStart;
+
+  /// The user has changed the number since the field got the focus, Enter or
+  /// Set: there is something for Escape to give up.
+  var _editing = false;
 
   /// The last number this row gave the panel.
   int? _stored;
@@ -186,8 +189,6 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     // A number another source stored is what giving up this edit leaves.
     final value = widget.item.value;
     if (value != old.item.value && value != _stored) _storedStart = value;
-    // The choice this edit started from is done with.
-    if (widget.pick == null && old.pick == _pickStart) _pickStart = null;
   }
 
   /// Another projector is shown, or none or several are. The selection can move
@@ -240,6 +241,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   @override
   void dispose() {
     _keepUnstored();
+    _picks.endEdit(widget.item);
     _lifecycle.dispose();
     _focus.removeListener(_onFocus);
     _focus.dispose();
@@ -293,15 +295,25 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     _panel.setValue(widget.item.id, value);
   }
 
-  /// An edit starts here; Escape brings this back. Read from the providers:
-  /// the item can be a frame behind a last step.
+  /// The next change starts an edit; Escape brings this back. Read from the
+  /// provider: the item can be a frame behind a last step.
   void _markStart() {
+    _editing = false;
+    _picks.endEdit(widget.item);
     _editStart = _current;
     _storedStart = findPanelItem(
       ref.read(commandPanelProvider),
       widget.item.id,
     )?.value;
-    _pickStart = _pickNow;
+  }
+
+  /// The user changes the number in the field.
+  void _change() {
+    _touched = true;
+    if (_editing) return;
+    _editing = true;
+    final projectorId = widget.projectorId;
+    if (projectorId != null) _picks.beginEdit(projectorId, widget.item);
   }
 
   /// How the number in the field stands with the projector; null when the
@@ -333,7 +345,9 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
       _remember(_editStart);
       return;
     }
-    _picks.restore(projectorId, widget.item, _pickStart);
+    if (!_editing) return;
+    _editing = false;
+    _picks.giveUpEdit(projectorId, widget.item);
     _stored = _storedStart;
     _panel.setValue(widget.item.id, _storedStart);
     _show(_shownFor(widget, _pickNow));
@@ -349,6 +363,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     if (!_focus.hasFocus) {
       _held = false;
       _commit();
+      _markStart();
       return;
     }
     _markStart();
@@ -381,7 +396,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
         ? _kind.start
         : (current + delta).clamp(_kind.min, _kind.max);
     // At its limit already, the number is as it was.
-    if (_controller.text != _textOf(next)) _touched = true;
+    if (_controller.text != _textOf(next)) _change();
     _show(next);
     // At a limit the hold has nothing left to change.
     if ((!_held || next == _kind.min || next == _kind.max) &&
@@ -518,7 +533,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
           _commit();
           _markStart();
         },
-        onChanged: (_) => _touched = true,
+        onChanged: (_) => _change(),
       ),
     );
 

@@ -75,7 +75,7 @@ final class PanelPicksNotifierProvider
 }
 
 String _$panelPicksNotifierHash() =>
-    r'052baded1515cf3c96045ce4e42d923923faedfa';
+    r'aa109e1b88ecfefe426408c6222eccbedfa9e03d';
 
 /// What the user picked or typed on the panel for the one selected projector,
 /// by item id, while the projector does not have it.
