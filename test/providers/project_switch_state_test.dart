@@ -12,50 +12,8 @@ import 'package:projector_grid/features/workspace/presentation/providers/schedul
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/held_project_write.dart';
 import '../helpers/test_config_dir.dart';
-
-/// Holds the last step of a project save, the rename of the written temp
-/// file, until [finish] completes.
-base class _HeldWrite extends IOOverrides {
-  final written = Completer<void>();
-  final finish = Completer<void>();
-
-  @override
-  File createFile(String path) {
-    final file = super.createFile(path);
-    return path.endsWith('.pgrid.tmp') ? _HeldFile(file, this) : file;
-  }
-}
-
-class _HeldFile implements File {
-  _HeldFile(this._file, this._hold);
-
-  final File _file;
-  final _HeldWrite _hold;
-
-  @override
-  Future<File> writeAsString(
-    String contents, {
-    FileMode mode = FileMode.write,
-    Encoding encoding = utf8,
-    bool flush = false,
-  }) => _file.writeAsString(
-    contents,
-    mode: mode,
-    encoding: encoding,
-    flush: flush,
-  );
-
-  @override
-  Future<File> rename(String newPath) async {
-    _hold.written.complete();
-    await _hold.finish.future;
-    return _file.rename(newPath);
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
 
 /// What replaces the first project.
 enum _Next { other, fresh }
@@ -74,42 +32,39 @@ void main() {
   ProjectStateNotifier project() => c.read(projectStateProvider.notifier);
   WorkspaceNotifier workspace() => c.read(workspaceProvider.notifier);
 
-  void write(String name, String letter, String ip) =>
-      File(at(name)).writeAsStringSync(
-        jsonEncode({
-          'version': 2,
-          'groups': [
-            {'id': 'g$letter', 'name': 'Group $letter', 'color': 0},
-          ],
-          'nodes': [
-            {
-              'id': 'n$letter',
-              'name': 'Projector $letter',
-              'ipAddress': ip,
-              'port': 1024,
-              'login': 'a',
-              'password': 'b',
-              'x': 40.0,
-              'y': 40.0,
-              'groupId': 'g$letter',
-            },
-          ],
-          'scheduledTasks': [
-            {
-              'id': 't$letter',
-              'name': 'Task $letter',
-              'command': 'POF',
-              'commandLabel': 'Power off',
-              'target': 'group',
-              'targetGroupIds': ['g$letter'],
-              'scheduleType': 'daily',
-              'timeOfDay': '22:30',
-            },
-          ],
-        }),
-      );
+  Map<String, Object> content(String letter, String ip) => {
+    'version': 2,
+    'groups': [
+      {'id': 'g$letter', 'name': 'Group $letter', 'color': 0},
+    ],
+    'nodes': [
+      {
+        'id': 'n$letter',
+        'name': 'Projector $letter',
+        'ipAddress': ip,
+        'port': 1024,
+        'login': 'a',
+        'password': 'b',
+        'x': 40.0,
+        'y': 40.0,
+        'groupId': 'g$letter',
+      },
+    ],
+    'scheduledTasks': [
+      {
+        'id': 't$letter',
+        'name': 'Task $letter',
+        'command': 'POF',
+        'commandLabel': 'Power off',
+        'target': 'group',
+        'targetGroupIds': ['g$letter'],
+        'scheduleType': 'daily',
+        'timeOfDay': '22:30',
+      },
+    ],
+  };
 
-  /// What the file [name] holds.
+  /// What the file [name] holds: projectors / groups / tasks.
   String file(String name) {
     final f = File(at(name));
     if (!f.existsSync()) return 'no file';
@@ -128,27 +83,56 @@ void main() {
   String shown() {
     final state = c.read(projectStateProvider);
     final path = state.currentFilePath;
-    return '${path == null ? 'untitled' : projectFileName(path)}'
-        '${state.isDirty ? ' changed' : ''} | '
-        '${[c.read(workspaceProvider).map((n) => n.id).join(' '), workspace().groups.map((g) => g.id).join(' '), c.read(scheduledTasksProvider).map((t) => '${t.id} ${t.enabled ? 'on' : 'off'}').join(' ')].join(' / ')}';
+    final name = path == null ? 'untitled' : projectFileName(path);
+    final nodes = [for (final n in c.read(workspaceProvider)) n.id];
+    final groups = [for (final g in workspace().groups) g.id];
+    final tasks = [
+      for (final t in c.read(scheduledTasksProvider))
+        '${t.id} ${t.enabled ? 'on' : 'off'}',
+    ];
+    return '$name${state.isDirty ? ' changed' : ''} | '
+        '${nodes.join(' ')} / ${groups.join(' ')} / ${tasks.join(' ')}';
   }
+
+  /// The failure the window would show: `<kind> <file>`.
+  String failure() {
+    final failure = c.read(projectStateProvider).failure;
+    if (failure == null) return 'none';
+    return '${failure.kind.name} ${projectFileName(failure.path)}';
+  }
+
+  String recent() => [
+    for (final p in c.read(projectStateProvider).recentProjects)
+      projectFileName(p),
+  ].join(' ');
 
   void addGroup(String id) =>
       workspace().addGroup(ProjectorGroup(id: id, name: id, color: 0));
 
-  Future<void> switchTo(_Next next) async {
-    switch (next) {
-      case _Next.other:
-        await project().openProject(at('b.pgrid'));
-      case _Next.fresh:
-        project().newProject();
-    }
+  Future<void> openFile(String name) async {
+    await project().openProject(at(name));
     await pumpEventQueue();
   }
 
+  Future<void> switchTo(_Next next) async {
+    switch (next) {
+      case _Next.other:
+        await openFile('b.pgrid');
+      case _Next.fresh:
+        project().newProject();
+        await pumpEventQueue();
+    }
+  }
+
+  /// Gives [save] real time to end; one that waits for another save does not.
+  Future<void> letRun(Future<void> save) => Future.any([
+    save,
+    Future<void>.delayed(const Duration(milliseconds: 300)),
+  ]);
+
   setUp(() async {
-    write('a.pgrid', 'A', '10.0.0.1');
-    write('b.pgrid', 'B', '10.0.9.1');
+    File(at('a.pgrid')).writeAsStringSync(jsonEncode(content('A', '10.0.0.1')));
+    File(at('b.pgrid')).writeAsStringSync(jsonEncode(content('B', '10.0.9.1')));
     saveDialog = () async => at('new.pgrid');
     c = ProviderContainer(
       overrides: [
@@ -166,8 +150,7 @@ void main() {
     );
     addTearDown(c.dispose);
     c.listen(projectStateProvider, (_, _) {});
-    await project().openProject(at('a.pgrid'));
-    await pumpEventQueue();
+    await openFile('a.pgrid');
   });
 
   const a = 'nA / gA / tA on';
@@ -246,14 +229,15 @@ void main() {
         test('$kind: each project stays in its own file', () async {
           addGroup('x');
           saveDialog = () async => at('copy.pgrid');
-          final hold = _HeldWrite();
-          final saving = IOOverrides.runWithIOOverrides(save, hold);
+          final hold = HeldProjectWrite();
+          final saving = hold.run(save);
           await hold.written.future;
           await switchTo(next);
           final during = shown();
           hold.finish.complete();
           await saving;
           final after = shown();
+          final recentAfter = recent().split(' ').first;
           addGroup('y');
           final edited = shown();
           saveDialog = () async => at('new.pgrid');
@@ -262,6 +246,7 @@ void main() {
             {
               'during': during,
               'after the write': after,
+              'first in Recent': recentAfter,
               'after a change': edited,
               written: file(written),
               target: file(target),
@@ -269,41 +254,247 @@ void main() {
             {
               'during': opened,
               'after the write': opened,
+              'first in Recent': written,
               'after a change': changed,
               written: 'nA / gA x / tA on',
               target: changedFile,
             },
           );
         });
+
+        test('$kind: a change made in the new one meanwhile stays', () async {
+          saveDialog = () async => at('copy.pgrid');
+          final hold = HeldProjectWrite();
+          final saving = hold.run(save);
+          await hold.written.future;
+          await switchTo(next);
+          addGroup('y');
+          hold.finish.complete();
+          await saving;
+          final after = shown();
+          final can = c.read(editHistoryStatusProvider).canUndo;
+          workspace().undo();
+          expect(
+            {
+              'after the write': after,
+              'can undo': can,
+              'after undo': shown().replaceFirst(' changed', ''),
+            },
+            {
+              'after the write': changed,
+              'can undo': true,
+              'after undo': opened,
+            },
+          );
+        });
+
+        test('$kind that fails: shown as one of the closed project', () async {
+          addGroup('x');
+          saveDialog = () async => at('copy.pgrid');
+          final before = file(written);
+          final hold = HeldProjectWrite(
+            error: const FileSystemException('disk is gone'),
+          );
+          final saving = hold.run(save);
+          await hold.written.future;
+          await switchTo(next);
+          hold.finish.complete();
+          final result = await saving;
+          expect(
+            {
+              'saved': result,
+              'failure': failure(),
+              'shown': shown(),
+              written: file(written),
+            },
+            {
+              'saved': false,
+              'failure': 'saveClosedProject $written',
+              'shown': opened,
+              written: before,
+            },
+          );
+        });
       }
 
-      test('Save As with its dialog still open: the name is not used for the '
-          'project opened since', () async {
-        addGroup('x');
+      for (final chosen in ['a.pgrid', 'copy.pgrid']) {
+        test('Save As with its dialog still open, answered with $chosen: '
+            'nothing is written', () async {
+          addGroup('x');
+          final dialog = Completer<String?>();
+          saveDialog = () => dialog.future;
+          final before = file(chosen);
+          final bytes = chosen == 'a.pgrid'
+              ? File(at(chosen)).readAsBytesSync()
+              : null;
+          final saving = project().saveProjectAs();
+          await switchTo(next);
+          dialog.complete(at(chosen));
+          final result = await saving;
+          expect(
+            {
+              'after the dialog': shown(),
+              'saved': result,
+              'failure': failure(),
+              chosen: file(chosen),
+            },
+            {
+              'after the dialog': opened,
+              'saved': false,
+              'failure': next == _Next.other
+                  ? 'saveAsAfterOpen $chosen'
+                  : 'saveAsAfterNew $chosen',
+              chosen: before,
+            },
+          );
+          if (bytes != null) {
+            expect(File(at(chosen)).readAsBytesSync(), bytes);
+          }
+        });
+      }
+
+      test('a Save As dialog that is cancelled then says nothing', () async {
         final dialog = Completer<String?>();
         saveDialog = () => dialog.future;
         final saving = project().saveProjectAs();
         await switchTo(next);
-        // The dialog offers the name of the file that was open.
-        dialog.complete(at('a.pgrid'));
+        dialog.complete(null);
         await saving;
-        expect(
-          {'after the dialog': shown(), 'a.pgrid': file('a.pgrid')},
-          {'after the dialog': opened, 'a.pgrid': a},
-        );
+        expect((shown(), failure()), (opened, 'none'));
       });
     });
   }
+
+  group('the same file opened again', () {
+    test('leaves nothing to undo or redo', () async {
+      addGroup('x');
+      addGroup('y');
+      workspace().undo();
+      await openFile('a.pgrid');
+      final can = c.read(editHistoryStatusProvider);
+      workspace().undo();
+      expect(
+        {'can': can, 'shown': shown()},
+        {'can': (canUndo: false, canRedo: false), 'shown': 'a.pgrid | $a'},
+      );
+    });
+
+    test('during its save: shows what was saved', () async {
+      addGroup('x');
+      final hold = HeldProjectWrite();
+      final saving = hold.run(() => project().saveProject());
+      await hold.written.future;
+      final opening = openFile('a.pgrid');
+      await letRun(opening);
+      hold.finish.complete();
+      await saving;
+      await opening;
+      expect(
+        {'shown': shown(), 'a.pgrid': file('a.pgrid')},
+        {
+          'shown': 'a.pgrid | nA / gA x / tA on',
+          'a.pgrid': 'nA / gA x / tA on',
+        },
+      );
+    });
+
+    test('with a Save As dialog open: nothing is written', () async {
+      addGroup('x');
+      final dialog = Completer<String?>();
+      saveDialog = () => dialog.future;
+      final saving = project().saveProjectAs();
+      await openFile('a.pgrid');
+      dialog.complete(at('copy.pgrid'));
+      await saving;
+      expect(
+        {
+          'shown': shown(),
+          'failure': failure(),
+          'copy.pgrid': file('copy.pgrid'),
+        },
+        {
+          'shown': 'a.pgrid | $a',
+          'failure': 'saveAsAfterOpen copy.pgrid',
+          'copy.pgrid': 'no file',
+        },
+      );
+    });
+  });
+
+  group('an open that fails keeps the project and its undo:', () {
+    final broken = content('B', '10.0.9.1');
+    for (final (what, text) in <(String, String?)>[
+      ('a missing file', null),
+      ('not JSON', '{not json'),
+      (
+        'projectors that cannot be read',
+        jsonEncode({
+          ...broken,
+          'nodes': [
+            {'id': 5},
+          ],
+        }),
+      ),
+      (
+        'groups that cannot be read',
+        jsonEncode({
+          ...broken,
+          'groups': [
+            {'id': 5},
+          ],
+        }),
+      ),
+      (
+        'tasks that cannot be read',
+        jsonEncode({
+          ...broken,
+          'scheduledTasks': [
+            {'id': 5},
+          ],
+        }),
+      ),
+    ]) {
+      test(what, () async {
+        addGroup('x');
+        addGroup('y');
+        workspace().undo();
+        if (text != null) File(at('bad.pgrid')).writeAsStringSync(text);
+        await openFile('bad.pgrid');
+        final after = shown();
+        final can = c.read(editHistoryStatusProvider);
+        workspace().redo();
+        final redone = shown();
+        workspace()
+          ..undo()
+          ..undo();
+        expect(
+          {
+            'after': after,
+            'can': can,
+            'redone': redone,
+            'undone': shown(),
+            'failure': failure(),
+          },
+          {
+            'after': 'a.pgrid changed | nA / gA x / tA on',
+            'can': (canUndo: true, canRedo: true),
+            'redone': 'a.pgrid changed | nA / gA x y / tA on',
+            'undone': 'a.pgrid changed | $a',
+            'failure': text == null
+                ? 'openMissing bad.pgrid'
+                : 'openUnreadable bad.pgrid',
+          },
+        );
+      });
+    }
+  });
 
   test(
     'a change made while a save is written stays marked as a change',
     () async {
       addGroup('x');
-      final hold = _HeldWrite();
-      final saving = IOOverrides.runWithIOOverrides(
-        () => project().saveProject(),
-        hold,
-      );
+      final hold = HeldProjectWrite();
+      final saving = hold.run(() => project().saveProject());
       await hold.written.future;
       addGroup('y');
       hold.finish.complete();
@@ -317,4 +508,133 @@ void main() {
       );
     },
   );
+
+  group('two saves at once', () {
+    test('Save twice: the newest content, no failure', () async {
+      addGroup('x');
+      final hold = HeldProjectWrite();
+      final first = hold.run(() => project().saveProject());
+      await hold.written.future;
+      addGroup('y');
+      final second = project().saveProject();
+      await letRun(second);
+      hold.finish.complete();
+      final results = await Future.wait([first, second]);
+      expect(
+        {
+          'saved': results,
+          'failure': failure(),
+          'shown': shown(),
+          'a.pgrid': file('a.pgrid'),
+          'left over': File(at('a.pgrid.tmp')).existsSync(),
+        },
+        {
+          'saved': [true, true],
+          'failure': 'none',
+          'shown': 'a.pgrid | nA / gA x y / tA on',
+          'a.pgrid': 'nA / gA x y / tA on',
+          'left over': false,
+        },
+      );
+    });
+
+    test('Save twice, the first one fails: the second is saved', () async {
+      addGroup('x');
+      final hold = HeldProjectWrite(
+        error: const FileSystemException('disk is gone'),
+      );
+      final first = hold.run(() => project().saveProject());
+      await hold.written.future;
+      addGroup('y');
+      final second = project().saveProject();
+      await letRun(second);
+      hold.finish.complete();
+      expect(
+        {
+          'saved': await Future.wait([first, second]),
+          'shown': shown(),
+          'a.pgrid': file('a.pgrid'),
+        },
+        {
+          'saved': [false, true],
+          'shown': 'a.pgrid | nA / gA x y / tA on',
+          'a.pgrid': 'nA / gA x y / tA on',
+        },
+      );
+    });
+
+    test('Save while the Save As dialog is open: both files', () async {
+      addGroup('x');
+      final dialog = Completer<String?>();
+      saveDialog = () => dialog.future;
+      final saveAs = project().saveProjectAs();
+      await project().saveProject();
+      addGroup('y');
+      dialog.complete(at('copy.pgrid'));
+      await saveAs;
+      expect(
+        {
+          'shown': shown(),
+          'a.pgrid': file('a.pgrid'),
+          'copy.pgrid': file('copy.pgrid'),
+        },
+        {
+          'shown': 'copy.pgrid | nA / gA x y / tA on',
+          'a.pgrid': 'nA / gA x / tA on',
+          'copy.pgrid': 'nA / gA x y / tA on',
+        },
+      );
+    });
+
+    test('Save As that ends during a Save: the new name stays', () async {
+      addGroup('x');
+      final hold = HeldProjectWrite();
+      final save = hold.run(() => project().saveProject());
+      await hold.written.future;
+      saveDialog = () async => at('copy.pgrid');
+      addGroup('y');
+      await project().saveProjectAs();
+      hold.finish.complete();
+      await save;
+      expect(
+        {
+          'shown': shown(),
+          'a.pgrid': file('a.pgrid'),
+          'copy.pgrid': file('copy.pgrid'),
+        },
+        {
+          'shown': 'copy.pgrid | nA / gA x y / tA on',
+          'a.pgrid': 'nA / gA x / tA on',
+          'copy.pgrid': 'nA / gA x y / tA on',
+        },
+      );
+    });
+
+    test(
+      'Save that ends during a Save As: a change since stays marked',
+      () async {
+        addGroup('x');
+        saveDialog = () async => at('copy.pgrid');
+        final hold = HeldProjectWrite();
+        final saveAs = hold.run(() => project().saveProjectAs());
+        await hold.written.future;
+        addGroup('y');
+        await project().saveProject();
+        hold.finish.complete();
+        await saveAs;
+        expect(
+          {
+            'shown': shown(),
+            'a.pgrid': file('a.pgrid'),
+            'copy.pgrid': file('copy.pgrid'),
+          },
+          {
+            'shown': 'copy.pgrid changed | nA / gA x y / tA on',
+            'a.pgrid': 'nA / gA x y / tA on',
+            'copy.pgrid': 'nA / gA x / tA on',
+          },
+        );
+      },
+    );
+  });
 }
