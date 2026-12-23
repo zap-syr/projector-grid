@@ -199,7 +199,8 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
         ? _kind.parse(_controller.text)?.clamp(_kind.min, _kind.max)
         : null;
     _touched = false;
-    _dropHeldKey = _held;
+    // Still set from the change before, if the key is down since then.
+    _dropHeldKey = _dropHeldKey || _held;
     _held = false;
     for (final hold in _holdKeys) {
       hold.currentState?._stop();

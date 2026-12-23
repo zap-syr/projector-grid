@@ -677,6 +677,34 @@ void main() {
         expect(h.field('contrast'), '13');
         expect(h.words('contrast'), 'Not sent, now 12');
       });
+
+      testWidgets('$name held over several projectors', (tester) async {
+        h.projectors.answer('QVR', '020', ip: '10.0.0.3');
+        await h.open(tester);
+        if (held == LogicalKeyboardKey.enter) {
+          final icon = find.descendant(of: plus, matching: find.byType(Icon));
+          Focus.of(tester.element(icon)).requestFocus();
+        } else {
+          await tester.tap(field, kind: PointerDeviceKind.mouse);
+        }
+        await tester.pump();
+        await tester.sendKeyDownEvent(held);
+        await tester.sendKeyRepeatEvent(held);
+        await tester.pump();
+        for (final id in ['2', '3', '2']) {
+          await h.select(tester, {id});
+          for (var i = 0; i < 5; i++) {
+            await tester.sendKeyRepeatEvent(held);
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          await h.read(tester);
+          expect(h.field('contrast'), id == '2' ? '12' : '20');
+          expect(h.words('contrast'), 'Current');
+        }
+        await tester.sendKeyUpEvent(held);
+        await tester.pump();
+        await untouched(tester, last: 42);
+      });
     }
 
     testWidgets('what is typed for one, with several selected then', (
