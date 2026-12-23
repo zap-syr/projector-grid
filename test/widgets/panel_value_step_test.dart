@@ -727,6 +727,32 @@ void main() {
       expect(stored('v'), number);
     });
 
+    for (final (name, go) in <(String, CommandPanel Function(CommandPanel))>[
+      ('another page', (p) => showPage(p, 'p-2')),
+      ('a folded card', (p) => setCardCollapsed(p, 'c-1', true)),
+    ]) {
+      testWidgets('is stored once when $name ends the hold: the release '
+          'leaves what came after', (tester) async {
+        await open(tester, panel: twoPages);
+        final gesture = await tester.startGesture(
+          tester.getCenter(plus('v')),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump(const Duration(seconds: 1));
+        final number = int.parse(text(tester, 'v'));
+        final panel = h.container.read(commandPanelProvider.notifier);
+        panel.edit(go);
+        await tester.pump();
+        expect(field('v'), findsNothing);
+        expect(stored('v'), number);
+        panel.setValue('v', 7);
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(stored('v'), 7);
+      });
+    }
+
     testWidgets('survives the find bar', (tester) async {
       await open(tester);
       await type(tester, 'v', '40');

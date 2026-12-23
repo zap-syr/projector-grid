@@ -238,6 +238,9 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   @override
   void dispose() {
     _keepUnstored();
+    // The button hears of its release after the row is gone, and by then
+    // another source may have stored a number.
+    _held = false;
     _picks.endEdit(widget.item);
     _lifecycle.dispose();
     _focus.removeListener(_onFocus);
@@ -284,8 +287,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   /// For one projector the number is also what the user chose for it.
   void _remember(int? value) {
     _touched = false;
-    // A hold can end as the row goes away: no Escape can follow.
-    if (_edit case final edit? when mounted) {
+    if (_edit case final edit?) {
       final now = _remembered;
       if (now != edit.wrote) edit.found = now;
       edit.wrote = value;
