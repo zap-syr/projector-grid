@@ -24,24 +24,11 @@ import 'package:projector_grid/features/workspace/presentation/providers/schedul
 import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
+import '../helpers/fake_panel_file_dialogs.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/sample_panel.dart';
 import '../helpers/test_config_dir.dart';
-
-/// A file dialog that was opened, until the test answers it.
-class _Dialog {
-  _Dialog(this.title, {this.name, this.extension, this.folder});
-
-  final String title;
-  final String? name;
-  final String? extension;
-  final String? folder;
-  final _answer = Completer<String?>();
-
-  void answer(String? path) => _answer.complete(path);
-  void fail(Object error) => _answer.completeError(error);
-}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -51,41 +38,16 @@ void main() {
 
   late FakeProtocolService fake;
   late ProviderContainer c;
-  late List<_Dialog> dialogs;
+  late List<FakeFileDialog> dialogs;
   final logged = <String>[];
 
   ProviderContainer container() {
+    final fakeDialogs = FakePanelFileDialogs();
+    dialogs = fakeDialogs.opened;
     final container = ProviderContainer(
       overrides: [
         protocolServiceProvider.overrideWithValue(fake),
-        panelSaveDialogProvider.overrideWithValue(({
-          required title,
-          required defaultName,
-          required filterLabel,
-          required extension,
-          initialDirectory,
-        }) {
-          dialogs.add(
-            _Dialog(
-              title,
-              name: defaultName,
-              extension: extension,
-              folder: initialDirectory,
-            ),
-          );
-          return dialogs.last._answer.future;
-        }),
-        panelOpenDialogProvider.overrideWithValue(({
-          required title,
-          required filterLabel,
-          required extension,
-          initialDirectory,
-        }) {
-          dialogs.add(
-            _Dialog(title, extension: extension, folder: initialDirectory),
-          );
-          return dialogs.last._answer.future;
-        }),
+        ...fakeDialogs.overrides,
       ],
     );
     addTearDown(container.dispose);
@@ -94,7 +56,6 @@ void main() {
 
   setUp(() {
     fake = FakeProtocolService();
-    dialogs = [];
     AppLog.debugOnInfo = logged.add;
     AppLog.debugOnWarn = logged.add;
     AppLog.debugOnError = (source, error, _) => logged.add('$source $error');

@@ -15,6 +15,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/selecti
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar.dart';
 
+import 'fake_panel_file_dialogs.dart';
 import 'fake_protocol_service.dart';
 import 'provider_harness.dart';
 
@@ -92,6 +93,7 @@ class PanelEditHarness {
 
   final Directory Function() configDir;
   final FakeProtocolService fake;
+  final fileDialogs = FakePanelFileDialogs();
   late ProviderContainer container;
 
   /// With [several] a second projector is selected too: the items then show
@@ -112,7 +114,10 @@ class PanelEditHarness {
     }
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [protocolServiceProvider.overrideWithValue(fake)],
+        overrides: [
+          protocolServiceProvider.overrideWithValue(fake),
+          ...fileDialogs.overrides,
+        ],
         child: MaterialApp(
           theme: theme ?? AppTheme.darkTheme,
           home: const Scaffold(

@@ -113,6 +113,15 @@ class _ControlBarState extends ConsumerState<ControlBar> {
     });
   }
 
+  /// Shows the page an import put in view: the tab can have changed while the
+  /// system's file window was open, and the results of the find bar would lie
+  /// over it.
+  void _showImported() {
+    if (!mounted) return;
+    _closeSearch();
+    setState(() => _tab = ControlBarTab.panel);
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen(panelSearchRequestProvider, (_, _) => _openSearch());
@@ -234,6 +243,7 @@ class _ControlBarState extends ConsumerState<ControlBar> {
               editFocusNode: _editButton,
               menuFocusNode: _menuButton,
               onSearch: () => _openSearch(opener: _menuButton),
+              onImported: _showImported,
               onEditingChanged: (editing) {
                 // Search and Edit mode exclude each other: the bar closes
                 // first, and the focus goes to the Done button below.

@@ -6,12 +6,16 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/command_panel_edit.dart';
 import '../../../domain/panel_edit_rules.dart';
 import '../../providers/command_panel_provider.dart';
+import '../../providers/panel_file_provider.dart';
 import '../common/ring_focus.dart';
 import '../common/segmented_tabs.dart';
 import '../custom_tooltip.dart';
 import '../panel/page_dialogs.dart';
-import '../panel/panel_icon_data.dart';
 import '../panel/panel_delete_confirm.dart';
+import '../panel/panel_file_commands.dart';
+import '../panel/panel_icon_data.dart';
+import '../panel/panel_import_dialog.dart'
+    show kPanelExportIcon, kPanelImportIcon;
 import 'control_bar_parts.dart';
 import 'panel_menu.dart';
 
@@ -32,7 +36,11 @@ class ControlBarTabRow extends ConsumerWidget {
     this.editFocusNode,
     this.menuFocusNode,
     this.onSearch,
+    this.onImported,
   });
+
+  /// Pages of a file came into the panel, and one of them is shown.
+  final VoidCallback? onImported;
 
   final ControlBarTab selected;
   final ValueChanged<ControlBarTab> onChanged;
@@ -96,6 +104,7 @@ class ControlBarTabRow extends ConsumerWidget {
             buttonFocusNode: menuFocusNode,
             onSearch: onSearch,
             onCommand: () => onChanged(ControlBarTab.panel),
+            onImported: onImported,
           ),
         ],
       ),
@@ -195,20 +204,23 @@ class PanelRoundButton extends StatelessWidget {
   }
 }
 
-/// The panel menu: find and fold, then the page commands, then deleting a
-/// page. It works on both tabs; a command run from General shows the Panel.
+/// The panel menu: find and fold, then the page commands, then the import and
+/// export of the whole panel, then deleting a page. It works on both tabs; a
+/// command run from General shows the Panel.
 class _PanelMenu extends ConsumerWidget {
   const _PanelMenu({
     required this.editing,
     required this.onCommand,
     this.buttonFocusNode,
     this.onSearch,
+    this.onImported,
   });
 
   final bool editing;
   final VoidCallback onCommand;
   final FocusNode? buttonFocusNode;
   final VoidCallback? onSearch;
+  final VoidCallback? onImported;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -221,6 +233,8 @@ class _PanelMenu extends ConsumerWidget {
         !editing &&
         onSearch != null &&
         panel.pages.any((p) => p.cards.isNotEmpty);
+    // The window stays usable under the system's file window: no second one.
+    final fileBusy = ref.watch(panelFileProvider);
     final mac = defaultTargetPlatform == TargetPlatform.macOS;
     final notifier = ref.read(commandPanelProvider.notifier);
 
@@ -255,6 +269,16 @@ class _PanelMenu extends ConsumerWidget {
     Future<void> managePages() {
       onCommand();
       return showManagePagesDialog(context);
+    }
+
+    Future<void> importPanel() async {
+      onCommand();
+      if (await importPanelFromFile(context, ref)) onImported?.call();
+    }
+
+    Future<void> exportPanel() {
+      onCommand();
+      return exportPanelToFile(context, ref);
     }
 
     Future<void> deletePageCommand() async {
@@ -317,6 +341,19 @@ class _PanelMenu extends ConsumerWidget {
           icon: kPanelPageIcon,
           label: 'Manage Pages...',
           onPressed: managePages,
+        ),
+        const PanelMenuDivider(),
+        PanelMenuRow(
+          id: 'import',
+          icon: kPanelImportIcon,
+          label: 'Import Panel...',
+          onPressed: fileBusy ? null : importPanel,
+        ),
+        PanelMenuRow(
+          id: 'export',
+          icon: kPanelExportIcon,
+          label: 'Export Panel...',
+          onPressed: fileBusy || panel.isBlank ? null : exportPanel,
         ),
         const PanelMenuDivider(),
         PanelMenuRow(
