@@ -598,6 +598,79 @@ void main() {
       expect(find.byType(Dialog), findsNothing);
     });
 
+    // The key goes on in the app once the file window has closed, on the menu's
+    // button.
+    for (final held in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
+      for (final (name, text, title) in [
+        ('the dialog', panelFileText(_filePanel), 'Import Panel'),
+        ('the error dialog', '{}', 'Panel not imported'),
+      ]) {
+        for (final (moment, repeats) in [
+          ('as it is on its way', null),
+          ('just before it', 0),
+          ('long before it', 6),
+        ]) {
+          test('nor does ${held.debugName} open a menu behind $name, '
+              '$moment', (tester) async {
+            await h.pump(tester);
+            final before = h.panel;
+            await h.menu(tester, 'panel-menu', 'import');
+            final path = write(text);
+            if (repeats == null) {
+              h.fileDialogs.opened.last.answer(path);
+              await tester.sendKeyDownEvent(held);
+            } else {
+              await tester.sendKeyDownEvent(held);
+              await tester.pump();
+              for (var i = 0; i < repeats; i++) {
+                await tester.pump(const Duration(milliseconds: 33));
+                await tester.sendKeyRepeatEvent(held);
+              }
+              expect(key('panel-menu-import'), findsOneWidget);
+              h.fileDialogs.opened.last.answer(path);
+            }
+            await pollUntilPumped(
+              tester,
+              () => find.byType(Dialog).evaluate().isNotEmpty,
+              reason: 'the dialog',
+            );
+            for (var i = 0; i < 20; i++) {
+              await tester.pump(const Duration(milliseconds: 33));
+              await tester.sendKeyRepeatEvent(held);
+            }
+            await tester.sendKeyUpEvent(held);
+            await tester.pumpAndSettle();
+            expect(find.text(title), findsOneWidget);
+            expect(find.byType(MenuItemButton), findsNothing);
+            expect(hasFocusInside(tester, find.byType(Dialog)), isTrue);
+            await passPressGuard(tester);
+            await press(tester, LogicalKeyboardKey.escape);
+            expect(find.byType(Dialog), findsNothing);
+            expect(find.byType(MenuItemButton), findsNothing);
+            expect(hasFocusInside(tester, key('panel-menu')), isTrue);
+            expect(h.panel, same(before));
+            expect(h.fake.sentCommands, isEmpty);
+          });
+        }
+      }
+    }
+
+    test('a menu opened under the file window closes', (tester) async {
+      await h.pump(tester);
+      await h.edit(tester);
+      for (final menu in ['panel-menu', 'panel-item-menu-i-1']) {
+        await h.menu(tester, 'panel-menu', 'import');
+        await h.menu(tester, menu);
+        expect(find.byType(MenuItemButton), findsWidgets);
+        await choose(tester, write(panelFileText(_filePanel)));
+        expect(find.byType(MenuItemButton), findsNothing);
+        await passPressGuard(tester);
+        await press(tester, LogicalKeyboardKey.escape);
+        expect(find.byType(MenuItemButton), findsNothing);
+        expect(editing(), isTrue);
+      }
+    });
+
     test('Enter on a tile only picks', (tester) async {
       await h.pump(tester);
       final before = h.panel;

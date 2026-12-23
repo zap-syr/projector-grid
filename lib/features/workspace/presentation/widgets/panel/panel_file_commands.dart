@@ -7,6 +7,7 @@ import '../../../domain/panel_import_words.dart';
 import '../../providers/panel_file_provider.dart';
 import '../common/file_failure_dialog.dart';
 import '../control_bar/answer_guard.dart';
+import '../control_bar/panel_menu.dart';
 import 'panel_import_dialog.dart';
 
 /// `Export Panel...`: asks where, writes the file, and says so only when that
@@ -61,7 +62,8 @@ Future<bool> importPanelFromFile(BuildContext context, WidgetRef ref) async {
   }
 }
 
-/// The answer of a dialog. The key that gave it does nothing more on what gets
+/// The answer of a dialog that comes after the system's file window; a menu
+/// left open closes with it. The key that gave it does nothing more on what gets
 /// the focus back, nor the second click of a double click on what is under the
 /// button.
 Future<bool> _answered(
@@ -69,6 +71,9 @@ Future<bool> _answered(
   Future<bool> Function() dialog,
 ) async {
   final input = AnswerInput();
+  WidgetsBinding.instance.addPostFrameCallback(
+    (_) => closePanelMenuUnderDialog(),
+  );
   final bool answer;
   try {
     answer = await dialog();
