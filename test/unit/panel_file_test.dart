@@ -408,6 +408,28 @@ void main() {
       expect(read(kept), kept);
     });
 
+    test('a label of a custom command: its name is what is listed', () {
+      final file = _file([
+        _page([
+          _card([
+            _item,
+            {..._rawItem('Look', 'ABC:1'), 'label': 'Shutter'},
+            {..._rawItem('Hall', 'ABC:2'), 'label': 5},
+            {..._rawItem('Door', 'ABC:3'), 'label': null},
+          ]),
+        ]),
+      ]);
+      expect(
+        [for (final c in file.customCommands) c.name],
+        ['Look', 'Hall', 'Door'],
+      );
+      expect([for (final i in file.panel.items) i.label], everyElement(isNull));
+      expect(
+        [for (final u in file.unread) u.what],
+        ['Label of command 2', 'Label of command 3'],
+      );
+    });
+
     test('a custom command without a name', () {
       expect(
         _unread([

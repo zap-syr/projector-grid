@@ -387,9 +387,16 @@ class CommandPanel {
       final command = CustomCommand.fromJson(
         (raw as Map).cast<String, dynamic>(),
       );
+      if (place.onUnread case final onUnread?) {
+        final listed = _asListed(command);
+        // The app gives a raw command none, and would call it by this instead
+        // of the name the user is shown.
+        if (map['label'] != null) onUnread(place.part.only('label'));
+        return PanelItem(id: id, raw: listed);
+      }
       return PanelItem(
         id: id,
-        raw: place.onUnread == null ? command : _asListed(command),
+        raw: command,
         label: place.fieldsOf(map).readStringOrNull('label'),
       );
     }
