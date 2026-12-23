@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../common/focus_clear_of_fade.dart';
+import 'answer_guard.dart';
 
 /// A popover that looks like the panel's menus and holds a form: the card icon
 /// picker, an item's Options. It opens from [builder]'s button through
@@ -115,6 +116,8 @@ class _PanelPopoverState extends State<PanelPopover> {
     }
     setState(() {});
     HardwareKeyboard.instance.addHandler(_onKey);
+    // Opened from a menu row, whose place it may not cover.
+    keepOpenUnderGuard(widget.controller);
     widget.onOpen?.call();
     if (widget.focusFirst) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
