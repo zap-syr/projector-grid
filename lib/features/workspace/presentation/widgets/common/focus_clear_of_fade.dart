@@ -176,14 +176,17 @@ RenderObject? _measuredBox(BuildContext context, BuildContext? scrollContext) {
 /// leave no more than [snapToTop] px above the viewport, it goes to the very
 /// top. Does nothing when
 /// it already does, or when the target is out of the scroll range's reach.
+/// [within] is another scroll view further out, for a widget in a list that
+/// stands in one itself.
 void scrollClearOfFade(
   BuildContext context, {
   required double margin,
   double below = 0,
   double above = 0,
   double snapToTop = 0,
+  ScrollableState? within,
 }) {
-  final scrollable = Scrollable.maybeOf(context);
+  final scrollable = within ?? Scrollable.maybeOf(context);
   final object = _measuredBox(context, scrollable?.context);
   if (scrollable == null ||
       object == null ||

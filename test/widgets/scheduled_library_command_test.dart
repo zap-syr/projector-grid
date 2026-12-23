@@ -355,6 +355,60 @@ void main() {
       expect(_lit(tester), ['HDMI 2']);
     }, variant: windows);
 
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('800 x 600, text $scale: the lit tile is in view in the '
+          'editor by arrows, by a search and on opening', (tester) async {
+        await _open(tester, size: const Size(800, 600), textScale: scale);
+        await _click(tester, _key('new-task'));
+        await _click(tester, _field);
+
+        void expectInView(String reason, [String? selected]) {
+          // The task's own command wears the selected border, not the lit one.
+          final name = selected ?? _lit(tester).single;
+          final tile = find.ancestor(
+            of: _tile(name),
+            matching: find.byType(InkWell),
+          );
+          expect(tile.hitTestable(), findsOneWidget, reason: '$reason: $name');
+          final box = tester.getRect(tile);
+          final editor = tester.getRect(
+            find
+                .ancestor(
+                  of: find.byType(CommandPicker),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+          final list = tester.getRect(_grid);
+          for (final view in [editor, list]) {
+            expect(box.top, greaterThanOrEqualTo(view.top), reason: reason);
+            expect(box.bottom, lessThanOrEqualTo(view.bottom), reason: reason);
+          }
+        }
+
+        expectInView('opened');
+        for (final key in [
+          LogicalKeyboardKey.arrowDown,
+          LogicalKeyboardKey.arrowUp,
+        ]) {
+          for (var i = 0; i < 12; i++) {
+            await _press(tester, key);
+            expectInView('${key.keyLabel} $i');
+          }
+        }
+        for (final query in ['w', 'on', 'm', 'mode picture', '', 'w']) {
+          await _searchFor(tester, query);
+          expectInView('"$query"');
+        }
+        await _press(tester, LogicalKeyboardKey.enter);
+        // Opened on what is picked, far down the list.
+        await tester.ensureVisible(_field);
+        await tester.pumpAndSettle();
+        await _click(tester, _field);
+        expectInView('opened on the pick', 'Warning message');
+      }, variant: windows);
+    }
+
     testWidgets('a category lights the best match in it', (tester) async {
       await openPicker(tester);
       await _searchFor(tester, 'picture mode');
@@ -830,7 +884,9 @@ void main() {
       await _open(tester, models: models);
       await _click(tester, _key('new-task'));
       await _click(tester, _field);
-      await tester.ensureVisible(_rail('Audio'));
+      // The rail alone: with the editor scrolled too, the lit tile could be
+      // out of view, and showing it moves the picker.
+      await tester.drag(find.byType(CommandPickerRail), const Offset(0, -300));
       await tester.pumpAndSettle();
       final place = tester.getRect(_rail('Audio'));
       await _click(tester, _rail('Audio'));

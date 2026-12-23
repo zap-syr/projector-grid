@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/scheduled_commands.dart';
 import '../command_library/library_list.dart';
-import '../command_library/library_scroll.dart';
 import '../common/ambient_text_width.dart';
 import '../common/app_scrollbar.dart';
 import '../common/app_switch.dart';
@@ -39,6 +38,7 @@ class CommandPicker extends StatefulWidget {
     required this.onPick,
     required this.onCommandString,
     required this.onClose,
+    this.onLit,
   });
 
   final List<ScheduledCommand> catalog;
@@ -53,6 +53,10 @@ class CommandPicker extends StatefulWidget {
   final ValueChanged<ScheduledCommand> onPick;
   final VoidCallback onCommandString;
   final VoidCallback onClose;
+
+  /// Told the lit tile each time it is in view in the picker's own list, for
+  /// the scroll view the picker stands in.
+  final ValueChanged<BuildContext>? onLit;
 
   @override
   State<CommandPicker> createState() => _CommandPickerState();
@@ -84,8 +88,8 @@ class _CommandPickerState extends State<CommandPicker> {
     });
     if (_list.shown.contains(widget.selected)) {
       _highlight = widget.selected;
-      _revealHighlight();
     }
+    _revealLit();
   }
 
   @override
@@ -103,7 +107,7 @@ class _CommandPickerState extends State<CommandPicker> {
     final stays = _list.shown.contains(lit);
     _highlight = stays ? lit : null;
     _inTiles = _inTiles && stays;
-    _revealHighlight();
+    _revealLit();
   }
 
   @override
@@ -137,19 +141,11 @@ class _CommandPickerState extends State<CommandPicker> {
     return tile != null && tile.mounted ? tile : null;
   }
 
-  /// Another list: from its top, or as far down as its best match needs. In
-  /// one jump, so the tile is in view before the next key.
+  /// Another list: from its top, or as far down as its best match needs.
   void _listChanged() {
     _highlight = null;
     _inTiles = false;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients) return;
-      _scroll.jumpTo(0);
-      final tile = _litTile();
-      if (tile != null) {
-        scrollClearOfFade(tile, margin: ScrollFade.defaultExtent + 2);
-      }
-    });
+    _revealLit(fromTop: true);
   }
 
   void _setCategory(CommandCategory? category) => setState(() {
@@ -169,11 +165,17 @@ class _CommandPickerState extends State<CommandPicker> {
     _setOnlySupported(false);
   }
 
-  void _revealHighlight() {
+  /// Brings the lit tile clear of the list's fades, in one jump: it is in
+  /// view before the next key, and stands where [CommandPicker.onLit] finds
+  /// it.
+  void _revealLit({bool fromTop = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || !_scroll.hasClients) return;
+      if (fromTop) _scroll.jumpTo(0);
       final tile = _litTile();
-      if (tile != null) revealClearOfFade(tile, _scroll);
+      if (tile == null) return;
+      scrollClearOfFade(tile, margin: ScrollFade.defaultExtent + 2);
+      widget.onLit?.call(tile);
     });
   }
 
@@ -233,7 +235,7 @@ class _CommandPickerState extends State<CommandPicker> {
       _highlight = shown[_moved(shown, across: across, down: down)];
       _inTiles = true;
     });
-    _revealHighlight();
+    _revealLit();
     return KeyEventResult.handled;
   }
 

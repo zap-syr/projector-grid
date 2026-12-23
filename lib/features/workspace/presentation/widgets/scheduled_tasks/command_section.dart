@@ -6,6 +6,7 @@ import '../../../domain/scheduled_commands.dart';
 import '../../../domain/task_draft.dart';
 import '../common/dialog_parts.dart';
 import '../common/focus_clear_of_fade.dart';
+import '../common/scroll_fade.dart';
 import '../control_bar/answer_guard.dart';
 import '../network_setup/activation_key_guard.dart';
 import 'command_field.dart';
@@ -65,6 +66,9 @@ class _CommandSectionState extends State<CommandSection> {
   /// The picker's switch, kept while the picker is closed.
   bool _onlySupported = true;
 
+  /// The tile Enter would pick in the open picker.
+  BuildContext? _litTile;
+
   @override
   void dispose() {
     _name.dispose();
@@ -107,6 +111,23 @@ class _CommandSectionState extends State<CommandSection> {
     _closePicker(() => _nameFocus);
   }
 
+  /// Brings the picker's lit tile clear of the editor's own fades: in a small
+  /// window the picker is taller than what the editor shows of it.
+  void _showTile(BuildContext tile) {
+    _litTile = tile;
+    scrollClearOfFade(
+      tile,
+      margin: ScrollFade.defaultExtent + 2,
+      within: Scrollable.maybeOf(context),
+    );
+  }
+
+  /// The picker is as tall as it gets, and the editor scrolls as far.
+  void _onPanelSized() {
+    final tile = _litTile;
+    if (_open && tile != null && tile.mounted) _showTile(tile);
+  }
+
   @override
   Widget build(BuildContext context) {
     final draft = widget.draft;
@@ -140,6 +161,7 @@ class _CommandSectionState extends State<CommandSection> {
           duration: _panelDuration,
           curve: Curves.easeOut,
           alignment: Alignment.topCenter,
+          onEnd: _onPanelSized,
           child: _open
               ? Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -152,6 +174,7 @@ class _CommandSectionState extends State<CommandSection> {
                     onPick: _pick,
                     onCommandString: _useString,
                     onClose: _cancelPicker,
+                    onLit: _showTile,
                   ),
                 )
               : const SizedBox(width: double.infinity),
