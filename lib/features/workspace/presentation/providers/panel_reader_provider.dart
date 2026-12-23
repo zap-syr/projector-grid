@@ -526,10 +526,11 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
       return;
     }
     final known = _known[id];
+    // Also one that is gone: it waits for nothing any more.
+    _waiting.remove(id);
     if (id == null || known == null) return;
     known.next?.cancel();
     known.next = null;
-    _waiting.remove(id);
     final viewers = [
       for (final v in _viewersOf(id))
         if (v.pending.isNotEmpty) v,
