@@ -14,15 +14,6 @@ const _rz = 'PT-RZ570';
 /// The model of the series the made-up entries below may work on.
 const _may = 'PT-RZ970';
 
-/// One model of each series whose command list is partial.
-const _partialLists = [
-  'PT-RZ990',
-  'PT-FRQ60',
-  'PT-FRQ50',
-  'PT-FRZ60',
-  'PT-FRZ55',
-];
-
 PanelTargets _targets(List<String> models) => PanelTargets([
   for (var i = 0; i < models.length; i++)
     (id: '${i + 1}', model: models[i], address: '192.168.0.${i + 1}'),
@@ -62,14 +53,17 @@ void main() {
 
     test('a model that is not in the table takes everything', () {
       for (final model in const ['', 'Projector 3', 'PT-ZZ9999']) {
-        expect(projectorTakes(entry('quad-pixel-drive'), model), isTrue);
         expect(
-          projectorTakes(
-            entry('picture-mode'),
-            model,
-            option('picture-mode', 'user'),
-          ),
-          isTrue,
+          [
+            for (final e in kLibraryCatalog) ...[
+              if (!projectorTakes(e, model)) e.id,
+              if (e.kind case final ChoiceKind kind)
+                for (final o in kind.options)
+                  if (!projectorTakes(e, model, o)) '${e.id} ${o.id}',
+            ],
+          ],
+          isEmpty,
+          reason: model,
         );
       }
     });
@@ -122,35 +116,33 @@ void main() {
       expect(supportCount(listedAndMay, const [_may, _rq]), 1);
     });
 
-    for (final model in _partialLists) {
-      test('$model is never refused, whatever an entry or option lists', () {
-        // Its list is partial, so the Library still says it is not listed.
-        final mode = entry('picture-mode');
-        final graphic = option('picture-mode', 'graphic');
-        expect(entrySupportsModel(entry('quad-pixel-drive'), model), isFalse);
-        expect(graphic.supportsSeries(seriesOf(model)), isFalse);
+    // By model: an entry it lists, one it does not, and an option it does not
+    // have of an entry it lists.
+    for (final (model, listed, unlisted, id, optionId) in const [
+      ('PT-RZ990', 'contrast-sync', 'tv-system', 'picture-mode', 'user'),
+      ('PT-FRQ60', 'audio-mute', 'contrast-sync', 'menu-mode', 'custom'),
+      (
+        'PT-FRQ50',
+        'film-detection',
+        'custom-masking',
+        'dynamic-contrast',
+        'mode-3',
+      ),
+      ('PT-FRZ60', 'closed-caption', 'backup-input', 'frame-response', 'fixed'),
+      ('PT-FRZ55', 'backup-input', 'menu-mode', 'rgb-input-setting', 'video'),
+    ]) {
+      test('$model takes what its series lists, and no more', () {
+        expect(projectorTakes(entry(listed), model), isTrue);
+        expect(entrySupportsModel(entry(listed), model), isTrue);
 
-        expect(projectorTakes(entry('quad-pixel-drive'), model), isTrue);
-        expect(projectorTakes(mode, model, graphic), isTrue);
+        expect(projectorTakes(entry(unlisted), model), isFalse);
+        expect(entrySupportsModel(entry(unlisted), model), isFalse);
+
+        expect(projectorTakes(entry(id), model), isTrue);
+        expect(projectorTakes(entry(id), model, option(id, optionId)), isFalse);
+        expect(option(id, optionId).supportsSeries(seriesOf(model)), isFalse);
       });
     }
-
-    test('no entry or option of the catalog refuses a partial list', () {
-      final refused = [
-        for (final model in _partialLists)
-          for (final entry in kLibraryCatalog) ...[
-            if (!projectorTakes(entry, model)) '$model ${entry.id}',
-            if (entry.kind case final ChoiceKind kind)
-              for (final o in kind.options)
-                if (!projectorTakes(entry, model, o))
-                  '$model ${entry.id} ${o.id}',
-          ],
-      ];
-      expect(refused, isEmpty);
-      expect({
-        for (final model in _partialLists) seriesOf(model),
-      }, kNamedOnlySeries);
-    });
 
     test('a region suffix and an install variant are the base model', () {
       for (final model in const ['PT-RZ970E', 'PT-SRZ970C', 'rz970']) {

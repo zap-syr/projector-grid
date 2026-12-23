@@ -582,13 +582,14 @@ void main() {
       },
     );
 
-    testWidgets('lists every mode for a series with a partial list, with no '
-        'line', (tester) async {
-      await open(tester, panel: _modes(), models: const []);
-      final every = [for (final e in dropdownOf(tester, 'm').items) e.label];
+    testWidgets('leaves out the modes the list of a PT-RZ990 lacks', (
+      tester,
+    ) async {
+      await open(tester, panel: _modes(), models: ['PT-RZ990']);
 
-      await select(tester, ['PT-RZ990']);
-      expect([for (final e in dropdownOf(tester, 'm').items) e.label], every);
+      final listed = await menu(tester);
+      expect(listed, containsAll(['Cinema', 'Rec.709']));
+      expect(listed, isNot(contains('User')));
       expect(line('m'), findsNothing);
       expect(tester.widget<CommandButton>(sendOf('m')).onPressed, isNotNull);
     });

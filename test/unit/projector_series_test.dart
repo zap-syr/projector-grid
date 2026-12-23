@@ -170,7 +170,7 @@ void main() {
           if (e.kind is ChoiceKind)
             for (final o in (e.kind as ChoiceKind).options) ...?o.series,
       };
-      expect(named.difference({...kTableSeries, ...kNamedOnlySeries}), isEmpty);
+      expect(named.difference(kTableSeries), isEmpty);
     });
   });
 

@@ -6,8 +6,113 @@ import 'package:projector_grid/features/workspace/domain/confirmation_policy.dar
 import 'package:projector_grid/features/workspace/domain/panel_support.dart';
 import 'package:projector_grid/features/workspace/domain/projector_series.dart';
 
-/// How many of the 40 command lists each entry is in; entries with no series
-/// are in all 40. A change here is a change of what a model is offered.
+/// The five series that have a table of their own below, `_fiveEntries`.
+const _five = {'RZ990', 'FRQ60', 'FRQ50', 'FRZ60', 'FRZ55'};
+
+/// The entries all five have.
+const _fiveHave =
+    'picture-mode contrast brightness color tint sharpness gamma '
+    'dynamic-contrast daylight-view noise-reduction digital-cinema-reality '
+    'frame-response color-correction-6axis digital-zoom-mode digital-zoom '
+    'freeze back-color startup-logo warning-message aspect status-key '
+    'input-guide osd-position osd-design osd-memory osd-rotation osd-language '
+    'waveform-monitor waveform-line shutter-fade-in shutter-fade-out '
+    'shutter-startup no-signal-shutoff no-signal-lights-out startup-input '
+    'digital-link-signal-level color-format auto-signal auto-setup '
+    'auto-setup-position auto-setup-signal-level sub-memory-changeover '
+    'digital-link-mode projection-method screen-setting schedule '
+    'quick-startup quick-startup-period';
+
+/// The entries the FRQ and FRZ series have and the RZ990 has not.
+const _frHave =
+    'tv-system audio-mute volume-step volume balance audio-in-shutter '
+    'audio-in-standby audio-input-hdmi1';
+
+const _frqHave =
+    '$_frHave hlg-system-gamma film-detection convergence-correction '
+    'menu-mode no-signal-secondary-input';
+
+const _frzHave =
+    '$_frHave uniformity-correction custom-masking closed-caption '
+    'rgb-input-setting image-rotation eco-ambient-light eco-auto-power-save';
+
+/// Every entry each of the five series has.
+const _fiveEntries = {
+  'RZ990':
+      '$_fiveHave default-picture-mode dynamic-gamma auto-iris-level '
+      'manual-iris-intensity uniformity-correction custom-masking menu-mode '
+      'shutter-sync backup-input no-signal-secondary-input hdmi-signal-level '
+      'dvi-signal-level sdi-signal-level lens-throw-type contrast-sync '
+      'mps-mode image-rotation',
+  'FRQ60': '$_fiveHave $_frqHave custom-masking',
+  'FRQ50': '$_fiveHave $_frqHave',
+  'FRZ60': '$_fiveHave $_frzHave',
+  'FRZ55': '$_fiveHave $_frzHave backup-input',
+};
+
+const _pictureModes =
+    'dynamic natural standard cinema graphic dicom-sim rec-709';
+const _logo = 'user-logo default-logo';
+
+const _frqOptions = {
+  'picture-mode': _pictureModes,
+  'dynamic-contrast': 'off mode-1 mode-2',
+  'daylight-view': 'off auto level-2 level-3 level-4 level-5 level-6',
+  'noise-reduction': 'off level-1 level-2 level-3',
+  'frame-response': 'normal fixed fast',
+  'back-color': 'blue black $_logo',
+  'startup-logo': 'off $_logo',
+  'menu-mode': 'normal simple',
+  'no-signal-secondary-input': 'off',
+  'startup-input': 'computer-1 hdmi-1 hdmi-2 last-used digital-link',
+  'screen-setting': '16-10 16-9 4-3 17-9',
+};
+
+const _frzOptions = {
+  'picture-mode': _pictureModes,
+  'gamma': 'default 1-8 2-0 2-2',
+  'dynamic-contrast': 'off mode-1 mode-2',
+  'daylight-view': 'off auto level-2 level-3 level-4',
+  'noise-reduction': 'off level-1 level-2 level-3',
+  'frame-response': 'normal fast',
+  'uniformity-correction': 'off pc',
+  'back-color': 'blue black $_logo',
+  'startup-logo': 'off $_logo',
+  'startup-input':
+      'computer-1 computer-2 dvi-d hdmi-1 hdmi-2 sdi-1 last-used digital-link',
+  'rgb-input-setting': 'rgb y-c',
+  'screen-setting': '16-10 16-9 4-3',
+};
+
+/// Where one of the five has only some options of an entry; of every other
+/// choice it has, it has them all.
+const _fiveOptions = {
+  'RZ990': {
+    'picture-mode': _pictureModes,
+    'default-picture-mode':
+        'auto standard dynamic natural cinema graphic dicom-sim rec-709',
+    'gamma': 'default 1-8 2-0 2-2 user-1',
+    'daylight-view': 'off auto level-2 level-3 level-4 level-5 level-6',
+    'noise-reduction': 'off level-1 level-2 level-3',
+    'frame-response': 'normal fixed fast',
+    'uniformity-correction': 'off pc',
+    'back-color': 'blue black $_logo',
+    'startup-logo': 'off $_logo',
+    'menu-mode': 'normal simple',
+    'no-signal-secondary-input':
+        'off hdmi-1 sdi-1 computer-1 dvi-d digital-link',
+    'startup-input':
+        'computer-1 computer-2 dvi-d hdmi-1 sdi-1 last-used digital-link',
+    'screen-setting': '16-10 16-9 4-3',
+  },
+  'FRQ60': _frqOptions,
+  'FRQ50': _frqOptions,
+  'FRZ60': _frzOptions,
+  'FRZ55': _frzOptions,
+};
+
+/// How many of the other 40 command lists each entry is in; entries with no
+/// series are in all 40. A change here is a change of what a model is offered.
 const _tables = <String, int>{
   // Picture
   'picture-mode': 40,
@@ -462,10 +567,12 @@ void main() {
 
     test('every entry is in as many command lists as its row says', () {
       expect(_tables.keys.toSet(), {for (final e in kLibraryCatalog) e.id});
+      final others = kTableSeries.difference(_five);
+      expect(others, hasLength(40));
       for (final e in kLibraryCatalog) {
         final count = e.series.isEmpty
-            ? kTableSeries.length
-            : e.series.intersection(kTableSeries).length;
+            ? others.length
+            : e.series.intersection(others).length;
         expect(count, _tables[e.id], reason: e.id);
       }
     });
@@ -504,10 +611,7 @@ void main() {
           expect(
             // The keys the catalog's `_t` accepts: a series that shares its
             // names with another has no model of its own.
-            listed.union(may).difference({
-              ...kTableSeries,
-              ...kNamedOnlySeries,
-            }),
+            listed.union(may).difference(kTableSeries),
             isEmpty,
             reason: where,
           );
@@ -531,17 +635,42 @@ void main() {
       },
     );
 
-    test('no entry lists the RZ990 series', () {
-      for (final e in kLibraryCatalog) {
-        expect(e.series, isNot(contains('RZ990')), reason: e.id);
-        final kind = e.kind;
-        if (kind is! ChoiceKind) continue;
-        for (final o in kind.options) {
-          expect(
-            o.series ?? <String>{},
-            isNot(contains('RZ990')),
-            reason: '${e.id} ${o.id}',
-          );
+    test('the RZ990, FRQ and FRZ series have exactly these entries', () {
+      expect(_fiveEntries.keys.toSet(), _five);
+      for (final MapEntry(key: series, value: ids) in _fiveEntries.entries) {
+        final expected = ids.split(' ');
+        expect(expected.toSet(), hasLength(expected.length), reason: series);
+        expect(
+          {
+            for (final e in kLibraryCatalog)
+              if (e.supportsSeries(series)) e.id,
+          },
+          expected.toSet(),
+          reason: series,
+        );
+      }
+      expect(
+        [for (final ids in _fiveEntries.values) ids.split(' ').length],
+        [65, 62, 61, 63, 64],
+      );
+    });
+
+    test('the RZ990, FRQ and FRZ series have exactly these options', () {
+      for (final MapEntry(key: series, value: ids) in _fiveEntries.entries) {
+        final partial = _fiveOptions[series]!;
+        expect(ids.split(' '), containsAll(partial.keys), reason: series);
+        for (final id in ids.split(' ')) {
+          final kind = libraryEntryById(id)!.kind;
+          if (kind is! ChoiceKind) continue;
+          final all = [for (final o in kind.options) o.id];
+          final listed = [
+            for (final o in kind.options)
+              if (o.supportsSeries(series)) o.id,
+          ];
+          expect(listed, partial[id]?.split(' ') ?? all, reason: '$series $id');
+          if (partial.containsKey(id)) {
+            expect(listed, isNot(all), reason: '$series $id');
+          }
         }
       }
     });
@@ -663,6 +792,8 @@ void main() {
       'PT-RDQ11': (false, [], true, [normal, zoom]),
       'PT-RQ7': (false, [], false, [normal, ust, zoom]),
       'PT-DZ870': (false, [], false, []),
+      'PT-RZ990': (false, [], true, [normal, ust, zoom]),
+      'PT-FRQ60': (false, [], false, []),
       // Not in the table: not checked, so it is sent everything.
       'PT-ABC1': (true, d75, true, [normal, ust, zoom]),
     };
@@ -704,6 +835,7 @@ void main() {
       'sdi-signal-level': '$rq45 HTQ20',
       'hdmi-auto-color-space': 'RQ35K RZ34K',
       'hdmi-auto-gamma': 'RQ35K RZ34K',
+      'backup-auto-switch': 'RZ990',
       'digital-link-mode': 'RQ7 RZ7',
       'digital-link-mode/long-reach': 'RQ7 RZ7 RZ670',
       'default-picture-mode': 'HTQ20',

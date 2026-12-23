@@ -168,30 +168,26 @@ void main() {
     c.dispose();
   });
 
-  testWidgets(
-    'a series with a partial list is sent what nothing names it for',
-    (tester) async {
-      final c = makeContainer(fake);
-      final ws = c.read(workspaceProvider.notifier);
-      ws.setNodes([projector('1', 'PT-RZ990'), projector('2', 'PT-RZ34K')]);
-      final mode = libraryEntryById('picture-mode')!;
-      final graphic = (mode.kind as ChoiceKind).optionById('graphic')!;
+  testWidgets('a PT-RZ990 is skipped for an option its list lacks', (
+    tester,
+  ) async {
+    final c = makeContainer(fake);
+    final ws = c.read(workspaceProvider.notifier);
+    ws.setNodes([projector('1', 'PT-RZ990'), projector('2', 'PT-RZ34K')]);
+    final mode = libraryEntryById('picture-mode')!;
+    final user = (mode.kind as ChoiceKind).optionById('user')!;
 
-      final result = await ws.sendCommandToNodes(
-        ['1', '2'],
-        graphic.command,
-        source: _bar,
-        takes: (model) => projectorTakes(mode, model, graphic),
-      );
+    final result = await ws.sendCommandToNodes(
+      ['1', '2'],
+      user.command,
+      source: _bar,
+      takes: (model) => projectorTakes(mode, model, user),
+    );
 
-      expect(fake.sentCommands, [
-        ('10.0.0.1', graphic.command),
-        ('10.0.0.2', graphic.command),
-      ]);
-      expect(result.skipped, isEmpty);
-      c.dispose();
-    },
-  );
+    expect(fake.sentCommands, [('10.0.0.2', user.command)]);
+    expect(result.skipped, hasLength(1));
+    c.dispose();
+  });
 
   testWidgets('Retry after a mixed batch goes only to the failed ones', (
     tester,
