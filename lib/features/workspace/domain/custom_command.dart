@@ -25,12 +25,17 @@ class CustomCommand {
     unicode: true,
   );
 
+  /// The zero width joiner and non-joiner: emoji and some scripts are written
+  /// with them.
+  static final RegExp _joiners = RegExp(r'[\u200C\u200D]');
+
   /// Whether the name or the command has a character a reader does not see: a
   /// control character, a line or paragraph separator, or one that only steers
   /// how text is drawn. A carriage return ends a command on the wire, so what
-  /// comes after it would be a second one.
+  /// comes after it would be a second one. A name may have joiners.
   bool get hasHiddenCharacters =>
-      _hidden.hasMatch(name) || _hidden.hasMatch(command);
+      _hidden.hasMatch(name.replaceAll(_joiners, '')) ||
+      _hidden.hasMatch(command);
 
   Map<String, dynamic> toJson() => {'id': id, 'name': name, 'command': command};
 

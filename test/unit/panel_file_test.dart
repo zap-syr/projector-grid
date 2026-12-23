@@ -376,6 +376,36 @@ void main() {
       expect(own.rawCommands, hasLength(items.length));
     });
 
+    test('a joiner in the name of a custom command is no harm, in the command '
+        'it is', () {
+      Map<String, Object?> raw(String name, String command) => {
+        'id': 'i-1',
+        'raw': {'id': '1', 'name': name, 'command': command},
+      };
+      final file = _file([
+        _page([
+          _card([
+            for (final joiner in ['\u200C', '\u200D']) ...[
+              raw('A${joiner}B', 'ABC:1'),
+              raw('Look', 'A${joiner}B'),
+              // It lets nothing else through beside it.
+              raw('A${joiner}B\u200B', 'ABC:1'),
+            ],
+          ]),
+        ]),
+      ]);
+      expect(
+        [for (final c in file.panel.rawCommands) c.name],
+        ['A\u200CB', 'A\u200DB'],
+      );
+      expect(
+        [for (final part in file.unread) part.place],
+        [
+          for (final n in [2, 3, 5, 6]) 'command $n, card 1, page 1',
+        ],
+      );
+    });
+
     test('the start of the app reads the same pages out of it', () {
       final pages = [
         _page([
