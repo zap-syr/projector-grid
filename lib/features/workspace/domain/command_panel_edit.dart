@@ -15,7 +15,12 @@ final RegExp _idNumber = RegExp(r'-(\d+)$');
 /// The next free id with [prefix] (`p`, `c`, `i`): one more than the highest
 /// number in use, over the whole panel, so an id is never reused after a
 /// delete while its neighbours exist.
-String nextPanelId(CommandPanel panel, String prefix) {
+String nextPanelId(CommandPanel panel, String prefix) =>
+    newPanelIds(panel, prefix).first;
+
+/// Ids with [prefix] that the panel does not have, one after the other, from
+/// [nextPanelId] on.
+Iterable<String> newPanelIds(CommandPanel panel, String prefix) sync* {
   var highest = 0;
   void see(String id) {
     if (!id.startsWith('$prefix-')) return;
@@ -32,7 +37,9 @@ String nextPanelId(CommandPanel panel, String prefix) {
       }
     }
   }
-  return '$prefix-${highest + 1}';
+  while (true) {
+    yield '$prefix-${++highest}';
+  }
 }
 
 // ---- Pages ----

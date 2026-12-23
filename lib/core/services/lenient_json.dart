@@ -10,7 +10,7 @@ import 'app_log_file.dart';
 /// Only an unreadable file or a root that is not an object is a reason to
 /// move the whole file aside (`readJsonConfigOrQuarantine`).
 class LenientJson {
-  const LenientJson(this.json, this.what, {this.prefix = ''});
+  const LenientJson(this.json, this.what, {this.prefix = '', this.onReset});
 
   final Map<String, dynamic> json;
 
@@ -19,6 +19,10 @@ class LenientJson {
 
   /// The path to [json] inside the file, for a nested object (`alerts.`).
   final String prefix;
+
+  /// Hears of each key that is reset or that lost entries, in place of the
+  /// app log: for a file whose user is told what cannot be read.
+  final void Function(String key)? onReset;
 
   /// A reader for the object under [key], or null when there is none (the
   /// key is missing or null) or it is not an object.
@@ -30,6 +34,7 @@ class LenientJson {
         v.cast<String, dynamic>(),
         what,
         prefix: '$prefix$key.',
+        onReset: onReset,
       );
     }
     _reset(key, v, 'an object');
@@ -181,16 +186,20 @@ class LenientJson {
   /// what the key holds: one log line for the key.
   void skipped(String key, int count) {
     if (count == 0) return;
+    if (onReset case final onReset?) return onReset(key);
     AppLog.warn(
       '$what: $count entries of "$prefix$key" were not usable and are left '
       'out',
     );
   }
 
-  void _reset(String key, Object value, String expected) => AppLog.warn(
-    '$what: "$prefix$key" is ${_describe(value)}, expected $expected: the '
-    'default is used',
-  );
+  void _reset(String key, Object value, String expected) {
+    if (onReset case final onReset?) return onReset(key);
+    AppLog.warn(
+      '$what: "$prefix$key" is ${_describe(value)}, expected $expected: the '
+      'default is used',
+    );
+  }
 
   /// The kind of value, never the value itself.
   static String _describe(Object value) => switch (value) {
