@@ -2,6 +2,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'file_window_guard.dart';
+
 /// A 2 px `primary` ring painted around or inside [child] while [focused] and
 /// the keyboard is what moves focus. It only paints: nothing is laid out or
 /// resized, so a control can wear it without moving.
@@ -154,7 +156,7 @@ class _FocusRingSignal {
   }
 
   static bool _onKey(KeyEvent event) {
-    if (event is KeyDownEvent) _set(false);
+    if (event is KeyDownEvent && !FileWindowGuard.holds(event)) _set(false);
     return false;
   }
 }

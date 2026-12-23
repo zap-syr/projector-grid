@@ -7,10 +7,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/services/native_file_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_dropdown.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/file_window_guard.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/focus_ring.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_menu.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_popover.dart';
 
 import '../helpers/fake_file_window.dart';
+import '../helpers/workspace_button_ring.dart' show shownRingCount;
 
 const _half = Duration(milliseconds: 500);
 const _escape = LogicalKeyboardKey.escape;
@@ -81,6 +83,11 @@ void main() {
                   return KeyEventResult.ignored;
                 },
                 child: const SizedBox(width: 10, height: 10),
+              ),
+              const FocusRing(
+                focused: true,
+                radius: 4,
+                child: SizedBox(width: 10, height: 10),
               ),
               PanelPopover(
                 controller: popover,
@@ -207,6 +214,22 @@ void main() {
     heard.clear();
     await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
     expect(heard, ['KeyDownEvent', 'KeyUpEvent']);
+    await end(tester);
+  });
+
+  testWidgets('a key that does nothing brings no focus ring', (tester) async {
+    await pump(tester);
+    await tester.tapAt(tester.getCenter(region), kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    expect(shownRingCount(tester), 0);
+    await closeWindow(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(shownRingCount(tester), 0);
+    await tester.pump(_half);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(shownRingCount(tester), 1);
     await end(tester);
   });
 
