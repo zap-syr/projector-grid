@@ -205,4 +205,78 @@ void main() {
     expect(question, findsNothing);
     expect(ids(c), ['a', 'b', 'c', 'ran']);
   }, variant: windows);
+
+  group('a task that is opened puts the focus on its command field:', () {
+    /// The field has the focus and the key that got there did not press it.
+    void expectOnField(WidgetTester tester) {
+      expect(_focused(tester, _key('command-field')), isTrue);
+      expect(_key('command-search'), findsNothing);
+    }
+
+    testWidgets('a card and New task, with the mouse', (tester) async {
+      await _open(tester);
+      await _click(tester, _key('task-card-a'));
+      expectOnField(tester);
+
+      // From Delete, which is in the same place in the next editor.
+      await _tabTo(tester, _key('editor-delete'));
+      await _click(tester, _key('task-card-b'));
+      expectOnField(tester);
+
+      await _click(tester, _key('new-task'));
+      expectOnField(tester);
+
+      await _click(tester, _key('task-card-c'));
+      expectOnField(tester);
+    }, variant: windows);
+
+    for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
+      testWidgets('a card and New task, with ${key.debugName} held', (
+        tester,
+      ) async {
+        await _open(tester);
+        await _tabTo(tester, _key('task-card-a'));
+        await _hold(tester, key);
+        expectOnField(tester);
+
+        await _tabTo(tester, _key('new-task'));
+        await _hold(tester, key);
+        expectOnField(tester);
+
+        // A new press opens the picker.
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(_key('command-search'), findsOneWidget);
+      }, variant: windows);
+    }
+
+    testWidgets('a card after Discard, with Enter held', (tester) async {
+      await _open(tester);
+      await _click(tester, _key('task-card-a'));
+      await _click(tester, find.text('Weekly'));
+      await _click(tester, _key('task-card-b'));
+      await _wait(tester);
+      await _hold(tester, LogicalKeyboardKey.enter);
+      expect(question, findsNothing);
+      expectOnField(tester);
+    }, variant: windows);
+
+    testWidgets('a duplicate, with Enter held', (tester) async {
+      await _open(tester);
+      await _click(tester, find.text('Completed'));
+      await _click(tester, _key('task-card-ran'));
+      await _tabTo(tester, _key('editor-secondary'));
+      await _hold(tester, LogicalKeyboardKey.enter);
+      expect(_key('task-card-new'), findsOneWidget);
+      expectOnField(tester);
+    }, variant: windows);
+  });
+
+  testWidgets('Revert opens no other task and takes no focus', (tester) async {
+    await _open(tester);
+    await _click(tester, _key('task-card-a'));
+    await _click(tester, find.text('Weekly'));
+    await _click(tester, _key('editor-secondary'));
+    expect(_focused(tester, _key('command-field')), isFalse);
+  }, variant: windows);
 }

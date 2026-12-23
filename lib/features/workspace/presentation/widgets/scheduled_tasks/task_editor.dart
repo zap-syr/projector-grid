@@ -47,6 +47,7 @@ class TaskEditor extends StatelessWidget {
     required this.projectors,
     required this.showErrors,
     required this.generation,
+    required this.takeFocus,
     required this.onChanged,
     required this.onPrimary,
     required this.onSecondary,
@@ -71,6 +72,9 @@ class TaskEditor extends StatelessWidget {
 
   /// Bumped to rebuild the fields from [draft] (another task, Revert).
   final int generation;
+
+  /// Whether the fields of this [generation] take the focus once built.
+  final bool takeFocus;
   final DraftEdit onChanged;
 
   /// Create task, Save changes or Schedule again.
@@ -128,6 +132,7 @@ class TaskEditor extends StatelessWidget {
                       models: [for (final p in projectors) p.projector.model],
                       targets: taskTargets(draft, projectors),
                       errors: shown,
+                      takeFocus: takeFocus,
                       onChanged: onChanged,
                     ),
                     const SizedBox(height: 20),

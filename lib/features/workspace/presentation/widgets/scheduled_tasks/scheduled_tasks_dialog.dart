@@ -44,6 +44,10 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
   TaskDraft? _baseline;
   bool _showErrors = false;
   int _generation = 0;
+
+  /// The editor of this generation shows a task the user has just opened, not
+  /// the same one again (Revert, Create), so the focus goes into it.
+  bool _opened = false;
   bool _completedOpen = false;
 
   /// Statuses follow the clock (a one-time task becomes not run, *Next:
@@ -107,9 +111,10 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
     return discard ?? false;
   }
 
-  void _load(ScheduledTask task) {
+  void _load(ScheduledTask task, {bool opened = false}) {
     final draft = TaskDraft.fromTask(task, _catalog, _groups);
     setState(() {
+      _opened = opened;
       _selectedId = task.id;
       _creating = false;
       _draft = draft;
@@ -131,7 +136,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
     if (id == _selectedId && !_creating) return;
     if (!await _confirmLeave() || !mounted) return;
     final task = _taskById(id);
-    if (task != null) _load(task);
+    if (task != null) _load(task, opened: true);
   }
 
   Future<void> _startNew() async {
@@ -140,6 +145,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
   }
 
   void _openNew(TaskDraft draft) => setState(() {
+    _opened = true;
     _selectedId = null;
     _creating = true;
     _draft = draft;
@@ -204,6 +210,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
   }
 
   void _revert() => setState(() {
+    _opened = false;
     _draft = _baseline;
     _showErrors = false;
     _generation++;
@@ -408,6 +415,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
       projectors: projectors,
       showErrors: _showErrors,
       generation: _generation,
+      takeFocus: _opened,
       onChanged: (update) => setState(() => _draft = update(_draft!)),
       onPrimary: switch (mode) {
         TaskEditorMode.creating => _create,

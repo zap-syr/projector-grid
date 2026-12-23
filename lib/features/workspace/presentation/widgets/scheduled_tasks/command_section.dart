@@ -28,6 +28,7 @@ class CommandSection extends StatefulWidget {
     required this.models,
     required this.targets,
     required this.errors,
+    required this.takeFocus,
     required this.onChanged,
   });
 
@@ -42,6 +43,10 @@ class CommandSection extends StatefulWidget {
 
   /// The draft's errors to show (empty until the first save attempt).
   final Set<DraftError> errors;
+
+  /// Whether the command field takes the focus from where it is once built:
+  /// the control that opened this task, or the last one's Delete.
+  final bool takeFocus;
   final DraftEdit onChanged;
 
   @override
@@ -68,6 +73,15 @@ class _CommandSectionState extends State<CommandSection> {
 
   /// The tile Enter would pick in the open picker.
   BuildContext? _litTile;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.takeFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fieldFocus.requestFocus();
+    });
+  }
 
   @override
   void dispose() {

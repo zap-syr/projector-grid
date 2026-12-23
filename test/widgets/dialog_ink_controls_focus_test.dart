@@ -582,11 +582,20 @@ void main() {
       );
     }, variant: windows);
 
-    testWidgets('a task card keeps the focus and one ring on keys', (
-      tester,
-    ) async {
+    testWidgets('a task card hands the focus and the one ring to the editor on '
+        'keys', (tester) async {
       await openTasks(tester);
-      await _expectKeepsFocusOnKeys(tester, card('o'));
+      for (final (id, key) in [
+        ('o', LogicalKeyboardKey.enter),
+        ('w', LogicalKeyboardKey.space),
+      ]) {
+        expect(await tabOnto(tester, inkOf(card(id))), isTrue);
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(hasFocusInside(tester, _key('command-field')), isTrue);
+        expect(shownFocusRingOrNull(tester, inkOf(card(id))), isNull);
+        expect(shownRingCount(tester), 1, reason: 'the command field alone');
+      }
     }, variant: windows);
 
     testWidgets('a task card and its Active switch never ring together', (
