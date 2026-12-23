@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
 import 'package:projector_grid/features/workspace/domain/scheduled_commands.dart';
 import 'package:projector_grid/features/workspace/domain/scheduled_task.dart';
+import 'package:projector_grid/features/workspace/domain/scheduled_task_command.dart';
 import 'package:projector_grid/features/workspace/domain/scheduled_task_json.dart';
 import 'package:projector_grid/features/workspace/domain/task_draft.dart';
 
@@ -106,6 +107,39 @@ void main() {
       expect(json, containsPair('entry', 'from-the-future'));
       expect(json, containsPair('option', 'x'));
       expect(json, containsPair('value', 7));
+    });
+
+    test('a field of another type counts as not there: the saved string runs '
+        'and the field is not written again', () {
+      for (final (bad, extra) in <(String, Map<String, dynamic>)>[
+        ('entry', {'entry': 5}),
+        ('entry', {'entry': true, 'option': 'cinema'}),
+        ('option', {'entry': 'freeze', 'option': true}),
+        ('option', {'entry': 'picture-mode', 'option': 1}),
+        ('value', {'entry': 'contrast', 'value': '40'}),
+        (
+          'value',
+          {
+            'entry': 'contrast',
+            'value': [40],
+          },
+        ),
+        ('value', {'entry': 'contrast', 'value': double.infinity}),
+      ]) {
+        final task = read(extra);
+        expect(taskLibrarySend(task), isNull, reason: '$extra');
+        expect(task.command, 'OSH:1');
+        expect(taskCommandLabel(task), 'Shutter close', reason: '$extra');
+        final json = scheduledTaskToJson(task);
+        for (final key in ['entry', 'option', 'value']) {
+          expect(
+            json[key],
+            key == bad ? isNull : extra[key],
+            reason: '$extra $key',
+          );
+        }
+        jsonEncode(json);
+      }
     });
 
     test('an old file has none, and is written as before', () {

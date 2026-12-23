@@ -1,9 +1,12 @@
+import '../../../core/services/lenient_json.dart';
 import 'scheduled_task.dart';
 
 /// A task from the project file. Files written before a task could target
 /// several groups carry a single `targetGroupId`; it becomes a one-item
-/// list.
+/// list. A Library entry, option or number of another type counts as not
+/// there: the task then has its command string to send.
 ScheduledTask scheduledTaskFromJson(Map<String, dynamic> j) {
+  final library = LenientJson(j, 'Scheduled task');
   final ids = j['targetGroupIds'] as List<dynamic>?;
   final legacyId = j['targetGroupId'] as String?;
   return ScheduledTask(
@@ -31,9 +34,9 @@ ScheduledTask scheduledTaskFromJson(Map<String, dynamic> j) {
     lastRunAt: j['lastRunAt'] != null
         ? DateTime.tryParse(j['lastRunAt'] as String)
         : null,
-    entryId: j['entry'] as String?,
-    optionId: j['option'] as String?,
-    value: j['value'] as num?,
+    entryId: library.readStringOrNull('entry'),
+    optionId: library.readStringOrNull('option'),
+    value: library.readNumOrNull('value'),
   );
 }
 
