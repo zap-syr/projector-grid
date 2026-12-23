@@ -38,10 +38,18 @@ class _ReleaseSliderState extends State<ReleaseSlider> {
           _before = s.value;
           _cancelled = false;
         },
-        onChangeEnd: (v) => _cancelled
-            ? (widget.onCancel ?? s.onChanged)?.call(_before)
-            : s.onChangeEnd?.call(v),
+        onChangeEnd: (v) {
+          if (!_cancelled) return s.onChangeEnd?.call(v);
+          (widget.onCancel ?? s.onChanged)?.call(_before);
+          const SliderCancelled().dispatch(context);
+        },
       ),
     );
   }
+}
+
+/// Sent after a cancelled press of a [ReleaseSlider], for a dialog where a drag
+/// moves more than the one value.
+class SliderCancelled extends Notification {
+  const SliderCancelled();
 }

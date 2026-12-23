@@ -111,6 +111,12 @@ class EdgeBlendSide extends ChangeNotifier {
 
   void commit(BlendEdge edge, EdgePart part) => _send(_partField(edge, part));
 
+  /// Takes back what a drag showed and will not commit.
+  void dropPreview() {
+    _values = _target;
+    notifyListeners();
+  }
+
   /// Start and Width to 0. Width goes first, but both only shrink, so
   /// neither write can be out of range in either order.
   void resetEdge(BlendEdge edge) {

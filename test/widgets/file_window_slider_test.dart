@@ -38,6 +38,8 @@ ProjectorNode _node(int n) => ProjectorNode(
 final _one = [_node(1)];
 final _two = [_node(1), _node(2)];
 
+const _linkedPair = 'Edge Blending of a linked pair';
+
 typedef _Scene = ({Widget dialog, Map<String, String> replies, String? tab});
 
 /// Every dialog with sliders, in each state that shows other ones. A value a
@@ -85,8 +87,9 @@ final _scenes = <String, _Scene>{
       'QHR': '138',
       'QHG': '128',
       'QHB': '117',
-      'QOR': '113',
-      'QOG': '128',
+      // Typed: closer to 0 than a drag can put them.
+      'QOR': '130',
+      'QOG': '127',
       'QOB': '148',
     },
     tab: 'Color Temperature',
@@ -113,15 +116,17 @@ final _scenes = <String, _Scene>{
     replies: const {},
     tab: null,
   ),
-  'Edge Blending of a linked pair': (
+  // The facing edges hold different values.
+  _linkedPair: (
     dialog: EdgeBlendingDialog(nodes: _two),
-    replies: const {},
+    replies: const {'10.0.0.2 QVX:ELWI0': 'ELWI0=+00100'},
     tab: null,
   ),
+  // With values that were set apart elsewhere.
   'Black Level, interlocked': (
     dialog: EdgeBlendingDialog(nodes: _one),
     replies: {
-      'QJI': '010,010,010,010',
+      'QJI': '009,010,020,030',
       'QVX:${LevelSlot.nonOverlapped.interlockKey}':
           '${LevelSlot.nonOverlapped.interlockKey}=+00001',
     },
@@ -289,6 +294,49 @@ void main() {
       await end(tester);
     });
   }
+
+  testWidgets('$_linkedPair: what is set after a cancelled Width sends '
+      'nothing of it to either projector', (tester) async {
+    await pump(tester, _scenes[_linkedPair]!);
+    Finder row(String key) => find.byKey(ValueKey('edge-$key'));
+    Finder sliderOf(String key) =>
+        find.descendant(of: row(key), matching: find.byType(Slider));
+    Finder fieldOf(String key) =>
+        find.descendant(of: row(key), matching: find.byType(EditableText));
+    String width(String key) =>
+        tester.widget<EditableText>(fieldOf(key)).controller.text;
+    List<String> sentStart() => [
+      for (final (ip, cmd) in sent()) '$ip ${cmd.split(':').first}',
+    ];
+
+    open();
+    final mouse = await press(tester, sliderOf('right-width'));
+    windows.opened.last.answer(null);
+    await tester.pump(const Duration(seconds: 1));
+    await mouse.up();
+    expect(width('right-width'), '192');
+
+    await (await press(tester, sliderOf('right-start'))).up();
+    await tester.pump(const Duration(seconds: 1));
+    expect(sentStart(), ['10.0.0.1 VER']);
+    fake.sentRaw.clear();
+
+    // On the other projector, on its own: its Width field sends what it shows
+    // when the focus has passed through it.
+    await tester.tap(find.text('Linked with B Left'));
+    await tester.pump();
+    await tester.tap(find.text('10.0.0.2').last);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(fieldOf('left-width'));
+    await tester.pump();
+    await tester.tap(fieldOf('left-start'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(sent(), isEmpty);
+    await (await press(tester, sliderOf('left-start'))).up();
+    await tester.pump(const Duration(seconds: 1));
+    expect(sentStart(), ['10.0.0.2 VEL']);
+    await end(tester);
+  });
 
   testWidgets('a drag let go after a cancelled one sends its value, and an '
       'accessibility action does so in the time itself', (tester) async {

@@ -14,6 +14,7 @@ import '../common/controls_card.dart';
 import '../common/dialog_parts.dart';
 import '../common/mode_tile.dart';
 import '../common/projector_settings_client.dart';
+import '../common/release_slider.dart';
 import '../common/ring_focus.dart';
 import '../common/segmented_tabs.dart';
 import '../common/status_pill.dart';
@@ -323,8 +324,20 @@ class _EdgeBlendingDialogState extends ConsumerState<EdgeBlendingDialog> {
                         const SizedBox(height: 16),
                         Expanded(
                           child: GeometrySplit(
-                            builder: (compact) =>
-                                (_canvasCard(compact), _controlsCard()),
+                            builder: (compact) => (
+                              _canvasCard(compact),
+                              // Link and Interlocked move other values too,
+                              // which need not have been the same.
+                              NotificationListener<SliderCancelled>(
+                                onNotification: (_) {
+                                  for (final s in _sides) {
+                                    s.dropPreview();
+                                  }
+                                  return true;
+                                },
+                                child: _controlsCard(),
+                              ),
+                            ),
                           ),
                         ),
                       ],
