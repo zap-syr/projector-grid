@@ -14,6 +14,7 @@ import '../providers/alerts_provider.dart';
 import '../providers/alignment_provider.dart';
 import '../providers/app_settings_provider.dart';
 import '../providers/osc_provider.dart';
+import '../providers/panel_open_edits_provider.dart';
 import '../providers/update_provider.dart';
 import '../providers/warp_window_close_guard_provider.dart';
 import '../providers/web_server_provider.dart';
@@ -228,6 +229,7 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
     if (call.method != 'confirmQuit') return true;
     if (!mounted) return true;
     FocusRing.hideUntilNextKey();
+    ref.read(panelOpenEditsProvider).settle();
     final canQuit = await TopMenuBar.confirmUnsavedChanges(context, ref);
     if (canQuit) {
       await _releaseProjectors();
@@ -308,11 +310,12 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
   }
 
   /// The one close sequence: the window close, the Exit shortcut and the
-  /// update install all end the app here. Asks about unsaved changes
-  /// (Cancel leaves the app as it is), then [beforeClose] (false leaves the
-  /// app as it is too), puts the projectors back and destroys the window.
-  /// Returns whether it did.
+  /// update install all end the app here. Settles a panel name still being
+  /// typed, asks about unsaved changes (Cancel leaves the app as it is), then
+  /// [beforeClose] (false leaves the app as it is too), puts the projectors
+  /// back and destroys the window. Returns whether it did.
   Future<bool> _closeApp({Future<bool> Function()? beforeClose}) async {
+    ref.read(panelOpenEditsProvider).settle();
     if (!await TopMenuBar.confirmUnsavedChanges(context, ref)) return false;
     if (beforeClose != null && !await beforeClose()) return false;
     await _releaseProjectors();

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:projector_grid/core/services/app_config_dir.dart';
 import 'package:projector_grid/core/services/osc_service.dart';
 import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
@@ -174,6 +175,35 @@ void main() {
     );
   });
 
+  test('a changed OSC name answers at once, the old one no more, and a refused '
+      'one changes nothing', () async {
+    final panel = c.read(commandPanelProvider.notifier);
+    final contrast = c
+        .read(commandPanelProvider)
+        .pages
+        .first
+        .cards
+        .first
+        .items[3];
+    String saved() =>
+        File(appConfigFilePath('command_panel.json')).readAsStringSync();
+    panel.setOsc(contrast.id, 'white-level');
+    expect(saved(), contains('"osc":"white-level"'));
+    for (final refused in ['volume', 'White', 'a--b', '-a', '']) {
+      panel.setOsc(contrast.id, refused);
+    }
+    await send('/pgrid/group/stage/panel/contrast', [11]);
+    await send('/pgrid/group/stage/panel/white-level', [12]);
+    await sentCount(1);
+    await send('/pgrid/group/stage/shutter/open');
+    await sentCount(2);
+    expect(
+      [for (final (_, cmd) in fake.sentCommands) cmd],
+      ['VCN:012', 'OSH:0'],
+    );
+    expect(saved(), contains('"osc":"white-level"'));
+  });
+
   Future<void> pause() =>
       Future<void>.delayed(const Duration(milliseconds: 100));
 
@@ -236,6 +266,39 @@ void main() {
             ),
           );
         expect((last().id, last().osc), (first.id, first.osc));
+      },
+    );
+    expect(sent, ['VCN:010']);
+    expect(oscRows(), hasLength(1));
+  });
+
+  test('or when its item has another OSC name now', () async {
+    final sent = await heldSweep(
+      'group/stage',
+      meanwhile: () {
+        final panel = c.read(commandPanelProvider.notifier);
+        final items = c.read(commandPanelProvider).pages.first.cards.first;
+        panel.setOsc(items.items[3].id, 'white-level');
+      },
+    );
+    expect(sent, ['VCN:010']);
+    expect(oscRows(), hasLength(1));
+  });
+
+  test('or when another item has been given its name', () async {
+    final sent = await heldSweep(
+      'group/stage',
+      meanwhile: () {
+        final panel = c.read(commandPanelProvider.notifier);
+        final items = c.read(commandPanelProvider).pages.first.cards.first;
+        panel
+          ..setOsc(items.items[3].id, 'white-level')
+          // Volume takes 30 too.
+          ..setOsc(items.items[4].id, 'contrast');
+        expect(
+          findPanelItem(c.read(commandPanelProvider), items.items[4].id)!.osc,
+          'contrast',
+        );
       },
     );
     expect(sent, ['VCN:010']);

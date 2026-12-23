@@ -23,6 +23,7 @@ class PanelPopover extends StatefulWidget {
     this.focusFirst = false,
     this.onOpen,
     this.onClose,
+    this.onEscape,
   });
 
   final MenuController controller;
@@ -54,6 +55,10 @@ class PanelPopover extends StatefulWidget {
   final bool focusFirst;
   final VoidCallback? onOpen;
   final VoidCallback? onClose;
+
+  /// Called when Escape is about to close the popover, before [onClose]: a
+  /// form that keeps what was typed on any other close drops it here.
+  final VoidCallback? onEscape;
 
   /// The padding the form keeps from the popover's edge.
   static const double padding = 12;
@@ -128,6 +133,7 @@ class _PanelPopoverState extends State<PanelPopover> {
         event.logicalKey != LogicalKeyboardKey.escape) {
       return false;
     }
+    widget.onEscape?.call();
     widget.controller.close();
     final back = widget.restoreFocus;
     if (back != null) {

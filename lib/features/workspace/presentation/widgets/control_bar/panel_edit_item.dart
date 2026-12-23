@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -7,9 +11,11 @@ import '../../../domain/command_panel.dart';
 import '../../../domain/command_panel_edit.dart';
 import '../../../domain/panel_edit_rules.dart';
 import '../../providers/command_panel_provider.dart';
+import '../common/focus_clear_of_fade.dart';
 import '../custom_command_dialog.dart';
 import '../panel/panel_delete_confirm.dart';
 import '../panel/panel_icon_data.dart';
+import 'answer_guard.dart';
 import 'control_bar_parts.dart';
 import 'control_bar_scroll.dart';
 import 'panel_drag.dart';
@@ -18,6 +24,7 @@ import 'panel_inline_field.dart';
 import 'panel_item_view.dart';
 import 'panel_menu.dart';
 import 'panel_options_form.dart';
+import 'panel_osc_popover.dart';
 import 'panel_popover.dart';
 
 /// An item of a card in Edit mode: a handle, the item as it looks outside Edit
@@ -50,8 +57,14 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
   /// The bar's body while the Options popover keeps it from shrinking.
   ControlBarScrollState? _heldBody;
 
+  final _oscName = GlobalKey<PanelOscPopoverState>();
+
+  /// Runs while the menu button shows that the address was copied.
+  Timer? _copied;
+
   @override
   void dispose() {
+    _copied?.cancel();
     // The popover can go without closing first, with the item under it.
     _heldBody?.release();
     _more.dispose();
@@ -91,6 +104,22 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
     });
   }
 
+  /// Copies [address] and shows it on the menu button for a second, as the
+  /// event log's Copy does; another copy starts the second again.
+  void _copyOscAddress(String address) {
+    Clipboard.setData(ClipboardData(text: address));
+    _copied?.cancel();
+    setState(() {
+      _copied = Timer(const Duration(seconds: 1), () {
+        if (mounted) setState(() => _copied = null);
+      });
+    });
+    // A row clicked with the mouse had the focus and is gone with its menu.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) restoreFocusInPlace(_more);
+    });
+  }
+
   List<PanelMenuEntry> _moveTargets(CommandPanel panel) {
     final targets = cardMoveTargets(panel, exceptCardId: widget.cardId);
     final notifier = ref.read(commandPanelProvider.notifier);
@@ -122,6 +151,7 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
     final t = AppText.of(context);
     final isChoice = item.libraryEntry?.kind is ChoiceKind;
     final raw = item.raw;
+    final address = itemOscAddress(item);
     final lowered = _labelAbove ? 24.0 : 0.0;
 
     final Widget control = _renaming
@@ -183,6 +213,24 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
         submenu: _moveTargets(panel),
       ),
       const PanelMenuDivider(),
+      // An item of an unknown entry has no address here, so it has neither row.
+      if (address != null) ...[
+        PanelMenuRow(
+          id: 'copy-osc',
+          icon: Icons.copy_outlined,
+          label: 'Copy OSC Address',
+          onPressed: () => _copyOscAddress(address),
+        ),
+        // A raw command's address follows its name: Edit... changes it.
+        if (raw == null)
+          PanelMenuRow(
+            id: 'osc',
+            icon: Icons.sensors,
+            label: 'OSC Address...',
+            onPressed: () => _oscName.currentState?.open(),
+          ),
+        const PanelMenuDivider(),
+      ],
       PanelMenuRow(
         id: 'remove',
         icon: Icons.delete_outline,
@@ -222,12 +270,25 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
                     buttonFocusNode: _more,
                     keyPrefix: 'panel-item-menu-${item.id}',
                     firstFocusId: raw != null ? 'edit' : 'rename',
-                    contentWidth: 164,
+                    // Wide enough for Copy OSC Address in a bigger text too.
+                    contentWidth: math.max(
+                      164,
+                      MediaQuery.textScalerOf(context).scale(164),
+                    ),
                     entries: entries,
-                    buttonBuilder: (context, state) => PanelMoreButton(
-                      key: state.key,
-                      tooltip: 'Command menu',
-                      state: state,
+                    // The menu's own shortcuts around the button turn every
+                    // Escape into a dismiss, which ends Edit mode: the repeats
+                    // of the one that closed the OSC name popover stop here.
+                    buttonBuilder: (context, state) => Focus(
+                      canRequestFocus: false,
+                      skipTraversal: true,
+                      onKeyEvent: dropHeldAnswerKeyRepeats,
+                      child: PanelMoreButton(
+                        key: state.key,
+                        tooltip: 'Command menu',
+                        state: state,
+                        copied: _copied != null,
+                      ),
                     ),
                   ),
                 ),
@@ -268,6 +329,18 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
                       const IgnorePointer(child: SizedBox.expand()),
                 ),
               ),
+              if (raw == null && address != null)
+                Positioned(
+                  top: lowered + 2,
+                  left: 0,
+                  width: PanelMoreButton.size,
+                  height: PanelMoreButton.size,
+                  child: PanelOscPopover(
+                    key: _oscName,
+                    item: item,
+                    moreFocus: _more,
+                  ),
+                ),
             ],
           ),
         ],

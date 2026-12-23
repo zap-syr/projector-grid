@@ -78,9 +78,12 @@ void main() {
     matching: find.byType(SingleChildScrollView),
   );
 
-  Future<ScrollController> shortWindow(WidgetTester tester) async {
+  Future<ScrollController> shortWindow(
+    WidgetTester tester, {
+    double height = 560,
+  }) async {
     await h.pump(tester, panel: _tallPanel);
-    tester.view.physicalSize = const Size(1280, 560);
+    tester.view.physicalSize = Size(1280, height);
     await tester.pumpAndSettle();
     return tester.widget<SingleChildScrollView>(body).controller!;
   }
@@ -89,7 +92,9 @@ void main() {
     testWidgets('keeps the window margin and opens upward without room', (
       tester,
     ) async {
-      final scroll = await shortWindow(tester);
+      // High enough for the menu on one side of any button.
+      const height = 600.0;
+      final scroll = await shortWindow(tester, height: height);
       await h.edit(tester);
       scroll.jumpTo(scroll.position.maxScrollExtent);
       await tester.pumpAndSettle();
@@ -121,26 +126,26 @@ void main() {
       // The last item: no room below its button for the menu, so it opens
       // upward.
       final (last, lastButton) = await openMenu('i-6-3');
-      expect(last.bottom, lessThanOrEqualTo(560 - 12));
+      expect(last.bottom, lessThanOrEqualTo(height - 12));
       expect(last.bottom, lessThanOrEqualTo(lastButton.top));
       await closeMenu();
 
       // An item a little higher: scrolled until the menu would end 10 px above
       // the window's bottom, inside the framework's own 8 px and outside the
       // 12 px the popovers keep. It still goes above.
-      final (down, button) = await openMenu('i-6-1');
+      final (down, button) = await openMenu('i-5-3');
       expect(down.top, greaterThan(button.bottom), reason: 'room below');
-      // The height the menu works its direction out from: four rows, a
-      // divider and the theme's inset.
-      expect(down.height, 4 * PanelMenu.rowHeight + 13 + 2 * 6);
+      // The height the menu works its direction out from: six rows, two
+      // dividers and the theme's inset.
+      expect(down.height, 6 * PanelMenu.rowHeight + 2 * 13 + 2 * 6);
       await closeMenu();
-      final gap = 560 - button.bottom;
+      final gap = height - button.bottom;
       scroll.jumpTo(
         scroll.position.maxScrollExtent - (gap - (4 + down.height + 10)),
       );
       await tester.pumpAndSettle();
-      final (near, nearButton) = await openMenu('i-6-1');
-      expect(near.bottom, lessThanOrEqualTo(560 - 12));
+      final (near, nearButton) = await openMenu('i-5-3');
+      expect(near.bottom, lessThanOrEqualTo(height - 12));
       expect(
         near.bottom,
         lessThanOrEqualTo(nearButton.top),
