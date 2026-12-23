@@ -12,6 +12,7 @@ import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
 import { mockPreview } from './mockPreview.ts';
+import { mockValues } from './mockValues.ts';
 
 import type {
   AcknowledgeRequest,
@@ -29,6 +30,9 @@ import type {
   Group,
   Panel,
   PanelItem,
+  PanelPage,
+  PanelValue,
+  PanelValuesRequest,
   Problem,
   Projector,
   Role,
@@ -99,6 +103,62 @@ function withLensItems(panel: Panel): Panel {
       ...p,
       cards: p.cards.map((c) => (c.id === 'c-2' ? { ...c, items: [...c.items, ...items] } : c)),
     })),
+  };
+}
+
+/** A page with one of each item that has a value, and names too long for their row. */
+function valuesPage(panel: Panel): PanelPage {
+  const [mode, qpd, status, contrast] = ['i-1', 'i-2', 'i-3', 'i-10'].map((id) =>
+    panel.pages
+      .flatMap((p) => p.cards)
+      .flatMap((c) => c.items)
+      .find((i) => i.id === id),
+  ) as [PanelItem, PanelItem, PanelItem, PanelItem];
+  const colors: [string, string][] = [
+    ['blue', 'Blue'],
+    ['black', 'Black'],
+    ['user-logo', 'User logo'],
+    ['default-logo', 'Default logo'],
+  ];
+  const long = 'Projection method of the balcony wall, left and right';
+  return {
+    id: 'p-3',
+    name: 'Values',
+    cards: [
+      {
+        id: 'c-20',
+        title: 'Picture',
+        icon: 'image',
+        collapsed: false,
+        items: [
+          { ...mode, id: 'i-20' },
+          { ...qpd, id: 'i-21', label: 'Quad Pixel Drive', notOn: [] },
+          { ...contrast, id: 'i-22' },
+        ],
+      },
+      {
+        id: 'c-21',
+        title: 'Show',
+        icon: 'star',
+        collapsed: false,
+        items: [
+          choiceItem('i-23', 'Back color', 'buttons', [], colors),
+          { ...qpd, id: 'i-24', label: 'Freeze', notOn: [] },
+          { ...status, id: 'i-25' },
+        ],
+      },
+      {
+        id: 'c-22',
+        title: 'Long names',
+        icon: 'tune',
+        collapsed: false,
+        items: [
+          { ...mode, id: 'i-26', label: long },
+          { ...contrast, id: 'i-27', label: long },
+          choiceItem('i-28', long, 'buttons', [], colors),
+        ],
+      },
+    ],
   };
 }
 
@@ -379,16 +439,20 @@ export function mockApi(): Plugin {
   let confirmations = load<Config>('config').confirmations;
   /**
    * The app's command panel: the golden fixture's two pages with the lens
-   * type items on its Lens card; `POST /api/mock/panel` edits it.
+   * type items on its Lens card, and a page of values; `POST /api/mock/panel`
+   * edits it.
    */
+  const pagesOf = withLensItems(load<Panel>('panel'));
   let commandPanel: Panel = {
-    ...withLensItems(load<Panel>('panel')),
+    ...pagesOf,
+    pages: [...pagesOf.pages, valuesPage(pagesOf)],
     // A mixed project, by row of the wall: Balcony is a series that skips some
     // items (the panel's lines), and the ungrouped row's model is not known.
     series: Object.fromEntries(
       projectors.map((p, i) => [p.id, ['RQ35K', 'RZ970', 'RQ35K'][Math.floor(i / 6)] ?? null]),
     ),
   };
+  const values = mockValues(projectors, () => commandPanel);
   for (const p of projectors) p.status = statusOf(p, alertList);
   const alertsJson = () => ({ now: new Date().toISOString(), alerts: alertList });
   /** A projector's event, with its status worked out again like the app's. */
@@ -665,6 +729,7 @@ export function mockApi(): Plugin {
         !locked(p),
     );
     const skipped = targets.filter((p) => !reachable.includes(p));
+    for (const p of reachable) values.sent(p.id, found, option ?? null, value ?? null);
     return {
       command: item,
       label,
@@ -829,6 +894,19 @@ export function mockApi(): Plugin {
       case '/api/panel':
         if (role !== 'operator') return send(res, 403, { error: 'forbidden' });
         return send(res, 200, commandPanel);
+      case '/api/panel/values': {
+        if (role !== 'operator') return send(res, 403, { error: 'forbidden' });
+        const d = values.ask(JSON.parse(await readBody(req)) as PanelValuesRequest);
+        return d ? send(res, 200, d) : send(res, 409, { error: 'conflict' });
+      }
+      case '/api/mock/values': {
+        const set = JSON.parse(await readBody(req)) as {
+          projector: string;
+          values: Record<string, PanelValue | null>;
+        };
+        values.set(set.projector, set.values);
+        return send(res, 204);
+      }
       case '/api/mock/panel': {
         // Stands in for editing the panel in the app: `{"removeItem":"i-1"}`
         // drops an item, which makes a page that still shows it get a 409.
@@ -883,7 +961,7 @@ export function mockApi(): Plugin {
           ? send(res, 400, { error: 'bad_request' })
           : send(res, 200, { acknowledged: n });
       }
-      case '/api/events':
+      case '/api/events': {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
         res.write('retry: 3000\n\n');
         sse(res, 'snapshot', {
@@ -895,9 +973,15 @@ export function mockApi(): Plugin {
         sse(res, 'alerts', alertsJson());
         sse(res, 'confirmations', confirmations);
         sse(res, 'panel', {});
+        const tab = values.open((d) => sse(res, 'panelValues', d));
+        sse(res, 'stream', tab.event);
         streams.add(res);
-        req.on('close', () => streams.delete(res));
+        req.on('close', () => {
+          streams.delete(res);
+          tab.close();
+        });
         return;
+      }
       default:
         return send(res, 404, { error: 'not_found' });
     }
