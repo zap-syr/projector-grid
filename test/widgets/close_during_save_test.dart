@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/features/workspace/domain/projector_group.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/project_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
@@ -112,6 +113,28 @@ void main() {
     return hold;
   }
 
+  /// The native menu bar the app builds on macOS talks to this channel.
+  void mockNativeMenu(WidgetTester tester) {
+    const menu = MethodChannel('flutter/menu');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(menu, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(menu, null));
+  }
+
+  /// Asks the app whether macOS may end it. The answer comes only when the
+  /// user gave his.
+  void quit(WidgetTester tester, void Function(Object? answer) onAnswer) =>
+      unawaited(
+        tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'projector_grid/quit',
+          const StandardMethodCodec().encodeMethodCall(
+            const MethodCall('confirmQuit'),
+          ),
+          (reply) =>
+              onAnswer(const StandardMethodCodec().decodeEnvelope(reply!)),
+        ),
+      );
+
   testWidgets('a close waits for the save and asks nothing', (tester) async {
     await pump(tester);
     final hold = await holdSave(tester);
@@ -169,23 +192,11 @@ void main() {
   });
 
   testWidgets('the macOS quit waits for the save too', (tester) async {
-    // The native menu bar the app builds on macOS talks to this channel.
-    const menu = MethodChannel('flutter/menu');
-    final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(menu, (_) async => null);
-    addTearDown(() => messenger.setMockMethodCallHandler(menu, null));
+    mockNativeMenu(tester);
     await pump(tester);
     final hold = await holdSave(tester);
     Object? answer;
-    unawaited(
-      messenger.handlePlatformMessage(
-        'projector_grid/quit',
-        const StandardMethodCodec().encodeMethodCall(
-          const MethodCall('confirmQuit'),
-        ),
-        (reply) => answer = const StandardMethodCodec().decodeEnvelope(reply!),
-      ),
-    );
+    quit(tester, (reply) => answer = reply);
     await tester.pumpAndSettle();
     expect(answer, isNull);
 
@@ -198,6 +209,115 @@ void main() {
     expect(answer, isTrue);
     expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  int destroyed() => windowCalls.where((call) => call == 'destroy').length;
+
+  Future<void> pressExit(WidgetTester tester) async {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyQ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+  }
+
+  group('a second close', () {
+    testWidgets('while the save is waited for closes once', (tester) async {
+      await pump(tester);
+      final hold = await holdSave(tester);
+      await sendWindowEvent(tester, 'close');
+      await sendWindowEvent(tester, 'close');
+      await pressExit(tester);
+      hold.finish.complete();
+      await waitForClose(tester);
+      await tester.pumpAndSettle();
+      expect(destroyed(), 1);
+    });
+
+    testWidgets('while the save is waited for asks once', (tester) async {
+      await pump(tester);
+      final hold = await holdSave(tester);
+      addGroup('y');
+      await sendWindowEvent(tester, 'close');
+      await sendWindowEvent(tester, 'close');
+      await pressExit(tester);
+      hold.finish.complete();
+      await waitForQuestion(tester);
+      expect(find.text('Unsaved changes'), findsOneWidget);
+
+      await press(tester, 'Cancel');
+      expect(find.text('Unsaved changes'), findsNothing);
+      expect(destroyed(), 0);
+
+      // Closing works again.
+      await sendWindowEvent(tester, 'close');
+      expect(find.text('Unsaved changes'), findsOneWidget);
+      await press(tester, 'Discard');
+      await waitForClose(tester);
+      expect(destroyed(), 1);
+    });
+
+    testWidgets('while the question is open does not ask again', (
+      tester,
+    ) async {
+      await pump(tester);
+      await sendWindowEvent(tester, 'close');
+      await sendWindowEvent(tester, 'close');
+      expect(find.text('Unsaved changes'), findsOneWidget);
+      await press(tester, 'Cancel');
+      expect(find.text('Unsaved changes'), findsNothing);
+    });
+
+    testWidgets('works after a save that failed', (tester) async {
+      await pump(tester);
+      final hold = await holdSave(
+        tester,
+        error: const FileSystemException('disk is gone'),
+      );
+      await sendWindowEvent(tester, 'close');
+      await sendWindowEvent(tester, 'close');
+      hold.finish.complete();
+      await pollUntilPumped(
+        tester,
+        () => find.text('Project not saved').evaluate().isNotEmpty,
+        reason: 'the failure dialog',
+      );
+      await tester.pumpAndSettle();
+      await press(tester, 'Cancel');
+      expect(find.byType(Dialog), findsNothing);
+
+      await sendWindowEvent(tester, 'close');
+      expect(find.text('Unsaved changes'), findsOneWidget);
+      await press(tester, 'Save');
+      await waitForClose(tester);
+      expect(destroyed(), 1);
+      expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
+    });
+
+    testWidgets('by the macOS quit gets the answer of the first one', (
+      tester,
+    ) async {
+      mockNativeMenu(tester);
+      await pump(tester);
+      final hold = await holdSave(tester);
+      addGroup('y');
+      final answers = <Object?>[];
+      quit(tester, answers.add);
+      quit(tester, answers.add);
+      await sendWindowEvent(tester, 'close');
+      hold.finish.complete();
+      await waitForQuestion(tester);
+      expect(find.text('Unsaved changes'), findsOneWidget);
+      expect(answers, isEmpty);
+
+      await press(tester, 'Cancel');
+      expect(answers, [false, false]);
+      quit(tester, answers.add);
+      await tester.pumpAndSettle();
+      await press(tester, 'Discard');
+      await tester.pumpAndSettle();
+      expect(answers, [false, false, true]);
+      expect(destroyed(), 0, reason: 'macOS ends the app after the answer');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  });
 
   group('Save in the question', () {
     testWidgets('a change made during its write is asked about', (

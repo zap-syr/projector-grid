@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -228,14 +229,33 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
   Future<bool> _handleQuitChannelCall(MethodCall call) async {
     if (call.method != 'confirmQuit') return true;
     if (!mounted) return true;
+    // A "no" here would call off the quit that is still waiting for its
+    // answer, so a second one gets the same.
+    if (_ending case final ending?) return ending;
     FocusRing.hideUntilNextKey();
-    ref.read(panelOpenEditsProvider).settle();
-    final canQuit = await _confirmClose();
-    if (canQuit) {
+    return _endOnce(() async {
+      ref.read(panelOpenEditsProvider).settle();
+      if (!await _confirmClose()) return false;
       await _releaseProjectors();
       AppLog.stop();
+      return true;
+    });
+  }
+
+  /// The close or quit under way, with whether it ends the app. Stays set once
+  /// it does.
+  Future<bool>? _ending;
+
+  Future<bool> _endOnce(Future<bool> Function() end) async {
+    final done = Completer<bool>();
+    _ending = done.future;
+    var ended = false;
+    try {
+      return ended = await end();
+    } finally {
+      if (!ended) _ending = null;
+      done.complete(ended);
     }
-    return canQuit;
   }
 
   /// Puts projectors back before the app goes away. Bounded so an
@@ -324,22 +344,26 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
   /// update install all end the app here. Settles a panel name still being
   /// typed, asks about unsaved changes (Cancel leaves the app as it is), then
   /// [beforeClose] (false leaves the app as it is too), puts the projectors
-  /// back and destroys the window. Returns whether it did.
+  /// back and destroys the window. Does nothing while a close or quit is under
+  /// way. Returns whether it closed the app.
   Future<bool> _closeApp({Future<bool> Function()? beforeClose}) async {
-    ref.read(panelOpenEditsProvider).settle();
-    if (!await _confirmClose()) return false;
-    if (beforeClose != null && !await beforeClose()) return false;
-    await _releaseProjectors();
-    await _markTerminationApproved();
-    AppLog.stop();
-    await windowManager.destroy();
-    return true;
+    if (_ending != null) return false;
+    return _endOnce(() async {
+      ref.read(panelOpenEditsProvider).settle();
+      if (!await _confirmClose()) return false;
+      if (beforeClose != null && !await beforeClose()) return false;
+      await _releaseProjectors();
+      await _markTerminationApproved();
+      AppLog.stop();
+      await windowManager.destroy();
+      return true;
+    });
   }
 
   /// *Install and Restart* of the update dialog: the close sequence with the
   /// installer started right before the window goes. Cancelling the unsaved
-  /// changes question puts the update back to ready; a failed start has set
-  /// the error state already.
+  /// changes question, or a close already under way, puts the update back to
+  /// ready; a failed start has set the error state already.
   Future<void> _installUpdate() async {
     FocusRing.hideUntilNextKey();
     final notifier = ref.read(updateProvider.notifier);
