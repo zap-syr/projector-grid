@@ -80,6 +80,7 @@ String? refusedStartsFailure(List<RefusedStart> starts) {
     ],
     'Replace what starts it: projectSaveDialogProvider (Save, Save As, the '
         'unsaved changes question), projectOpenDialogProvider, '
+        'panelSaveDialogProvider, panelOpenDialogProvider, '
         'warpDiagnosticsSaveDialogProvider, updateInstallerProvider, '
         'debugOpenInBrowserOverride (links), or debugRunProcess (logs folder, '
         'OSC reference).',
