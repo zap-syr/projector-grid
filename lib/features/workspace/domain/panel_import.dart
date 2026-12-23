@@ -13,8 +13,9 @@ import 'custom_command.dart';
 import 'panel_file.dart';
 import 'raw_command_id.dart';
 
-/// The panel after an import, and which names of the file it had to change
-/// because they were taken.
+/// The panel after an import, and which names of the file it had to change:
+/// those of pages the panel has too, and OSC names, each of which can be there
+/// only once.
 class PanelImport {
   const PanelImport({
     required this.panel,
@@ -51,7 +52,8 @@ PanelImport addPanelFile(CommandPanel panel, PanelFile file) {
 }
 
 /// The pages of [file] in place of those of [panel], with the page shown that
-/// the file names. A name changes only when the file has it twice.
+/// the file names. They keep their names, so a saved copy comes back as it
+/// was; an OSC name changes only when the file has it twice.
 PanelImport replaceWithPanelFile(CommandPanel panel, PanelFile file) {
   final pages = file.panel.pages;
   final fitted = _fitted(panel, pages, beside: const []);
@@ -83,6 +85,7 @@ _fitted(
   final pageNames = _freeNames(
     [for (final p in pages) p.name],
     {for (final p in beside) p.name},
+    mayRepeat: true,
     numbered: (name, n) => '$name $n',
   );
 
@@ -172,18 +175,22 @@ String? _oscOf(PanelItem item) {
       : null;
 }
 
-/// [names] with a number on each one that is in [taken] or came before in the
-/// list. A name that is free is never given to another one. Two names are the
-/// same when their [keyOf] is.
+/// [names] with a number on each one that is in [taken] or, unless a name
+/// [mayRepeat], came before in the list. A name that is free is never given to
+/// another one. Two names are the same when their [keyOf] is.
 List<String> _freeNames(
   List<String> names,
   Set<String> taken, {
   required String Function(String name, int n) numbered,
   String Function(String name)? keyOf,
+  bool mayRepeat = false,
 }) {
   String key(String name) => keyOf == null ? name : keyOf(name);
   final used = {...taken};
-  final free = [for (final name in names) used.add(key(name))];
+  final free = [
+    for (final name in names)
+      used.add(key(name)) || mayRepeat && !taken.contains(key(name)),
+  ];
   // Where the numbers of a name go on, for a file with thousands of doubles.
   final next = <String, int>{};
   String withNumber(String name) {

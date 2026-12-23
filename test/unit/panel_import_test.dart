@@ -210,15 +210,12 @@ void main() {
         expect(_content(added), _content(file.panel.pages), reason: reason);
         expect(result.pageCount, added.length, reason: reason);
         expect(result.panel.page, added.first.id, reason: reason);
-        final names = [for (final p in added) p.name];
-        expect(names.toSet().length, names.length, reason: reason);
-        expect(
-          names.toSet().intersection({
-            for (final p in own.pages.take(kept)) p.name,
-          }),
-          isEmpty,
-          reason: reason,
-        );
+        final ownNames = {for (final p in own.pages.take(kept)) p.name};
+        for (final (index, page) in added.indexed) {
+          final was = file.panel.pages[index].name;
+          expect(ownNames, isNot(contains(page.name)), reason: reason);
+          expect(page.name == was, !ownNames.contains(was), reason: reason);
+        }
       }
     });
 
@@ -249,6 +246,11 @@ void main() {
         expect(
           rawIds(result.panel).intersection(rawIds(own)),
           isEmpty,
+          reason: reason,
+        );
+        expect(
+          _pageNames(result.panel),
+          _pageNames(file.panel),
           reason: reason,
         );
         final shown = file.panel.pages.indexOf(file.panel.currentPage);
@@ -371,7 +373,20 @@ void main() {
       expect(result.renamedOscCount, 0);
     });
 
-    test('a replace keeps every name the file has once', () {
+    test('two pages of one name in the file stay so beside other pages', () {
+      final file = _fileOf(
+        _panel([('Lobby', []), ('Show', []), ('Lobby', []), ('Show', [])]),
+      );
+      expect(_pageNames(addPanelFile(_panel([('Show', [])]), file).panel), [
+        'Show',
+        'Lobby',
+        'Show 2',
+        'Lobby',
+        'Show 3',
+      ]);
+    });
+
+    test('a replace keeps the page names, and other names it has once', () {
       final own = _panel([
         ('Show', [_entry('contrast'), _raw('Look', id: 'i-2')]),
       ]);
@@ -384,7 +399,7 @@ void main() {
           ]),
         ),
       );
-      expect(_pageNames(result.panel), ['Show', 'Show 2']);
+      expect(_pageNames(result.panel), ['Show', 'Show']);
       expect(_oscNames(result.panel), ['contrast', 'contrast-2']);
       expect(
         [for (final r in result.panel.rawCommands) r.name],

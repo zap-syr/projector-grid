@@ -462,6 +462,24 @@ void main() {
       );
     });
 
+    test(
+      'two pages of one name come back from the copy as they were',
+      () async {
+        c
+            .read(commandPanelProvider.notifier)
+            .edit((p) => renamePage(p, 'p-2', 'Show'));
+        final before = panel();
+        files().replacePanel(file(other), at: at);
+        final back = await pick(inDir(copy));
+        files().replacePanel(back!.content as PanelFile, at: at);
+        String withoutIds(CommandPanel panel) =>
+            jsonEncode(panel.toJson()['pages'])
+                .replaceAll(RegExp('"id":"[^"]*"'), '');
+        expect(withoutIds(panel()), withoutIds(before));
+        expect(panel().currentPage, panel().pages[1]);
+      },
+    );
+
     test('without a copy there is no replace', () {
       final before = onDisk();
       block(copy);
