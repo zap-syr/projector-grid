@@ -6,6 +6,7 @@ import 'package:projector_grid/app/app.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/screens/main_workspace_screen.dart';
 
+import 'desktop_start_guard.dart';
 import 'fake_protocol_service.dart';
 
 const windowManagerChannel = MethodChannel('window_manager');
@@ -17,6 +18,7 @@ Future<List<String>> pumpApp(
   FakeProtocolService fake, {
   List<Override> overrides = const [],
 }) async {
+  guardDesktopStartsOfThisTest();
   tester.view.physicalSize = const Size(1920, 1080);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
