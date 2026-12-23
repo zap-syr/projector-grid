@@ -14,6 +14,7 @@ import '../providers/event_log_request_provider.dart';
 import 'alert_panel_parts.dart';
 import 'alert_row.dart';
 import 'alert_scroll_area.dart';
+import 'network_setup/activation_key_guard.dart';
 
 /// One projector's alerts, opened from its card badge: a compact popover,
 /// not a second Active alerts panel (owner, 2026-10-20). A 40 px header
@@ -81,12 +82,14 @@ class _ProjectorAlertPanelState extends ConsumerState<ProjectorAlertPanel> {
     final entries = <AlertScrollEntry>[
       if (active.isEmpty && acked.isNotEmpty)
         (
+          key: const ValueKey('notice'),
           child: const _CompactNote('All acknowledged'),
           height: _CompactNote.height,
           counts: false,
         ),
       for (final a in active)
         (
+          key: ValueKey(a.key),
           child: AlertRow(
             alert: a,
             now: now,
@@ -103,6 +106,7 @@ class _ProjectorAlertPanelState extends ConsumerState<ProjectorAlertPanel> {
         ),
       if (acked.isNotEmpty)
         (
+          key: const ValueKey('acknowledged'),
           child: AcknowledgedHeader(
             count: acked.length,
             open: ackedOpen,
@@ -116,6 +120,7 @@ class _ProjectorAlertPanelState extends ConsumerState<ProjectorAlertPanel> {
       if (ackedOpen)
         for (final a in acked)
           (
+            key: ValueKey(('acknowledged', a.key)),
             child: AcknowledgedAlertLine(alert: a, now: now),
             height: AcknowledgedAlertLine.height,
             counts: true,
@@ -124,6 +129,8 @@ class _ProjectorAlertPanelState extends ConsumerState<ProjectorAlertPanel> {
 
     return AlertPanelSurface(
       width: ProjectorAlertPanel.width,
+      view: node.id,
+      entries: entries,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -160,11 +167,16 @@ class _ProjectorAlertPanelState extends ConsumerState<ProjectorAlertPanel> {
                   // Before Event log, so that one keeps its place when this
                   // goes with nothing left to acknowledge.
                   if (active.isNotEmpty)
-                    AlertPanelIconButton(
-                      key: const ValueKey('alerts-acknowledge-all'),
-                      icon: Icons.done_all,
-                      label: 'Acknowledge all',
-                      onPressed: () => notifier.acknowledgeAll(nodeId: node.id),
+                    // A held key must not take an alert that comes after the
+                    // press.
+                    OncePerPress(
+                      child: AlertPanelIconButton(
+                        key: const ValueKey('alerts-acknowledge-all'),
+                        icon: Icons.done_all,
+                        label: 'Acknowledge all',
+                        onPressed: () =>
+                            notifier.acknowledgeAll(nodeId: node.id),
+                      ),
                     ),
                   AlertPanelIconButton(
                     key: const ValueKey('alerts-event-log'),

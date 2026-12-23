@@ -21,9 +21,12 @@ import '../providers/workspace_provider.dart';
 import 'common/app_switch.dart';
 import 'common/dialog_parts.dart';
 import 'common/focus_clear_of_fade.dart';
+import 'common/focus_hold.dart';
+import 'common/focus_in_sight.dart';
 import 'common/ring_focus.dart';
 import 'common/segmented_tabs.dart';
 import 'dialog_title_bar.dart';
+import 'network_setup/activation_key_guard.dart';
 import 'preferences/confirmations_section.dart';
 import 'settings_dropdown.dart';
 import 'settings_rows.dart';
@@ -731,6 +734,9 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
 
   Widget _buildWeb(bool running, AppSettings settings) {
     final ip = _webUrlIp;
+    final clientKeys = [
+      for (final c in ref.watch(webClientsProvider)) ValueKey(c.id),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 20,
@@ -818,35 +824,47 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
           ],
         ),
         const _PlainHttpNote(),
-        SettingsGroup(
-          title: 'Sessions',
-          children: [
-            SettingsRow(
-              label: 'Signed-in clients',
-              hint: 'Forces every browser to enter the PIN again',
-              // Just the button's width, so the hint keeps one line.
-              controlWidth: 140,
-              control: RingFocus(
-                // The theme's compact density takes 8 px off the 36: the
-                // face is 28 px.
-                radius: 14,
-                child: OutlinedButton(
-                  style: RingFocus.style(
-                    OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 36),
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        // A client can leave while the focus is on its Sign out.
+        FocusHold(
+          change: running,
+          radius: null,
+          rows: clientKeys,
+          child: FocusInSight(
+            rows: clientKeys,
+            child: SettingsGroup(
+              title: 'Sessions',
+              children: [
+                SettingsRow(
+                  label: 'Signed-in clients',
+                  hint: 'Forces every browser to enter the PIN again',
+                  // Just the button's width, so the hint keeps one line.
+                  controlWidth: 140,
+                  // A held key must not sign out who signs in after the press.
+                  control: OncePerPress(
+                    child: RingFocus(
+                      // The theme's compact density takes 8 px off the 36: the
+                      // face is 28 px.
+                      radius: 14,
+                      child: OutlinedButton(
+                        style: RingFocus.style(
+                          OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 36),
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                        ),
+                        onPressed: running
+                            ? ref.read(webServerProvider.notifier).signOutAll
+                            : null,
+                        child: const Text('Sign out all'),
+                      ),
                     ),
                   ),
-                  onPressed: running
-                      ? ref.read(webServerProvider.notifier).signOutAll
-                      : null,
-                  child: const Text('Sign out all'),
                 ),
-              ),
+                if (running) ..._clientRows(),
+              ],
             ),
-            if (running) ..._clientRows(),
-          ],
+          ),
         ),
       ],
     );
@@ -868,19 +886,24 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
     return [
       for (final c in clients)
         SettingsRow(
+          // The focus on Sign out stays with its client while others come and
+          // go. Not the address: several clients can share one.
+          key: ValueKey(c.id),
           label: c.ip,
           hint: _clientStatus(c),
           leading: _ClientDot(online: c.online),
           controlWidth: 40,
-          control: RingFocus(
-            // The 34 x 32 px face is a pill.
-            radius: 16,
-            child: IconButton(
-              icon: const Icon(Icons.logout, size: 18),
-              tooltip: 'Sign out ${c.ip}',
-              style: RingFocus.style(),
-              visualDensity: VisualDensity.compact,
-              onPressed: () => notifier.signOut(c.id),
+          control: OncePerPress(
+            child: RingFocus(
+              // The 34 x 32 px face is a pill.
+              radius: 16,
+              child: IconButton(
+                icon: const Icon(Icons.logout, size: 18),
+                tooltip: 'Sign out ${c.ip}',
+                style: RingFocus.style(),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => notifier.signOut(c.id),
+              ),
             ),
           ),
         ),
