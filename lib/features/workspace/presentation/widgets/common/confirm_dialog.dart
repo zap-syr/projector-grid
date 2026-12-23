@@ -706,7 +706,8 @@ class _ChangesBox extends StatelessWidget {
   }
 }
 
-/// A two-button destructive confirmation; true only when confirmed.
+/// A two-button destructive confirmation; true only when confirmed. For
+/// [guardPresses] see [ConfirmDialog.guardPresses].
 Future<bool> confirmDestructive(
   BuildContext context, {
   required String title,
@@ -715,6 +716,7 @@ Future<bool> confirmDestructive(
   IconData icon = Icons.delete_outline,
   List<ConfirmChange> changes = const [],
   String cancelLabel = 'Cancel',
+  bool guardPresses = false,
 }) async {
   final result = await showDialog<bool>(
     context: context,
@@ -724,6 +726,7 @@ Future<bool> confirmDestructive(
       subtitle: subtitle,
       changes: changes,
       destructive: true,
+      guardPresses: guardPresses,
       actions: [
         ConfirmAction(label: cancelLabel, value: false),
         ConfirmAction(

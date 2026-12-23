@@ -11,6 +11,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/protoco
 import 'package:projector_grid/features/workspace/presentation/providers/scheduled_tasks_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/app_switch.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/network_setup/press_lock.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/scheduled_tasks_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/scheduled_tasks/task_list.dart';
 
@@ -79,6 +80,13 @@ void _useWindow(WidgetTester tester, Size size) {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
+}
+
+/// Lets a question that has just opened take an answer: not the second click
+/// of a double click.
+Future<void> _question(WidgetTester tester) async {
+  await tester.pumpAndSettle();
+  await tester.pump(kDesktopDoubleClickInterval);
 }
 
 Future<ProviderContainer> _pump(
@@ -245,7 +253,7 @@ void main() {
       await tester.pump();
 
       await tester.tap(_card('b'));
-      await tester.pumpAndSettle();
+      await _question(tester);
       expect(find.text('Discard changes to "Power on, 08:00"?'), findsOne);
 
       await tester.tap(find.text('Keep editing'));
@@ -254,7 +262,7 @@ void main() {
       expect(tester.widget<TextField>(_timeInput()).controller!.text, '09:30');
 
       await tester.tap(_card('b'));
-      await tester.pumpAndSettle();
+      await _question(tester);
       await tester.tap(find.widgetWithText(FilledButton, 'Discard'));
       await tester.pumpAndSettle();
       expect(_title(tester), 'Shutter close, All projectors');
@@ -288,14 +296,14 @@ void main() {
       await tester.pump();
 
       await tester.tap(find.byTooltip('Close'));
-      await tester.pumpAndSettle();
+      await _question(tester);
       expect(find.textContaining('Discard changes'), findsOneWidget);
       await tester.tap(find.text('Keep editing'));
       await tester.pumpAndSettle();
       expect(find.byType(ScheduledTasksDialog), findsOneWidget);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
+      await _question(tester);
       expect(find.textContaining('Discard changes'), findsOneWidget);
       await tester.tap(find.widgetWithText(FilledButton, 'Discard'));
       await tester.pumpAndSettle();
@@ -633,7 +641,7 @@ void main() {
       await tester.tap(find.text('Completed'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Clear'));
-      await tester.pumpAndSettle();
+      await _question(tester);
       expect(find.text('Clear completed tasks?'), findsOneWidget);
       await tester.tap(find.widgetWithText(FilledButton, 'Clear'));
       await tester.pumpAndSettle();

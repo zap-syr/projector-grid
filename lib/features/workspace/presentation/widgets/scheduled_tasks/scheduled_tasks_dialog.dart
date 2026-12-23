@@ -76,6 +76,9 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
       ? null
       : ref.read(scheduledTasksProvider).where((t) => t.id == id).firstOrNull;
 
+  // The questions of this dialog open from a key that may still be down, and
+  // the key that answers one is down when the focus comes back.
+
   /// True when there is nothing unsaved, or the user lets it go.
   Future<bool> _confirmLeave() async {
     if (!_dirty) return true;
@@ -89,6 +92,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
             : 'Discard changes to "${taskShortLabel(task)}"?',
         subtitle: 'What you changed in the editor is not saved.',
         destructive: true,
+        guardPresses: true,
         actions: const [
           ConfirmAction(label: 'Keep editing', value: false),
           ConfirmAction(
@@ -99,6 +103,7 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
         ],
       ),
     );
+    swallowHeldAnswerKeys();
     return discard ?? false;
   }
 
@@ -211,7 +216,9 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
       title: 'Delete "${taskShortLabel(task)}"?',
       subtitle: "The task is removed from this project and won't run again.",
       confirmLabel: 'Delete task',
+      guardPresses: true,
     );
+    swallowHeldAnswerKeys();
     if (!confirmed || !mounted) return;
     ref.read(scheduledTasksProvider.notifier).remove(task.id);
     _clearSelection();
@@ -230,7 +237,9 @@ class _ScheduledTasksDialogState extends ConsumerState<ScheduledTasksDialog> {
           '$count one-time task${count == 1 ? ' is' : 's are'} removed from '
           'this project.',
       confirmLabel: 'Clear',
+      guardPresses: true,
     );
+    swallowHeldAnswerKeys();
     if (!confirmed || !mounted) return;
     final selected = _taskById(_selectedId);
     ref.read(scheduledTasksProvider.notifier).clearFinished(now);
