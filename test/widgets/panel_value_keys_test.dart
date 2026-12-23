@@ -70,15 +70,15 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// The app with the Panel tab open, one projector selected and the number
-  /// [value] on the Value row.
+  /// The app with the Panel tab open, two projectors selected and the number
+  /// [value] on the Value row, as the panel remembers it.
   Future<void> open(WidgetTester tester, int value) async {
     fake = FakeProtocolService();
     await pumpApp(tester, fake);
     container = appContainer(tester);
     container.read(commandPanelProvider.notifier).edit((_) => _panel(value));
-    container.read(workspaceProvider.notifier).setNodes([node('1')]);
-    container.read(selectionProvider.notifier).set({'1'});
+    container.read(workspaceProvider.notifier).setNodes([node('1'), node('2')]);
+    container.read(selectionProvider.notifier).set({'1', '2'});
     await tester.pumpAndSettle();
     await tap(tester, find.text('Panel'));
   }

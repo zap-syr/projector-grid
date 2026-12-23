@@ -70,7 +70,7 @@ void main() {
 
   for (final MapEntry(key: name, value: button) in buttons.entries) {
     testWidgets('a held Enter or Space on $name sends once', (tester) async {
-      await h.pump(tester, panel: _panel);
+      await h.pump(tester, panel: _panel, several: true);
       await tester.ensureVisible(button());
       await tester.pumpAndSettle();
       Focus.of(

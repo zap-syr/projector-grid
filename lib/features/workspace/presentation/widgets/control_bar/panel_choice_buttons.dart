@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/command_library/library_entry.dart';
 import '../../../domain/panel_button_layout.dart';
+import '../../../domain/panel_item_face.dart';
 import 'control_bar_parts.dart';
 
 /// What a button's face takes besides its label: 12 px of air on each side, as
@@ -65,7 +66,13 @@ class PanelChoiceButtons extends StatelessWidget {
     required this.onSend,
     this.inert = false,
     this.disabled = const {},
+    this.markOf = _unmarked,
   });
+
+  /// The mark of an option's button.
+  final PanelButtonMark Function(LibraryOption option) markOf;
+
+  static PanelButtonMark _unmarked(LibraryOption _) => PanelButtonMark.none;
 
   final String itemId;
   final List<LibraryOption> options;
@@ -85,6 +92,23 @@ class PanelChoiceButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final labels = [for (final o in options) panelButtonLabel(o.label)];
+    Widget button(int i) {
+      final option = options[i];
+      final mark = disabled.contains(option.id)
+          ? PanelButtonMark.none
+          : markOf(option);
+      return CommandButton(
+        key: ValueKey('panel-option-$itemId-${option.id}'),
+        label: labels[i],
+        tooltipWhenCut: true,
+        // The words of the other marks are in the label row above.
+        tooltip: mark == PanelButtonMark.current ? mark.words : null,
+        mark: mark,
+        inert: inert,
+        onPressed: disabled.contains(option.id) ? null : () => onSend(option),
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final perRow = measuredPanelButtonsPerRow(
@@ -107,17 +131,7 @@ class PanelChoiceButtons extends StatelessWidget {
                   for (var c = 0; c < perRow; c++)
                     Expanded(
                       child: c < row.length
-                          ? CommandButton(
-                              key: ValueKey(
-                                'panel-option-$itemId-${options[row[c]].id}',
-                              ),
-                              label: labels[row[c]],
-                              tooltipWhenCut: true,
-                              inert: inert,
-                              onPressed: disabled.contains(options[row[c]].id)
-                                  ? null
-                                  : () => onSend(options[row[c]]),
-                            )
+                          ? button(row[c])
                           : const SizedBox.shrink(),
                     ),
                 ],

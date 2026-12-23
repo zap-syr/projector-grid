@@ -570,7 +570,7 @@ void main() {
         await open(
           tester,
           panel: _modes(pick: 'user'),
-          models: ['PT-RZ770'],
+          models: ['PT-RZ770', 'PT-RZ770'],
         );
 
         expect([
@@ -585,7 +585,7 @@ void main() {
     testWidgets('leaves out the modes the list of a PT-RZ990 lacks', (
       tester,
     ) async {
-      await open(tester, panel: _modes(), models: ['PT-RZ990']);
+      await open(tester, panel: _modes(), models: ['PT-RZ990', 'PT-RZ990']);
 
       final listed = await menu(tester);
       expect(listed, containsAll(['Cinema', 'Rec.709']));
@@ -599,7 +599,7 @@ void main() {
       await open(
         tester,
         panel: _modes(pick: 'user'),
-        models: [_noUser],
+        models: [_noUser, _noUser],
       );
 
       expect(dropdownOf(tester, 'm').value, 'user');
@@ -608,7 +608,7 @@ void main() {
       ], contains('User'));
       expect(dropdownOf(tester, 'm').onChanged, isNotNull);
       expect(tester.widget<CommandButton>(sendOf('m')).onPressed, isNull);
-      expect(lineText(tester, 'm'), 'Not supported by the selected projector');
+      expect(lineText(tester, 'm'), 'Not supported by the selected projectors');
       // The selection rewrote nothing.
       expect(findPanelItem(h.panel, 'm')!.pick, 'user');
 
@@ -646,7 +646,7 @@ void main() {
           ),
         ],
       );
-      await open(tester, panel: panel, models: [_rz]);
+      await open(tester, panel: panel, models: [_rz, _rz]);
       expect(dropdownOf(tester, 'm').value, 'default');
       expect(findPanelItem(h.panel, 'm')!.pick, isNull);
     });
@@ -1044,17 +1044,17 @@ void main() {
       expect(opens(tester, 'throw'), isFalse);
     });
 
-    testWidgets('1 RQ45K without a pick: the one lens it takes', (
+    testWidgets('2 RQ45K without a pick: the one lens they take', (
       tester,
     ) async {
-      await open(tester, panel: _lensPanel(), models: const [_rq45]);
+      await open(tester, panel: _lensPanel(), models: const [_rq45, _rq45]);
       expect(line('type'), findsNothing);
       expect(dropdownOf(tester, 'type').value, 'et-d75le95');
       expect(sends(tester, 'type'), isTrue);
       expect(await menuOf(tester, 'type'), ['ET-D75LE95']);
       expect(
         lineText(tester, 'throw'),
-        'Not supported by the selected projector',
+        'Not supported by the selected projectors',
       );
       expect(sends(tester, 'throw'), isFalse);
       expect(opens(tester, 'throw'), isFalse);
@@ -1088,18 +1088,18 @@ void main() {
       ]);
     });
 
-    testWidgets('a stored lens the projector does not take is not sent', (
+    testWidgets('a stored lens the projectors do not take is not sent', (
       tester,
     ) async {
       await open(
         tester,
         panel: _lensPanel(type: 'et-d75le20'),
-        models: const [_rq45],
+        models: const [_rq45, _rq45],
       );
       expect(dropdownOf(tester, 'type').value, 'et-d75le20');
       expect(
         lineText(tester, 'type'),
-        'Not supported by the selected projector',
+        'Not supported by the selected projectors',
       );
       expect(sends(tester, 'type'), isFalse);
       expect(opens(tester, 'type'), isTrue);
@@ -1112,9 +1112,9 @@ void main() {
     tester,
   ) async {
     // An RQ7 takes everything here but Auto setup.
-    await open(tester, models: [_rq7, _rq7, _rz]);
+    await open(tester, models: [_rq7, _rq7, _rz, _rq7]);
     final selection = h.container.read(selectionProvider.notifier);
-    selection.set({'1'});
+    selection.set({'1', '4'});
     await tester.pumpAndSettle();
 
     final built = <String>[];
@@ -1123,14 +1123,14 @@ void main() {
       if (widget is PanelItemView) built.add(widget.item.id);
     };
     try {
-      // Only Auto setup's answer changes: it counts both now.
-      selection.set({'1', '2'});
+      // Only Auto setup's answer changes: it counts all three now.
+      selection.set({'1', '2', '4'});
       await tester.pumpAndSettle();
       expect(built, ['a']);
 
       // An RZ970 changes every item of the Library, not the raw one.
       built.clear();
-      selection.set({'1', '2', '3'});
+      selection.set({'1', '2', '3', '4'});
       await tester.pumpAndSettle();
       expect(built.toSet(), {'a', 't', 'b', 'd', 'v', 's'});
     } finally {

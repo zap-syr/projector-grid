@@ -478,7 +478,7 @@ void main() {
     testWidgets('shows the Picture, Display and Shutter fade cards', (
       tester,
     ) async {
-      await pumpBar(tester);
+      await pumpBar(tester, count: 2);
       for (final title in ['Picture', 'Display', 'Shutter fade']) {
         expect(find.text(title), findsOneWidget, reason: title);
       }
@@ -552,17 +552,22 @@ void main() {
     ) async {
       await pumpBar(
         tester,
+        count: 2,
         panel: _panel([_entry('i-1', 'picture-mode', pick: 'standard')]),
       );
       await click(tester, setButton('i-1'));
-      expect(sent(), ['VPM:STD']);
+      expect(sent(), ['VPM:STD', 'VPM:STD']);
     });
 
     testWidgets('a dropdown with no stored pick reads and sends its first '
         'option', (tester) async {
-      await pumpBar(tester, panel: _panel([_entry('i-1', 'back-color')]));
+      await pumpBar(
+        tester,
+        count: 2,
+        panel: _panel([_entry('i-1', 'back-color')]),
+      );
       await click(tester, setButton('i-1'));
-      expect(sent(), ['OBC:0']);
+      expect(sent(), ['OBC:0', 'OBC:0']);
     });
 
     testWidgets('a Choice as buttons sends the button pressed', (tester) async {
@@ -876,6 +881,11 @@ void main() {
       await pumpBar(
         tester,
         panel: _panel([_entry('i-1', 'projection-method')]),
+      );
+      await click(tester, find.byKey(const ValueKey('panel-choice-i-1')));
+      await click(
+        tester,
+        find.widgetWithText(MenuItemButton, 'Front, ceiling').last,
       );
       await click(tester, setButton('i-1'));
       expect(

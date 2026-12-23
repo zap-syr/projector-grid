@@ -1001,6 +1001,16 @@ void main() {
         ],
       );
       await pump(tester, panel: numbers);
+      // Two projectors: the number is the one the panel remembers.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ControlBar)),
+      );
+      container.read(workspaceProvider.notifier).setNodes([
+        node('1'),
+        node('2'),
+      ]);
+      container.read(selectionProvider.notifier).set({'1', '2'});
+      await tester.pumpAndSettle();
       await openFromMenu(tester);
       await typeQuery(tester, 'contrast');
       expect(countText(tester), '1 result');
@@ -1009,7 +1019,13 @@ void main() {
       await typeQuery(tester, 'periphery');
       expect(countText(tester), '1 result');
       await click(tester, find.byKey(const ValueKey('panel-step-plus-s')));
-      expect([for (final (_, c) in fake.sentCommands) c], ['VCN:040', 'LPF']);
+      expect(
+        [
+          for (final (ip, c) in fake.sentCommands)
+            if (ip == '10.0.0.1') c,
+        ],
+        ['VCN:040', 'LPF'],
+      );
       expect(field, findsOneWidget);
     });
   });

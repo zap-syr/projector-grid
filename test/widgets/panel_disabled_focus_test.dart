@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
+import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
@@ -87,7 +88,13 @@ void main() {
   }) async {
     fake = FakeProtocolService()
       // Alignment mode reads the shutter before it takes a projector.
-      ..rawResponses['QSH'] = '0';
+      ..rawResponses['QSH'] = '0'
+      // The values the items show; nothing to read turns a Set off.
+      ..rawResponses.addAll({
+        'QVX:QPDI1': 'QPDI1=+00001',
+        'QPM': 'STD',
+        'QVX:HLGS1': 'HLGS1=1.20',
+      });
     final models = [first ?? _models.first, ..._models.skip(1)];
     for (final (i, model) in models.indexed) {
       fake.pollResults['10.0.0.${i + 1}'] = (
@@ -99,7 +106,11 @@ void main() {
     container = appContainer(tester);
     container.read(workspaceProvider.notifier).setNodes([
       for (final (i, model) in models.indexed)
-        node('${i + 1}', x: 40 + 340.0 * i).copyWith(name: model),
+        node('${i + 1}', x: 40 + 340.0 * i).copyWith(
+          name: model,
+          connectionStatus: ConnectionStatus.connected,
+          powerStatus: PowerStatus.on,
+        ),
     ]);
     container.read(selectionProvider.notifier).set(select);
     container.read(commandPanelProvider.notifier).edit((_) => _panel(items));
@@ -630,7 +641,8 @@ void main() {
   testWidgets('a number changed elsewhere turns + off under the focus', (
     tester,
   ) async {
-    await open(tester);
+    // Two projectors: the number is the one the panel remembers.
+    await open(tester, select: {'1', '3'});
     await tabTo(tester, 'panel-value-plus-v');
     fake.sentCommands.clear();
 

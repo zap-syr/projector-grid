@@ -98,6 +98,20 @@
 // --log-brightness also prints the OPEI1 / LOPI2 / LOPI3 queries (they repeat
 // on every dialog open, so they are off by default; writes are always printed).
 //
+// Command Library values: the query of every Library entry the model takes (by
+// its name, see --models) answers with a value, and a set command changes it.
+// An entry the model does not take answers ER401, and so does every entry
+// unless the projector is on. While the signal is gone the picture values
+// answer ER401 as well. The detected lens (QVX:LNES6) answers a lens name. Quad
+// Pixel Drive and the shutter fades are the values described above.
+//   values <n|all>                    every entry with its value
+//   value <n|all> <entry> <value>     changed on the projector itself, e.g.
+//                                     value 1 picture-mode cinema
+//                                     value 1 contrast 40, value 1 freeze on
+//                                     value 1 lens ET-D3LEU100 (`-`: no name)
+//   unreadable <n|all> <entry>        its query answers ER401 (also `lens`)
+//   readable <n|all> <entry>          it answers again
+//
 // Login, to test a wrong password (ERRA):
 //   --login=<n>:<user>:<password>   repeatable, e.g. --login=5:admin1:secret
 // Projector n then answers the protected handshake `NTCONTROL 1 <token>` (8 hex
@@ -149,6 +163,9 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:projector_grid/core/services/warp_transfer.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_entry.dart';
+import 'package:projector_grid/features/workspace/domain/projector_series.dart';
 import 'package:projector_grid/features/workspace/domain/warp_codec.dart';
 import 'package:projector_grid/features/workspace/domain/warp_control_grid.dart';
 import 'package:projector_grid/features/workspace/domain/warp_model_caps.dart';
@@ -265,7 +282,10 @@ class SimProjector {
     warpModes: warp != null,
   );
 
+  late final CatalogSim catalog = CatalogSim(model);
+
   String reply(String cmd) {
+    if (catalog.hides(cmd)) return 'ER401';
     final blend = edgeBlend.reply(cmd);
     if (blend != null) return blend;
     final geo = geometry.reply(cmd);
@@ -312,8 +332,132 @@ class SimProjector {
       'QVX:SEFS1' => 'SEFS1=$fadeIn',
       'QVX:SEFS2' => 'SEFS2=$fadeOut',
       // Anything else (lens moves, picture settings, …) is acknowledged.
-      _ => cmd.startsWith('Q') ? 'ER401' : cmd,
+      _ =>
+        catalog.reply(cmd, on: power == 3, signal: signalLostAt == null) ??
+            (cmd.startsWith('Q') ? 'ER401' : cmd),
     };
+  }
+}
+
+/// The values of the Command Library's entries on one projector, see the
+/// header. Each is kept as the command that sets it.
+class CatalogSim {
+  CatalogSim(this.model);
+
+  final String model;
+  String lens = 'ET-D75LE20';
+
+  /// The queries that answer ER401 until they are made readable again.
+  final Set<String> unreadable = {};
+  final Map<String, String> _values = {};
+
+  static const lensQuery = 'QVX:LNES6';
+  static const _toggleInput = 'VXX:BACI1=+00010';
+
+  /// The entries whose query answers ER401 while there is no signal.
+  static const _needSignal = {
+    'contrast',
+    'brightness',
+    'color',
+    'tint',
+    'sharpness',
+    'noise-reduction',
+    'digital-cinema-reality',
+    'frame-response',
+    'hlg-system-gamma',
+    'gradation-smoother',
+    'frame-lock',
+    'digital-zoom-mode',
+    'digital-zoom',
+    'aspect',
+    'color-format',
+  };
+
+  bool _listed(Set<String> series, Set<String> maySeries) {
+    final own = seriesOf(model);
+    return own == null || series.contains(own) || maySeries.contains(own);
+  }
+
+  bool _has(LibraryOption o) =>
+      o.series == null || _listed(o.series!, o.maySeries);
+
+  /// The entries with a query that the model takes.
+  late final List<LibraryEntry> entries = [
+    for (final e in kLibraryCatalog)
+      if (e.query != null &&
+          (e.series.isEmpty || _listed(e.series, e.maySeries)))
+        e,
+  ];
+
+  bool hides(String cmd) => unreadable.contains(cmd);
+
+  /// The commands [entry] takes on this model; of a number, none.
+  Map<String, String> _commandsOf(LibraryEntry entry) => switch (entry.kind) {
+    ToggleKind(:final on, :final off) => {'off': off, 'on': on},
+    ChoiceKind(:final options) => {
+      for (final o in options)
+        if (_has(o)) o.id: o.command,
+    },
+    _ => const {},
+  };
+
+  bool _sets(LibraryEntry entry, String cmd) => switch (entry.kind) {
+    final ValueKind kind => kind.numberIn(cmd) != null,
+    _ => _commandsOf(entry).containsValue(cmd),
+  };
+
+  String _value(LibraryEntry entry) =>
+      _values[entry.id] ??= switch (entry.kind) {
+        final ValueKind kind => kind.command(kind.start),
+        _ => _commandsOf(entry).values.first,
+      };
+
+  /// The answer to a query of an entry or of the lens, null for any other
+  /// command; a set command is taken over on the way.
+  String? reply(String cmd, {required bool on, required bool signal}) {
+    if (cmd == lensQuery) return on ? 'LNES6=$lens' : 'ER401';
+    for (final e in entries) {
+      if (cmd == e.query) {
+        final readable = on && (signal || !_needSignal.contains(e.id));
+        return readable ? _text(e) : 'ER401';
+      }
+      if (!_sets(e, cmd)) continue;
+      _values[e.id] = cmd != _toggleInput
+          ? cmd
+          : _value(e).endsWith('1')
+          ? 'VXX:BACI1=+00002'
+          : 'VXX:BACI1=+00001';
+    }
+    return null;
+  }
+
+  /// The value as a projector writes it: the command after its colon, without
+  /// the letter of the QAI queries, the balance with one zero fewer.
+  String _text(LibraryEntry entry) {
+    final command = _value(entry);
+    final text = command.substring(command.indexOf(':') + 1);
+    if (entry.query!.startsWith('QAI:')) return text.substring(1);
+    return entry.query == 'QBL'
+        ? text.replaceFirstMapped(RegExp('^(-?)0'), (m) => m[1]!)
+        : text;
+  }
+
+  /// The query of the entry [id], or of the `lens`; null for an id the model
+  /// has nothing for.
+  String? queryOf(String id) => id == 'lens'
+      ? lensQuery
+      : entries.where((e) => e.id == id).firstOrNull?.query;
+
+  /// The command that gives the entry [id] the value [word]: an option id,
+  /// on, off or a number. Null when there is none.
+  String? commandFor(String id, String word) {
+    final entry = entries.where((e) => e.id == id).firstOrNull;
+    if (entry == null) return null;
+    if (entry.kind case final ValueKind kind) {
+      final number = kind.parse(word);
+      return number != null && kind.holds(number) ? kind.command(number) : null;
+    }
+    return _commandsOf(entry)[word];
   }
 }
 
@@ -944,6 +1088,10 @@ const _help = '''
   light <n|all> <percent>  Light output of the current mode, e.g. 72.5
   max <n|all> <percent>    Max light output (User modes only), e.g. 85
   power <n|all> on|standby power on (PON, warms up) or off (POF, cools down)
+  values <n|all>           Command Library entries with their queries' answers
+  value <n|all> <entry> <option|on|off|number>   changed on the projector, e.g.
+                           value 1 picture-mode cinema; value 1 lens ET-D3LEU100
+  unreadable <n|all> <entry>   its query answers ER401; readable ends it
   latency <ms>             reply delay from now on
   peak [reset]             connections in flight now and the peak''';
 
@@ -1035,6 +1183,35 @@ Future<void> _command(String line, List<SimProjector> projectors) async {
         stdout.writeln('${p.ip}  ${error ?? b.describe()}');
       }
       return;
+    case 'values':
+      for (final p in targets) {
+        stdout.writeln(
+          '${p.ip}  ${CatalogSim.lensQuery} '
+          '${p.reply(CatalogSim.lensQuery)}',
+        );
+        for (final e in p.catalog.entries) {
+          stdout.writeln('  ${e.id.padRight(28)} ${p.reply(e.query!)}');
+        }
+      }
+      return;
+    case 'value' when parts.length > 3:
+      for (final p in targets) {
+        stdout.writeln('${p.ip}  ${_setValue(p, parts[2], parts.skip(3))}');
+      }
+      return;
+    case 'unreadable' || 'readable' when parts.length > 2:
+      for (final p in targets) {
+        final query = p.catalog.queryOf(parts[2]);
+        if (query == null) {
+          stdout.writeln('${p.ip}  no entry ${parts[2]} on ${p.model}');
+          continue;
+        }
+        parts.first == 'unreadable'
+            ? p.catalog.unreadable.add(query)
+            : p.catalog.unreadable.remove(query);
+        stdout.writeln('${p.ip}  $query ${p.reply(query)}');
+      }
+      return;
     case 'net' when parts.length > 2:
       final how = parts[2];
       if (how != 'off' && how != 'on') return stdout.writeln(_help);
@@ -1046,6 +1223,20 @@ Future<void> _command(String line, List<SimProjector> projectors) async {
       return stdout.writeln(_help);
   }
   _listErrors(projectors);
+}
+
+/// What `value <n> <id> <words>` does: the same command the app would send, so
+/// the values described elsewhere (Quad Pixel Drive, fades) change too.
+String _setValue(SimProjector p, String id, Iterable<String> words) {
+  final word = words.join(' ');
+  if (id == 'lens') {
+    p.catalog.lens = word == '-' ? '' : word;
+  } else {
+    final command = p.catalog.commandFor(id, word);
+    if (command == null) return 'no $id $word on ${p.model}';
+    p.reply(command);
+  }
+  return '$id ${p.reply(p.catalog.queryOf(id)!)}';
 }
 
 void _listErrors(List<SimProjector> projectors) {

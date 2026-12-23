@@ -37,6 +37,10 @@ class PanelTargets {
 
   final List<PanelTarget> list;
 
+  /// The id of the only selected projector, whose values the panel shows; null
+  /// with none or several.
+  String? get single => list.length == 1 ? list.single.id : null;
+
   @override
   bool operator ==(Object other) =>
       other is PanelTargets && listEquals(other.list, list);
@@ -176,6 +180,13 @@ class PanelItemSupport {
   int get hashCode =>
       Object.hash(note, disabled, Object.hashAllUnordered(deadOptions));
 }
+
+/// The items of [page] whose controls are on the bar: those of its open cards,
+/// in the order of the page.
+List<PanelItem> openItemsOf(PanelPage page) => [
+  for (final c in page.cards)
+    if (!c.collapsed) ...c.items,
+];
 
 /// The option a dropdown shows: the stored pick while this version knows it,
 /// else the first that some selected projector takes (the first of all when

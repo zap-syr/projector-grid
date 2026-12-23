@@ -8,8 +8,10 @@ import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/confirmation_policy.dart';
 import 'package:projector_grid/features/workspace/domain/lens_commands.dart';
+import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/panel_reader_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
@@ -148,7 +150,14 @@ void main() {
 
   testWidgets('a held Enter or Space on the lens type\'s Set, on the Panel, '
       'sends once', (tester) async {
+    // Set is off while the projector does not say what it has, and only one
+    // that is on is asked.
+    fake.rawResponses['QVX:LNEI1'] = 'LNEI1=+00001';
     await pumpBar(tester);
+    container.read(workspaceProvider.notifier).setNodes([
+      node('1').copyWith(powerStatus: PowerStatus.on),
+    ]);
+    container.read(selectionProvider.notifier).set({'1'});
     container.listen(commandPanelProvider, (_, _) {});
     container
         .read(commandPanelProvider.notifier)
@@ -177,6 +186,8 @@ void main() {
           ),
         );
     await tester.tap(find.text('Panel'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    await tester.pump(PanelReaderNotifier.settle);
     await tester.pumpAndSettle();
     await focus(
       tester,
