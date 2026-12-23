@@ -16,6 +16,24 @@ import '../helpers/fake_protocol_service.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
+class _HeldQueries extends FakeProtocolService {
+  /// These `sendQuickQuery` commands don't answer until the completer does.
+  final hold = <String, Completer<void>>{};
+
+  @override
+  Future<String?> sendQuickQuery(
+    String ip,
+    int port,
+    String login,
+    String password,
+    String cmd,
+  ) async {
+    final answer = await super.sendQuickQuery(ip, port, login, password, cmd);
+    await hold[cmd]?.future;
+    return answer;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   useTempConfigDir();
@@ -182,6 +200,37 @@ void main() {
       expect(c.read(workspaceProvider).single.input, 'HDMI 2');
     });
   });
+
+  for (final cmd in ['QVX:NSGS1', 'QIN', 'QVX:POWI1']) {
+    test('an answer to $cmd that comes after the project was replaced is '
+        'dropped', () {
+      fakeAsync((async) {
+        final held = _HeldQueries()..rawResponses['QVX:NSGS1'] = signal;
+        fake = held;
+        final c = start(async, [on('1').copyWith(input: 'HDMI 1')]);
+        async.elapse(const Duration(seconds: 2));
+        reply(
+          '10.0.0.1',
+          'QVX:NSGS1',
+          cmd == 'QIN' ? 'NSGS1=1920x1080/60p' : 'ER401',
+        );
+        reply('10.0.0.1', 'QVX:POWI1', powerOn);
+        reply('10.0.0.1', 'QIN', 'HD2');
+        final hold = held.hold[cmd] = Completer<void>();
+        async.elapse(const Duration(seconds: 2));
+        expect(fake.sentQuick.map((q) => q.$2), contains(cmd));
+
+        // A copy of the project: the same id at another address, on as well.
+        final copy = on('1').copyWith(ipAddress: '10.0.9.1', input: 'SDI 1');
+        c.read(workspaceProvider.notifier).setNodes([copy]);
+        held.hold.clear();
+        hold.complete();
+        async.flushMicrotasks();
+        expect(c.read(workspaceProvider).single, copy);
+        expect(c.read(alertsProvider), isEmpty);
+      });
+    });
+  }
 
   test('a signal on the input switched to recovers an open dropout', () {
     fakeAsync((async) {

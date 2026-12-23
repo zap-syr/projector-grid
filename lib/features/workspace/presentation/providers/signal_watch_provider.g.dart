@@ -81,7 +81,7 @@ final class SignalWatchNotifierProvider
 }
 
 String _$signalWatchNotifierHash() =>
-    r'b484892c8d66297dcf94a714fc007673290ab994';
+    r'14c09c995a289646eb6595512422253a02fca17b';
 
 /// Queries `QVX:NSGS1` on every powered-on projector every [period] while
 /// the Signal lost rule is on, and keeps each projector's latest dropout.
