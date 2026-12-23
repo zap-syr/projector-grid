@@ -1148,6 +1148,23 @@ void main() {
       });
     });
 
+    test('a second look at a removed projector is not one at the next', () {
+      run((async) {
+        readPage(async);
+        send('VCN:045');
+        async.elapse(const Duration(milliseconds: 500));
+        c.read(workspaceProvider.notifier).deleteNode('1');
+        select('2');
+        async.elapse(const Duration(milliseconds: 400));
+        expect(fake.sentTo(_ip('2')), _pageQueries);
+        async.elapse(const Duration(seconds: 1));
+        fake.log.clear();
+        reader.show(bar, items: [..._page, _item('brightness')]);
+        async.elapse(const Duration(seconds: 1));
+        expect(fake.sent, ['QVB']);
+      });
+    });
+
     test('another address on the same card starts from nothing', () {
       run((async) {
         readPage(async);

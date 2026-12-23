@@ -8,11 +8,12 @@ part of 'panel_reader_provider.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// Reads what the one selected projector has now for the panel items on
-/// screen, and the name of its detected lens.
+/// Reads what a projector has now for the panel items on screen, and the name
+/// of its detected lens: for the control bar, which shows the one selected
+/// projector (the state), and for every web page that asks with [watch].
 ///
 /// A part of the control bar says what it shows with [show] and takes it back
-/// with [hide]; while no part shows anything, nothing is read and no timer
+/// with [hide]; while nobody shows anything, nothing is read and no timer
 /// runs. It reads [settle] after the selection came to rest, when something
 /// new is shown (only that), after any command that got through to the
 /// projector, when its signal or input changed, and after every regular poll.
@@ -22,21 +23,23 @@ part of 'panel_reader_provider.dart';
 /// that streams values costs one query for each and the page once at its end.
 /// Commands that move the lens are left out altogether.
 ///
-/// One query at a time per projector, and only while nothing else of the app
-/// talks to it: the reader looks at [WorkspaceNotifier.isNodeBusy] before each
-/// query. It never claims the projector, as the regular poll would then leave
-/// it out for a whole cycle. It sends nothing but the entries' queries and
+/// One query at a time per projector, whoever looks at it: an answer is for
+/// all who show the item. And only while nothing else of the app talks to it:
+/// the reader looks at [WorkspaceNotifier.isNodeBusy] before each query. It
+/// never claims the projector, as the regular poll would then leave it out for
+/// a whole cycle. It sends nothing but the entries' queries and
 /// [kDetectedLensQuery], writes no log row and raises no alert: a projector
 /// that stops answering is reported by the regular poll.
 
 @ProviderFor(PanelReaderNotifier)
 final panelReaderProvider = PanelReaderNotifierProvider._();
 
-/// Reads what the one selected projector has now for the panel items on
-/// screen, and the name of its detected lens.
+/// Reads what a projector has now for the panel items on screen, and the name
+/// of its detected lens: for the control bar, which shows the one selected
+/// projector (the state), and for every web page that asks with [watch].
 ///
 /// A part of the control bar says what it shows with [show] and takes it back
-/// with [hide]; while no part shows anything, nothing is read and no timer
+/// with [hide]; while nobody shows anything, nothing is read and no timer
 /// runs. It reads [settle] after the selection came to rest, when something
 /// new is shown (only that), after any command that got through to the
 /// projector, when its signal or input changed, and after every regular poll.
@@ -46,19 +49,21 @@ final panelReaderProvider = PanelReaderNotifierProvider._();
 /// that streams values costs one query for each and the page once at its end.
 /// Commands that move the lens are left out altogether.
 ///
-/// One query at a time per projector, and only while nothing else of the app
-/// talks to it: the reader looks at [WorkspaceNotifier.isNodeBusy] before each
-/// query. It never claims the projector, as the regular poll would then leave
-/// it out for a whole cycle. It sends nothing but the entries' queries and
+/// One query at a time per projector, whoever looks at it: an answer is for
+/// all who show the item. And only while nothing else of the app talks to it:
+/// the reader looks at [WorkspaceNotifier.isNodeBusy] before each query. It
+/// never claims the projector, as the regular poll would then leave it out for
+/// a whole cycle. It sends nothing but the entries' queries and
 /// [kDetectedLensQuery], writes no log row and raises no alert: a projector
 /// that stops answering is reported by the regular poll.
 final class PanelReaderNotifierProvider
     extends $NotifierProvider<PanelReaderNotifier, PanelReadings> {
-  /// Reads what the one selected projector has now for the panel items on
-  /// screen, and the name of its detected lens.
+  /// Reads what a projector has now for the panel items on screen, and the name
+  /// of its detected lens: for the control bar, which shows the one selected
+  /// projector (the state), and for every web page that asks with [watch].
   ///
   /// A part of the control bar says what it shows with [show] and takes it back
-  /// with [hide]; while no part shows anything, nothing is read and no timer
+  /// with [hide]; while nobody shows anything, nothing is read and no timer
   /// runs. It reads [settle] after the selection came to rest, when something
   /// new is shown (only that), after any command that got through to the
   /// projector, when its signal or input changed, and after every regular poll.
@@ -68,10 +73,11 @@ final class PanelReaderNotifierProvider
   /// that streams values costs one query for each and the page once at its end.
   /// Commands that move the lens are left out altogether.
   ///
-  /// One query at a time per projector, and only while nothing else of the app
-  /// talks to it: the reader looks at [WorkspaceNotifier.isNodeBusy] before each
-  /// query. It never claims the projector, as the regular poll would then leave
-  /// it out for a whole cycle. It sends nothing but the entries' queries and
+  /// One query at a time per projector, whoever looks at it: an answer is for
+  /// all who show the item. And only while nothing else of the app talks to it:
+  /// the reader looks at [WorkspaceNotifier.isNodeBusy] before each query. It
+  /// never claims the projector, as the regular poll would then leave it out for
+  /// a whole cycle. It sends nothing but the entries' queries and
   /// [kDetectedLensQuery], writes no log row and raises no alert: a projector
   /// that stops answering is reported by the regular poll.
   PanelReaderNotifierProvider._()
@@ -102,13 +108,14 @@ final class PanelReaderNotifierProvider
 }
 
 String _$panelReaderNotifierHash() =>
-    r'bc5e179922fa1453f994193c8386c33df8a24ba8';
+    r'ab1dbd6511237120b976a0ad3f4691ed5dfe9566';
 
-/// Reads what the one selected projector has now for the panel items on
-/// screen, and the name of its detected lens.
+/// Reads what a projector has now for the panel items on screen, and the name
+/// of its detected lens: for the control bar, which shows the one selected
+/// projector (the state), and for every web page that asks with [watch].
 ///
 /// A part of the control bar says what it shows with [show] and takes it back
-/// with [hide]; while no part shows anything, nothing is read and no timer
+/// with [hide]; while nobody shows anything, nothing is read and no timer
 /// runs. It reads [settle] after the selection came to rest, when something
 /// new is shown (only that), after any command that got through to the
 /// projector, when its signal or input changed, and after every regular poll.
@@ -118,10 +125,11 @@ String _$panelReaderNotifierHash() =>
 /// that streams values costs one query for each and the page once at its end.
 /// Commands that move the lens are left out altogether.
 ///
-/// One query at a time per projector, and only while nothing else of the app
-/// talks to it: the reader looks at [WorkspaceNotifier.isNodeBusy] before each
-/// query. It never claims the projector, as the regular poll would then leave
-/// it out for a whole cycle. It sends nothing but the entries' queries and
+/// One query at a time per projector, whoever looks at it: an answer is for
+/// all who show the item. And only while nothing else of the app talks to it:
+/// the reader looks at [WorkspaceNotifier.isNodeBusy] before each query. It
+/// never claims the projector, as the regular poll would then leave it out for
+/// a whole cycle. It sends nothing but the entries' queries and
 /// [kDetectedLensQuery], writes no log row and raises no alert: a projector
 /// that stops answering is reported by the regular poll.
 

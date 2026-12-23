@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,11 +19,12 @@ import 'workspace_provider.dart';
 
 part 'panel_reader_provider.g.dart';
 
-/// Reads what the one selected projector has now for the panel items on
-/// screen, and the name of its detected lens.
+/// Reads what a projector has now for the panel items on screen, and the name
+/// of its detected lens: for the control bar, which shows the one selected
+/// projector (the state), and for every web page that asks with [watch].
 ///
 /// A part of the control bar says what it shows with [show] and takes it back
-/// with [hide]; while no part shows anything, nothing is read and no timer
+/// with [hide]; while nobody shows anything, nothing is read and no timer
 /// runs. It reads [settle] after the selection came to rest, when something
 /// new is shown (only that), after any command that got through to the
 /// projector, when its signal or input changed, and after every regular poll.
@@ -34,10 +34,11 @@ part 'panel_reader_provider.g.dart';
 /// that streams values costs one query for each and the page once at its end.
 /// Commands that move the lens are left out altogether.
 ///
-/// One query at a time per projector, and only while nothing else of the app
-/// talks to it: the reader looks at [WorkspaceNotifier.isNodeBusy] before each
-/// query. It never claims the projector, as the regular poll would then leave
-/// it out for a whole cycle. It sends nothing but the entries' queries and
+/// One query at a time per projector, whoever looks at it: an answer is for
+/// all who show the item. And only while nothing else of the app talks to it:
+/// the reader looks at [WorkspaceNotifier.isNodeBusy] before each query. It
+/// never claims the projector, as the regular poll would then leave it out for
+/// a whole cycle. It sends nothing but the entries' queries and
 /// [kDetectedLensQuery], writes no log row and raises no alert: a projector
 /// that stops answering is reported by the regular poll.
 @Riverpod(keepAlive: true)
@@ -67,6 +68,11 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
   /// How often a projector the app is talking to is looked at again.
   static const busyCheck = Duration(milliseconds: 50);
 
+  /// How many projectors are asked at once beside the one on the control bar.
+  /// With that one it makes four: its place is always kept, so it never waits
+  /// for the pages' projectors.
+  static const mostOthers = 3;
+
   /// Stands for the detected lens among the entry ids to read.
   static const _lensId = '#lens';
 
@@ -81,35 +87,39 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
   final Map<Object, ({List<PanelItem> items, bool lens})> _parts = {};
   bool _updateDue = false;
 
-  /// What is remembered of each projector.
+  /// The control bar, whose projector is the one selected.
+  late final _Viewer _bar = _Viewer()
+    ..onChange = (readings) => state = readings;
+
+  /// Those that asked with [watch].
+  final Map<Object, _Viewer> _watchers = {};
+
+  /// What is known of each projector.
   final Map<String, _Known> _known = {};
 
-  /// The one selected projector.
-  String? _targetId;
-  Duration _settledAt = Duration.zero;
+  /// Projectors that could be asked but for [mostOthers], the longest waiting
+  /// first.
+  final Set<String> _waiting = {};
 
-  /// The entries to show for the target, in the order of the page, by id.
-  Map<String, LibraryEntry> _shown = const {};
-  bool _lensShown = false;
+  /// The bar comes first: what it shows is read first.
+  Iterable<_Viewer> get _viewers sync* {
+    yield _bar;
+    yield* _watchers.values;
+  }
 
-  final Map<String, PanelReading> _readings = {};
-  final Map<String, _Sent> _sent = {};
-  String? _lens;
-
-  /// What is still to be asked. The entries in [_justSent] go first, in the
-  /// order their commands came, and do not wait for the commands to pause.
-  final Set<String> _pending = {};
-  final Set<String> _justSent = {};
-  Timer? _next;
+  List<_Viewer> _viewersOf(String? nodeId) => [
+    for (final v in _viewers)
+      if (nodeId != null && v.nodeId == nodeId) v,
+  ];
 
   @override
   PanelReadings build() {
     _protocol = ref.read(protocolServiceProvider);
     ref.onDispose(() {
       _commands?.cancel();
-      _next?.cancel();
-      for (final s in _sent.values) {
-        s.again?.cancel();
+      for (final known in _known.values) {
+        known.next?.cancel();
+        known.clearSent();
       }
     });
     ref.listen(workspaceProvider, (_, _) => _onWorkspace());
@@ -155,8 +165,57 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
     _updateDue = true;
     Future.microtask(() {
       _updateDue = false;
-      if (ref.mounted) _update();
+      if (!ref.mounted) return;
+      _bar
+        ..items = [for (final p in _parts.values) ...p.items]
+        ..wantsLens = _parts.values.any((p) => p.lens);
+      _update(_bar);
     });
+  }
+
+  /// Says that [viewer], which is not the control bar, shows [items] of the
+  /// projector [projectorId] and, with [lens], its detected lens; it replaces
+  /// what [viewer] showed before. The same rules as for the bar: another
+  /// projector is read after [settle], what is new of the same one at once.
+  ///
+  /// Returns what is known by now. Every change after that goes to [onChange],
+  /// one call for all that changes together. [onEnd] is called when the
+  /// projector is no longer in the project, which ends the watching as
+  /// [unwatch] does; null is returned when it is not in it now.
+  PanelReadings? watch(
+    Object viewer, {
+    required String projectorId,
+    required Iterable<PanelItem> items,
+    required bool lens,
+    required void Function(PanelReadings readings) onChange,
+    required void Function() onEnd,
+  }) {
+    if (_node(projectorId) case final node?) {
+      final v = _watchers.putIfAbsent(viewer, _Viewer.new)
+        ..items = items.toList()
+        ..wantsLens = lens
+        ..onChange = null
+        ..onEnd = onEnd;
+      final turns = v.nodeId != projectorId;
+      if (turns) {
+        _turn(v, node);
+        v.settledAt = _time.elapsed + settle;
+      }
+      _update(v, all: turns);
+      v.onChange = onChange;
+      return v.told;
+    }
+    unwatch(viewer);
+    return null;
+  }
+
+  /// Ends what [viewer] asked for. Safe when the app is closing.
+  void unwatch(Object viewer) {
+    if (!ref.mounted) return;
+    final v = _watchers.remove(viewer);
+    if (v == null) return;
+    _leave(v);
+    _forgetOld();
   }
 
   static bool _readable(ProjectorNode n) =>
@@ -178,19 +237,25 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
   ProjectorNode? _node(String id) =>
       ref.read(workspaceProvider).where((n) => n.id == id).firstOrNull;
 
-  bool get _asked => _shown.isNotEmpty || _lensShown;
-
   void _onWorkspace() {
     final nodes = ref.read(workspaceProvider);
-    var changed = false;
+    final changed = <String>{};
     if (_known.isNotEmpty) {
       final byId = {for (final n in nodes) n.id: n};
+      for (final MapEntry(key: viewer, value: v)
+          in _watchers.entries.toList()) {
+        if (byId.containsKey(v.nodeId)) continue;
+        unwatch(viewer);
+        v.onEnd!();
+      }
       for (final MapEntry(key: id, value: known) in _known.entries.toList()) {
         final node = byId[id];
         if (node == null) {
-          known.forget();
+          known
+            ..forget()
+            ..clearSent();
           // Kept while its query is out: an undo can bring it back meanwhile.
-          if (!known.asking) _known.remove(id);
+          if (!known.asking) _known.remove(id)!.next?.cancel();
           continue;
         }
         final facts = _factsOf(node);
@@ -203,7 +268,7 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
             signalReadingOf(facts.signal) == SignalReading.present) {
           known.signalBy = Duration.zero;
         }
-        if (id == _targetId) changed = true;
+        changed.add(id);
       }
     }
 
@@ -214,28 +279,49 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
           if (selected.contains(n.id)) n,
     ];
     final target = targets.length == 1 ? targets.single : null;
-    if (target?.id != _targetId) {
-      _forgetOld();
-      _targetId = target?.id;
-      if (target != null) {
-        _known.putIfAbsent(target.id, () => _Known(_factsOf(target)));
-      }
-      _clear();
-      changed = true;
+    final turns = target?.id != _bar.nodeId;
+    if (turns) _turn(_bar, target);
+
+    final again = [
+      for (final v in _viewers)
+        if (turns && v == _bar || changed.contains(v.nodeId)) v,
+    ];
+    for (final v in again) {
+      v.settledAt = _time.elapsed + settle;
+      // What was sent before the signal, the input or the power changed says
+      // nothing about the values after it.
+      if (changed.contains(v.nodeId)) _known[v.nodeId]!.clearSent();
     }
-    if (!changed) return;
-    _settledAt = _time.elapsed + settle;
-    // What was sent before the signal, the input or the power changed says
-    // nothing about the values after it.
-    _clearSent();
-    _update(all: true);
+    for (final v in again) {
+      _update(v, all: true);
+    }
+  }
+
+  /// [v] looks at [node] from now on, or at none.
+  void _turn(_Viewer v, ProjectorNode? node) {
+    _leave(v);
+    _forgetOld();
+    v.nodeId = node?.id;
+    if (node != null) {
+      _known.putIfAbsent(node.id, () => _Known(_factsOf(node)));
+    }
+  }
+
+  void _leave(_Viewer v) {
+    final id = v.nodeId;
+    _clear(v);
+    v.nodeId = null;
+    // Another viewer's items may have waited behind those of this one.
+    _pump(id);
   }
 
   /// Drops the projectors nothing is known about any more.
   void _forgetOld() {
     final now = _time.elapsed;
+    final inUse = {for (final v in _viewers) v.nodeId};
     _known.removeWhere(
-      (_, k) =>
+      (id, k) =>
+          !inUse.contains(id) &&
           !k.asking &&
           k.signalBy <= now &&
           [
@@ -265,179 +351,219 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
       ..forget(lens: false)
       ..quietBy = _time.elapsed + settle;
     if (switchesInput) known.signalBy = _time.elapsed + signalWait;
-    if (c.nodeId != _targetId || !_asked || !known.facts.readable) return;
+    if (!known.facts.readable) return;
+    final viewers = [
+      for (final v in _viewersOf(c.nodeId))
+        if (v.asks) v,
+    ];
 
     if (switchesInput) {
       // The old input's values are not the new one's, and the wait is long.
-      _readings.clear();
-      _clearSent();
+      for (final v in viewers) {
+        v.readings.clear();
+      }
+      known.clearSent();
     }
-    final sentTo = _shown.values.where((e) => entrySends(e, cmd)).firstOrNull;
+    final sentTo = [for (final v in viewers) ...v.shown.values]
+        .where((e) => entrySends(e, cmd))
+        .firstOrNull;
     if (sentTo != null) {
-      _endSent(sentTo.id);
+      known.endSent(sentTo.id);
       final value = readingAfter(sentTo, cmd, model: known.facts.model);
-      if (value != null) _sent[sentTo.id] = _Sent(value);
-      _justSent.add(sentTo.id);
+      if (value != null) {
+        known.sent[sentTo.id] = _Sent(value, {
+          for (final v in viewers)
+            if (v.shown.containsKey(sentTo.id)) v,
+        });
+      }
+      known.justSent.add(sentTo.id);
     }
-    _pending.addAll(_shown.keys);
-    _publish();
-    _pump();
+    for (final v in viewers) {
+      v.pending.addAll(v.shown.keys);
+      _publish(v);
+    }
+    _pump(c.nodeId);
   }
 
   void _readAll() {
-    if (!_asked || !_known[_targetId]!.facts.readable) return;
-    _pending.addAll(_shown.keys);
-    if (_lensShown) _pending.add(_lensId);
-    _pump();
+    final ids = <String>{};
+    for (final v in _viewers) {
+      if (!v.asks || !_known[v.nodeId]!.facts.readable) continue;
+      v.pending.addAll(v.shown.keys);
+      if (v.lensShown) v.pending.add(_lensId);
+      ids.add(v.nodeId!);
+    }
+    ids.forEach(_pump);
   }
 
-  /// Works out what is shown for the target and what of it has to be read:
-  /// what was not shown before, or [all] of it.
-  void _update({bool all = false}) {
-    final known = _known[_targetId];
-    final before = _shown;
-    final lensBefore = _lensShown;
-    _shown = known == null ? const {} : _entriesToShow(known.facts);
-    _lensShown = known != null && _parts.values.any((p) => p.lens);
-    if (known == null || !_asked) {
-      _clear();
-      _publish();
+  /// Works out what is shown for the projector of [v] and what of it has to be
+  /// read: what [v] did not show before, or [all] of it.
+  void _update(_Viewer v, {bool all = false}) {
+    final known = _known[v.nodeId];
+    final before = v.shown;
+    final lensBefore = v.lensShown;
+    v
+      ..shown = known == null ? const {} : _entriesToShow(v, known.facts)
+      ..lensShown = known != null && v.wantsLens;
+    if (known == null || !v.asks) {
+      _clear(v);
+      _publish(v);
+      _pump(v.nodeId);
       return;
     }
 
-    _readings.removeWhere((id, _) => !_shown.containsKey(id));
-    _sent.keys.toSet().difference(_shown.keys.toSet()).forEach(_endSent);
+    v.readings.removeWhere((id, _) => !v.shown.containsKey(id));
+    known.leaveSent(v, where: (id) => !v.shown.containsKey(id));
     if (!known.facts.readable) {
-      _showNotReadable();
-      _publish();
+      v.showNotReadable();
+      _publish(v);
+      _pump(v.nodeId);
       return;
     }
     final now = _time.elapsed;
-    for (final id in _shown.keys) {
+    for (final id in v.shown.keys) {
       final value = known.values[id];
       if (value != null && now - value.at <= keepFor) {
-        _readings.putIfAbsent(id, () => value.reading);
+        v.readings.putIfAbsent(id, () => value.reading);
       }
     }
     final lens = known.lens;
-    if (!_lensShown) {
-      _lens = null;
+    if (!v.lensShown) {
+      v.lens = null;
     } else if (!lensBefore && lens != null && now - lens.at <= keepFor) {
-      _lens = lens.name;
+      v.lens = lens.name;
     }
 
-    _pending.removeWhere(
-      (id) => id == _lensId ? !_lensShown : !_shown.containsKey(id),
-    );
-    _justSent.retainAll(_pending);
-    _pending.addAll(_shown.keys.where((id) => all || !before.containsKey(id)));
-    if (_lensShown && (all || !lensBefore)) _pending.add(_lensId);
-    _publish();
-    _pump();
+    v.pending
+      ..removeWhere(
+        (id) => id == _lensId ? !v.lensShown : !v.shown.containsKey(id),
+      )
+      ..addAll(v.shown.keys.where((id) => all || !before.containsKey(id)));
+    if (v.lensShown && (all || !lensBefore)) v.pending.add(_lensId);
+    _publish(v);
+    _pump(v.nodeId);
   }
 
-  Map<String, LibraryEntry> _entriesToShow(_Facts facts) {
+  Map<String, LibraryEntry> _entriesToShow(_Viewer v, _Facts facts) {
     final target = PanelTargets([
-      (id: _targetId!, model: facts.model, address: facts.address),
+      (id: v.nodeId!, model: facts.model, address: facts.address),
     ]);
     return {
-      for (final part in _parts.values)
-        for (final item in part.items)
-          if (item.libraryEntry case final entry?
-              when entry.query != null &&
-                  !panelItemSupport(item, target).disabled)
-            entry.id: entry,
+      for (final item in v.items)
+        if (item.libraryEntry case final entry?
+            when entry.query != null &&
+                !panelItemSupport(item, target).disabled)
+          entry.id: entry,
     };
   }
 
-  /// Nothing is shown and nothing is to be read.
-  void _clear() {
-    _next?.cancel();
-    _next = null;
-    _pending.clear();
-    _justSent.clear();
-    _shown = const {};
-    _lensShown = false;
-    _readings.clear();
-    _clearSent();
-    _lens = null;
+  /// Nothing is shown to [v] and nothing is to be read for it.
+  void _clear(_Viewer v) {
+    v.clear();
+    _known[v.nodeId]?.leaveSent(v);
   }
 
-  void _clearSent() => _sent.keys.toList().forEach(_endSent);
-
-  void _endSent(String id) => _sent.remove(id)?.again?.cancel();
-
-  /// The projector says nothing: no value is shown and the rest is not asked.
-  void _showNotReadable() {
-    _next?.cancel();
-    _next = null;
-    _pending.clear();
-    _justSent.clear();
-    for (final id in _shown.keys) {
-      _readings[id] = const NotReadable();
-    }
-    for (final s in _sent.values) {
-      s
-        ..outcome = SentOutcome.notReadable
-        ..again?.cancel();
-    }
-    _lens = null;
-  }
-
-  void _publish() {
-    final next = _asked
+  void _publish(_Viewer v) {
+    final sent = _known[v.nodeId]?.sent ?? const {};
+    SentValue? sentOf(String id) => switch (sent[id]) {
+      final s? when s.viewers.contains(v) => SentValue(s.value, s.outcome),
+      _ => null,
+    };
+    final next = v.asks
         ? PanelReadings(
-            projectorId: _targetId,
+            projectorId: v.nodeId,
             values: {
-              for (final id in _shown.keys)
-                if (_readings[id] != null || _sent[id] != null)
-                  id: PanelValue(
-                    reading: _readings[id],
-                    sent: switch (_sent[id]) {
-                      final s? => SentValue(s.value, s.outcome),
-                      null => null,
-                    },
-                  ),
+              for (final id in v.shown.keys)
+                if ((v.readings[id], sentOf(id))
+                    case (final reading, final sent)
+                    when reading != null || sent != null)
+                  id: PanelValue(reading: reading, sent: sent),
             },
-            lens: _lens,
+            lens: v.lens,
           )
         : const PanelReadings();
-    if (next != state) state = next;
+    if (next == v.told) return;
+    v.told = next;
+    v.onChange?.call(next);
   }
 
-  /// Sends the next query, or waits until it may go.
-  void _pump() {
-    _next?.cancel();
-    _next = null;
-    final id = _targetId;
+  /// Sends the next query to the projector [id], or waits until it may go.
+  void _pump(String? id) {
     final known = _known[id];
+    if (id == null || known == null) return;
+    known.next?.cancel();
+    known.next = null;
+    _waiting.remove(id);
+    final viewers = [
+      for (final v in _viewersOf(id))
+        if (v.pending.isNotEmpty) v,
+    ];
+    known.justSent.retainWhere(
+      (s) => viewers.any((v) => v.pending.contains(s)),
+    );
     // A query that is out comes back here.
-    if (id == null || known == null || _pending.isEmpty || known.asking) return;
-    final sent = _justSent.firstOrNull;
-    final wait =
-        [
-          _settledAt,
-          known.signalBy,
-          if (sent == null) known.quietBy,
-        ].map((at) => at.inMicroseconds).reduce(max) -
-        _time.elapsedMicroseconds;
-    if (wait > 0) {
-      _next = Timer(Duration(microseconds: wait), _pump);
+    if (known.asking || viewers.isEmpty) return;
+
+    final now = _time.elapsed;
+    // What may go first, and of what may go now the first offered.
+    String? what;
+    late Duration at;
+    void offer(String id, List<Duration> times) {
+      final due = [now, ...times].reduce((a, b) => a > b ? a : b);
+      if (what != null && due >= at) return;
+      what = id;
+      at = due;
+    }
+
+    for (final sent in known.justSent) {
+      for (final v in viewers) {
+        if (v.pending.contains(sent)) {
+          offer(sent, [v.settledAt, known.signalBy]);
+        }
+      }
+    }
+    for (final v in viewers) {
+      final entry = v.shown.keys.where(v.pending.contains).firstOrNull;
+      if (entry != null) {
+        offer(entry, [v.settledAt, known.signalBy, known.quietBy]);
+      }
+    }
+    for (final v in viewers) {
+      if (v.pending.contains(_lensId)) {
+        offer(_lensId, [v.settledAt, known.signalBy, known.quietBy]);
+      }
+    }
+
+    if (at > now) {
+      known.next = Timer(at - now, () => _pump(id));
     } else if (ref.read(workspaceProvider.notifier).isNodeBusy(id)) {
-      _next = Timer(busyCheck, _pump);
+      known.next = Timer(busyCheck, () => _pump(id));
+    } else if (!_mayAsk(id)) {
+      _waiting.add(id);
     } else {
-      final what =
-          sent ??
-          _shown.keys.firstWhere(_pending.contains, orElse: () => _lensId);
-      _justSent.remove(what);
-      _pending.remove(what);
-      unawaited(_read(id, known, what));
+      known.justSent.remove(what);
+      LibraryEntry? entry;
+      for (final v in viewers) {
+        // One answer is for all, also for who came during the wait.
+        if (v.pending.remove(what)) entry ??= v.shown[what];
+      }
+      unawaited(_read(id, known, entry));
     }
   }
 
-  Future<void> _read(String nodeId, _Known known, String what) async {
+  String? get _onBar => _bar.asks ? _bar.nodeId : null;
+
+  /// Whether the projector [id] has a place among those asked at once.
+  bool _mayAsk(String id) {
+    final onBar = _onBar;
+    return id == onBar ||
+        _known.entries.where((k) => k.value.asking && k.key != onBar).length <
+            mostOthers;
+  }
+
+  /// Asks for [entry], or for the lens without one.
+  Future<void> _read(String nodeId, _Known known, LibraryEntry? entry) async {
     final node = _node(nodeId)!;
-    final entry = _shown[what];
     final number = known.numberOf(lens: entry == null);
     known.asking = true;
     final String? reply;
@@ -458,7 +584,9 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
     if (known.numberOf(lens: entry == null) == number) {
       _onReply(nodeId, known, entry, reply);
     }
-    _pump();
+    // This one goes behind those that waited for its place.
+    _waiting.toList().forEach(_pump);
+    _pump(nodeId);
   }
 
   void _onReply(
@@ -467,36 +595,52 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
     LibraryEntry? entry,
     String? reply,
   ) {
-    final onScreen = nodeId == _targetId && _asked;
+    final viewers = [
+      for (final v in _viewersOf(nodeId))
+        if (v.asks) v,
+    ];
     // Every further query would wait as long, or be refused the same way.
     if (reply == null || reply == 'ERRA') {
-      known.forget();
-      if (!onScreen) return;
-      _showNotReadable();
-      _publish();
+      known
+        ..forget()
+        ..sentNotReadable();
+      for (final v in viewers) {
+        v.showNotReadable();
+        _publish(v);
+      }
       return;
     }
     final now = _time.elapsed;
     if (entry == null) {
       final name = detectedLensIn(reply);
       known.lens = (name: name, at: now);
-      if (!onScreen || !_lensShown) return;
-      _lens = name;
-    } else {
-      final reading = readingOf(entry, reply, model: known.facts.model)!;
-      known.values[entry.id] = (reading: reading, at: now);
-      if (!onScreen || !_shown.containsKey(entry.id)) return;
-      _readings[entry.id] = reading;
-      _judgeSent(entry.id, reading);
+      for (final v in viewers) {
+        if (!v.lensShown) continue;
+        v.lens = name;
+        _publish(v);
+      }
+      return;
     }
-    _publish();
+    final reading = readingOf(entry, reply, model: known.facts.model)!;
+    known.values[entry.id] = (reading: reading, at: now);
+    _judgeSent(nodeId, known, entry.id, reading);
+    for (final v in viewers) {
+      if (!v.shown.containsKey(entry.id)) continue;
+      v.readings[entry.id] = reading;
+      _publish(v);
+    }
   }
 
   /// Compares [reading] with what was sent to the entry [id].
-  void _judgeSent(String id, PanelReading reading) {
-    final sent = _sent[id];
+  void _judgeSent(
+    String nodeId,
+    _Known known,
+    String id,
+    PanelReading reading,
+  ) {
+    final sent = known.sent[id];
     if (sent == null) return;
-    if (reading == sent.value) return _endSent(id);
+    if (reading == sent.value) return known.endSent(id);
     if (reading is NotReadable) {
       sent
         ..outcome = SentOutcome.notReadable
@@ -506,7 +650,7 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
     switch (sent.outcome) {
       // The first value after a time without one says nothing about the send.
       case SentOutcome.notReadable:
-        _endSent(id);
+        known.endSent(id);
       case SentOutcome.notTaken:
         break;
       case SentOutcome.awaited:
@@ -517,8 +661,10 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
           // they still come, "not taken" could be wrong the next moment.
           sent.again ??= Timer(secondLook, () {
             sent.lastLook = true;
-            _pending.add(id);
-            _pump();
+            for (final v in sent.viewers) {
+              v.pending.add(id);
+            }
+            _pump(nodeId);
           });
         }
     }
@@ -538,7 +684,55 @@ typedef _Facts = ({
   String input,
 });
 
-/// What the reader remembers of one projector.
+/// One that looks at a projector: the control bar or a web page.
+class _Viewer {
+  String? nodeId;
+
+  /// What it wants to show; [shown] and [lensShown] are what there is of it
+  /// on the projector.
+  List<PanelItem> items = const [];
+  bool wantsLens = false;
+
+  /// When its projector has been the same for long enough to be asked.
+  Duration settledAt = Duration.zero;
+
+  /// The entries to show, in the order of the page, by id.
+  Map<String, LibraryEntry> shown = const {};
+  bool lensShown = false;
+
+  /// What it shows by now. An old value stays while it is read again.
+  final Map<String, PanelReading> readings = {};
+  String? lens;
+
+  /// What is still to be asked for it.
+  final Set<String> pending = {};
+
+  /// What it was told last.
+  PanelReadings told = const PanelReadings();
+  void Function(PanelReadings readings)? onChange;
+  void Function()? onEnd;
+
+  bool get asks => shown.isNotEmpty || lensShown;
+
+  void clear() {
+    pending.clear();
+    shown = const {};
+    lensShown = false;
+    readings.clear();
+    lens = null;
+  }
+
+  /// The projector says nothing: no value is shown and the rest is not asked.
+  void showNotReadable() {
+    pending.clear();
+    for (final id in shown.keys) {
+      readings[id] = const NotReadable();
+    }
+    lens = null;
+  }
+}
+
+/// What the reader knows of one projector.
 class _Known {
   _Known(this.facts);
 
@@ -546,6 +740,9 @@ class _Known {
 
   /// A query of the reader is out.
   bool asking = false;
+
+  /// Looks again whether the next query may go.
+  Timer? next;
 
   /// Until when to wait for a signal after an input switch.
   Duration signalBy = Duration.zero;
@@ -556,6 +753,13 @@ class _Known {
   /// The answers by entry id, each with its time.
   final Map<String, ({PanelReading reading, Duration at})> values = {};
   ({String? name, Duration at})? lens;
+
+  /// The commands whose values are not answered yet, by entry id.
+  final Map<String, _Sent> sent = {};
+
+  /// The entries among the pending ones that go first, in the order their
+  /// commands came, and do not wait for the commands to pause.
+  final Set<String> justSent = {};
 
   /// Go up each time the values (or the lens) are forgotten: an answer to a
   /// query sent before is then no longer one.
@@ -571,13 +775,39 @@ class _Known {
     this.lens = null;
     _lensNumber++;
   }
+
+  void endSent(String id) => sent.remove(id)?.again?.cancel();
+
+  void clearSent() => sent.keys.toList().forEach(endSent);
+
+  /// [viewer] no longer shows what was sent to it: all of it, or the entries
+  /// [where] says so.
+  void leaveSent(_Viewer viewer, {bool Function(String id)? where}) {
+    for (final MapEntry(key: id, value: s) in sent.entries.toList()) {
+      if (where != null && !where(id)) continue;
+      s.viewers.remove(viewer);
+      if (s.viewers.isEmpty) endSent(id);
+    }
+  }
+
+  void sentNotReadable() {
+    for (final s in sent.values) {
+      s
+        ..outcome = SentOutcome.notReadable
+        ..again?.cancel();
+    }
+  }
 }
 
-/// A command that got through to the target, until an answer shows it.
+/// A command that got through to a projector, until an answer shows it.
 class _Sent {
-  _Sent(this.value);
+  _Sent(this.value, this.viewers);
 
   final PanelReading value;
+
+  /// Those that showed the entry when it was sent and do so still.
+  final Set<_Viewer> viewers;
+
   SentOutcome outcome = SentOutcome.awaited;
 
   /// Reads the value once more.
