@@ -127,8 +127,9 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
 
   // ── Dirty tracking ────────────────────────────────────────────────────────
 
-  /// Goes up with every change: the changed mark alone does not tell a new
-  /// change from one the user has already chosen to discard.
+  /// Goes up with every change, and with a save that fails: the changed mark
+  /// alone does not tell a new change from one the user has already chosen to
+  /// discard.
   int _changes = 0;
 
   void _markChanged() {
@@ -511,9 +512,12 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
       AppLog.error('Saving the project to $path', e, stack);
       if (!ref.mounted) return false;
       _logError('Failed to save project to $path: $e');
+      final stillOpen = _generation() == project;
+      // Who saves wants the changes kept, whatever was answered before.
+      if (stillOpen) _changes++;
       state = state.copyWith(
         failure: ProjectFileFailure(
-          _generation() == project
+          stillOpen
               ? ProjectFileFailureKind.save
               : ProjectFileFailureKind.saveClosedProject,
           path,

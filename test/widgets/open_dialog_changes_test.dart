@@ -116,9 +116,10 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> shortcut(WidgetTester tester) async {
+  /// Ctrl with [key], without it the one of Open.
+  Future<void> shortcut(WidgetTester tester, [LogicalKeyboardKey? key]) async {
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+    await tester.sendKeyEvent(key ?? LogicalKeyboardKey.keyO);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
   }
@@ -176,6 +177,15 @@ void main() {
   );
 
   final question = find.text('Unsaved changes');
+
+  Future<void> waitForQuestion(WidgetTester tester) async {
+    await pollUntilPumped(
+      tester,
+      () => question.evaluate().isNotEmpty,
+      reason: 'the question',
+    );
+    await tester.pumpAndSettle();
+  }
 
   for (final (name, openDialog, platform) in [
     ('the shortcut', shortcut, TargetPlatform.windows),
@@ -280,14 +290,19 @@ void main() {
   });
 
   /// Opens the menu item of `b.pgrid` under Open Recent; the read of the file
-  /// is held.
-  Future<HeldProjectRead> startRecent(WidgetTester tester) async {
+  /// is held. With [discard] the project is changed before, and that change
+  /// discarded.
+  Future<HeldProjectRead> startRecent(
+    WidgetTester tester, {
+    bool discard = false,
+  }) async {
     await pump(tester);
     for (final name in ['b.pgrid', 'a.pgrid']) {
       await tester.runAsync(
         () => c.read(projectStateProvider.notifier).openProject(at(name)),
       );
     }
+    if (discard) addGroup('x');
     await tester.pumpAndSettle();
     final hold = HeldProjectRead();
     IOOverrides.global = hold;
@@ -300,6 +315,7 @@ void main() {
         await tester.pumpAndSettle();
       }
     }
+    if (discard) await press(tester, 'Discard');
     await pollUntilPumped(
       tester,
       () => hold.read.isCompleted,
@@ -315,12 +331,7 @@ void main() {
       final hold = await startRecent(tester);
       addGroup('x');
       hold.finish.complete();
-      await pollUntilPumped(
-        tester,
-        () => question.evaluate().isNotEmpty,
-        reason: 'the question',
-      );
-      await tester.pumpAndSettle();
+      await waitForQuestion(tester);
       expect(shown(), 'a.pgrid: a.pgrid x, changed');
 
       await press(tester, 'Save');
@@ -335,5 +346,30 @@ void main() {
     hold.finish.complete();
     await waitForFile(tester, 'b.pgrid');
     expect(question, findsNothing);
+  });
+
+  testWidgets('a discarded change that could not be saved while the file is '
+      'read is asked about again', (tester) async {
+    final hold = await startRecent(tester, discard: true);
+    // In the way of the temp file of the save.
+    final blocked = Directory(at('a.pgrid.tmp'))..createSync();
+    await shortcut(tester, LogicalKeyboardKey.keyS);
+    final failure = find.text('Project not saved');
+    await pollUntilPumped(
+      tester,
+      () => failure.evaluate().isNotEmpty,
+      reason: 'the failure',
+    );
+    await tester.pumpAndSettle();
+    await press(tester, 'Cancel');
+    expect(failure, findsNothing);
+
+    hold.finish.complete();
+    await waitForQuestion(tester);
+    expect(shown(), 'a.pgrid: a.pgrid x, changed');
+    blocked.deleteSync();
+    await press(tester, 'Save');
+    await waitForFile(tester, 'b.pgrid');
+    expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
   });
 }

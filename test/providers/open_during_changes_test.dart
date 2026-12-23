@@ -58,9 +58,12 @@ void main() {
   }
 
   /// Starts to save the open project and stops before the file is there.
-  Future<(HeldProjectWrite, Future<bool>)> startSave() async {
-    final hold = HeldProjectWrite();
-    final saving = hold.run(project().saveProject);
+  Future<(HeldProjectWrite, Future<bool>)> startSave({
+    FileSystemException? error,
+    Future<bool> Function()? save,
+  }) async {
+    final hold = HeldProjectWrite(error: error);
+    final saving = hold.run(save ?? project().saveProject);
     await hold.written.future;
     return (hold, saving);
   }
@@ -128,6 +131,49 @@ void main() {
     hold.finish.complete();
     await opening;
     expect(shown(), 'b.pgrid: b');
+  });
+
+  group('a save that fails', () {
+    const gone = FileSystemException('disk is gone');
+
+    test('while another file is read keeps the changes that were there before '
+        'the open', () async {
+      addGroup('x');
+      final (read, opening) = await startOpen('b.pgrid');
+      final (write, saving) = await startSave(error: gone);
+      write.finish.complete();
+      expect(await saving, isFalse);
+      read.finish.complete();
+      await opening;
+      expect(shown(), 'a.pgrid: a x, changed');
+    });
+
+    test('leaves nothing to ask about when a later one saves the '
+        'project', () async {
+      addGroup('x');
+      final asked = project().changes();
+      final (first, saving) = await startSave(error: gone);
+      final later = project().saveProject();
+      first.finish.complete();
+      expect(await saving, isFalse);
+      expect(project().unsavedSince(asked), isTrue);
+      expect(await later, isTrue);
+      expect(project().unsavedSince(asked), isFalse);
+      expect(shown(), 'a.pgrid: a x');
+      expect(groupsIn('a.pgrid'), 'a x');
+    });
+
+    test('after its project was closed does not touch the open one', () async {
+      addGroup('x');
+      final (write, saving) = await startSave(error: gone);
+      await project().openProject(at('b.pgrid'));
+      addGroup('y');
+      final asked = project().changes();
+      write.finish.complete();
+      expect(await saving, isFalse);
+      expect(project().unsavedSince(asked), isFalse);
+      expect(shown(), 'b.pgrid: b y, changed');
+    });
   });
 
   test('a slow open does not replace the file opened after it', () async {

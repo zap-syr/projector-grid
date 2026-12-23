@@ -571,6 +571,35 @@ void main() {
       expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
     });
 
+    testWidgets('a discarded change that could not be saved while the '
+        'projectors are put back', (tester) async {
+      await pump(tester);
+      final slow = slowRelease();
+      await sendWindowEvent(tester, 'close');
+      await press(tester, 'Discard');
+      final hold = await holdSave(
+        tester,
+        error: const FileSystemException('disk is gone'),
+      );
+      hold.finish.complete();
+      final failure = find.text('Project not saved');
+      await pollUntilPumped(
+        tester,
+        () => failure.evaluate().isNotEmpty,
+        reason: 'the failure',
+      );
+      await tester.pumpAndSettle();
+      await press(tester, 'Cancel');
+      expect(failure, findsNothing);
+
+      slow.gate.complete();
+      await waitForQuestion(tester);
+      expect(destroyed(), 0);
+      await press(tester, 'Save');
+      await waitForClose(tester);
+      expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
+    });
+
     testWidgets('the macOS quit asks about a change made while the projectors '
         'are put back', (tester) async {
       mockNativeMenu(tester);
