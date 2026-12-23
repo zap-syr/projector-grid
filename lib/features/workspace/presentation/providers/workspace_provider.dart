@@ -154,8 +154,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   }
 
   void _restoreSnapshot(_WorkspaceSnapshot snapshot) {
-    state = _mergeWithTelemetry(snapshot.nodes);
+    // Groups first: whoever listens to the list compares them too.
     _groups = List.of(snapshot.groups);
+    state = _mergeWithTelemetry(snapshot.nodes);
     // Tasks aren't in the snapshot: a redo of a group delete must detach
     // the tasks aimed at that group again, an undo of it re-aim them.
     ref.read(scheduledTasksProvider.notifier).syncGroups({
