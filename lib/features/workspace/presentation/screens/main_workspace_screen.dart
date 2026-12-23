@@ -417,10 +417,7 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
             ),
             _OpenProjectIntent: CallbackAction<_OpenProjectIntent>(
               onInvoke: (_) async {
-                if (!await TopMenuBar.confirmUnsavedChanges(context, ref)) {
-                  return null;
-                }
-                await projectNotifier.pickAndOpenProject();
+                await TopMenuBar.openProject(context, ref);
                 return null;
               },
             ),

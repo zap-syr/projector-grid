@@ -106,6 +106,17 @@ class TopMenuBar extends ConsumerWidget {
     return true;
   }
 
+  /// Open Project with its dialog, for every menu and shortcut.
+  static Future<void> openProject(BuildContext context, WidgetRef ref) async {
+    if (!await confirmUnsavedChanges(context, ref) || !context.mounted) return;
+    await ref
+        .read(projectStateProvider.notifier)
+        .pickAndOpenProject(
+          confirmChanges: () async =>
+              context.mounted && await confirmUnsavedChanges(context, ref),
+        );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final recentProjects = ref.watch(
@@ -170,10 +181,7 @@ class TopMenuBar extends ConsumerWidget {
                     label: 'Open Project',
                     shortcutLabel: 'Ctrl+O',
                     width: _menuItemWidth,
-                    onPressed: () async {
-                      if (!await confirmUnsavedChanges(context, ref)) return;
-                      await notifier.pickAndOpenProject();
-                    },
+                    onPressed: () => openProject(context, ref),
                   ),
 
                   // Open Recent

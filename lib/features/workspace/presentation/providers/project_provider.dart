@@ -113,21 +113,28 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
       _groupsSeen = groups;
       if (_suppressDirty || previous == null) return;
       if (groupsChanged || _configurableStateChanged(previous, next)) {
-        state = state.copyWith(isDirty: true);
+        _markChanged();
       }
     });
 
     ref.listen<List<ScheduledTask>>(scheduledTasksProvider, (previous, next) {
       if (_suppressDirty || previous == null) return;
-      if (_taskConfigChanged(previous, next)) {
-        state = state.copyWith(isDirty: true);
-      }
+      if (_taskConfigChanged(previous, next)) _markChanged();
     });
 
     return ProjectState(recentProjects: recentProjects);
   }
 
   // ── Dirty tracking ────────────────────────────────────────────────────────
+
+  /// Goes up with every change: the changed mark alone does not tell a new
+  /// change from one the user has already chosen to discard.
+  int _changes = 0;
+
+  void _markChanged() {
+    _changes++;
+    state = state.copyWith(isDirty: true);
+  }
 
   bool _configurableStateChanged(
     List<ProjectorNode> prev,
@@ -279,7 +286,12 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
     if (state.failure != null) state = state.copyWith(clearFailure: true);
   }
 
-  Future<bool> pickAndOpenProject() async {
+  /// The dialog does not block the window: [confirmChanges] is asked before the
+  /// picked file is opened when the project changed while it was up.
+  Future<bool> pickAndOpenProject({
+    required Future<bool> Function() confirmChanges,
+  }) async {
+    final changes = _changes;
     String? path;
     try {
       path = await ref.read(projectOpenDialogProvider)(
@@ -304,6 +316,7 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
       return false;
     }
     if (path == null || !ref.mounted) return false;
+    if (_changes != changes && !await confirmChanges()) return false;
     await openProject(path);
     return true;
   }
