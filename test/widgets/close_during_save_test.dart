@@ -1,0 +1,257 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:projector_grid/features/workspace/domain/projector_group.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/project_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
+
+import '../helpers/app_harness.dart';
+import '../helpers/fake_protocol_service.dart';
+import '../helpers/held_project_write.dart';
+import '../helpers/poll.dart';
+import '../helpers/test_config_dir.dart';
+
+/// The window close, the macOS quit and the unsaved changes question while a
+/// save is still being written.
+void main() {
+  final configDir = useTempConfigDir();
+
+  late List<String> windowCalls;
+  late ProviderContainer c;
+
+  String at(String name) => '${configDir().path}${Platform.pathSeparator}$name';
+
+  ProjectStateNotifier project() => c.read(projectStateProvider.notifier);
+
+  void addGroup(String id) => c
+      .read(workspaceProvider.notifier)
+      .addGroup(ProjectorGroup(id: id, name: id, color: 0));
+
+  /// The groups the file [name] holds.
+  List<Object?> groupsIn(String name) => [
+    for (final g
+        in (jsonDecode(File(at(name)).readAsStringSync()) as Map)['groups']
+            as List)
+      (g as Map)['id'],
+  ];
+
+  Future<void> openFile(WidgetTester tester, String name) async {
+    File(at(name)).writeAsStringSync(
+      jsonEncode({
+        'version': 2,
+        'groups': [
+          {'id': name, 'name': name, 'color': 0},
+        ],
+        'nodes': [],
+      }),
+    );
+    await tester.runAsync(() => project().openProject(at(name)));
+    await tester.pumpAndSettle();
+  }
+
+  /// The app with `a.pgrid` open and one group added to it.
+  Future<void> pump(WidgetTester tester) async {
+    windowCalls = await pumpApp(tester, FakeProtocolService());
+    c = appContainer(tester);
+    await openFile(tester, 'a.pgrid');
+    addGroup('x');
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> waitWritten(WidgetTester tester, HeldProjectWrite hold) =>
+      pollUntilPumped(
+        tester,
+        () => hold.written.isCompleted,
+        reason: 'the save to be written',
+      );
+
+  /// A save of the open project that is held before it lands.
+  Future<HeldProjectWrite> holdSave(
+    WidgetTester tester, {
+    FileSystemException? error,
+  }) async {
+    final hold = HeldProjectWrite(error: error);
+    unawaited(hold.run(project().saveProject));
+    await waitWritten(tester, hold);
+    return hold;
+  }
+
+  Future<void> waitForQuestion(WidgetTester tester) async {
+    await pollUntilPumped(
+      tester,
+      () => find.text('Unsaved changes').evaluate().isNotEmpty,
+      reason: 'the unsaved changes question',
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> waitForClose(WidgetTester tester) => pollUntilPumped(
+    tester,
+    () => windowCalls.contains('destroy'),
+    reason: 'the window to be destroyed',
+  );
+
+  Future<void> press(WidgetTester tester, String button) async {
+    await tester.tap(find.text(button), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+  }
+
+  /// Presses Save in the question; its write is held.
+  Future<HeldProjectWrite> pressSaveAndHold(WidgetTester tester) async {
+    final hold = HeldProjectWrite();
+    IOOverrides.global = hold;
+    addTearDown(() => IOOverrides.global = null);
+    await press(tester, 'Save');
+    await waitWritten(tester, hold);
+    IOOverrides.global = null;
+    return hold;
+  }
+
+  testWidgets('a close waits for the save and asks nothing', (tester) async {
+    await pump(tester);
+    final hold = await holdSave(tester);
+    await sendWindowEvent(tester, 'close');
+    expect(find.text('Unsaved changes'), findsNothing);
+    expect(windowCalls, isNot(contains('destroy')));
+
+    hold.finish.complete();
+    await waitForClose(tester);
+    expect(find.text('Unsaved changes'), findsNothing);
+    expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
+  });
+
+  testWidgets('a close asks about a change made during the save', (
+    tester,
+  ) async {
+    await pump(tester);
+    final hold = await holdSave(tester);
+    addGroup('y');
+    await sendWindowEvent(tester, 'close');
+    hold.finish.complete();
+    await waitForQuestion(tester);
+    expect(windowCalls, isNot(contains('destroy')));
+
+    await press(tester, 'Save');
+    await waitForClose(tester);
+    expect(groupsIn('a.pgrid'), ['a.pgrid', 'x', 'y']);
+  });
+
+  testWidgets('a save that fails keeps the window open', (tester) async {
+    await pump(tester);
+    final hold = await holdSave(
+      tester,
+      error: const FileSystemException('disk is gone'),
+    );
+    await sendWindowEvent(tester, 'close');
+    hold.finish.complete();
+    await pollUntilPumped(
+      tester,
+      () => find.text('Project not saved').evaluate().isNotEmpty,
+      reason: 'the failure dialog',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Unsaved changes'), findsNothing);
+    expect(windowCalls, isNot(contains('destroy')));
+    expect(c.read(projectStateProvider).isDirty, isTrue);
+  });
+
+  testWidgets('a close with no save under way is not held up', (tester) async {
+    await pump(tester);
+    await tester.runAsync(project().saveProject);
+    await tester.pumpAndSettle();
+    await sendWindowEvent(tester, 'close');
+    expect(windowCalls, contains('destroy'));
+  });
+
+  testWidgets('the macOS quit waits for the save too', (tester) async {
+    // The native menu bar the app builds on macOS talks to this channel.
+    const menu = MethodChannel('flutter/menu');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(menu, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(menu, null));
+    await pump(tester);
+    final hold = await holdSave(tester);
+    Object? answer;
+    unawaited(
+      messenger.handlePlatformMessage(
+        'projector_grid/quit',
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('confirmQuit'),
+        ),
+        (reply) => answer = const StandardMethodCodec().decodeEnvelope(reply!),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(answer, isNull);
+
+    hold.finish.complete();
+    await pollUntilPumped(
+      tester,
+      () => answer != null,
+      reason: 'the answer to the quit',
+    );
+    expect(answer, isTrue);
+    expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  group('Save in the question', () {
+    testWidgets('a change made during its write is asked about', (
+      tester,
+    ) async {
+      await pump(tester);
+      await sendWindowEvent(tester, 'close');
+      await waitForQuestion(tester);
+      final hold = await pressSaveAndHold(tester);
+      addGroup('y');
+      hold.finish.complete();
+      await waitForQuestion(tester);
+      expect(windowCalls, isNot(contains('destroy')));
+
+      await press(tester, 'Discard');
+      await waitForClose(tester);
+      expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
+    });
+
+    testWidgets('a changed project opened during its write is asked about', (
+      tester,
+    ) async {
+      await pump(tester);
+      await sendWindowEvent(tester, 'close');
+      await waitForQuestion(tester);
+      final hold = await pressSaveAndHold(tester);
+      await openFile(tester, 'b.pgrid');
+      addGroup('y');
+      hold.finish.complete();
+      await waitForQuestion(tester);
+      expect(windowCalls, isNot(contains('destroy')));
+
+      await press(tester, 'Save');
+      await waitForClose(tester);
+      expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
+      expect(groupsIn('b.pgrid'), ['b.pgrid', 'y']);
+    });
+
+    testWidgets('before New Project: a change made during its write is asked '
+        'about', (tester) async {
+      await pump(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await waitForQuestion(tester);
+      final hold = await pressSaveAndHold(tester);
+      addGroup('y');
+      hold.finish.complete();
+      await waitForQuestion(tester);
+
+      await press(tester, 'Cancel');
+      expect(c.read(projectStateProvider).currentFilePath, at('a.pgrid'));
+      expect(c.read(projectStateProvider).isDirty, isTrue);
+      expect(groupsIn('a.pgrid'), ['a.pgrid', 'x']);
+    });
+  });
+}

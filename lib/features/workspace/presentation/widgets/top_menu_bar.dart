@@ -74,34 +74,36 @@ class TopMenuBar extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
   ) async {
-    final projectState = ref.read(projectStateProvider);
-    if (!projectState.isDirty) return true;
-
-    final result = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => const ConfirmDialog<String>(
-        // The barrier does nothing here, so Esc is answered by the dialog.
-        escapeValue: 'cancel',
-        icon: Icons.save_outlined,
-        title: 'Unsaved changes',
-        subtitle: 'Save this project before you continue?',
-        actions: [
-          ConfirmAction(label: 'Cancel', value: 'cancel'),
-          ConfirmAction(label: 'Discard', value: 'discard'),
-          ConfirmAction(
-            label: 'Save',
-            value: 'save',
-            kind: ConfirmActionKind.filled,
-          ),
-        ],
-      ),
-    );
-
-    if (result == 'save') {
-      return ref.read(projectStateProvider.notifier).saveProject();
+    // Again after a save: a change made while it was written, or in a project
+    // opened since, has not been asked about.
+    while (ref.read(projectStateProvider).isDirty) {
+      final result = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => const ConfirmDialog<String>(
+          // The barrier does nothing here, so Esc is answered by the dialog.
+          escapeValue: 'cancel',
+          icon: Icons.save_outlined,
+          title: 'Unsaved changes',
+          subtitle: 'Save this project before you continue?',
+          actions: [
+            ConfirmAction(label: 'Cancel', value: 'cancel'),
+            ConfirmAction(label: 'Discard', value: 'discard'),
+            ConfirmAction(
+              label: 'Save',
+              value: 'save',
+              kind: ConfirmActionKind.filled,
+            ),
+          ],
+        ),
+      );
+      if (result != 'save') return result == 'discard';
+      if (!await ref.read(projectStateProvider.notifier).saveProject()) {
+        return false;
+      }
+      if (!context.mounted) return true;
     }
-    return result == 'discard';
+    return true;
   }
 
   @override

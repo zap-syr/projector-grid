@@ -230,7 +230,7 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
     if (!mounted) return true;
     FocusRing.hideUntilNextKey();
     ref.read(panelOpenEditsProvider).settle();
-    final canQuit = await TopMenuBar.confirmUnsavedChanges(context, ref);
+    final canQuit = await _confirmClose();
     if (canQuit) {
       await _releaseProjectors();
       AppLog.stop();
@@ -309,6 +309,17 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
     await _closeApp();
   }
 
+  /// Whether the app may end. A save still being written is waited for first:
+  /// the app would take it along, and only after it is known what is left to
+  /// ask about. One that fails keeps the app open with its failure shown.
+  Future<bool> _confirmClose() async {
+    if (!await ref.read(projectStateProvider.notifier).savesDone()) {
+      return false;
+    }
+    if (!mounted) return true;
+    return TopMenuBar.confirmUnsavedChanges(context, ref);
+  }
+
   /// The one close sequence: the window close, the Exit shortcut and the
   /// update install all end the app here. Settles a panel name still being
   /// typed, asks about unsaved changes (Cancel leaves the app as it is), then
@@ -316,7 +327,7 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
   /// back and destroys the window. Returns whether it did.
   Future<bool> _closeApp({Future<bool> Function()? beforeClose}) async {
     ref.read(panelOpenEditsProvider).settle();
-    if (!await TopMenuBar.confirmUnsavedChanges(context, ref)) return false;
+    if (!await _confirmClose()) return false;
     if (beforeClose != null && !await beforeClose()) return false;
     await _releaseProjectors();
     await _markTerminationApproved();
