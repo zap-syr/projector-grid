@@ -65,6 +65,9 @@ npm run build         # → ../assets/web/ (gitignored; the app bundles it)
 
 # After changing a Web API JSON shape: rewrite the golden fixtures the web contract test reads
 flutter test --update-goldens test/unit/web_api_dto_test.dart
+
+# After changing what a panel item shows: rewrite the fixture the web page's test reads
+flutter test --update-goldens test/unit/panel_faces_fixture_test.dart
 ```
 
 Code generation is mandatory: every `@riverpod` provider and every `@freezed` model has a generated
