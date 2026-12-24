@@ -16,7 +16,7 @@
 &nbsp;&nbsp;|&nbsp;&nbsp;
 **[Download for macOS](https://github.com/zap-syr/projector-grid/releases/latest/download/ProjectorGrid-macOS.dmg)**
 
-[Release notes](CHANGELOG.md), [Supported projectors](#supported-projectors), [Show control](#fits-into-your-show-control), [Report a bug](https://github.com/zap-syr/projector-grid/issues/new)
+[Documentation](https://projectorgrid.com/docs/), [Release notes](CHANGELOG.md), [Supported projectors](#supported-projectors), [Show control](#fits-into-your-show-control), [Report a bug](https://github.com/zap-syr/projector-grid/issues/new)
 
 <br>
 
@@ -24,9 +24,9 @@
 
 </div>
 
-> **What's new in 2.1:** **Free Grid** warp editing, **Projector Network Setup** to find and set up new projectors, Brightness Control for several projectors at once, an **Arrange** menu, **Confirmations** settings, keyboard shortcuts on the Web Access page and updates installed from the app. See the [changelog](CHANGELOG.md).
+> **What's new in 2.2:** your own **command panel** with pages and cards, a **Command Library** with more than 100 projector commands, the **current values** of the selected projector, numbers as a **slider** or sent **at once**, and an OSC address for every panel command. **Some OSC addresses changed:** see the [changelog](CHANGELOG.md) before you update a show machine.
 >
-> **2.0** brought a full redesign, **telemetry alerts** with desktop notifications and sound, **Web Access** for phones and tablets, **Alignment mode**, **Edge Blending**, a new Monitoring view and daily log files.
+> **2.1** brought **Free Grid** warp editing, **Projector Network Setup**, Brightness Control for several projectors at once, an **Arrange** menu, **Confirmations** settings and updates installed from the app.
 
 ## 1. Set up the rig
 
@@ -88,9 +88,26 @@ Offline, projector errors decoded by name, signal lost and temperature. Desktop 
 </tr>
 </table>
 
+### Command panel
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src=".github/aux-images/command-panel.png" alt="The Panel tab with cards of commands and the current values of the selected projector">
+<h3>Your own panel</h3>
+Put the commands you need in cards and on pages. With one projector selected the panel shows its current values. Numbers can be sliders and can be sent at once. Save the panel to a file and use it on another computer.
+</td>
+<td width="50%" valign="top">
+<img src=".github/aux-images/command-library.png" alt="The Command Library with its categories, a search and the details of a command">
+<h3>Command Library</h3>
+More than 100 projector commands, each with a description and the models that take it. A command goes only to the selected projectors that support it.
+</td>
+</tr>
+</table>
+
 ### Web Access
 
-Any phone, tablet or laptop on the show network can watch and control the projectors in a browser, nothing to install. Viewer and Operator PINs, fully offline. On a laptop the page has the app's keyboard shortcuts.
+Any phone, tablet or laptop on the show network can watch and control the projectors in a browser, nothing to install. Viewer and Operator PINs, fully offline. On a laptop the page has the app's keyboard shortcuts. With the Operator PIN it shows your command panel too.
 
 <p align="center">
 <img src=".github/aux-images/web-phone.png" height="560" alt="Web Access on a phone">
@@ -108,14 +125,14 @@ Select a card and press Space for its power, shutter, input, signal, temperature
 <td width="50%" valign="top">
 <img src=".github/aux-images/scheduled-tasks.png" alt="Scheduled Tasks with the list and the editor">
 <h3>Scheduled tasks</h3>
-Power, shutter or any command at a set time, daily, weekly or once, for all projectors or several groups.
+Power, shutter or any command of the Command Library at a set time, daily, weekly or once, for all projectors or several groups.
 </td>
 </tr>
 </table>
 
 ### Confirmations
 
-Choose per command group (power, shutter, lens, test pattern, input, custom commands) when the app and the Web Access page ask before sending: never, for 2 or more projectors, or always.
+Choose per command group (power, shutter, lens, test pattern, input, panel commands) when the app and the Web Access page ask before sending: never, for 2 or more projectors, or always.
 
 ## Fits into your show control
 
@@ -126,7 +143,7 @@ Show controllers such as QLab, TouchDesigner or Resolume send commands over OSC 
   <img src=".github/aux-images/show-control-light.svg" alt="A show controller talks to Projector Grid over OSC, phones and tablets join through Web Access, and Projector Grid controls the projectors over NTCONTROL">
 </picture>
 
-Custom commands get their own OSC addresses, such as `/pgrid/all/custom/dynamic-contrast` or `/pgrid/group/stage/custom/dynamic-contrast`.
+Every command on your panel has its own OSC address, such as `/pgrid/all/panel/picture-mode/cinema`, or `/pgrid/group/stage/panel/contrast` with a number. Custom commands keep theirs, such as `/pgrid/all/custom/dynamic-contrast`.
 
 ## 3. After the show
 
@@ -155,7 +172,7 @@ Projector Grid talks to projectors over NTCONTROL, the control protocol built in
 | Windows | [Windows installer](https://github.com/zap-syr/projector-grid/releases/latest/download/ProjectorGrid_Setup.exe) | Windows 10 (64-bit) or later |
 | macOS | [macOS disk image](https://github.com/zap-syr/projector-grid/releases/latest/download/ProjectorGrid-macOS.dmg) | Mac with Apple Silicon, macOS 12 or later |
 
-From 2.1 on, the app checks for new versions at startup and installs them from Help, Check for Updates (on macOS, the Projector Grid menu). Coming from 2.0, install 2.1 by hand once.
+From 2.1 on, the app checks for new versions at startup and installs them from Help, Check for Updates (on macOS, the Projector Grid menu). Coming from 2.0, install the current version by hand once.
 
 ## Contributing
 
