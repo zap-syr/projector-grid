@@ -96,7 +96,7 @@ int warpRound(double v, int k) {
 
 int _tripleScale(int bits) => switch (bits) {
   4 => 4096,
-  3 => 256,
+  3 || 2 => 256,
   _ => throw ArgumentError.value(
     bits,
     'bits',
@@ -117,7 +117,7 @@ int _wordScale(int bits) => switch (bits) {
 
 /// Writes [v] as three big-endian bytes. Bits 4 stores values from -1024 up to
 /// 3072 px: the projector reads -600 correctly, and the whole range a point
-/// can reach fits. Bits 3 is a signed 24-bit value.
+/// can reach fits. Bits 3 and 2 are the same signed 24-bit value.
 void encodeTriple(double v, int bits, Uint8List out, int offset) {
   final k = _tripleScale(bits);
   final i = warpRound(v, k);

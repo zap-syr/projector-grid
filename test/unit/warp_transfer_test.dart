@@ -535,14 +535,21 @@ void main() {
       expect(link.log, isEmpty);
     });
 
-    test('a bit type without a 3-byte encoding sends nothing', () async {
+    test('a model of 2 bits reads its stored table back', () async {
       final caps = warpModelCapsTable.values.firstWhere((c) => c.bits == 2);
+      final full = _shifted(_identity(caps), column: 3, row: 3, dx: 12.5);
       final link = MemoryWarpLink();
-      await expectLater(
-        _store(link, caps: caps, full: _identity(caps)),
-        throwsArgumentError,
+      await _store(link, caps: caps, full: full);
+      final read = await readWarpBlock(
+        link,
+        type: warpTypeCode(caps.fullBase, WarpSlot.pc1),
       );
-      expect(link.log, isEmpty);
+      final back = decodeTable(
+        (read as WarpBlockRead).block,
+        WarpEncoding.triple,
+        caps.bits,
+      );
+      expect(back.planes.single.points, full.planes.single.points);
     });
 
     test('an FF frame stops the sequence, SAVE is not sent', () async {

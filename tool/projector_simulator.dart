@@ -62,8 +62,8 @@
 //                knows by name (RZ970, RZ770, RZ670, RZ660, RZ12K, RS11K,
 //                RZ31K, RS30K, RQ13K, RQ32K): QVX:MIDS1 answers ER401, but it
 //                takes the binary frames and has the memories. PC-1 holds the
-//                barrel table (not on RQ13K and RQ32K, all empty there), PC-2
-//                and PC-3 are empty. Its start-up line says so.
+//                barrel table, PC-2 and PC-3 are empty. Its start-up line says
+//                so.
 //   warp <n|all>   prints each memory: stored time, control points, table.
 //
 // Self-diagnosis codes (QVX:ERRS2, see the panasonic-ntcontrol skill's
@@ -1057,12 +1057,11 @@ Future<void> main(List<String> args) async {
 
 /// Puts a gentle barrel into PC-1 of [p] the way the app stores one: the same
 /// sequence, so the blocks, the stored time and the 9 x 7 control point count
-/// are what a real store leaves. A model of 2 bits stays empty: the app has
-/// no full table for it.
+/// are what a real store leaves.
 Future<void> seedWarp(SimProjector p) async {
   final fake = p.warp;
   final caps = p.warpCaps;
-  if (fake == null || caps == null || caps.bits == 2) return;
+  if (fake == null || caps == null) return;
   const columns = 9;
   const rows = 7;
   final nominal = WarpControlGrid.identity(

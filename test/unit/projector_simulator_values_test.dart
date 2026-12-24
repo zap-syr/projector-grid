@@ -117,13 +117,20 @@ void main() {
       }
     });
 
-    test('a model of 2 bits: it takes the frames, all empty', () async {
+    test('a model of 2 bits holds its own table too', () async {
       final p = SimProjector(1, '127.0.0.1', model: 'PT-RQ32K');
       await seedWarp(p);
       expect(p.isOlderFreeGridModel, isTrue);
       expect(p.reply('QVX:MIDS1'), 'ER401');
-      expect(p.warp!.blocks, isEmpty);
-      expect(p.warp!.handleBinary(buildReadFrame(0x72, top: true)), isNotNull);
+      final read = await readWarpBlock(MemoryWarpLink(p.warp), type: 0x72);
+      final table = decodeTable(
+        (read as WarpBlockRead).block,
+        WarpEncoding.triple,
+        2,
+      );
+      expect((table.columns, table.rows), (121, 76));
+      expect(table.planes.single.x(60, 30), closeTo(1920, 5));
+      expect(table.planes.single.y(60, 30), closeTo(960, 5));
     });
 
     test('the others stay as they are', () {
