@@ -357,6 +357,9 @@ void main() {
       unawaited(places['Save As']!());
       await tester.pump();
       windows.opened.last.answer(null);
+      // On macOS the app hears of the closed window in a microtask, and none
+      // runs while it is busy.
+      await tester.pump();
       (tester.binding as AutomatedTestWidgetsFlutterBinding).elapseBlocking(
         _half * 2,
       );
