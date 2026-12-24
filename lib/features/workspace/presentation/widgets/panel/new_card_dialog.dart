@@ -90,11 +90,8 @@ class _NewCardDialogState extends State<_NewCardDialog> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // An empty help line holds the place the form's spacing
-                    // is drawn with.
                     LabeledField(
                       label: 'Name',
-                      help: const FieldHelp(''),
                       child: TextField(
                         key: const ValueKey('new-card-name'),
                         controller: _name,
@@ -105,22 +102,19 @@ class _NewCardDialogState extends State<_NewCardDialog> {
                         onSubmitted: (_) => _submit(),
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 16),
                     LabeledField(
                       label: 'Icon',
-                      // No line when the card is made in Edit mode: nothing
-                      // is suggested then.
-                      help: FieldHelp(
-                        widget.suggestedFor == null
-                            ? ''
-                            : 'Suggested for ${widget.suggestedFor} commands',
-                      ),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: PanelIconGrid(
-                          selected: _icon,
-                          onPick: (key) => setState(() => _icon = key),
+                      help: switch (widget.suggestedFor) {
+                        null => null,
+                        final category => FieldHelp(
+                          'Suggested for $category commands',
                         ),
+                      },
+                      child: PanelIconGrid(
+                        wide: true,
+                        selected: _icon,
+                        onPick: (key) => setState(() => _icon = key),
                       ),
                     ),
                   ],

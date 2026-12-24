@@ -6,8 +6,8 @@ import '../../../domain/edge_blend_limits.dart';
 import '../../../domain/edge_blend_values.dart';
 import '../../../domain/geometry_values.dart';
 import '../../../domain/projector_node.dart';
+import '../../../domain/serial_queue.dart';
 import '../common/projector_settings_client.dart';
-import '../common/serial_queue.dart';
 import 'black_level_state.dart';
 import 'edge_blend_state.dart';
 

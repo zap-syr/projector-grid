@@ -1,3 +1,4 @@
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
 import 'package:projector_grid/features/workspace/domain/panel_support.dart';
@@ -83,15 +84,46 @@ void main() {
     expect(p.reply('QVR'), '032');
   });
 
-  test('OSH flips the shutter and answers the new state', () {
-    final p = _projector();
-    expect(p.reply('QSH'), '0');
-    expect(p.reply('OSH'), '1');
-    expect(p.reply('QSH'), '1');
-    expect(p.reply('OSH'), '0');
-    expect(p.reply('QSH'), '0');
-    p.reply('OSH:1');
-    expect(p.reply('OSH'), '0');
+  test('the shutter commands are echoed, a closing is reported at once', () {
+    final p = _projector()..reply('VXX:SEFS2=10.0');
+    for (final close in ['OSH', 'OSH:1']) {
+      p.shutter = '0';
+      expect(p.reply('QSH'), '0');
+      expect(p.reply(close), close);
+      expect(p.reply('QSH'), '1');
+    }
+    expect(p.reply('OSH:0'), 'OSH:0');
+  });
+
+  test('an opening is reported after the fade in and 0.6 s', () {
+    for (final (fade, ms) in [('0.0', 600), ('3.0', 3600), ('10.0', 10600)]) {
+      for (final open in ['OSH', 'OSH:0']) {
+        fakeAsync((async) {
+          final p = _projector()
+            ..reply('VXX:SEFS1=$fade')
+            ..reply('OSH:1')
+            ..reply(open);
+          async.elapse(Duration(milliseconds: ms - 1));
+          expect(p.reply('QSH'), '1');
+          async.elapse(const Duration(milliseconds: 1));
+          expect(p.reply('QSH'), '0');
+        });
+      }
+    }
+  });
+
+  test('a second OSH turns the opening round: closed for good', () {
+    fakeAsync((async) {
+      final p = _projector()
+        ..reply('VXX:SEFS1=3.0')
+        ..reply('OSH:1')
+        ..reply('OSH');
+      async.elapse(const Duration(seconds: 1));
+      p.reply('OSH');
+      expect(p.reply('QSH'), '1');
+      async.elapse(const Duration(seconds: 20));
+      expect(p.reply('QSH'), '1');
+    });
   });
 
   test('Toggle changes the backup input over', () {

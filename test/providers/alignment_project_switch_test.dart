@@ -230,7 +230,10 @@ void main() {
       final hold = fake.holdCommands['10.0.0.2'] = Completer<void>();
       mode().next();
       await pumpEventQueue();
-      expect(takeSent(), ['10.0.0.1 OSH:1', '10.0.0.2 OTS:07']);
+      expect(
+        takeSent(),
+        unorderedEquals(['10.0.0.1 OSH:1', '10.0.0.2 OTS:07']),
+      );
 
       await replaceBy(copy);
       expect(takeSent(), isEmpty);

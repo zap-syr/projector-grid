@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/command_library/command_library_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_dashed_button.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/panel/panel_icon_grid.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/panel_edit_harness.dart';
@@ -112,6 +113,11 @@ void main() {
       expect(
         find.text('Suggested for Display and OSD commands'),
         findsOneWidget,
+      );
+      expect(
+        tester.getSize(find.byType(PanelIconGrid)),
+        Size(tester.getSize(key('new-card-name')).width, 6 * 40 + 5 * 4),
+        reason: '8 x 6 over the form',
       );
       await h.tap(tester, find.text('Create card'));
 
