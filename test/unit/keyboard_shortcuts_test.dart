@@ -9,9 +9,9 @@ void main() {
       for (final h in s.hits) h.entry.description,
   ];
 
-  test('the list has 40 shortcuts in 9 sections', () {
+  test('the list has 41 shortcuts in 9 sections', () {
     expect(sections, hasLength(9));
-    expect(shortcutCount(sections), 40);
+    expect(shortcutCount(sections), 41);
   });
 
   test('an empty query keeps every section', () {
@@ -21,7 +21,11 @@ void main() {
   });
 
   test('matches descriptions, case-insensitive, with every occurrence', () {
-    expect(descriptions('SHUTTER'), ['Open the shutter', 'Close the shutter']);
+    expect(descriptions('SHUTTER'), [
+      'Open the shutter',
+      'Close the shutter',
+      'Toggle the shutter',
+    ]);
     final hit = filterShortcuts(sections, 'sel')
         .expand((s) => s.hits)
         .firstWhere(

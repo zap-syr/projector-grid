@@ -166,6 +166,7 @@ import 'package:projector_grid/core/services/warp_transfer.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_entry.dart';
 import 'package:projector_grid/features/workspace/domain/projector_series.dart';
+import 'package:projector_grid/features/workspace/domain/shutter_commands.dart';
 import 'package:projector_grid/features/workspace/domain/warp_codec.dart';
 import 'package:projector_grid/features/workspace/domain/warp_control_grid.dart';
 import 'package:projector_grid/features/workspace/domain/warp_model_caps.dart';
@@ -307,6 +308,10 @@ class SimProjector {
       return 'POF';
     }
     if (cmd.startsWith('OSH:')) return shutter = cmd.substring(4);
+    // The reply is a guess: no projector was asked.
+    if (cmd == kShutterToggleCommand) {
+      return shutter = shutter == '0' ? '1' : '0';
+    }
     if (cmd.startsWith('OTS:')) return pattern = cmd.substring(4);
     if (cmd.startsWith('IIS:')) return input = cmd.substring(4);
     if (cmd.startsWith('VXX:SEFS1=')) {

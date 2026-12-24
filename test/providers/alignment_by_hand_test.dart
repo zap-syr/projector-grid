@@ -210,6 +210,107 @@ void main() {
     });
   });
 
+  group('a toggle', () {
+    test('of an open and of a closed one, then a step, then exit', () async {
+      await enter(closed: {ip3});
+      expect(open(), [true, false, false]);
+      await byHand('OSH');
+      await byHand('OSH', id: '3');
+      await nodesChange();
+      expect(open(), [false, false, true]);
+
+      mode().next();
+      await settle();
+      expect(open(), [false, true, false]);
+      // 1 is closed already, and the mode itself sends no toggle.
+      expect(fake.shuttersSentTo(ip1), ['OSH']);
+      expect(fake.shuttersSentTo(ip3), ['OSH', 'OSH:1']);
+
+      await mode().exit();
+      expect(open(), [true, true, false]);
+    });
+
+    test('and back by hand, then exit: nothing to put back', () async {
+      await enter();
+      await byHand('OSH');
+      await byHand('OSH');
+      await mode().exit();
+      expect(fake.shuttersSentTo(ip1), ['OSH', 'OSH']);
+      expect(open(), [true, true, true]);
+    });
+
+    test('whose state can not be read, then exit: told explicitly', () async {
+      await enter();
+      fake.unreadable.add(ip1);
+      await byHand('OSH');
+      await settle();
+      await mode().exit();
+      expect(fake.shuttersSentTo(ip1), ['OSH', 'OSH:0']);
+      expect(open(), [true, true, true]);
+    });
+
+    test('whose state can not be read, then a step', () async {
+      await enter();
+      fake.unreadable.add(ip1);
+      await byHand('OSH');
+      await nodesChange();
+      expect(fake.sentCommands, hasLength(1));
+      mode().next();
+      await settle();
+      expect(fake.shuttersSentTo(ip1), ['OSH', 'OSH:1']);
+      expect(open(), [false, true, false]);
+    });
+
+    test('whose reply is lost counts by the state that was read', () async {
+      await enter();
+      fake.loseReplies.add(ip1);
+      await byHand('OSH');
+      fake.loseReplies.clear();
+      await mode().exit();
+      expect(fake.shuttersSentTo(ip1), ['OSH', 'OSH:0']);
+      expect(open(), [true, true, true]);
+    });
+
+    test('and an exit before its state is read', () async {
+      await enter();
+      final hold = fake.holdRaw[ip1] = Completer<void>();
+      final sending = byHand('OSH');
+      await settle();
+      await mode().exit();
+      hold.complete();
+      await sending;
+      expect(open(), [true, true, true]);
+      expect(c.read(workspaceProvider).first.shutterStatus, ShutterStatus.open);
+    });
+
+    test('and a step before its state is read', () async {
+      await enter();
+      final hold = fake.holdRaw[ip1] = Completer<void>();
+      final sending = byHand('OSH');
+      await settle();
+      mode().toggleShowAll();
+      await settle();
+      hold.complete();
+      await sending;
+      await settle();
+      expect(open(), [true, true, true]);
+      expect(c.read(workspaceProvider).first.shutterStatus, ShutterStatus.open);
+    });
+
+    test('and the project replaced before its state is read', () async {
+      await enter();
+      final hold = fake.holdRaw[ip1] = Completer<void>();
+      final sending = byHand('OSH');
+      await settle();
+      workspace().setNodes([node('1', ip: '10.0.9.1')]);
+      await settle();
+      hold.complete();
+      await sending;
+      expect(open(), [true, true, true]);
+      expect(fake.shuttersSentTo('10.0.9.1'), isEmpty);
+    });
+  });
+
   test('the commands of the mode are no change from outside', () async {
     final seen = <String>[];
     final sub = workspace().shutterCommands.listen((e) => seen.add(e.nodeId));

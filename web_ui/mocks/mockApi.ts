@@ -775,8 +775,12 @@ export function mockApi(): Plugin {
         label = action.power === 'on' ? 'Power On' : 'Power Standby';
         p.power = action.power === 'on' ? 'on' : 'standby';
       } else if ('shutter' in action) {
-        label = action.shutter === 'open' ? 'Shutter Open' : 'Shutter Close';
-        p.shutter = action.shutter === 'open' ? 'open' : 'closed';
+        label = { open: 'Shutter Open', close: 'Shutter Close', toggle: 'Shutter Toggle' }[
+          action.shutter
+        ];
+        const opens =
+          action.shutter === 'toggle' ? p.shutter !== 'open' : action.shutter === 'open';
+        p.shutter = opens ? 'open' : 'closed';
       } else if ('testPattern' in action) {
         label = action.testPattern === 'OTS:00' ? 'Test Pattern Off' : 'Test Pattern';
         p.testPattern = action.testPattern;

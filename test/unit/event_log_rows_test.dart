@@ -10,9 +10,13 @@ import '../helpers/provider_harness.dart';
 final _at = DateTime(2026, 10, 20, 20, 41, 4);
 final _now = DateTime(2026, 10, 20, 22);
 
-CommandBatch _batch(String id, List<String> nodeIds) => CommandBatch(
+CommandBatch _batch(
+  String id,
+  List<String> nodeIds, {
+  String command = 'OSH:0',
+}) => CommandBatch(
   id: id,
-  command: 'OSH:0',
+  command: command,
   source: CommandSource.controlBar,
   target: 'Stage, ${nodeIds.length} projectors',
   nodeIds: nodeIds,
@@ -204,6 +208,29 @@ void main() {
             as BatchLogRow;
     expect(row.failedNodeIds, ['1', '3']);
     expect(retryTargets(row.failedNodeIds, ['1', '2']), ['1']);
+  });
+
+  test('Retry is offered once every reply is in, never for a toggle', () {
+    bool canRetry(
+      String command, {
+      bool done = true,
+      CommandOutcome second = CommandOutcome.failed,
+    }) {
+      final b = _batch('r', ['1', '2'], command: command);
+      final row = buildLogRows([
+        if (done) _summary(b, allOk: false),
+        _line(b, '1', CommandOutcome.sent),
+        _line(b, '2', second),
+      ]).single;
+      return (row as BatchLogRow).canRetry;
+    }
+
+    expect(canRetry('OSH:1'), isTrue);
+    expect(canRetry('OSH:1', done: false), isFalse);
+    expect(canRetry('OSH:1', second: CommandOutcome.skipped), isFalse);
+    expect(canRetry('OSH'), isFalse);
+    // A custom command is stored as typed.
+    expect(canRetry('osh'), isFalse);
   });
 
   test('source labels', () {

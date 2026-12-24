@@ -6,6 +6,7 @@ library;
 import 'control_options.dart';
 import 'lens_commands.dart';
 import 'panel_send.dart';
+import 'shutter_commands.dart';
 import 'test_patterns.dart';
 
 sealed class WebTargets {
@@ -159,6 +160,7 @@ WebAction? parseWebAction(Object? json) {
     return switch (shutter) {
       'open' => const WebCommandAction('OSH:0'),
       'close' => const WebCommandAction('OSH:1'),
+      'toggle' => const WebCommandAction(kShutterToggleCommand),
       _ => null,
     };
   }

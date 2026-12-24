@@ -96,7 +96,9 @@ describe.each([
     const [ef, ve, sha] = [0x444, 0x432, 0x448].map((n) => String.fromCodePoint(n));
     expect(primary(ef as string, { code: 'KeyA' })).toEqual({ kind: 'selectAll' });
     expect(primary(ve as string, { code: 'KeyD' })).toEqual({ kind: 'deselectAll' });
-    expect(run(key(sha as string, { code: 'KeyI' }), c)).toEqual({ kind: 'shutter', open: true });
+    expect(run(key(sha as string, { code: 'KeyI' }), c)).toEqual({ kind: 'shutter', open: false });
+    const ze = String.fromCodePoint(0x437);
+    expect(run(key(ze, { code: 'KeyP' }), c)).toEqual({ kind: 'shutterToggle' });
   });
 
   test('a held primary key is kept from the browser but does nothing', () => {
@@ -117,30 +119,52 @@ describe.each([
 });
 
 describe('shutter', () => {
-  test('I opens and O closes, for the selection', () => {
-    expect(run(key('i'))).toEqual({ kind: 'shutter', open: true });
-    expect(run(key('o'))).toEqual({ kind: 'shutter', open: false });
+  test('O opens, I closes and P toggles, for the selection', () => {
+    expect(run(key('o'))).toEqual({ kind: 'shutter', open: true });
+    expect(run(key('i'))).toEqual({ kind: 'shutter', open: false });
+    expect(run(key('p'))).toEqual({ kind: 'shutterToggle' });
     expect(run(key('I', { shiftKey: true }))).toBeNull();
+    expect(run(key('P', { shiftKey: true }))).toBeNull();
   });
 
   test('through the same Action as the shutter buttons, so their confirmations apply', () => {
     expect(keyAction({ kind: 'shutter', open: true })).toEqual(act.shutter(true));
     expect(keyAction({ kind: 'shutter', open: false })).toEqual(act.shutter(false));
+    expect(keyAction({ kind: 'shutterToggle' })).toEqual({ shutter: 'toggle' });
     expect(keyAction({ kind: 'selectAll' })).toBeNull();
   });
 
   test('nothing selected: nothing to send', () => {
     expect(run(key('i'), { ...WIN, selected: 0 })).toBeNull();
+    expect(run(key('p'), { ...WIN, selected: 0 })).toBeNull();
   });
 
   test('a held key does not repeat', () => {
     expect(run(key('i', { repeat: true }))).toEqual({ kind: 'ignore' });
     expect(run(key('o', { repeat: true }))).toEqual({ kind: 'ignore' });
+    expect(run(key('p', { repeat: true }))).toEqual({ kind: 'ignore' });
   });
 
   test('a modifier key is not the shutter key', () => {
     expect(run(key('i', { altKey: true }))).toBeNull();
     expect(run(key('o', { ctrlKey: true }))).toBeNull();
+    expect(run(key('p', { ctrlKey: true }))).toBeNull();
+  });
+
+  test('every shutter key in the shortcut list does what its row says', () => {
+    const rows = shortcutSections(false)
+      .flatMap((s) => s.rows)
+      .filter((r) => r.text.includes('the shutter'));
+    const does = rows.map((r) => [
+      r.text,
+      r.keys.length,
+      keyAction(run(key((r.keys[0] as string).toLowerCase())) as KeyCommand),
+    ]);
+    expect(does).toEqual([
+      ['Open the shutter', 1, { shutter: 'open' }],
+      ['Close the shutter', 1, { shutter: 'close' }],
+      ['Toggle the shutter', 1, { shutter: 'toggle' }],
+    ]);
   });
 });
 
@@ -205,7 +229,7 @@ describe.each([
     const focused = { ...c, panelFocus: true };
     // The I key of a Russian layout.
     const sha = String.fromCodePoint(0x448);
-    for (const k of [key('i'), key('o'), key(sha, { code: 'KeyI' })]) {
+    for (const k of [key('i'), key('o'), key('p'), key(sha, { code: 'KeyI' })]) {
       expect(run(k, focused)).toBeNull();
       expect(run({ ...k, repeat: true }, focused)).toBeNull();
     }
@@ -294,7 +318,8 @@ describe('Alignment keys', () => {
   });
 
   test('the shutter and lens keys still work in Alignment', () => {
-    expect(run(key('i'), on)).toEqual({ kind: 'shutter', open: true });
+    expect(run(key('i'), on)).toEqual({ kind: 'shutter', open: false });
+    expect(run(key('p'), on)).toEqual({ kind: 'shutterToggle' });
     expect(run(key('ArrowUp'), on)).toMatchObject({ kind: 'lens' });
   });
 });

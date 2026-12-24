@@ -14,6 +14,8 @@ void main() {
       expect(cmd({'power': 'off'}), 'POF');
       expect(cmd({'shutter': 'open'}), 'OSH:0');
       expect(cmd({'shutter': 'close'}), 'OSH:1');
+      expect(cmd({'shutter': 'toggle'}), 'OSH');
+      expect(cmd({'shutter': 'flip'}), isNull);
       expect(cmd({'testPattern': 'OTS:07'}), 'OTS:07');
       expect(cmd({'testPattern': 'OTS:00'}), 'OTS:00');
     });

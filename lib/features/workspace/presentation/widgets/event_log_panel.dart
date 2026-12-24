@@ -292,10 +292,8 @@ class _EventLogPanelState extends ConsumerState<EventLogPanel> {
         query: _query,
         showSource: showSource,
         narrow: narrow,
-        // Only once every reply is in: retrying mid-flight would send
-        // twice to a projector whose answer is still on its way.
         actions: _actions(
-          retry: row.done && row.failed > 0 ? () => _retry(row) : null,
+          retry: row.canRetry ? () => _retry(row) : null,
           copy: copyOf(row),
         ),
       ),

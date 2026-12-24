@@ -150,6 +150,11 @@ void main() {
       }
     });
 
+    test('the shutter toggle of the P key is in the list, whole only', () {
+      expect(isAppOwnedCommand('OSH'), isTrue);
+      expect(isAppOwnedCommand('OSHX'), isFalse);
+    });
+
     test('the list does not cover a Library only command', () {
       for (final c in [
         'VXX:FDTI1=+00001',

@@ -193,7 +193,8 @@ IconData _icon(ConfirmKind kind) => switch (kind) {
   ConfirmKind.powerOn || ConfirmKind.standby => Icons.power_settings_new,
   // The icons of the control bar's Open and Close buttons.
   ConfirmKind.shutterOpen => Icons.visibility_outlined,
-  ConfirmKind.shutterClose => Icons.visibility_off_outlined,
+  ConfirmKind.shutterClose ||
+  ConfirmKind.shutterToggle => Icons.visibility_off_outlined,
   ConfirmKind.lensHome ||
   ConfirmKind.calibration ||
   ConfirmKind.lensStep ||

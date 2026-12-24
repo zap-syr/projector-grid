@@ -8,6 +8,8 @@
 /// exact commands in [kAppOwnedExactCommands] have no argument.
 library;
 
+import '../shutter_commands.dart';
+
 const List<String> kAppOwnedCommandPrefixes = [
   // General tab
   'OSH:',
@@ -84,8 +86,12 @@ const List<String> kAppOwnedCommandPrefixes = [
   'VXX:PSMI1',
 ];
 
-/// Commands without an argument that the General tab sends.
-const List<String> kAppOwnedExactCommands = ['PON', 'POF'];
+/// Commands without an argument that the General tab or a shortcut sends.
+const List<String> kAppOwnedExactCommands = [
+  'PON',
+  'POF',
+  kShutterToggleCommand,
+];
 
 /// Commands the panel replaces or that no screen sends, so the Library may
 /// offer them although the app's code knows the key: the System tab's items

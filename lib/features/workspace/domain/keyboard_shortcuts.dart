@@ -95,6 +95,7 @@ List<ShortcutSection> shortcutSections({required bool macOS}) {
     ShortcutSection(ShortcutSectionId.projectorControl, 'Projector control', [
       ShortcutEntry([_k('O')], 'Open the shutter'),
       ShortcutEntry([_k('I')], 'Close the shutter'),
+      ShortcutEntry([_k('P')], 'Toggle the shutter'),
       ShortcutEntry([_k('Delete')], 'Delete from the project'),
     ], note: 'selected projectors'),
     ShortcutSection(ShortcutSectionId.alignment, 'Alignment', [

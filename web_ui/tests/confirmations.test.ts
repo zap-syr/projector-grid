@@ -59,7 +59,7 @@ const result: DispatchResult = {
 // group has none here: its items are checked with the panel (commandPanel.test.ts).
 const GROUP_ACTIONS: Record<Exclude<ConfirmGroup, 'customCommands'>, ControlAction[]> = {
   power: [act.power(true), act.power(false)],
-  shutter: [act.shutter(true), act.shutter(false)],
+  shutter: [act.shutter(true), act.shutter(false), act.shutterToggle()],
   lensHome: [act.lensHome(), act.lensCalibration('VXX:LNSI0=+00001')],
   lensSteps: [act.lensStep('shiftH', true, 'fast'), act.lensStep('zoom', false, 'slow')],
   testPattern: [act.testPattern('OTS:07'), act.testPattern('OTS:00')],
@@ -274,6 +274,21 @@ describe('the dialog strings', () => {
       ]);
     }
     expect(ask(act.shutter(false), 1)).toEqual(['Close the shutter?', 'Close shutter', true, null]);
+  });
+
+  test('a shutter toggle says for several what it does to each', () => {
+    expect(ask(act.shutterToggle(), 1)).toEqual([
+      'Toggle the shutter?',
+      'Toggle shutter',
+      true,
+      null,
+    ]);
+    expect(ask(act.shutterToggle(), 5)).toEqual([
+      'Toggle the shutter on 5 projectors?',
+      'Toggle shutter',
+      true,
+      'Open shutters close, closed ones open.',
+    ]);
   });
 });
 

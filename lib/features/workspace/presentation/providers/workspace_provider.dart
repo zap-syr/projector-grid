@@ -643,6 +643,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   }) async {
     final project = _projectGeneration;
     final oldStatus = previousStatus ?? node.connectionStatus;
+    final shutterChanges = _shutterChanges[node.id];
 
     // The serial never changes, so it's asked for only when the projector
     // behind the address may be a different one: first poll (added, project
@@ -807,7 +808,11 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           name: telemetry['modelName'] ?? n.name,
           serialNumber: telemetry['serialNumber'] ?? n.serialNumber,
           powerStatus: powerStatus,
-          shutterStatus: shutterClosed
+          // Moved while the poll was under way: its answer may be the one
+          // from before.
+          shutterStatus: _shutterChanges[node.id] != shutterChanges
+              ? n.shutterStatus
+              : shutterClosed
               ? ShutterStatus.closed
               : ShutterStatus.open,
           input: input,
@@ -1113,6 +1118,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
         batch.map((node) async {
           _dispatching.add(node.id);
           if (isShutterCommand(cmd)) {
+            _noteShutterChange(node.id);
             _shutterCommands.add((nodeId: node.id, open: null));
           }
           final bool success;
@@ -1137,6 +1143,10 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
               _shutterCommands.add((nodeId: node.id, open: open));
             }
             _applyOptimisticUpdate(node.id, cmd);
+          }
+          // Awaited, so the read counts for the cap on connections.
+          if (isShutterToggle(cmd) && !_isOver(project)) {
+            await _readToggledShutter(node.id);
           }
         }),
       );
@@ -1172,6 +1182,34 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     return result;
   }
 
+  // Counts the changes made to each projector's shutter: a `QSH` read asked
+  // for before the last of them says what was, and is dropped.
+  final Map<String, int> _shutterChanges = {};
+  void _noteShutterChange(String id) =>
+      _shutterChanges.update(id, (n) => n + 1, ifAbsent: () => 1);
+
+  /// Shows the shutter of [nodeId] after a toggle, as the projector has it:
+  /// what it was before is no base to flip, it may be a poll old. Also after a
+  /// toggle that failed, since the reply can get lost once the shutter has
+  /// moved. A failed read leaves the state to the next poll.
+  Future<void> _readToggledShutter(String nodeId) async {
+    final node = state.where((n) => n.id == nodeId).firstOrNull;
+    if (node == null) return;
+    _noteShutterChange(nodeId);
+    _dispatching.add(nodeId);
+    final String? read;
+    try {
+      read = await _pollSpecificTelemetry(node, 'QSH');
+    } finally {
+      _dispatching.remove(nodeId);
+    }
+    if (read == null) return;
+    if (read == '0' || read == '1') {
+      _shutterCommands.add((nodeId: nodeId, open: read == '0'));
+    }
+    _notifyStateChanged();
+  }
+
   // Helper to fetch a single specific telemetry string without hitting the entire sequence
   // Returns the raw response (null on failure) so callers that need to know
   // whether the fetched value was actually usable — see
@@ -1186,6 +1224,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     final idx = state.indexWhere((n) => n.id == initialNode.id);
     if (idx == -1) return null;
     final node = state[idx];
+    final shutterChanges = _shutterChanges[node.id];
 
     // QVX:POWI1/QVX:NSGS1 use the ER-preserving variant: an ER401 reading on
     // NSGS1 ("no signal") is real data we want to show immediately, not a
@@ -1207,6 +1246,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
             command,
           );
     if (response == null || _isOver(project)) return null;
+    if (command == 'QSH' && _shutterChanges[node.id] != shutterChanges) {
+      return null;
+    }
 
     state = state.map((n) {
       if (n.id != node.id) return n;
@@ -1441,6 +1483,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
 
   void _applyOptimisticUpdate(String nodeId, String cmd) {
     if (!_commandsSent.isClosed) _commandsSent.add((nodeId: nodeId, cmd: cmd));
+    if (isShutterCommand(cmd)) _noteShutterChange(nodeId);
     if (cmd.startsWith('IIS:')) {
       final input = mapInputCode(cmd.substring(4));
       state = [
@@ -1688,6 +1731,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     _lastWebSignalBaseline.remove(id);
     _powerTransitionTimers.remove(id)?.cancel();
     _lastAnswer.remove(id);
+    _shutterChanges.remove(id);
   }
 
   void deleteSelected() {

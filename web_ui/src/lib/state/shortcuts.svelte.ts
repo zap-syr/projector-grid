@@ -46,6 +46,7 @@ const confirmLabel = (code: string) => code;
 function run(cmd: KeyCommand): void {
   switch (cmd.kind) {
     case 'shutter':
+    case 'shutterToggle':
     case 'lens': {
       const action = keyAction(cmd);
       if (action) control.request(action, confirmLabel);

@@ -27,6 +27,8 @@ export const act = {
   }),
   power: (on: boolean): ControlAction => ({ power: on ? 'on' : 'off' }),
   shutter: (open: boolean): ControlAction => ({ shutter: open ? 'open' : 'close' }),
+  /** Each projector flips its own shutter: the open ones close, the closed ones open. */
+  shutterToggle: (): ControlAction => ({ shutter: 'toggle' }),
   testPattern: (code: string): ControlAction => ({ testPattern: code }),
   osd: (on: boolean): ControlAction => ({ osd: on ? 'on' : 'off' }),
   input: (code: string): ControlAction => ({ input: code }),
@@ -55,9 +57,9 @@ export interface Confirmation {
   /** What the dialog asks, and the only thing it says about the action: "Close the shutter on 5 projectors?". */
   question: string;
   confirmLabel: string;
-  /** Red confirm button: standby, shutter close. */
+  /** Red confirm button: standby, shutter close and toggle. */
   danger: boolean;
-  /** A short line under the question, for the lens moves. */
+  /** A short line under the question, for the lens moves and a shutter toggle on several. */
   warning: string | null;
   /** IPs of the selected projectors the search or a filter hides; they get it too. */
   hidden: readonly string[];
@@ -211,6 +213,12 @@ function describe(
         );
   }
   if ('shutter' in a) {
+    if (a.shutter === 'toggle') {
+      return ask(`Toggle the shutter${on}?`, 'Toggle shutter', {
+        danger: true,
+        warning: many ? 'Open shutters close, closed ones open.' : null,
+      });
+    }
     return a.shutter === 'open'
       ? ask(`Open the shutter${on}?`, 'Open shutter')
       : ask(`Close the shutter${on}?`, 'Close shutter', { danger: true });

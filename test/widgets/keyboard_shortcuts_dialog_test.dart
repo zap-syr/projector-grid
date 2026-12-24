@@ -22,7 +22,7 @@ void main() {
   testWidgets('lays out in the minimum window and a large one', (tester) async {
     for (final size in const [Size(800, 600), Size(1600, 1000)]) {
       await pumpDialog(tester, size);
-      expect(find.text('40 shortcuts'), findsOneWidget);
+      expect(find.text('41 shortcuts'), findsOneWidget);
       expect(find.text('Project'), findsOneWidget);
       expect(find.text('Selection'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -85,12 +85,12 @@ void main() {
       'place', (tester) async {
     await pumpDialog(tester, const Size(1600, 1000));
     final field = tester.getRect(find.byType(TextField));
-    final count = tester.getRect(find.text('40 shortcuts'));
+    final count = tester.getRect(find.text('41 shortcuts'));
     final slot = tester.getRect(
       find
           .descendant(
             of: find.ancestor(
-              of: find.text('40 shortcuts'),
+              of: find.text('41 shortcuts'),
               matching: find.byType(Row),
             ),
             matching: find.byWidgetPredicate(
@@ -128,17 +128,17 @@ void main() {
     // Edge Blending: the two "selected handle" rows and "Clear the
     // selection".
     expect(find.text('3 of 4'), findsOneWidget);
-    expect(find.text('11 of 40'), findsOneWidget);
+    expect(find.text('11 of 41'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'ctrl g');
     await tester.pump();
-    expect(find.text('1 of 40'), findsOneWidget);
+    expect(find.text('1 of 41'), findsOneWidget);
     expect(find.text('Selection'), findsOneWidget);
     expect(find.text('Canvas navigation'), findsNothing);
 
     await tester.tap(find.byTooltip('Clear search'));
     await tester.pump();
-    expect(find.text('40 shortcuts'), findsOneWidget);
+    expect(find.text('41 shortcuts'), findsOneWidget);
     expect(find.text('Project'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

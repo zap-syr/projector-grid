@@ -1,5 +1,6 @@
 import '../../../core/services/lenient_json.dart';
 import 'lens_commands.dart';
+import 'shutter_commands.dart';
 
 /// A kind of command the operator can be asked about before it is sent.
 enum ConfirmGroup {
@@ -182,7 +183,7 @@ bool shouldConfirm(
 ConfirmGroup? confirmGroupOf(String cmd) {
   final c = cmd.toUpperCase();
   if (c == 'PON' || c == 'POF') return ConfirmGroup.power;
-  if (c.startsWith('OSH:')) return ConfirmGroup.shutter;
+  if (isShutterCommand(c)) return ConfirmGroup.shutter;
   if (c.startsWith('OTS:')) return ConfirmGroup.testPattern;
   if (c.startsWith('IIS:')) return ConfirmGroup.input;
   if (_lensHomePrefixes.any(c.startsWith)) return ConfirmGroup.lensHome;

@@ -21,6 +21,7 @@ import '../../domain/edge_blend_pair.dart';
 import '../../domain/multi_brightness.dart' show brightnessTargets;
 import '../../domain/projector_node.dart';
 import '../../domain/projector_group.dart';
+import '../../domain/shutter_commands.dart';
 import 'common/app_scrollbar.dart';
 import 'common/ring_focus.dart';
 import 'projector_card.dart';
@@ -862,6 +863,13 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                         const SendCommandIntent('OSH:1'),
                     const SingleActivator(LogicalKeyboardKey.keyO):
                         const SendCommandIntent('OSH:0'),
+                    // A held P would flip the shutter on every repeat.
+                    const SingleActivator(
+                      LogicalKeyboardKey.keyP,
+                      includeRepeats: false,
+                    ): const SendCommandIntent(
+                      kShutterToggleCommand,
+                    ),
 
                     // ── Focus (F = selected, falls back to all; Shift+F = all) ───
                     const SingleActivator(LogicalKeyboardKey.keyF):
@@ -981,8 +989,8 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                         },
                       ),
                       SendCommandIntent: CallbackAction<SendCommandIntent>(
-                        // Arrow keys (lens steps) and I / O (shutter) ask by
-                        // the same desktop choices as the control bar.
+                        // Arrow keys (lens steps) and O / I / P (shutter) ask
+                        // by the same desktop choices as the control bar.
                         onInvoke: (intent) => sendWithConfirmation(
                           context,
                           ref,
