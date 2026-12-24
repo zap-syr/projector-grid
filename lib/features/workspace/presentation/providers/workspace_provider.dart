@@ -1780,12 +1780,8 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           .toList();
       _notifyStateChanged();
     } else if (cmd == 'PON') {
-      // One that is on already stays on, and its shutter goes on moving.
-      if (!state.any(
-        (n) => n.id == nodeId && n.powerStatus == PowerStatus.on,
-      )) {
-        _endShutterHold(nodeId);
-      }
+      // Does not end the hold of the shutter: a projector that is on already,
+      // whatever its card shows, stays on and its shutter goes on moving.
       _startPowerTransitionTracking(
         nodeId,
         PowerStatus.turningOn,

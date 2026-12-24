@@ -652,12 +652,20 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     await _inShutterQueue(m, () async {
       if (!ref.mounted) return;
       final applied = _applied[m.id]!;
-      // Where a shutter that still moves ends up is only expected.
-      final held =
+      // Where a shutter that still moves ends up is only expected. Without its
+      // card nobody watched a change from outside the mode to the end.
+      final watched =
           m.project == _project() &&
-          ref.read(workspaceProvider.notifier).isShutterHeld(m.id);
+          ref
+              .read(workspaceProvider)
+              .any(
+                (n) => n.id == m.id && n.ipAddress == m.ip && n.port == m.port,
+              );
+      final unknown = watched
+          ? ref.read(workspaceProvider.notifier).isShutterHeld(m.id)
+          : _outsideChanges.containsKey(m.id);
       final commands = commandsFor(
-        held ? (open: null, pattern: applied.pattern) : applied,
+        unknown ? (open: null, pattern: applied.pattern) : applied,
         (open: m.wasOpen, pattern: m.pattern),
       );
       for (final cmd in commands) {

@@ -423,6 +423,24 @@ void main() {
       });
     }
 
+    run('a toggle that hangs at the old address of a card holds up none at '
+        'the new one', () {
+      fake
+        ..reachable['10.0.9.1'] = true
+        ..pollsShutters = true;
+      final hold = fake.holdRaw[_ip1] = Completer<void>();
+      unawaited(start('OSH'));
+      time.flushMicrotasks();
+      workspace().updateNode('1', '10.0.9.1', 1024, '', '');
+      // Seen there.
+      time.elapse(const Duration(seconds: 1));
+      unawaited(start('OSH'));
+      time.flushMicrotasks();
+      expect(fake.sentCommands, [('10.0.9.1', 'OSH')]);
+      hold.complete();
+      time.flushMicrotasks();
+    });
+
     run('the app closes before the turn: nothing waits for ever', () {
       final hold = fake.holdRaw[_ip1] = Completer<void>();
       var ended = 0;
@@ -493,6 +511,23 @@ void main() {
       send('PON');
       staysFor(const Duration(seconds: 13), open: true);
       expect(fake.sentRaw, contains((_ip1, 'QVX:POWI1')));
+    });
+
+    run('on to one that is shown in standby but is on', () {
+      powered(PowerStatus.standby);
+      send('OSH');
+      send('PON');
+      staysFor(const Duration(seconds: 13), open: true);
+      expect(fake.sentRaw, contains((_ip1, 'QVX:POWI1')));
+    });
+
+    run('on, pressed twice', () {
+      powered(PowerStatus.on);
+      send('OSH');
+      send('PON');
+      staysFor(const Duration(seconds: 1), open: true);
+      send('PON');
+      staysFor(const Duration(seconds: 12), open: true);
     });
 
     run('reached on: the read there does not bring the old state back', () {
@@ -805,6 +840,61 @@ void main() {
       fake.ignores.clear();
       finish(mode().exit());
       expect(fake.isOpen(_ip1), isTrue);
+    });
+
+    for (final (what, leave) in [
+      (
+        'another project is opened',
+        () => workspace().setNodes([node('1', ip: '10.0.9.1')]),
+      ),
+      (
+        'its card is deleted',
+        () {
+          workspace().deleteNode('1');
+          finish(mode().exit());
+        },
+      ),
+      (
+        'its card gets another address',
+        () {
+          workspace().updateNode('1', '10.0.9.1', 1024, '', '');
+          finish(mode().exit());
+        },
+      ),
+    ]) {
+      run('$what while its shutter may still move: told explicitly', () {
+        closeFirst();
+        finish(mode().enter());
+        time.elapse(const Duration(seconds: 13));
+        expect(fake.isOpen(_ip1), isTrue, reason: 'opened by its role');
+        fake.ignores.add(_ip1);
+        send('OSH');
+        fake.ignores.clear();
+        leave();
+        time.flushMicrotasks();
+        expect(fake.isOpen(_ip1), isFalse, reason: 'as on entry');
+        expect(fake.shuttersSentTo('10.0.9.1'), isEmpty);
+      });
+    }
+
+    run('another project is opened and nobody touched a shutter: only what is '
+        'needed goes out', () {
+      finish(mode().enter());
+      fake.sentCommands.clear();
+      workspace().setNodes([node('1', ip: '10.0.9.1')]);
+      time.flushMicrotasks();
+      expect(c.read(alignmentProvider).active, isFalse);
+      expect(fake.sentCommands, [(_ip1, 'OTS:00'), (_ip2, 'OSH:0')]);
+    });
+
+    run('left when nothing moves any more: nothing is sent to one that is '
+        'right', () {
+      finish(mode().enter());
+      time.elapse(const Duration(seconds: 13));
+      fake.sentCommands.clear();
+      finish(mode().exit());
+      expect(fake.shuttersSentTo(_ip1), isEmpty);
+      expect(fake.shuttersSentTo(_ip2), ['OSH:0']);
     });
 
     run('leaves out a shutter nobody knows the target of', () {
