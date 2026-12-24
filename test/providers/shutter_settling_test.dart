@@ -513,6 +513,44 @@ void main() {
       expect(workspace().isNodeBusy('1'), isFalse);
     });
 
+    run('the read before takes its time: a Close behind it does not wait '
+        'long', () {
+      fake
+        ..silent.add(_ip1)
+        ..arrivals.addAll({
+          'OSH': const Duration(milliseconds: 20),
+          'OSH:1': Duration.zero,
+        });
+      closeFirst();
+      unawaited(start('OSH'));
+      time.elapse(const Duration(milliseconds: 100));
+      unawaited(start('OSH:1'));
+      time.elapse(const Duration(seconds: 1));
+      expect(fake.sentCommands, isEmpty);
+      time.elapse(const Duration(seconds: 1));
+      expect(fake.shuttersSentTo(_ip1), ['OSH', 'OSH:1']);
+      expect(fake.maxOutPerProjector, 1);
+      expect(fake.isOpen(_ip1), isFalse);
+      expect(shown(), isFalse);
+      fake
+        ..silent.clear()
+        ..pollsShutters = true;
+      time.elapse(_lastStep);
+      poll();
+      expect(shown(), isFalse);
+      expect(told.last, (nodeId: '1', open: false));
+    });
+
+    run('only the read before is a quick one', () {
+      closeFirst();
+      send('OSH');
+      expect(fake.sentQuick, [(_ip1, 'QSH')]);
+      expect(fake.readsOf(_ip1), 1);
+      time.elapse(_lastStep);
+      expect(fake.readsOf(_ip1), greaterThan(1));
+      expect(fake.sentQuick, hasLength(1));
+    });
+
     run('the reads after it throw: the wait ends all the same', () {
       fake
         ..ignores.add(_ip1)

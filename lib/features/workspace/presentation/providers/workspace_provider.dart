@@ -1137,7 +1137,8 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           // Not the state shown, it may be a poll old. A running hold knows
           // better than the projector.
           if (isShutterToggle(cmd) && _holdOf(node) == null) {
-            readBefore = shutterOpenIn(await _askShutter(node));
+            // Quick: the commands behind this one wait for the read too.
+            readBefore = shutterOpenIn(await _askShutter(node, quick: true));
             if (_isOver(project)) {
               dropped++;
               return;
@@ -1281,9 +1282,12 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
 
   /// The projector's `QSH` answer, or null when there is none, also when the
   /// protocol service was shut down over it.
-  Future<String?> _askShutter(ProjectorNode node) async {
+  Future<String?> _askShutter(ProjectorNode node, {bool quick = false}) async {
+    final ask = quick
+        ? _protocolService.sendQuickQuery
+        : _protocolService.sendRawCommand;
     try {
-      return await _protocolService.sendRawCommand(
+      return await ask(
         node.ipAddress,
         node.port,
         node.login,

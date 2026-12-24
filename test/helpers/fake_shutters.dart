@@ -23,6 +23,10 @@ class FakeShutters extends FakeProtocolService {
   /// `QSH` gets no answer.
   final Set<String> unreadable = {};
 
+  /// `QSH` gets no answer until the query gives up: after 1.5 s a quick one,
+  /// after 5 s any other.
+  final Set<String> silent = {};
+
   /// `QSH` throws, as when the worker isolate is shut down over it.
   final Set<String> throwing = {};
 
@@ -71,7 +75,7 @@ class FakeShutters extends FakeProtocolService {
       if (i == ip && cmd.startsWith('OSH')) cmd,
   ];
 
-  /// How often the shutter of [ip] was asked for.
+  /// How often the shutter of [ip] was asked for, with either query.
   int readsOf(String ip) => sentRaw.where((r) => r == (ip, 'QSH')).length;
 
   @override
@@ -125,8 +129,34 @@ class FakeShutters extends FakeProtocolService {
     if (cmd != 'QSH') {
       return super.sendRawCommand(ip, port, login, password, cmd);
     }
-    sentRaw.add((ip, cmd));
+    return _readShutter(ip, givesUpAfter: const Duration(seconds: 5));
+  }
+
+  @override
+  Future<String?> sendQuickQuery(
+    String ip,
+    int port,
+    String login,
+    String password,
+    String cmd,
+  ) async {
+    if (cmd != 'QSH') {
+      return super.sendQuickQuery(ip, port, login, password, cmd);
+    }
+    sentQuick.add((ip, cmd));
+    return _readShutter(ip, givesUpAfter: const Duration(milliseconds: 1500));
+  }
+
+  Future<String?> _readShutter(
+    String ip, {
+    required Duration givesUpAfter,
+  }) async {
+    sentRaw.add((ip, 'QSH'));
     if (throwing.contains(ip)) throw StateError('shut down');
+    if (silent.contains(ip)) {
+      await Future<void>.delayed(givesUpAfter);
+      return null;
+    }
     // As it was when the projector was asked, however late the answer comes.
     final reply = unreadable.contains(ip) ? null : reported(ip);
     _readsOut++;
