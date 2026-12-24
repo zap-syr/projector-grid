@@ -3,6 +3,7 @@ import { untrack } from 'svelte';
 import type { PanelItem } from '../api/types';
 import { LatestQueue } from '../logic/latestQueue';
 import { commandMake, panelItem, sendsAtOnce } from '../logic/panel';
+import { targetsKey } from '../logic/selection';
 import { commandPanel } from './commandPanel.svelte';
 import { control } from './control.svelte';
 import { live } from './live.svelte';
@@ -56,11 +57,7 @@ class PanelAtOnceState {
    * same id at another address is another projector.
    */
   readonly selection = $derived(
-    JSON.stringify([
-      session.projectName,
-      live.projectEvents,
-      ...selection.projectors.map((p) => [p.id, p.ip]).sort(),
-    ]),
+    JSON.stringify([session.projectName, live.projectEvents, targetsKey(selection.projectors)]),
   );
 
   /** The app is there and lets this page send. */
@@ -75,7 +72,7 @@ class PanelAtOnceState {
   #for = $state('');
   /** By item id. */
   #numbers = $state.raw<Readonly<Record<string, number>>>({});
-  /** The last number of each item that a projector got. */
+  /** The number that was sent last of each item, when a projector got it. */
   #reached = $state.raw<Readonly<Record<string, number>>>({});
   #underway = $state.raw<readonly Underway[]>([]);
   /** By the entry of the item: two items of one entry send the same command. */
@@ -199,7 +196,7 @@ class PanelAtOnceState {
           this.#showUnderway(pressed);
           panelPicks.endEdit(item.id);
         }
-        const key = JSON.stringify(takers.map((id) => [id, at.get(id)]).sort());
+        const key = targetsKey(takers.map((id) => ({ id, ip: at.get(id) as string })));
         const within = ANSWER_MS * Math.max(1, Math.ceil(takers.length / APP_BATCH));
         void this.#deliver(item, pressed, key, within, (signal) => {
           const here = live.projectors.filter((p) => at.get(p.id) === p.ip);
@@ -221,6 +218,7 @@ class PanelAtOnceState {
     this.#queues.set(entry, queue);
     this.#underway = [...this.#underway, pressed];
     const since = Date.now();
+    let got = false;
     try {
       await queue.add(key, async () => {
         const now = commandPanel.data && panelItem(commandPanel.data, item.id);
@@ -233,8 +231,13 @@ class PanelAtOnceState {
         const request = new AbortController();
         this.#requests.add(request);
         const late = setTimeout(() => request.abort(), within);
+        const { projector } = pressed;
+        const before = projector === null ? '' : panelPicks.word(item.id);
         try {
-          if (await send(request.signal)) this.#arrived(pressed);
+          got = await send(request.signal);
+          if (got && projector !== null && pressed.selection === this.selection) {
+            panelPicks.arrived(projector, item.id, pressed.value, before);
+          }
         } catch (e) {
           if (!request.signal.aborted && !(e instanceof TypeError)) throw e;
           // The network failed or nobody answers: like one that no projector
@@ -247,13 +250,15 @@ class PanelAtOnceState {
       });
     } finally {
       this.#underway = this.#underway.filter((u) => u !== pressed);
+      this.#ended(pressed, got);
     }
   }
 
-  #arrived({ item, value, projector, selection }: Underway): void {
+  /** The send of a number is over; [got]: a projector got it. */
+  #ended({ item, value, selection }: Underway, got: boolean): void {
     if (selection !== this.selection) return;
-    this.#reached = { ...this.#reached, [item]: value };
-    if (projector !== null) panelPicks.arrived(projector, item, value);
+    const rest = Object.entries(this.#reached).filter(([other]) => other !== item);
+    this.#reached = Object.fromEntries(got ? [...rest, [item, value]] : rest);
   }
 
   /** Signed out: the numbers belong to that sign-in, as the approvals do. */

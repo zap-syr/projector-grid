@@ -700,6 +700,42 @@ void main() {
       });
     }
 
+    test('what a projector in standby took cannot be read back, until it is '
+        'on', () {
+      run((async) {
+        reader.show(bar, items: _page);
+        select('1');
+        async.flushMicrotasks();
+        final told = <SentValue?>[];
+        reader.watch(
+          'page',
+          projectorId: '1',
+          items: _page,
+          lens: false,
+          onChange: (r) => told.add(r.values['contrast']!.sent),
+          onEnd: () {},
+        );
+        send('VCN:045');
+        async.elapse(const Duration(seconds: 3));
+        const got = SentValue(NumberReading(45), SentOutcome.notReadable);
+        expect(reading('contrast'), const NotReadable());
+        expect(sent('contrast'), got);
+        expect(sent('picture-mode'), isNull);
+        expect(told, [got]);
+        expect(fake.log, isEmpty);
+        // One that it does not get is not sent.
+        fake.commandSucceeds[_ip('1')] = false;
+        send('VPM:STD');
+        async.elapse(const Duration(seconds: 1));
+        expect(sent('picture-mode'), isNull);
+
+        c.read(workspaceProvider.notifier).refreshAll();
+        async.elapse(const Duration(seconds: 1));
+        expect(sent('contrast'), isNull);
+        expect(reading('contrast'), const NumberReading(40));
+      }, nodes: [_on('1').copyWith(powerStatus: PowerStatus.standby)]);
+    });
+
     test('a projector that is switched off meanwhile', () {
       run((async) {
         readPage(async);
@@ -1590,6 +1626,65 @@ void main() {
           expect(reading('contrast'), isNull);
           async.elapse(const Duration(milliseconds: 500));
           expect(reading('contrast'), const NumberReading(40));
+        });
+      });
+
+      for (final (what, seen) in [
+        ('late', const Duration(milliseconds: 4500)),
+        ('after the wait for it', const Duration(milliseconds: 6500)),
+      ]) {
+        test('it is asked too when the signal comes $what', () {
+          run((async) {
+            readPage(async);
+            final workspace = c.read(workspaceProvider.notifier);
+            send('IIS:HD2');
+            workspace.applyPolledSignal('1', 'NO SIGNAL');
+            // Nothing can be read before the signal.
+            workspace.claimNodeForExternalPoll('1');
+            final words = <PanelReading?>{};
+            c.listen(
+              panelReaderProvider,
+              (_, _) => words.add(reading('freeze')),
+            );
+            async.elapse(seen);
+            workspace
+              ..applyPolledSignal('1', '1080/60p')
+              ..releaseNodeFromExternalPoll('1');
+            fake.latency = const Duration(milliseconds: 400);
+            async.elapse(const Duration(seconds: 3));
+            expect(words, isNot(contains(const NotReadable())));
+            expect(reading('freeze'), const SwitchReading(on: false));
+          });
+        });
+      }
+
+      test('it ends 2 s after the signal, and in 12 s at the latest', () {
+        run((async) {
+          readPage(async);
+          final workspace = c.read(workspaceProvider.notifier);
+          send('IIS:HD2');
+          workspace
+            ..applyPolledSignal('1', 'NO SIGNAL')
+            ..claimNodeForExternalPoll('1');
+          async.elapse(const Duration(seconds: 4));
+          workspace.applyPolledSignal('1', '1080/60p');
+          async.elapse(const Duration(seconds: 2) - _ms);
+          expect(reading('contrast'), isNull);
+          async.elapse(_ms);
+          expect(reading('contrast'), const NotReadable());
+
+          send('IIS:HD1');
+          async.flushMicrotasks();
+          for (var i = 0; i < 23; i++) {
+            expect(reading('contrast'), isNull);
+            workspace.applyPolledSignal(
+              '1',
+              i.isEven ? 'NO SIGNAL' : '1080/60p',
+            );
+            async.elapse(const Duration(milliseconds: 500));
+          }
+          async.elapse(const Duration(milliseconds: 500));
+          expect(reading('contrast'), const NotReadable());
         });
       });
 

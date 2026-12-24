@@ -10,6 +10,7 @@ import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
 import 'package:projector_grid/features/workspace/domain/confirmation_policy.dart';
+import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/panel_reader_provider.dart';
@@ -2069,6 +2070,29 @@ void main() {
       }
     }
 
+    testWidgets('the second time is not sent, and Enter sends it again', (
+      tester,
+    ) async {
+      await open(tester, select: {'1', '2'});
+      await click(tester, plus);
+      await click(tester, plus);
+      await h.read(tester);
+      expect((h.field('contrast'), h.words('contrast')), ('33', ''));
+      h.fake.commandSucceeds.addAll({_ip1: false, _ip2: false});
+      await focusField(tester);
+      // The text has to change to count as typed.
+      await tester.enterText(field, '3');
+      await tester.enterText(field, '33');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await h.read(tester);
+      expect((h.field('contrast'), h.words('contrast')), ('33', 'Not sent'));
+      h.fake.commandSucceeds.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await h.read(tester);
+      expect(h.sent(), ['VCN:033', 'VCN:033', 'VCN:033']);
+      expect(h.words('contrast'), '');
+    });
+
     testWidgets('throws: the row still works', (tester) async {
       await open(tester);
       final errors = <Object>[];
@@ -2090,6 +2114,30 @@ void main() {
       await h.read(tester);
       expect(h.sent().last, 'VCN:043');
     });
+  });
+
+  testWidgets('a number that a projector in standby took cannot be read back, '
+      'and is not sent again', (tester) async {
+    final standby = valuesNode('1').copyWith(powerStatus: PowerStatus.standby);
+    await h.open(tester, panel: _panel, nodes: [standby], select: {});
+    h.container.read(workspaceProvider.notifier).setNodes([standby]);
+    await h.select(tester, {'1'});
+    await click(tester, plus);
+    await click(tester, plus);
+    await h.read(tester);
+    expect(h.sent(), ['VCN:033']);
+    expect(h.field('contrast'), '33');
+    expect(h.words('contrast'), 'Sent, not readable now');
+    await focusField(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await h.read(tester);
+    expect(h.sent(), hasLength(1));
+    // The same with Set.
+    await h.pick(tester, 'mode', 'Standard');
+    await click(tester, h.dropdownSet('mode'));
+    await h.read(tester);
+    expect(h.sent(), ['VCN:033', 'VPM:STD']);
+    expect(h.words('mode'), 'Sent, not readable now');
   });
 
   testWidgets('a number that was not sent goes with the address of its '

@@ -108,7 +108,7 @@ final class PanelReaderNotifierProvider
 }
 
 String _$panelReaderNotifierHash() =>
-    r'154ecc762bc7c831fab04160ac58d2509fd6f21b';
+    r'298a26502119b28a2c09c4091e552bd18c35c540';
 
 /// Reads what a projector has now for the panel items on screen, and the name
 /// of its detected lens: for the control bar, which shows the one selected

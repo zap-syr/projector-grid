@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -43,7 +44,8 @@ class PanelAtOnce {
   /// What the items show, by id, for the present selection alone.
   final Map<String, int> numbers;
 
-  /// The last number of each item that got to a projector of that selection.
+  /// The number that was sent last of each item, when a projector of that
+  /// selection got it.
   final Map<String, int> reached;
 
   /// The ids of the items with a command on its way that was pressed for the
@@ -93,6 +95,11 @@ class _Underway {
 /// Set.
 @Riverpod(keepAlive: true)
 class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
+  /// A projector that does not answer is given up after 14.2 s: 4 s for the
+  /// connection, 5 s for each of two replies, 0.2 s for the close. The web page
+  /// has the same limit.
+  static const _longestSend = Duration(seconds: 20);
+
   /// By library entry, while a command is on its way: two items of one entry
   /// send the same command.
   final Map<String, LatestQueue<String>> _queues = {};
@@ -208,8 +215,9 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
   /// the last for the same projectors follows.
   ///
   /// It goes to the projectors it was pressed for, whatever is selected by
-  /// then, and is dropped when their project or the item is gone. A projector
-  /// that has another address by now is left out.
+  /// then, and is dropped when their project or the item is gone, or when it
+  /// waited for longer than the one before it can need ([_longestSend]). A
+  /// projector that has another address by now is left out.
   Future<void> send(
     PanelItem item,
     int number, {
@@ -236,10 +244,16 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
       });
       _hold(pressed);
     }
+    // The time of day, which goes on while the computer sleeps.
+    final since = clock.now();
+    final within =
+        _longestSend *
+        (projectors.length / WorkspaceNotifier.networkBatchSize).ceil();
     var got = false;
     try {
       await queue.add((projectors.values.toList()..sort()).join(' '), () async {
         if (!ref.mounted ||
+            clock.now().difference(since) > within ||
             workspace.projectGeneration() != project ||
             findPanelItem(ref.read(commandPanelProvider), item.id)?.entry !=
                 entry) {
@@ -263,14 +277,15 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
 
   void _end(_Underway pressed, {required bool got}) {
     _follow();
-    _set(
-      state.numbers,
-      reached: {
-        ...state.reached,
-        if (got && _isSelected(pressed.selected))
-          pressed.item.id: pressed.number,
-      },
-    );
+    final reached = {...state.reached};
+    if (_isSelected(pressed.selected)) {
+      if (got) {
+        reached[pressed.item.id] = pressed.number;
+      } else {
+        reached.remove(pressed.item.id);
+      }
+    }
+    _set(state.numbers, reached: reached);
     if (pressed.hold case final hold?) {
       ref.read(panelPicksProvider.notifier).release(hold);
     }

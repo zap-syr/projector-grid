@@ -21,6 +21,7 @@ import {
 } from '../logic/panel';
 import { DOUBLE_CLICK_MS } from '../logic/pressGuard';
 import { projectorLabel } from '../logic/preview';
+import { targetsKey } from '../logic/selection';
 import { commandPanel } from './commandPanel.svelte';
 import { confirmations } from './confirmations.svelte';
 import { selection } from './selection.svelte';
@@ -32,6 +33,8 @@ interface Pending {
   ids: string[];
   /** Those of [ids] the press reaches: the ones the dialog asks about. */
   takers: string[];
+  /** The [targetsKey] of [takers] when the dialog opened: what an approval is for. */
+  reach: string;
   confirmation: Confirmation;
   /** Model and address of the one projector the dialog is about; null for several. */
   projector: string | null;
@@ -71,9 +74,6 @@ export interface AtOnce {
 }
 
 const PANEL_CHANGED = 'Not sent, the panel has changed';
-
-/** The same set of targets, whatever order they were picked in. */
-const setKey = (ids: readonly string[]): string => JSON.stringify([...ids].sort());
 
 export interface Toast {
   text: string;
@@ -196,8 +196,9 @@ class ControlState {
     if (ids.length === 0) return false;
     const reached = selection.projectors.filter((p) => takes(p.id));
     const takers = reached.map((p) => p.id);
+    const reach = targetsKey(reached);
     // With none reached there is nothing to ask about.
-    if (takers.length === 0 || (arms !== null && this.#isArmed(arms, takers))) {
+    if (takers.length === 0 || (arms !== null && this.#isArmed(arms, reach))) {
       send(ids, takers, hold(), false);
       return true;
     }
@@ -212,6 +213,7 @@ class ControlState {
       action,
       ids,
       takers,
+      reach,
       confirmation,
       projector: one ? projectorLabel(one.name, one.ip) : null,
       arms,
@@ -229,7 +231,7 @@ class ControlState {
     // The press that opened the dialog goes out once; the next ones, for the
     // same targets, no longer ask.
     if (p.arms !== null) {
-      this.#armed.set(p.arms, { key: setKey(p.takers), version: confirmations.version });
+      this.#armed.set(p.arms, { key: p.reach, version: confirmations.version });
     }
     p.send(p.ids, p.takers, p.done, true);
   }
@@ -241,9 +243,9 @@ class ControlState {
     this.#armed.clear();
   }
 
-  #isArmed(group: ConfirmGroup, ids: readonly string[]): boolean {
+  #isArmed(group: ConfirmGroup, reach: string): boolean {
     const armed = this.#armed.get(group);
-    return armed?.key === setKey(ids) && armed.version === confirmations.version;
+    return armed?.key === reach && armed.version === confirmations.version;
   }
 
   cancel(): void {

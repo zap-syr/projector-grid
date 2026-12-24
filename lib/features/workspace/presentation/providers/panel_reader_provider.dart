@@ -74,8 +74,9 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
   /// now, and is still asked for.
   ///
   /// While a signal is waited for ([signalWait]) nothing may be asked, so the
-  /// wait lasts until [afterSignalWait] later: 7 s after an input switch
-  /// without a signal, and 12 s at most, however often the input is switched.
+  /// wait lasts until [afterSignalWait] later, or after the signal when that
+  /// comes: 7 s after an input switch without a signal, and 12 s at most,
+  /// however often the input is switched.
   static const longestWait = Duration(seconds: 5);
 
   /// What an entry gets to be asked and answered in once the wait for a signal
@@ -303,9 +304,12 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
         known
           ..facts = facts
           ..forget();
+        // What waits for its first value can be asked from now on, and gets its
+        // time for that anew.
         if (facts.signal != before.signal &&
-            signalReadingOf(facts.signal) == SignalReading.present) {
-          known.signalBy = Duration.zero;
+            signalReadingOf(facts.signal) == SignalReading.present &&
+            known.signalBy > Duration.zero) {
+          known.signalBy = _time.elapsed;
         }
         if (!_sameUnit(facts, before)) {
           // An old value stays while it is read again, but not another unit's:
@@ -401,13 +405,13 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
       ..forget(lens: false)
       ..quietBy = _time.elapsed + settle;
     if (switchesInput) known.signalBy = _time.elapsed + signalWait;
-    if (!known.facts.readable) return;
+    final readable = known.facts.readable;
     final viewers = [
       for (final v in _viewersOf(c.nodeId))
         if (v.asks) v,
     ];
 
-    if (switchesInput) {
+    if (readable && switchesInput) {
       // The old input's values are not the new one's, and the wait is long.
       for (final v in viewers) {
         v.readings.clear();
@@ -425,14 +429,18 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
           for (final v in viewers)
             if (v.shown.containsKey(sentTo.id)) v,
         });
+        // It took the command and does not say its value, as in standby.
+        if (!readable) {
+          known.sent[sentTo.id]!.outcome = SentOutcome.notReadable;
+        }
       }
-      known.justSent.add(sentTo.id);
+      if (readable) known.justSent.add(sentTo.id);
     }
     for (final v in viewers) {
-      v.pending.addAll(v.shown.keys);
+      if (readable) v.pending.addAll(v.shown.keys);
       _publish(v);
     }
-    _pump(c.nodeId);
+    if (readable) _pump(c.nodeId);
   }
 
   void _readAll() {
@@ -869,7 +877,8 @@ class _Known {
   /// Looks again whether the next query may go.
   Timer? next;
 
-  /// Until when to wait for a signal after an input switch.
+  /// Until when to wait for a signal after an input switch, or when it came;
+  /// zero before the first switch.
   Duration signalBy = Duration.zero;
 
   /// Until when to wait for the next command.

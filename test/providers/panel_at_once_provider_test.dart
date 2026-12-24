@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
@@ -260,6 +261,24 @@ void main() {
       expect(now().of('i').number, (value: 41, sent: false));
     });
 
+    test('counts as not sent when none got it the second time', () async {
+      unawaited(press(41));
+      await pumpEventQueue();
+      await answer();
+      expect(now().of('i').number, (value: 41, sent: true));
+      unawaited(press(41));
+      await pumpEventQueue();
+      await answer(got: false);
+      expect(now().of('i').number, (value: 41, sent: false));
+      // Nor does the first of two quick ones speak for the second.
+      unawaited(press(41));
+      unawaited(press(41));
+      await pumpEventQueue();
+      await answer();
+      await answer(got: false);
+      expect(now().of('i').number, (value: 41, sent: false));
+    });
+
     test('says so alone when a later one follows it', () async {
       show(42);
       unawaited(press(41));
@@ -293,6 +312,64 @@ void main() {
       expect(now().of('t').number, (value: 39, sent: true));
       await answer();
       expect(now().of('t').number, (value: 39, sent: true));
+    });
+  });
+
+  group('a number that waits too long is not sent', () {
+    var time = DateTime(2026);
+
+    /// Presses for one projector after the other, as in [press].
+    Future<void> pressAt(Set<String> ids, int number) async {
+      select(ids);
+      unawaited(withClock(Clock(() => time), () => press(number)));
+      await pumpEventQueue();
+    }
+
+    setUp(() => time = DateTime(2026));
+
+    test('behind projectors that do not answer', () async {
+      await pressAt({'1'}, 41);
+      await pressAt({'2'}, 42);
+      await pressAt({'3'}, 43);
+      time = time.add(const Duration(seconds: 14));
+      await answer(got: false);
+      expect(sent, [(41, '1'), (42, '2')]);
+      time = time.add(const Duration(seconds: 14));
+      await answer(got: false);
+      expect(sent, hasLength(2));
+      expect(now().sending, isEmpty);
+      expect(now().of('i').number, (value: 43, sent: false));
+      // The next press goes out at once.
+      await pressAt({'3'}, 43);
+      expect(sent.last, (43, '3'));
+      await answer();
+      expect(now().of('i').number, (value: 43, sent: true));
+    });
+
+    test('up to the longest time that one before it may need', () async {
+      await pressAt({'1'}, 41);
+      await pressAt({'2'}, 42);
+      time = time.add(const Duration(seconds: 20));
+      await answer(got: false);
+      expect(sent.last, (42, '2'));
+      await answer();
+      await pressAt({'1'}, 41);
+      await pressAt({'2'}, 43);
+      time = time.add(const Duration(seconds: 20, milliseconds: 1));
+      await answer(got: false);
+      expect(sent.last, (41, '1'));
+    });
+
+    test('longer for more projectors than are sent to together', () async {
+      final many = [for (var i = 1; i <= 101; i++) '$i'];
+      workspace.setNodes([for (final id in many) node(id)]);
+      await pressAt(many.toSet(), 41);
+      unawaited(withClock(Clock(() => time), () => press(42)));
+      await pumpEventQueue();
+      time = time.add(const Duration(seconds: 39));
+      await answer(got: false);
+      expect(sent.last.$1, 42);
+      await answer();
     });
   });
 

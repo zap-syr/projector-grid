@@ -515,6 +515,7 @@ describe('a held press', () => {
     await up(plus());
     await settle();
     expect(sent()).toEqual([[44, '1']]);
+    await gotThrough(44);
     await pass(2000);
     expect(shown()).toBe('44');
     expect(requests()).toHaveLength(1);
@@ -1242,6 +1243,115 @@ describe('what came of it', () => {
     await outs[0]?.answer(got({ ok: 0, failed: [{ id: '1', name: 'PJ-1' }] }));
     await answer(false);
     expect([shown(), words()]).toEqual(['41', 'Not sent']);
+  });
+
+  test('with several the last send counts, also of the same number', async () => {
+    slow = true;
+    await open({ ids: MANY });
+    await press(plus());
+    await press(plus());
+    await outs[0]?.answer();
+    expect([shown(), words()]).toEqual(['41', '']);
+    await type('41');
+    await key(field(), 'Enter');
+    await outs[1]?.answer(got({ ok: 0, failed: [{ id: '1', name: 'PJ-1' }] }));
+    expect([shown(), words()]).toEqual(['41', 'Not sent']);
+    await key(field(), 'Enter');
+    expect(requests()).toHaveLength(3);
+    await outs[2]?.answer();
+    expect([shown(), words()]).toEqual(['41', '']);
+  });
+
+  describe('after the reply that it got there nothing is said', () => {
+    const sentAs = (
+      value: PanelValue,
+      number: number,
+      outcome: 'awaited' | 'notTaken' | 'notReadable',
+    ): PanelValue => ({ ...value, sent: { option: null, number, outcome } });
+
+    test('until the app has the next word of the value', async () => {
+      slow = true;
+      await open();
+      await press(plus());
+      await press(plus());
+      await outs[0]?.answer();
+      await app.say('1', { 'i-10': sentAs(known(40), 41, 'awaited') });
+      await app.say('1', { 'i-10': known(41) });
+      await outs[1]?.answer();
+      expect([shown(), words()]).toEqual(['42', '']);
+      // Words of other items say nothing about it.
+      await app.say('1', { 'i-10': known(41), 'i-15': known(21) });
+      expect([shown(), words()]).toEqual(['42', '']);
+      await app.say('1', { 'i-10': sentAs(known(41), 42, 'awaited') });
+      expect([shown(), words()]).toEqual(['42', '']);
+      await app.say('1', { 'i-10': sentAs(known(41), 42, 'notTaken') });
+      expect([shown(), words()]).toEqual(['42', 'Not taken, now 41']);
+
+      // Sent once more it is not refused yet.
+      await key(field(), 'Enter');
+      await outs[2]?.answer();
+      expect([shown(), words()]).toEqual(['42', '']);
+      await app.say('1', { 'i-10': sentAs(known(41), 42, 'awaited') });
+      await app.say('1', { 'i-10': known(42) });
+      expect([shown(), words()]).toEqual(['42', 'Current']);
+    });
+
+    test('but not for long: then the value of the projector is back', async () => {
+      await open();
+      await press(plus());
+      await pass(900);
+      expect([shown(), words()]).toEqual(['41', '']);
+      await pass(100);
+      expect([shown(), words()]).toEqual(['40', 'Current']);
+    });
+
+    test('a word that has something else gives way to that', async () => {
+      await open();
+      await press(plus());
+      await app.say('1', { 'i-10': known(39) });
+      expect([shown(), words()]).toEqual(['39', 'Current']);
+    });
+
+    test('nor the word before, however often it is pressed', async () => {
+      await open();
+      await press(plus());
+      await pass(900);
+      await press(plus());
+      await pass(900);
+      expect([shown(), words()]).toEqual(['42', '']);
+    });
+
+    for (const first of ['the reply', 'the word', 'no word'] as const) {
+      test(`a value that cannot be read: sent, not readable now (${first} first)`, async () => {
+        slow = true;
+        await open({ has: { 'i-10': notReadable } });
+        await press(plus());
+        await press(plus());
+        const number = Number(shown());
+        const word = () => app.say('1', { 'i-10': sentAs(notReadable, number, 'notReadable') });
+        if (first === 'the word') await word();
+        await outs[0]?.answer();
+        if (first !== 'the word') expect(words()).toBe('');
+        if (first === 'the reply') await word();
+        if (first === 'no word') await pass(1000);
+        expect([shown(), words()]).toEqual([String(number), 'Sent, not readable now']);
+        await key(field(), 'Enter');
+        await settle();
+        expect(requests()).toHaveLength(1);
+        await app.say('1', { 'i-10': known(20) });
+        expect([shown(), words()]).toEqual(['20', 'Current']);
+      });
+    }
+
+    test('Cancel of the next one brings it back, and its time ends all the same', async () => {
+      await open();
+      await press(plus());
+      ask('always');
+      await press(plus());
+      expect(asked()).not.toBeNull();
+      await answer(false);
+      expect([shown(), words()]).toEqual(['40', 'Current']);
+    });
   });
 
   test('without a value of the projector the reply says that it was sent', async () => {
@@ -2238,6 +2348,19 @@ describe('one yes for the selection', () => {
     await select('1');
     await press(plus());
     expect(asked()).not.toBeNull();
+  });
+
+  test('ends when the projector gets another address', async () => {
+    await open({ when: 'always' });
+    await yes();
+    await press(plus());
+    expect(asked()).toBeNull();
+    actPost.mockClear();
+    FakeSource.last.emit('projectors', [pj('1', '10.0.9.9'), pj('2'), pj('3')]);
+    await settle();
+    await press(plus());
+    expect(asked()?.textContent).toContain('10.0.9.9');
+    expect(sent()).toEqual([]);
   });
 
   test('ends with a change of the policy and with the sign-in', async () => {
