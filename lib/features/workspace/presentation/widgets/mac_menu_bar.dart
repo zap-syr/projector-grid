@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/services/app_log_file.dart';
 import '../../../../core/services/docs_service.dart';
+import '../../../../core/services/external_links.dart';
 import '../../domain/arrange_rules.dart';
 import '../providers/alignment_provider.dart';
 import '../providers/app_settings_provider.dart';
@@ -544,6 +545,10 @@ class MacMenuBar extends ConsumerWidget {
           menus: <PlatformMenuItem>[
             PlatformMenuItemGroup(
               members: <PlatformMenuItem>[
+                PlatformMenuItem(
+                  label: 'Documentation',
+                  onSelected: () => openInBrowser(AppAboutDialog.docsUrl),
+                ),
                 PlatformMenuItem(
                   label: 'Keyboard Shortcuts',
                   onSelected: underDialog

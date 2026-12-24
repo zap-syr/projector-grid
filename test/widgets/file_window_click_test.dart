@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:projector_grid/core/services/external_links.dart';
 import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
 import 'package:projector_grid/features/workspace/domain/panel_file.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
@@ -123,6 +124,14 @@ void main() {
     await tester.sendKeyEvent(key);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pump();
+  }
+
+  /// The pages the app opens from now on, instead of a browser.
+  List<String> recordLinks() {
+    final opened = <String>[];
+    debugOpenInBrowserOverride = opened.add;
+    addTearDown(() => debugOpenInBrowserOverride = null);
+    return opened;
   }
 
   /// Everything in the app that opens a file window.
@@ -289,6 +298,19 @@ void main() {
       expect(sent(), isEmpty);
     });
 
+    appTest('Documentation of the Help menu opens no browser', (tester) async {
+      final opened = recordLinks();
+      await tester.tap(find.text('Help'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      await close(tester);
+      await click(tester, find.text('Documentation'));
+      expect(opened, isEmpty);
+      await tester.pump(_half);
+      await click(tester, find.text('Documentation'));
+      expect(opened, ['https://projectorgrid.com/docs/']);
+      await tester.pumpAndSettle();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
     appTest('a held Enter does nothing until it is let go', (tester) async {
       focusInside(tester, shutterClose);
       await tester.pump();
@@ -342,12 +364,17 @@ void main() {
         await tester.pump();
       }
 
+      final opened = recordLinks();
       await close(tester);
       await pick('Monitoring');
+      await pick('Documentation');
       expect(c.read(appSettingsProvider).isMonitoringView, isFalse);
+      expect(opened, isEmpty);
       await tester.pump(_half);
       await pick('Monitoring');
+      await pick('Documentation');
       expect(c.read(appSettingsProvider).isMonitoringView, isTrue);
+      expect(opened, ['https://projectorgrid.com/docs/']);
       await tester.pumpAndSettle();
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
