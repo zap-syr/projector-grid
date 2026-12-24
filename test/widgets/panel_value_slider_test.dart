@@ -21,6 +21,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/control_b
 import '../helpers/app_fonts.dart';
 import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/panel_edit_harness.dart';
 import '../helpers/panel_values_harness.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
@@ -685,14 +686,7 @@ void main() {
 
     for (final (what, act) in <(String, Future<void> Function(WidgetTester))>[
       ('another page', (tester) async => showPage('p-2')),
-      (
-        'Edit mode',
-        (tester) => tester.tap(
-          find.byKey(const ValueKey('panel-edit')),
-          pointer: 77,
-          kind: PointerDeviceKind.touch,
-        ),
-      ),
+      ('Edit mode', (tester) => pickPanelEditRow(tester, pointer: 77)),
     ]) {
       testWidgets('by $what keeps the number and sends nothing', (
         tester,

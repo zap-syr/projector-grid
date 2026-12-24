@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -88,7 +89,7 @@ void main() {
       );
       expect(scroll.offset, greaterThan(300));
 
-      await h.edit(tester);
+      await h.endEdit(tester);
       expect(tester.getTopLeft(card(id)).dy, closeTo(y, 1), reason: 'and back');
       expect(scroll.offset, closeTo(300, 1));
     });
@@ -102,8 +103,39 @@ void main() {
       await h.edit(tester);
       expect(scroll.offset, 0);
       expect(tester.getTopLeft(card('c-1')).dy, closeTo(y, 1));
-      await h.edit(tester);
+      await h.endEdit(tester);
       expect(scroll.offset, 0);
+    });
+
+    testWidgets('from the end of the list Edit mode starts in place, and '
+        'ending it goes back to the end', (tester) async {
+      await h.pump(tester, panel: _tallPanel);
+      tester.view.physicalSize = const Size(1280, 560);
+      await tester.pumpAndSettle();
+      final scroll = tester.widget<SingleChildScrollView>(body).controller!;
+      final end = scroll.position.maxScrollExtent;
+      scroll.jumpTo(end);
+      await tester.pumpAndSettle();
+      final (id, y) = firstInView(tester);
+
+      await h.edit(tester);
+      expect(tester.getTopLeft(card(id)).dy, closeTo(y, 1));
+      await h.endEdit(tester);
+      expect(scroll.offset, closeTo(end, 1));
+      expect(tester.getTopLeft(card(id)).dy, closeTo(y, 1));
+
+      // From the end of the longer list: the shorter one ends there too, at
+      // once and not with a slide.
+      await h.edit(tester);
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      await tester.tap(panelEditDone, kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      await tester.pump();
+      expect(scroll.offset, scroll.position.maxScrollExtent);
+      expect(scroll.position.maxScrollExtent, closeTo(end, 0.5));
+      await tester.pumpAndSettle();
+      expect(scroll.offset, closeTo(end, 0.5));
     });
 
     testWidgets('Escape ends Edit mode without a jump either', (tester) async {
