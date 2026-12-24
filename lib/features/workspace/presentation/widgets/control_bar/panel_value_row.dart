@@ -526,7 +526,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   int? get _shownNow => widget.projectorId != null
       ? _shownFor(widget, _pickNow)
       : widget.atOnce != null
-      ? ref.read(panelAtOnceProvider).numbers[widget.item.id]?.value
+      ? ref.read(panelAtOnceProvider).numbers[widget.item.id]
       : _remembered;
 
   // ---- At once ----
@@ -599,10 +599,9 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
       if (widget.projectorId case final id?) {
         _picks.fill(id, widget.item, NumberReading(number));
       } else {
-        ref.read(panelAtOnceProvider.notifier).show(widget.item.id, (
-          value: number,
-          sent: false,
-        ), selection: widget.atOnce!.selection);
+        ref
+            .read(panelAtOnceProvider.notifier)
+            .show(widget.item.id, number, selection: widget.atOnce!.selection);
       }
     }
     _giveUp();

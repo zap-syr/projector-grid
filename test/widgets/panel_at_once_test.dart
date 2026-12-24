@@ -1502,6 +1502,29 @@ void main() {
     expect(h.sent(), ['VCN:041']);
   });
 
+  testWidgets('a button that lost the window under a pointer takes keys and a '
+      'screen reader, and its late release is no press', (tester) async {
+    await open(tester);
+    final semantics = tester.ensureSemantics();
+    final lost = await down(tester, tester.getCenter(plus));
+    appState(tester, AppLifecycleState.inactive);
+    appState(tester, AppLifecycleState.resumed);
+    await focusButton(tester, plus);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await h.read(tester);
+    expect(h.sent(), ['VCN:041']);
+    tester.semantics.performAction(
+      find.semantics.byLabel(RegExp('Contrast: Increase')),
+      SemanticsAction.tap,
+    );
+    await h.read(tester);
+    expect(h.sent(), ['VCN:041', 'VCN:042']);
+    await lost.up();
+    await h.read(tester);
+    expect(h.sent(), hasLength(2));
+    semantics.dispose();
+  });
+
   group('typing', () {
     testWidgets('ends a held button, whose release sends nothing', (
       tester,
@@ -1914,8 +1937,8 @@ void main() {
       });
     }
 
-    testWidgets('waits behind the one of another item of the same command, '
-        'and the last press counts for both', (tester) async {
+    /// Another item of the same command at the end of the card.
+    CommandPanel withTwin() {
       final page = _panel.pages.first;
       const twin = PanelItem(
         id: 'twin',
@@ -1923,20 +1946,79 @@ void main() {
         send: PanelSend.atOnce,
         osc: 'twin',
       );
-      await open(
-        tester,
-        panel: _panel.copyWith(
-          pages: [
-            page.copyWith(
-              cards: [
-                page.cards.single.copyWith(
-                  items: [...page.cards.single.items, twin],
-                ),
-              ],
-            ),
-          ],
-        ),
+      return _panel.copyWith(
+        pages: [
+          page.copyWith(
+            cards: [
+              page.cards.single.copyWith(
+                items: [...page.cards.single.items, twin],
+              ),
+            ],
+          ),
+        ],
       );
+    }
+
+    testWidgets('with several selected says that it was not sent when another '
+        'item took its place', (tester) async {
+      await open(tester, select: {'1', '2'}, panel: withTwin());
+      final twin = byKey('panel-value-minus-twin');
+      await click(tester, twin);
+      await click(tester, plus);
+      await h.read(tester);
+      final answers = [
+        for (final ip in [_ip1, _ip2])
+          h.fake.holdCommands[ip] = Completer<void>(),
+      ];
+      await click(tester, plus);
+      await click(tester, plus);
+      await click(tester, twin);
+      h.fake.holdCommands.clear();
+      for (final answer in answers) {
+        answer.complete();
+      }
+      await h.read(tester);
+      final twins = int.parse(h.field('twin'));
+      expect(h.sent(), ['VCN:033', 'VCN:0$twins']);
+      expect((h.field('contrast'), h.words('contrast')), ('34', 'Not sent'));
+      expect(h.words('twin'), '');
+      // Enter sends it now.
+      await focusField(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await h.read(tester);
+      expect(h.sent().last, 'VCN:034');
+      expect((h.field('contrast'), h.words('contrast')), ('34', ''));
+    });
+
+    testWidgets('that failed behind a question is not sent after Cancel', (
+      tester,
+    ) async {
+      await open(tester, select: {'1', '2'});
+      await click(tester, plus);
+      await h.read(tester);
+      final answers = [
+        for (final ip in [_ip1, _ip2])
+          h.fake.holdCommands[ip] = Completer<void>(),
+      ];
+      h.fake.commandSucceeds.addAll({_ip1: false, _ip2: false});
+      await click(tester, plus);
+      askAlways();
+      await click(tester, plus);
+      await tester.pumpAndSettle();
+      expect(question, findsOneWidget);
+      h.fake.holdCommands.clear();
+      for (final answer in answers) {
+        answer.complete();
+      }
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text('Cancel'), kind: PointerDeviceKind.mouse);
+      await h.read(tester);
+      expect((h.field('contrast'), h.words('contrast')), ('33', 'Not sent'));
+    });
+
+    testWidgets('waits behind the one of another item of the same command, '
+        'and the last press counts for both', (tester) async {
+      await open(tester, panel: withTwin());
       final answer = h.fake.holdCommands[_ip1] = Completer<void>();
       await click(tester, plus);
       await click(tester, plus);

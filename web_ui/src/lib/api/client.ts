@@ -55,7 +55,8 @@ export const api = {
   logout: () => request<undefined>('POST', '/api/logout'),
   unlock: (pin: string) => request<Access>('POST', '/api/unlock', { pin }),
   lock: () => request<Access>('POST', '/api/lock'),
-  act: (req: ActionRequest) => request<DispatchResult>('POST', '/api/actions', req),
+  act: (req: ActionRequest, signal?: AbortSignal) =>
+    request<DispatchResult>('POST', '/api/actions', req, signal),
   refresh: () => request<RefreshResult>('POST', '/api/refresh'),
   config: () => request<Config>('GET', '/api/config'),
   /** The app's command panel (operators only). */

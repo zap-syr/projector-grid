@@ -57,11 +57,17 @@ export const showsAsSlider = (item: PanelItem): boolean => item.show === 'slider
 export const sendsAtOnce = (item: PanelItem): boolean => item.send === 'atOnce';
 
 /**
- * [item] without what the app only remembers for it. Two that differ in this
- * are not the same control: the app has edited the item, or replaced it.
+ * What makes a number of [item] the command it is, and lets it go out without
+ * a button. With another name, look or place it is still the same.
  */
-export const itemMake = (item: PanelItem): string =>
-  JSON.stringify({ ...item, pick: null, range: item.range && { ...item.range, value: null } });
+export const commandMake = (item: PanelItem): string =>
+  JSON.stringify([
+    item.kind,
+    item.entry,
+    item.send,
+    item.dangerous,
+    item.range && { ...item.range, value: null },
+  ]);
 
 /**
  * What a button reads: the number alone for `Memory 3`, so the ten lens

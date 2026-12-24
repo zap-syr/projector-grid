@@ -1555,6 +1555,70 @@ void main() {
       });
     });
 
+    group('after an input switch', () {
+      const signalWait = PanelReaderNotifier.signalWait;
+
+      test('the item is asked before it is called not readable', () {
+        run((async) {
+          readPage(async);
+          // An answer needs its time.
+          fake.latency = const Duration(milliseconds: 300);
+          send('IIS:HD2');
+          final words = <PanelReading?>{};
+          c.listen(
+            panelReaderProvider,
+            (_, _) => words.add(reading('contrast')),
+          );
+          for (var i = 0; i < 80; i++) {
+            async.elapse(const Duration(milliseconds: 100));
+          }
+          expect(words, isNot(contains(const NotReadable())));
+          expect(reading('contrast'), const NumberReading(40));
+        });
+      });
+
+      test('also one that was on screen without a value before', () {
+        run((async) {
+          final workspace = c.read(workspaceProvider.notifier)
+            ..claimNodeForExternalPoll('1');
+          reader.show(bar, items: _page);
+          select('1');
+          async.elapse(const Duration(seconds: 4));
+          workspace.releaseNodeFromExternalPoll('1');
+          send('IIS:HD2');
+          async.elapse(signalWait - const Duration(milliseconds: 100));
+          expect(reading('contrast'), isNull);
+          async.elapse(const Duration(milliseconds: 500));
+          expect(reading('contrast'), const NumberReading(40));
+        });
+      });
+
+      test('it ends in 7 s when the projector stays busy', () {
+        run((async) {
+          readPage(async);
+          send('IIS:HD2');
+          c.read(workspaceProvider.notifier).claimNodeForExternalPoll('1');
+          async.elapse(const Duration(seconds: 7) - _ms);
+          expect(reading('contrast'), isNull);
+          async.elapse(_ms);
+          expect(reading('contrast'), const NotReadable());
+        });
+      });
+
+      test('and in 12 s when the input is switched again and again', () {
+        run((async) {
+          readPage(async);
+          for (var i = 0; i < 23; i++) {
+            send('IIS:HD${1 + i % 2}');
+            async.elapse(const Duration(milliseconds: 500));
+          }
+          expect(reading('contrast'), isNull);
+          async.elapse(const Duration(milliseconds: 500));
+          expect(reading('contrast'), const NotReadable());
+        });
+      });
+    });
+
     test('and no time at all once the worker that asks has died', () {
       run((async) {
         fake.dies = true;

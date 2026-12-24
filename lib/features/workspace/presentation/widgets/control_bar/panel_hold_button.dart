@@ -71,6 +71,7 @@ class PanelHoldButtonState extends State<PanelHoldButton> {
       onInactive: () {
         // Else a release that never comes would leave the button dead.
         _down = null;
+        _pointerDown = false;
         _end(() => widget.onHoldCancel());
       },
     );
@@ -154,7 +155,9 @@ class PanelHoldButtonState extends State<PanelHoldButton> {
                 : widget.onHoldCancel,
           );
         }
-        // This sees the release before the button's tap fires.
+        // This sees the release before the button's tap fires, also a late one
+        // of a press that the window took away.
+        _pointerDown = true;
         scheduleMicrotask(() => _pointerDown = _down != null);
       },
       onPointerCancel: (e) {

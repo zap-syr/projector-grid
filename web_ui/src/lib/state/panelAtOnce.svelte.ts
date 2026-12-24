@@ -2,7 +2,7 @@ import { untrack } from 'svelte';
 
 import type { PanelItem } from '../api/types';
 import { LatestQueue } from '../logic/latestQueue';
-import { itemMake, panelItem, sendsAtOnce } from '../logic/panel';
+import { commandMake, panelItem, sendsAtOnce } from '../logic/panel';
 import { commandPanel } from './commandPanel.svelte';
 import { control } from './control.svelte';
 import { live } from './live.svelte';
@@ -23,11 +23,21 @@ interface Underway {
   value: number;
   /** What was selected when it was pressed, as [PanelAtOnceState.selection]. */
   selection: string;
+  /** [live.projectEvents] at the press. */
+  project: number;
   /** The projector whose value the row showed. */
   projector: string | null;
   /** Lets go of the pick that keeps it on the row. */
   release: () => void;
 }
+
+/**
+ * How long a request may take: the app gives a projector that does not answer
+ * 14.2 s (4 s for the connection, 5 s for each of two replies, 0.2 s for the
+ * close). It sends to [APP_BATCH] of them together, then to the next ones.
+ */
+const ANSWER_MS = 20_000;
+const APP_BATCH = 100;
 
 /**
  * The numbers of the panel that are sent at once, without a send button: what
@@ -46,7 +56,11 @@ class PanelAtOnceState {
    * same id at another address is another projector.
    */
   readonly selection = $derived(
-    JSON.stringify([session.projectName, ...selection.projectors.map((p) => [p.id, p.ip]).sort()]),
+    JSON.stringify([
+      session.projectName,
+      live.projectEvents,
+      ...selection.projectors.map((p) => [p.id, p.ip]).sort(),
+    ]),
   );
 
   /** The app is there and lets this page send. */
@@ -57,17 +71,23 @@ class PanelAtOnceState {
     this.#linked && selection.projectors.length > 0 && control.pending === null,
   );
 
-  /** The selection that [#numbers] are for. */
+  /** The selection that [#numbers] and [#reached] are for. */
   #for = $state('');
   /** By item id. */
-  #numbers = $state.raw<Readonly<Record<string, AtOnceNumber>>>({});
+  #numbers = $state.raw<Readonly<Record<string, number>>>({});
+  /** The last number of each item that a projector got. */
+  #reached = $state.raw<Readonly<Record<string, number>>>({});
   #underway = $state.raw<readonly Underway[]>([]);
   /** By the entry of the item: two items of one entry send the same command. */
   #queues = new Map<string, LatestQueue<string>>();
+  /** The requests that are out. */
+  #requests = new Set<AbortController>();
 
   /** The number of item [id] for the present selection, or null. */
   number(id: string): AtOnceNumber | null {
-    return (this.#for === this.selection && this.#numbers[id]) || null;
+    const value = this.#for === this.selection ? this.#numbers[id] : undefined;
+    if (value === undefined) return null;
+    return { value, sent: this.sending(id) || this.#reached[id] === value };
   }
 
   /** Whether a number of item [id] that was pressed for the present selection is on its way. */
@@ -78,16 +98,27 @@ class PanelAtOnceState {
   /** The effect of this state: another selection, or the app is gone. */
   follow(): void {
     const { selection } = this;
-    // Sent once it is back, it would come long after its press.
-    if (!this.#linked) for (const queue of this.#queues.values()) queue.clear();
+    if (!this.#linked) this.#endAll();
     untrack(() => {
       if (selection !== this.#for) this.#start(selection);
     });
   }
 
+  /**
+   * Nothing from before goes out any more: once the app is back it would come
+   * long after its press. A request that is out ends too: it can hang in a
+   * network that is gone, and the next press must not wait for it.
+   */
+  #endAll(): void {
+    for (const queue of this.#queues.values()) queue.clear();
+    this.#queues.clear();
+    for (const request of this.#requests) request.abort();
+  }
+
   #start(selection: string): void {
     this.#for = selection;
     this.#numbers = {};
+    this.#reached = {};
     // The one projector may be the same id at another address.
     const items = commandPanel.data?.pages.flatMap((p) => p.cards).flatMap((c) => c.items) ?? [];
     panelPicks.drop(new Set(items.filter(sendsAtOnce).map((i) => i.id)));
@@ -97,16 +128,16 @@ class PanelAtOnceState {
 
   #showUnderway(u: Underway): void {
     if (u.projector === null) {
-      this.#put(u.item, { value: u.value, sent: true });
+      this.#put(u.item, u.value);
     } else {
       u.release();
       u.release = panelPicks.hold(u.projector, u.item, u.value);
     }
   }
 
-  #put(id: string, number: AtOnceNumber | null): void {
+  #put(id: string, value: number | null): void {
     const rest = Object.entries(this.#numbers).filter(([other]) => other !== id);
-    this.#numbers = Object.fromEntries(number === null ? rest : [...rest, [id, number]]);
+    this.#numbers = Object.fromEntries(value === null ? rest : [...rest, [id, value]]);
   }
 
   /**
@@ -115,7 +146,7 @@ class PanelAtOnceState {
    */
   show(item: PanelItem, value: number, projector: string | null): void {
     this.follow();
-    if (projector === null) this.#put(item.id, { value, sent: false });
+    if (projector === null) this.#put(item.id, value);
     else panelPicks.fill(projector, item.id, value);
   }
 
@@ -125,8 +156,9 @@ class PanelAtOnceState {
    * only the last for the same projectors follows.
    *
    * It goes to the projectors it was pressed for, whatever is selected by then,
-   * and to none that is gone or has another address; not at all when the app
-   * has edited the item or is out of reach.
+   * and to none that is gone or has another address. Not at all when the
+   * project or the item's command is another one by then, when the app was out
+   * of reach, or long after its press.
    */
   send(item: PanelItem, value: number, projector: string | null): void {
     this.follow();
@@ -134,12 +166,13 @@ class PanelAtOnceState {
       item: item.id,
       value,
       selection: this.selection,
+      project: live.projectEvents,
       projector,
       release: () => {},
     };
     const at = new Map(selection.projectors.map((p) => [p.id, p.ip]));
-    const before = this.number(item.id);
-    const show = (number: AtOnceNumber | null) => {
+    const before = this.number(item.id)?.value ?? null;
+    const show = (number: number | null) => {
       if (this.selection === pressed.selection) this.#put(item.id, number);
     };
     let went = false;
@@ -147,7 +180,7 @@ class PanelAtOnceState {
     control.requestAtOnce(item, value, {
       hold: () => {
         if (projector === null) {
-          show({ value, sent: false });
+          show(value);
         } else {
           panelPicks.beginEdit(projector, item.id);
           pressed.release = panelPicks.hold(projector, item.id, value);
@@ -167,9 +200,10 @@ class PanelAtOnceState {
           panelPicks.endEdit(item.id);
         }
         const key = JSON.stringify(takers.map((id) => [id, at.get(id)]).sort());
-        void this.#deliver(item, pressed, key, () => {
+        const within = ANSWER_MS * Math.max(1, Math.ceil(takers.length / APP_BATCH));
+        void this.#deliver(item, pressed, key, within, (signal) => {
           const here = live.projectors.filter((p) => at.get(p.id) === p.ip);
-          return send(new Set(here.map((p) => p.id)));
+          return send(new Set(here.map((p) => p.id)), signal);
         }).finally(done);
       },
     });
@@ -179,38 +213,54 @@ class PanelAtOnceState {
     item: PanelItem,
     pressed: Underway,
     key: string,
-    send: () => Promise<boolean>,
+    within: number,
+    send: (signal: AbortSignal) => Promise<boolean>,
   ): Promise<void> {
     const entry = item.entry ?? item.id;
     const queue = this.#queues.get(entry) ?? new LatestQueue();
     this.#queues.set(entry, queue);
     this.#underway = [...this.#underway, pressed];
-    let got = false;
+    const since = Date.now();
     try {
       await queue.add(key, async () => {
         const now = commandPanel.data && panelItem(commandPanel.data, item.id);
-        if (!now || itemMake(now) !== itemMake(item)) return;
+        if (!now || commandMake(now) !== commandMake(item)) return;
+        if (pressed.project !== live.projectEvents) return;
+        // The computer or the phone slept, which stops the timers too.
+        if (Date.now() - since > within) return;
         // It is this tab's own number from now on.
         commandPanel.keepNumber(item, pressed.value);
-        got = await send().catch((e: unknown) => {
-          // The network failed: like one that no projector got.
-          if (e instanceof TypeError) return false;
-          throw e;
-        });
+        const request = new AbortController();
+        this.#requests.add(request);
+        const late = setTimeout(() => request.abort(), within);
+        try {
+          if (await send(request.signal)) this.#arrived(pressed);
+        } catch (e) {
+          if (!request.signal.aborted && !(e instanceof TypeError)) throw e;
+          // The network failed or nobody answers: like one that no projector
+          // got, though that is not known. What waits does not follow it.
+          queue.clear();
+        } finally {
+          clearTimeout(late);
+          this.#requests.delete(request);
+        }
       });
     } finally {
       this.#underway = this.#underway.filter((u) => u !== pressed);
-      // A later number of the item says for itself what comes of it.
-      const last = pressed.selection === this.selection && !this.sending(item.id);
-      if (!got && last && this.#numbers[item.id]?.sent) {
-        this.#put(item.id, { value: pressed.value, sent: false });
-      }
     }
+  }
+
+  #arrived({ item, value, projector, selection }: Underway): void {
+    if (selection !== this.selection) return;
+    this.#reached = { ...this.#reached, [item]: value };
+    if (projector !== null) panelPicks.arrived(projector, item, value);
   }
 
   /** Signed out: the numbers belong to that sign-in, as the approvals do. */
   reset(): void {
+    this.#endAll();
     this.#numbers = {};
+    this.#reached = {};
   }
 }
 

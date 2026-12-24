@@ -390,10 +390,9 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
     final sends = ref.read(panelAtOnceProvider.notifier);
     final selection = sends.currentSelection();
     final before = ref.read(panelAtOnceProvider).numbers[item.id];
-    void show(AtOnceNumber? number) =>
-        sends.show(item.id, number, selection: selection);
+    void show(int? number) => sends.show(item.id, number, selection: selection);
     if (id == null) {
-      show((value: number, sent: false));
+      show(number);
     } else {
       picks.beginEdit(id, item);
     }

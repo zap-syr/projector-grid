@@ -1,6 +1,6 @@
 import { untrack } from 'svelte';
 
-import type { Panel } from '../api/types';
+import type { Panel, PanelValue } from '../api/types';
 import { panelPressValid } from '../logic/panel';
 import { isCurrent, type PanelReading, sentOutcome } from '../logic/panelFace';
 import { commandPanel } from './commandPanel.svelte';
@@ -12,6 +12,8 @@ interface Pick {
   sent: boolean;
   /** It was only shown while the projector's number was not known, and gives way to it. */
   filler?: boolean;
+  /** The reply to its request said that the projector got it, and the values say nothing. */
+  arrived?: boolean;
 }
 
 /**
@@ -65,6 +67,31 @@ class PanelPicksState {
   /** Item [id] shows [value] until [projector] says which number it has. */
   fill(projector: string, id: string, value: number): void {
     this.#put(projector, id, { value, sent: false, filler: true });
+  }
+
+  /**
+   * The app has answered that [projector] got the pick [value] of item [id].
+   * That counts as long as the values say nothing of the item, so it is not
+   * called unsent, nor sent again.
+   */
+  arrived(projector: string, id: string, value: PanelReading): void {
+    if (this.pick(projector, id) !== value || !this.#unheard(id)) return;
+    this.#put(projector, id, { value, sent: true, arrived: true });
+  }
+
+  /** The words of the app about item [id] of [projector], with those of [arrived]. */
+  value(projector: string, id: string): PanelValue | undefined {
+    const pick = projector === this.#projector ? this.#picks[id] : undefined;
+    if (!pick?.arrived || !this.#unheard(id)) return panelValues.value(id);
+    const [option, number] =
+      typeof pick.value === 'string' ? [pick.value, null] : [null, pick.value];
+    const outcome = panelValues.awaits(id) ? 'awaited' : 'notReadable';
+    return { state: outcome, option: null, number: null, sent: { option, number, outcome } };
+  }
+
+  #unheard(id: string): boolean {
+    const value = panelValues.value(id);
+    return value === undefined || (value.state === 'awaited' && value.sent === null);
   }
 
   #put(projector: string, id: string, pick: Pick | null): void {
@@ -132,6 +159,7 @@ class PanelPicksState {
   #now(id: string, pick: Pick): Pick | null {
     const value = panelValues.value(id);
     if (pick.filler) return value?.state === 'known' ? null : pick;
+    if (pick.arrived && this.#unheard(id)) return pick;
     const sent = sentOutcome(value, pick.value) !== undefined;
     const held = [...this.#holds.values()].includes(id);
     if (!held && (isCurrent(value, pick.value) || (pick.sent && !sent))) return null;

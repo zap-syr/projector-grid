@@ -18,7 +18,7 @@
 
   import type { PanelItem, PanelRange } from '../../api/types';
   import { dropRepeats } from '../../logic/heldKey';
-  import { itemMake, showsAsSlider } from '../../logic/panel';
+  import { commandMake, showsAsSlider } from '../../logic/panel';
   import { EMPTIED, panelItemFace, quietFace, readingNow, spoken } from '../../logic/panelFace';
   import {
     clampNumber,
@@ -64,7 +64,7 @@
 
   const range = $derived(item.range as PanelRange);
   const asSlider = $derived(showsAsSlider(item));
-  const value = $derived(projector === null ? undefined : panelValues.value(item.id));
+  const value = $derived(projector === null ? undefined : panelPicks.value(projector, item.id));
   /** How the number on show stands with the projector while nothing is pressed or typed. */
   const settled = $derived(
     projector === null ? null : panelItemFace(item, value, panelPicks.pick(projector, item.id)),
@@ -122,7 +122,8 @@
       projector,
       disabled,
       touch,
-      itemMake(item),
+      asSlider,
+      commandMake(item),
     ]),
   );
   let drawn = untrack(() => stand);
@@ -401,6 +402,16 @@
     if (press && e.target instanceof Node && root && e.target.contains(root)) breakOff();
   }
 
+  /** Something is typed elsewhere: a mouse on - or + leaves the focus where it was. */
+  function ontyped(e: Event) {
+    if (press && e.target instanceof Node && !root?.contains(e.target)) breakOff();
+  }
+
+  /** A Mac does not tell of the release of a key while Cmd is down. */
+  function onCmd(e: KeyboardEvent) {
+    if (e.key === 'Meta' && press?.key) breakOff();
+  }
+
   /** A click elsewhere may leave the focus in the field, but not what is typed there. */
   function onelsewhere(e: PointerEvent) {
     if (press || draft === null) return;
@@ -408,6 +419,7 @@
   }
 
   function onEscape(e: KeyboardEvent) {
+    onCmd(e);
     if (!press || e.key !== 'Escape') return;
     e.preventDefault();
     e.stopPropagation();
@@ -483,6 +495,8 @@
   onscrollcapture={onscroll}
   onpointerdowncapture={onelsewhere}
   onkeydowncapture={onEscape}
+  onkeyupcapture={onCmd}
+  oninputcapture={ontyped}
 />
 <svelte:document {onfocusin} onvisibilitychange={onhidden} />
 

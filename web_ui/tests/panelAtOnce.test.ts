@@ -36,6 +36,7 @@ import { panelValues } from '../src/lib/state/panelValues.svelte';
 import { selection } from '../src/lib/state/selection.svelte';
 import { session } from '../src/lib/state/session.svelte';
 import { onPageKeydown, onPagePointerdown } from '../src/lib/state/shortcuts.svelte';
+import { view } from '../src/lib/state/view.svelte';
 import { FakeSource, known, notReadable, settle, ValuesApp } from './valuesApp';
 
 const fixture = <T>(name: string): T =>
@@ -184,9 +185,10 @@ beforeEach(() => {
     () => new DOMRect(LEFT, 200, WIDTH, 36),
   );
   vi.spyOn(api, 'panel').mockImplementation(() => Promise.resolve(structuredClone(panel)));
-  actPost = vi.spyOn(api, 'act').mockImplementation((request) => {
+  actPost = vi.spyOn(api, 'act').mockImplementation((request, signal?: AbortSignal) => {
     if (!slow) return Promise.resolve(got({ total: (request.targets as string[]).length }));
     return new Promise((resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError')));
       outs.push({
         request,
         answer: (result = got()) => (resolve(result), settle()),
@@ -212,6 +214,7 @@ afterEach(async () => {
   live.disconnect();
   panelValues.reset();
   live.projectors = [];
+  view.search = '';
   device.touch = false;
   await settle();
   vi.useRealTimers();
@@ -761,6 +764,41 @@ describe('a press that is broken off sends nothing', () => {
     });
   }
 
+  // On a Mac the release of a key is not told while Cmd is down.
+  for (const name of ['pressed', 'let go'] as const) {
+    test(`Cmd is ${name} while an arrow key is held`, async () => {
+      await open();
+      field().focus();
+      await key(field(), 'ArrowUp');
+      expect(shown()).toBe('41');
+      await (name === 'pressed' ? key(field(), 'Meta') : keyUp(field(), 'Meta'));
+      expect([shown(), words()]).toEqual(['40', 'Current']);
+      expect(requests()).toEqual([]);
+      // The next one is a press again.
+      await key(field(), 'ArrowUp');
+      await keyUp(field(), 'ArrowUp');
+      await settle();
+      expect(sent()).toEqual([[41, '1']]);
+    });
+  }
+
+  test('typing in the search that is open already, with + held', async () => {
+    await open();
+    await fireEvent.click(screen.getByRole('button', { name: 'Search panel' }));
+    const search = screen.getByRole('textbox', { name: 'Search all pages' });
+    await fireEvent.input(search, { target: { value: 'con' } });
+    await settle();
+    search.focus();
+    await hold(plus(), 2);
+    expect(shown()).toBe('43');
+    await fireEvent.input(search, { target: { value: 'cont' } });
+    await settle();
+    expect(shown()).toBe('40');
+    await up(plus());
+    await settle();
+    expect(requests()).toEqual([]);
+  });
+
   test('a finger that goes away from + means to scroll', async () => {
     await open({ touch: true });
     await down(plus(), at(110, 210, 'touch'));
@@ -1167,9 +1205,286 @@ describe('what came of it', () => {
     await press(plus());
     await press(plus());
     await press(plus());
-    await outs[0]?.refuse(new TypeError('Failed to fetch'));
+    await outs[0]?.answer(got({ ok: 0, failed: [{ id: '1', name: 'PJ-1' }] }));
     expect(sent().at(-1)).toEqual([42, '1 2']);
     expect([shown(), words()]).toEqual(['42', '']);
+  });
+
+  test('with several a number that the one of another item replaced was not sent', async () => {
+    slow = true;
+    await open({ ids: MANY });
+    await press(plus('Twin'));
+    for (let i = 0; i < 3; i++) await press(plus());
+    await press(minus('Twin'));
+    await outs[0]?.answer();
+    expect(sent()).toEqual([
+      [41, '1 2'],
+      [39, '1 2'],
+    ]);
+    expect([shown(), words()]).toEqual(['42', 'Not sent']);
+    await outs[1]?.answer();
+    expect([shown('Twin'), words('Twin')]).toEqual(['39', '']);
+    // Enter sends it now.
+    await key(field(), 'Enter');
+    expect(sent().at(-1)).toEqual([42, '1 2']);
+    await outs[2]?.answer();
+    expect([shown(), words()]).toEqual(['42', '']);
+  });
+
+  test('Cancel does not call a number sent that failed behind the question', async () => {
+    slow = true;
+    await open({ ids: MANY });
+    await press(plus());
+    await press(plus());
+    ask('always');
+    await press(plus());
+    expect(asked()).not.toBeNull();
+    await outs[0]?.answer(got({ ok: 0, failed: [{ id: '1', name: 'PJ-1' }] }));
+    await answer(false);
+    expect([shown(), words()]).toEqual(['41', 'Not sent']);
+  });
+
+  test('without a value of the projector the reply says that it was sent', async () => {
+    slow = true;
+    await open({ ids: ['2'] });
+    app.has = null;
+    await select('1');
+    await app.last.fail();
+    await press(plus());
+    await press(plus());
+    await outs[0]?.answer();
+    expect([shown(), words()]).toEqual(['41', 'Sent, not readable now']);
+    await key(field(), 'Enter');
+    await settle();
+    expect(requests()).toHaveLength(1);
+    // The next one counts from it, and one that does not arrive says so.
+    await press(plus());
+    expect([shown(), words()]).toEqual(['42', '']);
+    await outs[1]?.answer(got({ ok: 0, failed: [{ id: '1', name: 'PJ-1' }] }));
+    expect([shown(), words()]).toEqual(['42', 'Not sent']);
+    // The projector's word is worth more.
+    await key(field(), 'Enter');
+    await outs[2]?.answer();
+    expect(words()).toBe('Sent, not readable now');
+    await pass(2100);
+    await app.last.answer(app.word('1', { 'i-10': known(39) }));
+    expect([shown(), words()]).toEqual(['39', 'Current']);
+  });
+
+  test('typed before the first answer it says nothing until that is there', async () => {
+    slow = true;
+    await open({ ids: ['2'] });
+    app.has = null;
+    await select('1');
+    await type('50');
+    await key(field(), 'Enter');
+    await outs[0]?.answer();
+    expect([shown(), words()]).toEqual(['50', '']);
+    await app.last.fail();
+    expect([shown(), words()]).toEqual(['50', 'Sent, not readable now']);
+  });
+});
+
+describe('a number never goes out long after its press', () => {
+  /** 41 is on its way and 42 waits. */
+  const wait = async (ids = MANY) => {
+    slow = true;
+    await open({ ids });
+    if (ids.length > 1) await press(plus());
+    await press(plus());
+    await press(plus());
+    expect(shown()).toBe('42');
+    expect(requests()).toHaveLength(1);
+  };
+  /** The next press goes out right away. */
+  const goesOn = async () => {
+    await press(plus());
+    expect(sent().map(([n]) => n)).toEqual([41, 43]);
+    await outs[1]?.answer();
+    expect(shown()).toBe('43');
+  };
+
+  test('a lost connection ends all of it, also a request that hangs', async () => {
+    await wait();
+    await app.drop();
+    await app.begin(ALL, 's2');
+    expect([shown(), words()]).toEqual(['42', 'Not sent']);
+    await goesOn();
+  });
+
+  test('so does another connection, when the reply of the first still comes', async () => {
+    await wait();
+    // No time for the page between the two.
+    FakeSource.last.onerror?.();
+    await outs[0]?.answer();
+    await app.begin(ALL, 's2');
+    expect(requests()).toHaveLength(1);
+    expect([shown(), words()]).toEqual(['42', 'Not sent']);
+  });
+
+  test('so does the sign-out', async () => {
+    await wait();
+    vi.spyOn(api, 'logout').mockResolvedValue(undefined);
+    await session.logout();
+    await settle();
+    session.status = 'signedIn';
+    session.role = 'operator';
+    await commandPanel.refresh();
+    app.has = { 1: { 'i-10': known(40) } };
+    await app.connect(ALL, 's2');
+    ask('never');
+    await select('1');
+    expect([shown(), words()]).toEqual(['40', 'Current']);
+    await press(plus());
+    expect(sent()).toEqual([
+      [41, '1 2'],
+      [41, '1'],
+    ]);
+  });
+
+  test('a request that the network fails takes with it what waits', async () => {
+    for (const ids of [['1'], MANY]) {
+      await wait(ids);
+      await outs[0]?.refuse(new TypeError('Failed to fetch'));
+      expect(requests()).toHaveLength(1);
+      expect([shown(), words()]).toEqual(['42', ids.length > 1 ? 'Not sent' : 'Not sent, now 40']);
+      await goesOn();
+      actPost.mockClear();
+      outs = [];
+      cleanup();
+      vi.useRealTimers();
+      live.disconnect();
+      commandPanel.reset();
+    }
+  });
+
+  test('a request that nobody answers ends, later than the app may need for it', async () => {
+    await wait();
+    await pass(19_900);
+    expect(words()).toBe('');
+    await pass(200);
+    expect(requests()).toHaveLength(1);
+    expect([shown(), words()]).toEqual(['42', 'Not sent']);
+    await goesOn();
+  });
+
+  test('it waits longer for more projectors than the app sends to at once', async () => {
+    const all = Array.from({ length: 101 }, (_, i) => pj(`${i + 1}`));
+    slow = true;
+    await open({ ids: MANY });
+    FakeSource.last.emit('projectors', all);
+    await select(...all.map((p) => p.id));
+    for (let i = 0; i < 3; i++) await press(plus());
+    await pass(39_900);
+    expect(words()).toBe('');
+    await pass(200);
+    expect(words()).toBe('Not sent');
+  });
+
+  test('a reply that comes after a sleep starts nothing', async () => {
+    await wait();
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 60_000);
+    await outs[0]?.answer();
+    await settle();
+    expect(requests()).toHaveLength(1);
+    expect([shown(), words()]).toEqual(['42', 'Not sent']);
+    await goesOn();
+  });
+
+  test('a yes that took long is the press', async () => {
+    slow = true;
+    await open({ when: 'always' });
+    await press(plus());
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 60_000);
+    await answer(true);
+    expect(sent()).toEqual([[41, '1']]);
+  });
+
+  test('another project ends what waits, also one of the same name and projectors', async () => {
+    for (const ids of [['1'], MANY]) {
+      await wait(ids);
+      FakeSource.last.emit('project', { name: 'Hall' });
+      await outs[0]?.answer();
+      expect(requests()).toHaveLength(1);
+      expect(shown()).toBe(ids.length > 1 ? '1 to 63' : '40');
+      actPost.mockClear();
+      outs = [];
+      cleanup();
+      vi.useRealTimers();
+      live.disconnect();
+      commandPanel.reset();
+    }
+  });
+
+  test('that ends a press too', async () => {
+    await open();
+    await hold(plus(), 2);
+    FakeSource.last.emit('project', { name: 'Hall' });
+    await up(plus());
+    await settle();
+    expect(requests()).toEqual([]);
+  });
+});
+
+describe('an edit that does not change the command', () => {
+  const EDITS: [string, Partial<PanelItem>][] = [
+    ['another name', { label: 'Level' }],
+    ['the look of a slider', { show: 'slider' }],
+    ['another series', { notOn: ['RZ970'] }],
+    ['another group to ask by', { confirm: 'power' }],
+  ];
+  for (const [name, change] of EDITS) {
+    test(`${name}: what waits still goes out`, async () => {
+      slow = true;
+      await open();
+      await press(plus());
+      await press(plus());
+      await edit(panelOf({ ...CONTRAST, ...change }));
+      await outs[0]?.answer();
+      expect(sent()).toEqual([
+        [41, '1'],
+        [42, '1'],
+      ]);
+    });
+
+    test(`${name}: a yes still counts`, async () => {
+      await open({ when: 'always' });
+      await press(plus());
+      await edit(panelOf({ ...CONTRAST, ...change }));
+      expect(asked()).not.toBeNull();
+      await answer(true);
+      expect(sent()).toEqual([[41, '1']]);
+    });
+  }
+
+  for (const [name, change] of [
+    ['another command', { entry: 'brightness' }],
+    ['another range', { range: { ...CONTRAST.range, max: 50 } as PanelItem['range'] }],
+    ['asks always now', { dangerous: true }],
+    ['with a button now', { send: undefined }],
+  ] as [string, Partial<PanelItem>][]) {
+    test(`but ${name}: nothing more goes out`, async () => {
+      slow = true;
+      await open();
+      await press(plus());
+      await press(plus());
+      await edit(panelOf({ ...CONTRAST, ...change }));
+      await outs[0]?.answer();
+      expect(sent()).toEqual([[41, '1']]);
+    });
+  }
+
+  test('another name does not break a press off', async () => {
+    await open();
+    const el = plus();
+    await hold(el, 2);
+    await edit(panelOf({ ...CONTRAST, label: 'Level' }));
+    expect(screen.getByRole('button', { name: 'Level: Increase' })).toBe(el);
+    await up(el);
+    await settle();
+    expect(sent()).toEqual([[43, '1']]);
   });
 });
 
@@ -1860,6 +2175,30 @@ describe('one yes for the selection', () => {
       [41, '1'],
       [21, '1'],
     ]);
+  });
+
+  test('counts for selected projectors that are out of sight, as long as they are selected', async () => {
+    await open({ ids: MANY, when: 'never' });
+    view.search = 'PJ-1';
+    await settle();
+    await press(plus());
+    await press(plus());
+    expect(asked()?.textContent).toContain('10.0.0.2');
+    await answer(true);
+    await press(plus());
+    expect(asked()).toBeNull();
+    // Nor does the search change whom it was given for.
+    view.search = '';
+    await settle();
+    await press(plus());
+    expect(asked()).toBeNull();
+    expect(sent().at(-1)).toEqual([43, '1 2']);
+    await select('1', '3');
+    view.search = 'PJ-1';
+    await settle();
+    await press(plus());
+    await press(plus());
+    expect(asked()?.textContent).toContain('10.0.0.3');
   });
 
   test('not for others, but still for these after only looking at others', async () => {

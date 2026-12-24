@@ -34,13 +34,17 @@ class PanelAtOnce {
   const PanelAtOnce({
     this.selection = 0,
     this.numbers = const {},
+    this.reached = const {},
     this.sending = const {},
   });
 
   final int selection;
 
-  /// By item id, for the present selection alone.
-  final Map<String, AtOnceNumber> numbers;
+  /// What the items show, by id, for the present selection alone.
+  final Map<String, int> numbers;
+
+  /// The last number of each item that got to a projector of that selection.
+  final Map<String, int> reached;
 
   /// The ids of the items with a command on its way that was pressed for the
   /// present selection.
@@ -48,7 +52,13 @@ class PanelAtOnce {
 
   AtOnceRow of(String itemId) => (
     selection: selection,
-    number: numbers[itemId],
+    number: switch (numbers[itemId]) {
+      final value? => (
+        value: value,
+        sent: sending.contains(itemId) || reached[itemId] == value,
+      ),
+      null => null,
+    },
     sending: sending.contains(itemId),
   );
 }
@@ -139,9 +149,9 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
     back.forEach(_hold);
   }
 
-  static Map<String, AtOnceNumber> _numbersOf(Iterable<_Underway> underway) => {
+  static Map<String, int> _numbersOf(Iterable<_Underway> underway) => {
     for (final u in underway)
-      if (u.projectorId == null) u.item.id: (value: u.number, sent: true),
+      if (u.projectorId == null) u.item.id: u.number,
   };
 
   /// The number stays on the row of its one projector until it is through.
@@ -167,7 +177,7 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
 
   /// Shows [number] on the item [itemId], or nothing, while [selection] is the
   /// present one.
-  void show(String itemId, AtOnceNumber? number, {required int selection}) {
+  void show(String itemId, int? number, {required int selection}) {
     if (!ref.mounted || selection != currentSelection()) return;
     _set({
       for (final MapEntry(:key, :value) in state.numbers.entries)
@@ -176,14 +186,16 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
     });
   }
 
-  void _set(Map<String, AtOnceNumber> numbers) => state = PanelAtOnce(
-    selection: state.selection,
-    numbers: numbers,
-    sending: {
-      for (final u in _underway)
-        if (_isSelected(u.selected)) u.item.id,
-    },
-  );
+  void _set(Map<String, int> numbers, {Map<String, int>? reached}) =>
+      state = PanelAtOnce(
+        selection: state.selection,
+        numbers: numbers,
+        reached: reached ?? state.reached,
+        sending: {
+          for (final u in _underway)
+            if (_isSelected(u.selected)) u.item.id,
+        },
+      );
 
   /// Sends [number] of [item] to [projectors] (their [projectorKey]s by id),
   /// the ones selected at the press, of the [project] that was open then, with
@@ -250,17 +262,15 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
   }
 
   void _end(_Underway pressed, {required bool got}) {
-    final id = pressed.item.id;
     _follow();
-    _set({
-      ...state.numbers,
-      // A later number of the item says for itself what comes of it.
-      if (!got &&
-          _isSelected(pressed.selected) &&
-          (state.numbers[id]?.sent ?? false) &&
-          !_underway.any((u) => u.item.id == id && _isSelected(u.selected)))
-        id: (value: pressed.number, sent: false),
-    });
+    _set(
+      state.numbers,
+      reached: {
+        ...state.reached,
+        if (got && _isSelected(pressed.selected))
+          pressed.item.id: pressed.number,
+      },
+    );
     if (pressed.hold case final hold?) {
       ref.read(panelPicksProvider.notifier).release(hold);
     }

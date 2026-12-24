@@ -72,7 +72,15 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
   /// can be held back for as long as something else talks to the projector: a
   /// long poll, commands that never pause. The value is then not readable for
   /// now, and is still asked for.
-  static const longestWait = signalWait;
+  ///
+  /// While a signal is waited for ([signalWait]) nothing may be asked, so the
+  /// wait lasts until [afterSignalWait] later: 7 s after an input switch
+  /// without a signal, and 12 s at most, however often the input is switched.
+  static const longestWait = Duration(seconds: 5);
+
+  /// What an entry gets to be asked and answered in once the wait for a signal
+  /// is over.
+  static const afterSignalWait = Duration(seconds: 2);
 
   /// How many projectors are asked at once for the pages. With the one on the
   /// control bar it makes four, and that one never waits for a place. So it can
@@ -606,15 +614,24 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
     }
   }
 
-  /// Shows as not readable what has waited for [longestWait] on the projector
-  /// [id]; when the next entry will have, or null when none waits.
+  /// Shows as not readable what has waited for too long on the projector [id];
+  /// when the next entry will have, or null when none waits.
   Duration? _endLongWaits(String id, Duration now) {
+    final signalBy = _known[id]!.signalBy;
+    Duration endOf(Duration since) {
+      final end = since + longestWait;
+      if (signalBy == Duration.zero) return end;
+      final last = end + signalWait + afterSignalWait;
+      final asked = signalBy + afterSignalWait;
+      return asked < end ? end : (asked < last ? asked : last);
+    }
+
     Duration? next;
     for (final v in _viewersOf(id)) {
       var ended = false;
       for (final MapEntry(key: entry, value: since)
           in v.unanswered.entries.toList()) {
-        final end = since + longestWait;
+        final end = endOf(since);
         if (end <= now) {
           v.readings[entry] = const NotReadable();
           ended = true;

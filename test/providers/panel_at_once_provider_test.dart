@@ -118,10 +118,7 @@ void main() {
   test('a number is the panel\'s own only when it goes out', () async {
     int? stored() =>
         findPanelItem(container.read(commandPanelProvider), 'i')!.value;
-    sends.show('i', (
-      value: 40,
-      sent: false,
-    ), selection: sends.currentSelection());
+    sends.show('i', 40, selection: sends.currentSelection());
     expect(stored(), isNull);
     unawaited(press(41));
     unawaited(press(42));
@@ -178,13 +175,13 @@ void main() {
 
   test('a shown number goes with its selection, also when nothing watches', () {
     final selection = sends.currentSelection();
-    sends.show('i', (value: 40, sent: false), selection: selection);
+    sends.show('i', 40, selection: selection);
     expect(now().of('i').number, (value: 40, sent: false));
     select({'1'});
     expect(sends.currentSelection(), isNot(selection));
     expect(now().of('i').number, isNull);
     // One that comes late is not for the new selection.
-    sends.show('i', (value: 41, sent: true), selection: selection);
+    sends.show('i', 41, selection: selection);
     expect(now().of('i').number, isNull);
     select({});
     expect(sends.hasProjectors(), isFalse);
@@ -208,10 +205,8 @@ void main() {
   });
 
   group('a number on its way', () {
-    void show(int value, {bool sent = true}) => sends.show('i', (
-      value: value,
-      sent: sent,
-    ), selection: sends.currentSelection());
+    void show(int value) =>
+        sends.show('i', value, selection: sends.currentSelection());
 
     test('shows again with its selection, the last one alone', () async {
       show(42);
@@ -283,7 +278,21 @@ void main() {
       select({'3'});
       show(20);
       await answer(got: false);
-      expect(now().of('i').number, (value: 20, sent: true));
+      expect(now().of('i').number, (value: 20, sent: false));
+    });
+
+    test('counts as not sent when another item took its place', () async {
+      unawaited(press(41));
+      unawaited(press(42));
+      unawaited(press(39, item: _twin));
+      await pumpEventQueue();
+      // Something of the item is still on its way.
+      expect(now().of('i').number, (value: 42, sent: true));
+      await answer();
+      expect(now().of('i').number, (value: 42, sent: false));
+      expect(now().of('t').number, (value: 39, sent: true));
+      await answer();
+      expect(now().of('t').number, (value: 39, sent: true));
     });
   });
 

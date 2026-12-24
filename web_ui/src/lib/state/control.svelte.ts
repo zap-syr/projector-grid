@@ -60,12 +60,12 @@ export interface AtOnce {
   hold: () => () => void;
   /**
    * Its turn to go to [takers] has begun. [send] sends it to those of them
-   * that are among [here], and answers whether any projector got it. [done] is
-   * what [hold] returned.
+   * that are among [here], and answers whether any projector got it; [signal]
+   * gives the request up. [done] is what [hold] returned.
    */
   go: (
     takers: readonly string[],
-    send: (here: ReadonlySet<string>) => Promise<boolean>,
+    send: (here: ReadonlySet<string>, signal: AbortSignal) => Promise<boolean>,
     done: () => void,
   ) => void;
 }
@@ -157,13 +157,13 @@ class ControlState {
         send: (ids, takers, done) =>
           go(
             takers,
-            async (here) => {
+            async (here, signal) => {
               const to = ids.filter((id) => here.has(id));
               const named = takers.filter((id) => here.has(id));
               if (named.length === 0) return false;
               // Only to those: another one may take the item by now.
               const only = named.length < to.length ? named : undefined;
-              const result = await this.#send(action, to, () => {}, only, true);
+              const result = await this.#send(action, to, () => {}, only, signal);
               return result !== null && result.ok > 0;
             },
             done,
@@ -267,13 +267,13 @@ class ControlState {
     this.notify({ text: PANEL_CHANGED, ok: false });
   }
 
-  /** What came of it, or null when the app refused it. [atOnce]: a number without a send button. */
+  /** What came of it, or null when the app refused it. [atOnce] is there for a number without a send button. */
   async #send(
     action: Action,
     ids: string[],
     done: () => void,
     named?: string[],
-    atOnce = false,
+    atOnce?: AbortSignal,
   ): Promise<DispatchResult | null> {
     // Read before the await: the item as the page showed it when it was pressed.
     const pressed =
@@ -282,7 +282,8 @@ class ControlState {
         : undefined;
     let result: DispatchResult;
     try {
-      result = await api.act({ targets: ids, action, ...(named && { named }) });
+      const request = { targets: ids, action, ...(named && { named }) };
+      result = await (atOnce ? api.act(request, atOnce) : api.act(request));
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
       if (e.status === 409) {
@@ -314,7 +315,7 @@ class ControlState {
     const toast = dispatchToast({ ...result, label });
     // A step or a number without a send button is pressed again and again:
     // only a problem is worth a toast, a lens locked projector included.
-    if ((step || atOnce) && toast.ok) return result;
+    if ((step || atOnce !== undefined) && toast.ok) return result;
     // Nor are those that do not take the number: the line under it names them.
     if (atOnce && named && !result.failed.length) {
       if (result.skipped.every((s) => !named.includes(s.id))) return result;
