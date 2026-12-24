@@ -134,8 +134,16 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   late PanasonicProtocolService _protocol;
   final Map<String, _Managed> _managed = {};
 
-  /// What was last sent to each managed projector.
-  final Map<String, ProjectorOutput> _applied = {};
+  /// What each managed projector shows, as far as the mode knows.
+  final Map<String, KnownOutput> _applied = {};
+
+  /// Projectors whose shutter was changed from outside the mode (keys,
+  /// buttons, OSC, the Web page): left as they are until the mode changes.
+  final Set<String> _byHand = {};
+
+  /// Counts those changes per projector, so a shutter command of the mode's
+  /// own that was under way during one is not taken for the last word.
+  final Map<String, int> _outsideChanges = {};
 
   /// IPs whose fade restore belongs to the running session, or is in
   /// flight — the pending-restore sweep leaves them alone.
@@ -159,6 +167,11 @@ class AlignmentNotifier extends _$AlignmentNotifier {
       selectionProvider,
       (_, selected) => _keepFocusSelected(selected),
     );
+    final outside = ref
+        .read(workspaceProvider.notifier)
+        .shutterCommands
+        .listen(_onShutterCommand);
+    ref.onDispose(outside.cancel);
     final settings = ref.read(appSettingsProvider);
     return AlignmentState(
       preset: settings.alignmentPreset,
@@ -254,6 +267,8 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     if (!ref.mounted) return;
     _managed.clear();
     _applied.clear();
+    _byHand.clear();
+    _outsideChanges.clear();
     _sessionIps.clear();
     state = AlignmentState(
       preset: state.preset,
@@ -365,6 +380,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     ref
         .read(appSettingsProvider.notifier)
         .setAlignmentPatterns(preset: preset, focused: focused, others: others);
+    _byHand.clear();
     _reconcile();
   }
 
@@ -395,7 +411,22 @@ class AlignmentNotifier extends _$AlignmentNotifier {
         focusedId: alignmentOrder(present, state.stepOrder).first.id,
       );
     }
-    _updateRoles();
+    _updateRoles(byNodes: true);
+  }
+
+  /// A shutter command from outside the mode. While it is under way, and when
+  /// its outcome stays unknown, the shutter counts as unknown.
+  void _onShutterCommand(({String nodeId, bool? open}) e) {
+    final current = _applied[e.nodeId];
+    if (current == null || _managed[e.nodeId]?.project != _project()) return;
+    _applied[e.nodeId] = (open: e.open, pattern: current.pattern);
+    _outsideChanges.update(e.nodeId, (n) => n + 1, ifAbsent: () => 1);
+    if (e.open == null) {
+      _byHand.add(e.nodeId);
+    } else if (!_byHand.contains(e.nodeId)) {
+      // The mode changed before the answer came: its word is the later one.
+      _reconcile();
+    }
   }
 
   /// The control bar acts on the selection, so in the mode the focused
@@ -408,7 +439,9 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     ref.read(selectionProvider.notifier).selectOnly(focusedId);
   }
 
-  void _updateRoles() {
+  /// [byNodes]: the cards changed, not the mode. That ends a change by hand
+  /// only where it gives the projector another role.
+  void _updateRoles({bool byNodes = false}) {
     if (!state.active) return;
     final roles = alignmentRoles(
       nodes: ref.read(workspaceProvider),
@@ -419,6 +452,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
       includeDiagonals: state.includeDiagonals,
       manualNeighbours: state.manualNeighbours,
     );
+    _byHand.removeWhere((id) => !byNodes || roles[id] != state.roles[id]);
     if (!_sameRoles(roles, state.roles)) {
       state = state.copyWith(roles: roles);
     }
@@ -457,16 +491,26 @@ class AlignmentNotifier extends _$AlignmentNotifier {
         focusedPattern: state.focusedPattern,
         othersPattern: state.othersPattern,
       );
-      final commands = commandsFor(_applied[id]!, target);
+      final applied = _applied[id]!;
+      final commands = commandsFor(
+        _byHand.contains(id)
+            ? (open: target.open, pattern: applied.pattern)
+            : applied,
+        target,
+      );
       if (commands.isEmpty) return done();
       final cmd = commands.first;
+      final outside = _outsideChanges[id];
       // A failure is logged by _send; stop rather than retry in a tight
       // loop — the next change to the mode tries again.
       if (!await _send(m, cmd)) return done();
       final current = _applied[id]!;
       _applied[id] = cmd.startsWith('OTS:')
           ? (open: current.open, pattern: cmd)
-          : (open: cmd == 'OSH:0', pattern: current.pattern);
+          : (
+              open: outside == _outsideChanges[id] ? cmd == 'OSH:0' : null,
+              pattern: current.pattern,
+            );
     }
   }
 

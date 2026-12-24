@@ -16,6 +16,7 @@ import '../../domain/lens_commands.dart';
 import '../../domain/projector_node.dart';
 import '../../domain/projector_group.dart';
 import '../../domain/log_event.dart';
+import '../../domain/shutter_commands.dart';
 import '../../domain/telemetry_parsing.dart';
 import '../../domain/test_patterns.dart';
 import '../../domain/warp_codec.dart';
@@ -63,6 +64,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     ref.onDispose(() {
       _isPollingDisposed = true;
       _commandsSent.close();
+      _shutterCommands.close();
       _pollingTimer?.cancel();
       for (final t in _powerTransitionTimers.values) {
         t.cancel();
@@ -354,6 +356,18 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   /// (controls, OSC, schedule, Web, Alignment mode).
   Stream<({String nodeId, String cmd})> get commandsSent =>
       _commandsSent.stream;
+
+  // Synchronous: a command is noted before anything that follows it goes out.
+  final _shutterCommands =
+      StreamController<({String nodeId, bool? open})>.broadcast(sync: true);
+
+  // ignore: riverpod_lint/avoid_public_notifier_properties
+  /// The shutter commands from any source but Alignment mode's own. `open` is
+  /// null as one goes out, then the state the shutter has after it. Nothing
+  /// more comes when that is not known: a command without an answer may have
+  /// moved the shutter all the same.
+  Stream<({String nodeId, bool? open})> get shutterCommands =>
+      _shutterCommands.stream;
 
   /// Writes a signal the signal watch just read (`QVX:NSGS1`, as shown) into
   /// [id]'s telemetry. Only a change touches state.
@@ -1098,6 +1112,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
       await Future.wait(
         batch.map((node) async {
           _dispatching.add(node.id);
+          if (isShutterCommand(cmd)) {
+            _shutterCommands.add((nodeId: node.id, open: null));
+          }
           final bool success;
           try {
             success = await _protocolService.sendCommand(
@@ -1116,6 +1133,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           if (!success) {
             failedIds.add(node.id);
           } else if (!_isOver(project)) {
+            if (shutterOpenAfter(cmd) case final open?) {
+              _shutterCommands.add((nodeId: node.id, open: open));
+            }
             _applyOptimisticUpdate(node.id, cmd);
           }
         }),
