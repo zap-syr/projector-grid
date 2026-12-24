@@ -484,6 +484,33 @@
               "confirm": "customCommands",
               "dangerous": false,
               "notOn": []
+            },
+            {
+              "id": "i-16",
+              "kind": "value",
+              "label": "Volume",
+              "options": [],
+              "show": null,
+              "pick": null,
+              "sendLabel": "Set",
+              "range": {
+                "min": 0,
+                "max": 63,
+                "step": 1,
+                "decimals": 0,
+                "start": 0,
+                "value": 20
+              },
+              "steps": null,
+              "hasValue": true,
+              "confirm": "customCommands",
+              "dangerous": false,
+              "notOn": [
+                "RQ35K",
+                "RZ970"
+              ],
+              "send": "atOnce",
+              "entry": "volume"
             }
           ]
         },

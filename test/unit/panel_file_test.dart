@@ -114,6 +114,28 @@ void main() {
       expect(again.panel.toJsonString(), file.panel.toJsonString());
     });
 
+    test('a number sent at once comes back as one, on an imported and a '
+        'copied panel', () {
+      final file = _file([
+        _page([
+          _card([
+            {'id': 'i-1', 'entry': 'contrast', 'send': 'atOnce'},
+            {'id': 'i-2', 'entry': 'contrast', 'send': 'twice'},
+          ]),
+        ]),
+      ]);
+      // The panel still reads, and the user is told what is lost.
+      expect(
+        [for (final u in file.unread) u.what],
+        ['Send choice of command 2'],
+      );
+      final again = _readText(panelFileText(file.panel)) as PanelFile;
+      final [first, second] = again.panel.pages.single.cards.single.items;
+      expect((first.send, second.send), (PanelSend.atOnce, PanelSend.withSet));
+      expect(first.renewed(id: 'i-9').send, PanelSend.atOnce);
+      expect(again.unread, isEmpty);
+    });
+
     test('a byte order mark from a text editor is no harm', () {
       final content = readPanelFile([
         0xEF, 0xBB, 0xBF, //

@@ -45,8 +45,9 @@ void expectFixture(String name, Object? json) {
   expect(file.readAsStringSync().replaceAll('\r\n', '\n'), text);
 }
 
-/// [panel] with a number shown as a slider at the end of its *Levels* card.
-CommandPanel _withSlider(CommandPanel panel) => panel.copyWith(
+/// [panel] with a number shown as a slider and one sent without Set at the end
+/// of its *Levels* card.
+CommandPanel _withMoreNumbers(CommandPanel panel) => panel.copyWith(
   pages: [
     for (final page in panel.pages)
       page.copyWith(
@@ -63,6 +64,13 @@ CommandPanel _withSlider(CommandPanel panel) => panel.copyWith(
                         value: 32,
                         osc: 'brightness',
                         show: PanelShow.slider,
+                      ),
+                      const PanelItem(
+                        id: 'i-16',
+                        entry: 'volume',
+                        value: 20,
+                        osc: 'volume',
+                        send: PanelSend.atOnce,
                       ),
                     ],
                   ),
@@ -464,7 +472,7 @@ void main() {
     test('panel, with the series of the open project', () {
       expectFixture(
         'panel',
-        panelJson(_withSlider(samplePanel), [
+        panelJson(_withMoreNumbers(samplePanel), [
           for (final (i, model) in _modelNames.indexed)
             (id: _nodes[i].id, model: model),
         ]),

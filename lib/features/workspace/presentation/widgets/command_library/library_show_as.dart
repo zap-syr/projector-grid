@@ -51,6 +51,11 @@ PanelShow libraryShow(
       : looks.first.$1;
 }
 
+/// When [entry] sends in the preview and once added, if the user picked
+/// [wanted]: with Set where there is no choice.
+PanelSend librarySend(LibraryEntry entry, PanelSend wanted) =>
+    panelAtOnceOffered(entry) ? wanted : PanelSend.withSet;
+
 /// Whether a Choice may be shown as Buttons: only when all its options fit the
 /// panel's button rule at the bar's card width. The panel's Options field
 /// narrows the picked options later.

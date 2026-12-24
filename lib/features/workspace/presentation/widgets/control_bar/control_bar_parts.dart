@@ -314,7 +314,7 @@ class CommandButton extends StatelessWidget {
             )
           : null,
       side: switch (mark) {
-        PanelButtonMark.none => null,
+        PanelButtonMark.none || PanelButtonMark.reading => null,
         PanelButtonMark.current => WidgetStatePropertyAll(
           BorderSide(color: cs.primary, width: 2),
         ),

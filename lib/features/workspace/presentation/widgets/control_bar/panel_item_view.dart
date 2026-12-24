@@ -13,6 +13,7 @@ import '../../../domain/panel_send.dart';
 import '../../../domain/panel_support.dart';
 import '../../../domain/panel_values.dart';
 import '../../providers/command_panel_provider.dart';
+import '../../providers/panel_at_once_provider.dart';
 import '../../providers/panel_picks_provider.dart';
 import '../../providers/panel_reader_provider.dart';
 import '../../providers/panel_targets_provider.dart';
@@ -33,9 +34,9 @@ import 'panel_value_row.dart';
 /// One item of a card as it looks outside Edit mode: an Action is a tonal
 /// button, a Toggle an On / Off pair, a Choice a dropdown with its send
 /// button or a group of buttons, a Value a number, with - and + or with a
-/// slider, and its send button, a
+/// slider, and its send button unless it is sent at once, a
 /// Step a - and + pair, a raw command its name, its command and Run. Every
-/// send goes through [sendWithConfirmation].
+/// send goes through [sendOnceConfirmed].
 ///
 /// While a selected projector does not take a Library item, a line under the
 /// control says so, and a control none of them takes is disabled. Edit mode
@@ -65,16 +66,20 @@ class PanelItemView extends ConsumerStatefulWidget {
   ConsumerState<PanelItemView> createState() => _PanelItemViewState();
 }
 
+/// What an item shows of the projector [id]. [slow]: its first answer takes
+/// long.
+typedef _Seen = ({String id, PanelValue? value, bool slow, PanelPick? pick});
+
 class _PanelItemViewState extends ConsumerState<PanelItemView> {
   PanelItem get item => widget.item;
 
   /// The projector whose value the item shows, and what is known of it, as the
   /// last build saw them.
-  ({String id, PanelValue? value, PanelPick? pick})? _seen;
+  _Seen? _seen;
 
   /// [_seen] from when the dropdown's list opened, until it closes: the list
   /// and the value under it stay as the user found them.
-  ({String id, PanelValue? value, PanelPick? pick})? _listed;
+  _Seen? _listed;
 
   var _listOpen = false;
 
@@ -154,10 +159,17 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
     // While nothing is asked (the tab is hidden, the window minimized) the item
     // keeps what it showed, so it is not empty for a frame when it is back.
     PanelValue? value;
+    var slow = false;
     if (id != null) {
-      final (asked, answer) = ref.watch(
+      final bool asked;
+      final PanelValue? answer;
+      (asked, answer, slow) = ref.watch(
         panelReaderProvider.select(
-          (r) => (r.projectorId == id, r.values[entry.id]),
+          (r) => (
+            r.projectorId == id,
+            r.values[entry.id],
+            r.projectorId == id && r.slow.contains(entry.id),
+          ),
         ),
       );
       value = asked
@@ -168,13 +180,16 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
     }
     if (_listed case final listed? when listed.id == id) {
       value = listed.value;
+      slow = listed.slow;
       pick = listed.pick;
     }
-    _seen = id == null ? null : (id: id, value: value, pick: pick);
-    final face = id == null ? null : panelItemFace(entry.kind, value, pick);
+    _seen = id == null ? null : (id: id, value: value, slow: slow, pick: pick);
+    final face = id == null
+        ? null
+        : panelItemFace(entry.kind, value, pick, slow: slow);
     PanelButtonMark markOf(PanelReading option) => id == null
         ? PanelButtonMark.none
-        : panelButtonMark(value?.reading, option);
+        : panelButtonMark(value?.reading, option, slow: slow);
     final control = switch (entry.kind) {
       ActionKind(:final command) => OncePerPress(
         child: CommandButton(
@@ -209,7 +224,7 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
             label,
             style: style,
             face: switch (value?.reading) {
-              NotReadable() || UnknownReading() => face,
+              null || NotReadable() || UnknownReading() => face,
               _ => null,
             },
           ),
@@ -254,7 +269,11 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
         enabled: !disabled,
         projectorId: id,
         value: value,
+        slow: slow,
         pick: pick,
+        atOnce: checked && effectivePanelSend(item) == PanelSend.atOnce
+            ? ref.watch(panelAtOnceProvider.select((s) => s.of(item.id)))
+            : null,
         onSend: (number) => _send(
           entry,
           kind.command(number),
@@ -262,6 +281,7 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
           button: kind.sendLabel,
           shown: NumberReading(number),
         ),
+        onSendAtOnce: (number) => _sendAtOnce(entry, kind, name, number),
       ),
       StepKind(:final minus, :final plus) => _StepRow(
         key: ValueKey('panel-step-${item.id}'),
@@ -367,6 +387,64 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
       );
     } finally {
       if (hold != null) picks!.release(hold);
+    }
+  }
+
+  /// Sends [number] of an item without Set, behind the one of it that is on its
+  /// way. The number stays on the control meanwhile, as in [_send]. False when
+  /// nothing is sent (Cancel): the control then has what it had before.
+  Future<bool> _sendAtOnce(
+    LibraryEntry entry,
+    ValueKind kind,
+    String name,
+    int number,
+  ) async {
+    final item = this.item;
+    final id = _seen?.id;
+    final picks = ref.read(panelPicksProvider.notifier);
+    final sends = ref.read(panelAtOnceProvider.notifier);
+    final selection = sends.currentSelection();
+    final before = ref.read(panelAtOnceProvider).numbers[item.id];
+    void show(int? number) => sends.show(item.id, number, selection: selection);
+    if (id == null) {
+      show(number);
+    } else {
+      picks.beginEdit(id, item);
+    }
+    final hold = id == null
+        ? null
+        : picks.hold(id, item, NumberReading(number));
+    var sent = false;
+    try {
+      return await sendOnceConfirmed(
+        context,
+        ref,
+        kind.command(number),
+        source: CommandSource.controlBar,
+        takes: (model) => projectorTakes(entry, model, null),
+        panelWording: panelEntryWording(
+          entry: entry,
+          what: '$name: ${kind.text(number)}',
+          button: kind.sendLabel,
+          option: null,
+        ),
+        oncePerSelection: true,
+        send: (command) {
+          sent = true;
+          if (id != null) picks.endEdit(item);
+          return sends.send(
+            item,
+            number,
+            project: command.project,
+            projectors: command.projectors,
+            projectorId: id,
+            send: (ids) async => (await command.send(ids)).ok > 0,
+          );
+        },
+      );
+    } finally {
+      if (hold != null) picks.release(hold);
+      if (!sent) id == null ? show(before) : picks.giveUpEdit(id, item);
     }
   }
 

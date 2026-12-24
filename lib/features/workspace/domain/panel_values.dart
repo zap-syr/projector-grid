@@ -3,6 +3,8 @@
 /// widgets watch. Pure; `panelReaderProvider` asks the queries.
 library;
 
+import 'package:flutter/foundation.dart' show setEquals;
+
 import '../../../core/services/panasonic_protocol_service.dart';
 import 'command_library/library_entry.dart';
 import 'panel_support.dart';
@@ -241,7 +243,12 @@ final class PanelValue {
 
 /// The values of the one selected projector for the entries on screen.
 final class PanelReadings {
-  const PanelReadings({this.projectorId, this.values = const {}, this.lens});
+  const PanelReadings({
+    this.projectorId,
+    this.values = const {},
+    this.slow = const {},
+    this.lens,
+  });
 
   /// Whose values these are; null when nothing is shown: several or no
   /// projectors selected, or no part of the bar asks.
@@ -251,6 +258,10 @@ final class PanelReadings {
   /// one the projector does not take.
   final Map<String, PanelValue> values;
 
+  /// The ids of the entries that have awaited their first answer long enough
+  /// to say so. Only for the control bar: a web page counts by itself.
+  final Set<String> slow;
+
   /// The detected lens; null when there is nothing to show.
   final String? lens;
 
@@ -259,6 +270,7 @@ final class PanelReadings {
       other is PanelReadings &&
       other.projectorId == projectorId &&
       other.lens == lens &&
+      setEquals(other.slow, slow) &&
       other.values.length == values.length &&
       values.entries.every((e) => other.values[e.key] == e.value);
 
@@ -266,6 +278,7 @@ final class PanelReadings {
   int get hashCode => Object.hash(
     projectorId,
     lens,
+    Object.hashAllUnordered(slow),
     Object.hashAllUnordered([
       for (final e in values.entries) Object.hash(e.key, e.value),
     ]),

@@ -346,7 +346,7 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
                       (_heldBody = ControlBarScroll.maybeOf(context))?.hold(),
                   onClose: () => _heldBody?.release(),
                   width: PanelOptionsForm.width,
-                  height: PanelOptionsForm.heightFor(item.libraryEntry?.kind),
+                  height: PanelOptionsForm.heightFor(item.libraryEntry),
                   placement: (more) => Offset(
                     more.right -
                         PanelOptionsForm.width -

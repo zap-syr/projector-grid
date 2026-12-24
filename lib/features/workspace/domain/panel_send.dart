@@ -47,6 +47,17 @@ bool panelSliderOffered(ValueKind kind) =>
 PanelShow effectiveValueShow(PanelItem item, ValueKind kind) =>
     panelSliderOffered(kind) ? item.show.on(kind) : PanelShow.number;
 
+/// Whether [entry] may be sent at once, without Set: a number that changes
+/// nothing of the installation, whose question must come every time.
+bool panelAtOnceOffered(LibraryEntry entry) =>
+    entry.kind is ValueKind && !entry.dangerous;
+
+/// When [item] sends: at once only while its entry allows it.
+PanelSend effectivePanelSend(PanelItem item) => switch (item.libraryEntry) {
+  final entry? when panelAtOnceOffered(entry) => item.send,
+  _ => PanelSend.withSet,
+};
+
 /// The options of a Choice item that the panel shows: every option for what
 /// is drawn as a dropdown, the [buttonOptionsOf] for what is drawn as
 /// buttons.

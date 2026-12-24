@@ -34,6 +34,7 @@
       : {
           projector,
           value: panelValues.value(item.id),
+          wait: panelValues.wait(item.id),
           pick: panelPicks.pick(projector, item.id),
         },
   );
@@ -46,7 +47,7 @@
   let pressed = false;
 
   const shows = $derived(seen !== null && seen.projector === projector ? seen : now);
-  const face = $derived(shows && panelItemFace(item, shows.value, shows.pick));
+  const face = $derived(shows && panelItemFace(item, shows.value, shows.pick, shows.wait));
   const dead = $derived(support.deadOptions);
   const shown = $derived(
     face === null ? commandPanel.picked(item, dead) : ((face.shown ?? '') as string),

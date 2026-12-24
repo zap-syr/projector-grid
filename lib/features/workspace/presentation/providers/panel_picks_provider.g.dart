@@ -18,7 +18,8 @@ part of 'panel_picks_provider.dart';
 ///
 /// A pick goes when the projector has it, when another projector is selected,
 /// and, once it was sent, when the reader lets go of what was sent: the item
-/// left the screen, or the signal, the input or the power changed.
+/// left the screen, or the signal, the input or the power changed. One that was
+/// only shown in place of an unknown number ([fill]) goes when that is known.
 
 @ProviderFor(PanelPicksNotifier)
 final panelPicksProvider = PanelPicksNotifierProvider._();
@@ -33,7 +34,8 @@ final panelPicksProvider = PanelPicksNotifierProvider._();
 ///
 /// A pick goes when the projector has it, when another projector is selected,
 /// and, once it was sent, when the reader lets go of what was sent: the item
-/// left the screen, or the signal, the input or the power changed.
+/// left the screen, or the signal, the input or the power changed. One that was
+/// only shown in place of an unknown number ([fill]) goes when that is known.
 final class PanelPicksNotifierProvider
     extends $NotifierProvider<PanelPicksNotifier, Map<String, PanelPick>> {
   /// What the user picked or typed on the panel for the one selected projector,
@@ -46,7 +48,8 @@ final class PanelPicksNotifierProvider
   ///
   /// A pick goes when the projector has it, when another projector is selected,
   /// and, once it was sent, when the reader lets go of what was sent: the item
-  /// left the screen, or the signal, the input or the power changed.
+  /// left the screen, or the signal, the input or the power changed. One that was
+  /// only shown in place of an unknown number ([fill]) goes when that is known.
   PanelPicksNotifierProvider._()
     : super(
         from: null,
@@ -75,7 +78,7 @@ final class PanelPicksNotifierProvider
 }
 
 String _$panelPicksNotifierHash() =>
-    r'90c6ca5d242fd55dd549fbc810973cad58dd71be';
+    r'ed231e6f8c4ed335f0f42c1596e7f5b7837dede4';
 
 /// What the user picked or typed on the panel for the one selected projector,
 /// by item id, while the projector does not have it.
@@ -87,7 +90,8 @@ String _$panelPicksNotifierHash() =>
 ///
 /// A pick goes when the projector has it, when another projector is selected,
 /// and, once it was sent, when the reader lets go of what was sent: the item
-/// left the screen, or the signal, the input or the power changed.
+/// left the screen, or the signal, the input or the power changed. One that was
+/// only shown in place of an unknown number ([fill]) goes when that is known.
 
 abstract class _$PanelPicksNotifier extends $Notifier<Map<String, PanelPick>> {
   Map<String, PanelPick> build();

@@ -842,6 +842,60 @@ void main() {
       expect(fake.sentCommands, isEmpty);
     });
 
+    testWidgets('a number is added with Set or at once, and the preview '
+        'follows in its place', (tester) async {
+      await open(tester, cardId: 'c-2');
+      await pickEntry(tester, 'contrast', 'contrast');
+      PanelSend shown() => tester
+          .widget<SegmentedTabs<PanelSend>>(byKey('library-send'))
+          .selected;
+      String number() => tester
+          .widget<TextField>(byKey('panel-value-field-library-preview'))
+          .controller!
+          .text;
+      final set = byKey('panel-value-set-library-preview');
+      final preview = tester.getRect(byKey('library-preview'));
+      expect(shown(), PanelSend.withSet);
+      expect(byKey('library-send-hint'), findsNothing);
+      expect(set, findsOneWidget);
+
+      await click(tester, find.text('At once'));
+      expect(shown(), PanelSend.atOnce);
+      expect(
+        textIn(byKey('library-send-hint')),
+        'Confirmations, if on, ask once per selection.',
+      );
+      expect(set, findsNothing);
+      expect(number(), '32');
+      expect(tester.getRect(byKey('library-preview')), preview);
+      await click(tester, find.text('Slider'));
+      expect(set, findsNothing);
+      expect(number(), '32');
+      expect(tester.getRect(byKey('library-preview')), preview);
+
+      // The preview does not answer.
+      for (final key in ['slider', 'field']) {
+        await tester.tap(
+          byKey('panel-value-$key-library-preview'),
+          kind: PointerDeviceKind.mouse,
+          warnIfMissed: false,
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(number(), '32');
+      expect(fake.sentCommands, isEmpty);
+
+      await add(tester);
+      await pickEntry(tester, 'brightness', 'brightness');
+      expect(shown(), PanelSend.withSet);
+      await add(tester);
+      await pickEntry(tester, 'picture-mode', 'picture mode');
+      expect(byKey('library-send'), findsNothing);
+      final [contrast, brightness] = panelNow().pages.first.cards[1].items;
+      expect((contrast.send, contrast.value), (PanelSend.atOnce, null));
+      expect(brightness.toJson().containsKey('send'), isFalse);
+    });
+
     testWidgets('Slider is off for a long range, with the reserved hint', (
       tester,
     ) async {

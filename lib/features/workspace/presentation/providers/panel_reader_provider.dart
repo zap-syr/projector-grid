@@ -68,6 +68,25 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
   /// How often a projector the app is talking to is looked at again.
   static const busyCheck = Duration(milliseconds: 50);
 
+  /// The longest an entry is shown without any word of its value. The queries
+  /// can be held back for as long as something else talks to the projector: a
+  /// long poll, commands that never pause. The value is then not readable for
+  /// now, and is still asked for.
+  ///
+  /// While a signal is waited for ([signalWait]) nothing may be asked, so the
+  /// wait lasts until [afterSignalWait] later, or after the signal when that
+  /// comes: 7 s after an input switch without a signal, and 12 s at most,
+  /// however often the input is switched.
+  static const longestWait = Duration(seconds: 5);
+
+  /// What an entry gets to be asked and answered in once the wait for a signal
+  /// is over.
+  static const afterSignalWait = Duration(seconds: 2);
+
+  /// When the bar says that a first answer is awaited. An ordinary one comes
+  /// before, so the words do not flicker with every selection.
+  static const slowAfter = Duration(seconds: 1);
+
   /// How many projectors are asked at once for the pages. With the one on the
   /// control bar it makes four, and that one never waits for a place. So it can
   /// be more for a moment: a projector the bar just left may still owe its last
@@ -285,9 +304,12 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
         known
           ..facts = facts
           ..forget();
+        // What waits for its first value can be asked from now on, and gets its
+        // time for that anew.
         if (facts.signal != before.signal &&
-            signalReadingOf(facts.signal) == SignalReading.present) {
-          known.signalBy = Duration.zero;
+            signalReadingOf(facts.signal) == SignalReading.present &&
+            known.signalBy > Duration.zero) {
+          known.signalBy = _time.elapsed;
         }
         if (!_sameUnit(facts, before)) {
           // An old value stays while it is read again, but not another unit's:
@@ -383,13 +405,13 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
       ..forget(lens: false)
       ..quietBy = _time.elapsed + settle;
     if (switchesInput) known.signalBy = _time.elapsed + signalWait;
-    if (!known.facts.readable) return;
+    final readable = known.facts.readable;
     final viewers = [
       for (final v in _viewersOf(c.nodeId))
         if (v.asks) v,
     ];
 
-    if (switchesInput) {
+    if (readable && switchesInput) {
       // The old input's values are not the new one's, and the wait is long.
       for (final v in viewers) {
         v.readings.clear();
@@ -407,14 +429,18 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
           for (final v in viewers)
             if (v.shown.containsKey(sentTo.id)) v,
         });
+        // It took the command and does not say its value, as in standby.
+        if (!readable) {
+          known.sent[sentTo.id]!.outcome = SentOutcome.notReadable;
+        }
       }
-      known.justSent.add(sentTo.id);
+      if (readable) known.justSent.add(sentTo.id);
     }
     for (final v in viewers) {
-      v.pending.addAll(v.shown.keys);
+      if (readable) v.pending.addAll(v.shown.keys);
       _publish(v);
     }
-    _pump(c.nodeId);
+    if (readable) _pump(c.nodeId);
   }
 
   void _readAll() {
@@ -496,6 +522,8 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
   }
 
   void _publish(_Viewer v) {
+    final now = _time.elapsed;
+    v.noteUnanswered(now);
     final sent = _known[v.nodeId]?.sent ?? const {};
     SentValue? sentOf(String id) => switch (sent[id]) {
       final s? when s.viewers.contains(v) => SentValue(s.value, s.outcome),
@@ -510,6 +538,12 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
                     case (final reading, final sent)
                     when reading != null || sent != null)
                   id: PanelValue(reading: reading, sent: sent),
+            },
+            slow: {
+              if (v == _bar)
+                for (final MapEntry(key: id, value: since)
+                    in v.unanswered.entries)
+                  if (now - since >= slowAfter) id,
             },
             lens: v.lens,
           )
@@ -538,10 +572,19 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
     known.justSent.retainWhere(
       (s) => viewers.any((v) => v.pending.contains(s)),
     );
-    // A query that is out comes back here.
-    if (known.asking || viewers.isEmpty) return;
-
     final now = _time.elapsed;
+    final late = _endLongWaits(id, now);
+    // Comes back here at [at], or when an entry has waited for long.
+    void wake([Duration? at]) {
+      final times = [?at, ?late];
+      if (times.isEmpty) return;
+      final first = times.reduce((a, b) => a < b ? a : b);
+      known.next = Timer(first - now, () => _pump(id));
+    }
+
+    // A query that is out comes back here.
+    if (known.asking || viewers.isEmpty) return wake();
+
     // What may go first, and of what may go now the first offered.
     String? what;
     late Duration at;
@@ -572,11 +615,12 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
     }
 
     if (at > now) {
-      known.next = Timer(at - now, () => _pump(id));
+      wake(at);
     } else if (ref.read(workspaceProvider.notifier).isNodeBusy(id)) {
-      known.next = Timer(busyCheck, () => _pump(id));
+      wake(now + busyCheck);
     } else if (!_mayAsk(id)) {
       _waiting.add(id);
+      wake();
     } else {
       known.justSent.remove(what);
       LibraryEntry? entry;
@@ -585,7 +629,45 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
         if (v.pending.remove(what)) entry ??= v.shown[what];
       }
       unawaited(_read(id, known, entry));
+      wake();
     }
+  }
+
+  /// Shows as not readable what has waited for too long on the projector [id],
+  /// and says of the bar's entries that they are slow; when the next entry has
+  /// come to that, or null when none waits.
+  Duration? _endLongWaits(String id, Duration now) {
+    final signalBy = _known[id]!.signalBy;
+    Duration endOf(Duration since) {
+      final end = since + longestWait;
+      if (signalBy == Duration.zero) return end;
+      final last = end + signalWait + afterSignalWait;
+      final asked = signalBy + afterSignalWait;
+      return asked < end ? end : (asked < last ? asked : last);
+    }
+
+    Duration? next;
+    for (final v in _viewersOf(id)) {
+      var changed = false;
+      for (final MapEntry(key: entry, value: since)
+          in v.unanswered.entries.toList()) {
+        final slow = since + slowAfter;
+        var at = endOf(since);
+        if (at <= now) {
+          v.readings[entry] = const NotReadable();
+          changed = true;
+          continue;
+        }
+        if (v == _bar && slow > now) {
+          at = slow;
+        } else if (v == _bar && !v.told.slow.contains(entry)) {
+          changed = true;
+        }
+        if (next == null || at < next) next = at;
+      }
+      if (changed) _publish(v);
+    }
+    return next;
   }
 
   String? get _onBar => _bar.asks ? _bar.nodeId : null;
@@ -603,7 +685,7 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
     final node = _node(nodeId)!;
     final number = known.numberOf(lens: entry == null);
     known.asking = true;
-    final String? reply;
+    String? reply;
     try {
       reply = await _protocol.sendQuickQuery(
         node.ipAddress,
@@ -612,6 +694,8 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
         node.password,
         entry?.query ?? kDetectedLensQuery,
       );
+    } on StateError {
+      // The protocol worker died, which it has logged: there is no answer.
     } finally {
       known.asking = false;
     }
@@ -741,6 +825,9 @@ class _Viewer {
   final Map<String, PanelReading> readings = {};
   String? lens;
 
+  /// The entries it shows without any reading, each with the time since when.
+  final Map<String, Duration> unanswered = {};
+
   /// What is still to be asked for it.
   final Set<String> pending = {};
 
@@ -751,7 +838,16 @@ class _Viewer {
 
   bool get asks => shown.isNotEmpty || lensShown;
 
+  void noteUnanswered(Duration now) {
+    bool waits(String id) => shown.containsKey(id) && !readings.containsKey(id);
+    unanswered.removeWhere((id, _) => !waits(id));
+    for (final id in shown.keys) {
+      if (waits(id)) unanswered.putIfAbsent(id, () => now);
+    }
+  }
+
   void clear() {
+    unanswered.clear();
     pending.clear();
     shown = const {};
     lensShown = false;
@@ -781,7 +877,8 @@ class _Known {
   /// Looks again whether the next query may go.
   Timer? next;
 
-  /// Until when to wait for a signal after an input switch.
+  /// Until when to wait for a signal after an input switch, or when it came;
+  /// zero before the first switch.
   Duration signalBy = Duration.zero;
 
   /// Until when to wait for the next command.

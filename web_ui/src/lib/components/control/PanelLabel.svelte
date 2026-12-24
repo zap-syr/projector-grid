@@ -4,6 +4,8 @@
   app. The row is as high as the name whatever it says. With too little room the
   words are cut first; what is cut says the whole of it in a tooltip. The words
   are only drawn: a screen reader hears them at the control.
+
+  A slider without a field has its number here, beside the name, always whole.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -14,6 +16,7 @@
     name,
     caption,
     face = null,
+    number = null,
     off = false,
   }: {
     name: string;
@@ -21,6 +24,8 @@
     caption?: Snippet;
     /** Null, or one without words, leaves the name alone. */
     face?: PanelFace | null;
+    /** The number beside the name; [range]: there is none, the text is the range. */
+    number?: { text: string; range: boolean } | null;
     /** The control is off: the name dims with it. */
     off?: boolean;
   } = $props();
@@ -30,9 +35,12 @@
 </script>
 
 <span class="lab">
-  <span class="cap" class:off title={name}
+  <span class="cap" class:off class:numbered={number !== null} title={name}
     >{#if caption}{@render caption()}{:else}{name}{/if}</span
   >
+  {#if number}
+    <b class="num" class:off class:range={number.range} aria-hidden="true">{number.text}</b>
+  {/if}
   {#if face && face.words !== ''}
     <span
       class="fw"
@@ -65,7 +73,29 @@
     white-space: nowrap;
   }
 
-  .cap.off {
+  /* The number takes the room after the name; its line is no higher than the name's. */
+  .cap.numbered {
+    flex-grow: 0;
+  }
+
+  .num {
+    flex: 1 0 auto;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .num.range {
+    color: var(--faint);
+    font-size: 13px;
+    font-weight: 400;
+  }
+
+  .cap.off,
+  .num.off {
     color: var(--disabled);
   }
 

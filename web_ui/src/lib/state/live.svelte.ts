@@ -29,6 +29,11 @@ class LiveState {
   /** The app's Alignment mode; null until the stream sends it. */
   alignment = $state<Alignment | null>(null);
   connection = $state<Connection>('connecting');
+  /**
+   * Counts the `project` events: another project can have the same name and the
+   * same projectors.
+   */
+  projectEvents = $state(0);
   #close: (() => void) | null = null;
   #values: ValuesListener | null = null;
 
@@ -58,7 +63,10 @@ class LiveState {
         if (i >= 0) this.projectors[i] = d;
       },
       groups: (d) => (this.groups = d),
-      project: (d) => (session.projectName = d.name),
+      project: (d) => {
+        session.projectName = d.name;
+        this.projectEvents++;
+      },
       alignment: (d) => (this.alignment = d),
       alerts: (d) => alerts.apply(d),
       confirmations: (d) => confirmations.fromStream(d),

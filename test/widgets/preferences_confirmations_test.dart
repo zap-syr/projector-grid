@@ -203,7 +203,8 @@ void main() {
     for (final line in const [
       '2 or more asks only when a command goes to more than one projector.',
       'OSC messages and scheduled tasks never ask.',
-      'Lens steps ask once per selection, not on every press.',
+      'Lens steps and numbers sent at once ask once per selection, not on '
+          'every press.',
     ]) {
       expect(find.text(line), findsOneWidget, reason: line);
     }

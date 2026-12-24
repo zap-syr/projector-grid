@@ -638,6 +638,63 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
     });
 
+    testWidgets('goes on beside a second pointer on the same button', (
+      tester,
+    ) async {
+      await open(tester, panel: _withValue('v', 10));
+      final changes = watch('v');
+      final hold = await press(tester, plus('v'));
+      final second = await tester.startGesture(
+        tester.getCenter(plus('v')),
+        pointer: 77,
+        kind: PointerDeviceKind.touch,
+      );
+      await tester.pump();
+      expect(text(tester, 'v'), '11');
+      await second.up();
+      await tester.pump(StepButton.holdDelay);
+      await tester.pump(StepButton.repeatInterval);
+      final held = int.parse(text(tester, 'v'));
+      expect(held, greaterThan(11));
+      expect(changes, isEmpty);
+      await hold.up();
+      await tester.pumpAndSettle();
+      expect(changes, [held]);
+      // Nothing runs on.
+      await tester.pump(const Duration(seconds: 1));
+      expect(text(tester, 'v'), '$held');
+    });
+
+    testWidgets('that the window took away leaves the button to the keys', (
+      tester,
+    ) async {
+      await open(tester, panel: _withValue('v', 10));
+      final hold = await press(tester, plus('v'));
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+      expect(stored('v'), 11);
+      Focus.of(
+        tester.element(
+          find.descendant(of: plus('v'), matching: find.byType(Icon)),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      for (final key in [LogicalKeyboardKey.space, LogicalKeyboardKey.enter]) {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+      expect(stored('v'), 13);
+      // Its late release steps no more.
+      await hold.up();
+      await tester.pumpAndSettle();
+      expect(stored('v'), 13);
+    });
+
     testWidgets('stores when the focus leaves with the key still down', (
       tester,
     ) async {

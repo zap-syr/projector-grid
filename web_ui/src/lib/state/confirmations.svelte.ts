@@ -12,7 +12,7 @@ const same = (a: Confirmations, b: Confirmations): boolean =>
  */
 class ConfirmationsState {
   value = $state<Confirmations>(ASK_EVERYTHING);
-  /** Counts the changes, so a lens-step approval can tell the policy it was given under went away. */
+  /** Counts the changes, so an approval can tell the policy it was given under went away. */
   version = $state(0);
   #streamed = false;
 

@@ -19,6 +19,7 @@
     panelButtonMark,
     type PanelButtonMark,
     panelItemFace,
+    type PanelWait,
     spoken,
   } from '../../logic/panelFace';
   import { textWidth } from '../../logic/textWidth';
@@ -27,6 +28,7 @@
   let {
     item,
     value,
+    wait = null,
     touch = false,
     dead = new Set(),
     off = false,
@@ -35,6 +37,8 @@
     item: PanelItem;
     /** What the one selected projector has, as far as it is known. */
     value?: PanelValue;
+    /** What to say while there is no [value]. */
+    wait?: PanelWait | null;
     touch?: boolean;
     /** The options no selected projector takes: their buttons are off. */
     dead?: ReadonlySet<string>;
@@ -46,13 +50,9 @@
 
   const opts = $derived(buttonOptions(item).map((o) => ({ ...o, text: buttonLabel(o.label) })));
   const markOf = (id: string): PanelButtonMark =>
-    dead.has(id) ? 'none' : panelButtonMark(value, id);
+    dead.has(id) ? 'none' : panelButtonMark(value, id, wait);
   /** The marks say which one it is; words only while none can. */
-  const face = $derived(
-    value?.state === 'notReadable' || value?.state === 'unknown'
-      ? panelItemFace(item, value, null)
-      : null,
-  );
+  const face = $derived(value?.state === 'known' ? null : panelItemFace(item, value, null, wait));
 
   /** The width of the grid, and the font of its buttons: measured once drawn. */
   let width = $state(0);

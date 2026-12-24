@@ -83,6 +83,7 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
   /// (another category, a search, the switch).
   String? _pickedId;
   var _show = PanelShow.dropdown;
+  var _send = PanelSend.withSet;
   late LibraryTarget _target;
   LibraryAdded? _added;
 
@@ -167,6 +168,7 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
     if (entry.id == _pickedId) return;
     _pickedId = entry.id;
     _show = PanelShow.dropdown;
+    _send = PanelSend.withSet;
     _added = null;
   });
 
@@ -271,9 +273,10 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
       if (added != true || !mounted) return;
     } else {
       final show = libraryShow(context, entry, _show);
+      final send = librarySend(entry, _send);
       ref
           .read(commandPanelProvider.notifier)
-          .edit((p) => addEntryItem(p, cardId, entry, show: show));
+          .edit((p) => addEntryItem(p, cardId, entry, show: show, send: send));
     }
     setState(() => _added = LibraryAdded(entry.id, label));
   }
@@ -421,6 +424,10 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
                                 : entryPlacements(panel, picked.id),
                             show: show,
                             onShow: (s) => setState(() => _show = s),
+                            send: picked == null
+                                ? _send
+                                : librarySend(picked, _send),
+                            onSend: (s) => setState(() => _send = s),
                             cardTitle:
                                 card?.title ?? picked?.category.label ?? '',
                             cardIcon: panelIconData(

@@ -535,14 +535,14 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   /// its throughput halves and p95 latency jumps ~10x; weaker models fare
   /// worse (see tool/projector_stress_test.dart), so 3 is the ceiling. Total
   /// in-flight sockets for one poll cycle stay bounded by roughly
-  /// `min(totalNodes, _networkBatchSize) * concurrency`; larger projects drop
+  /// `min(totalNodes, networkBatchSize) * concurrency`; larger projects drop
   /// to 2 so that product doesn't grow unbounded.
   static int _telemetryConcurrencyFor(int totalNodes) {
     if (totalNodes <= 40) return 3;
     return 2;
   }
 
-  /// Polls every node in batches of [_networkBatchSize] concurrently, rather
+  /// Polls every node in batches of [networkBatchSize] concurrently, rather
   /// than awaiting each node's full telemetry chain in sequence. A single
   /// node's own poll (probe + up to 12 telemetry commands) still happens as
   /// one connect-per-command sequence internally — batching only overlaps
@@ -568,11 +568,11 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
       for (
         var start = 0;
         start < currentIds.length;
-        start += _networkBatchSize
+        start += networkBatchSize
       ) {
         final batchIds = currentIds.sublist(
           start,
-          (start + _networkBatchSize).clamp(0, currentIds.length),
+          (start + networkBatchSize).clamp(0, currentIds.length),
         );
         // Container disposed or project replaced while the last batch was
         // out: the loop below reads state and would poll on for nobody.
@@ -1008,10 +1008,10 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   // limit. Batches keep both operations effectively simultaneous while
   // bounding peak socket usage, the same way scanNetwork bounds concurrent
   // scan probes.
-  static const _networkBatchSize = 100;
+  static const networkBatchSize = 100;
 
   /// Sends [cmd] to every reachable node in [nodes] concurrently in batches
-  /// of [_networkBatchSize], rather than awaiting each one's TCP round-trip
+  /// of [networkBatchSize], rather than awaiting each one's TCP round-trip
   /// in sequence. With more than one node the Event Log gets one batch: a
   /// line per projector as it answers, all with the same batch id so the log
   /// shows one row from the first of them, and a summary after the last reply
@@ -1176,10 +1176,10 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     }
 
     final batches = [
-      for (var start = 0; start < targets.length; start += _networkBatchSize)
+      for (var start = 0; start < targets.length; start += networkBatchSize)
         targets.sublist(
           start,
-          (start + _networkBatchSize).clamp(0, targets.length),
+          (start + networkBatchSize).clamp(0, targets.length),
         ),
     ];
     // Every shutter target takes its place in its projector's queue now, also

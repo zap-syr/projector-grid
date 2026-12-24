@@ -22,8 +22,20 @@ const FACES = JSON.parse(
   readFileSync(resolve(import.meta.dirname, '../../test/fixtures/panel_faces.json'), 'utf8'),
 ) as {
   items: PanelItem[];
-  faces: { item: string; value: PanelValue | null; pick: PanelReading | null; face: PanelFace }[];
-  marks: { value: PanelValue | null; option: string; mark: string; words: string | null }[];
+  faces: {
+    item: string;
+    value: PanelValue | null;
+    slow?: true;
+    pick: PanelReading | null;
+    face: PanelFace;
+  }[];
+  marks: {
+    value: PanelValue | null;
+    slow?: true;
+    option: string;
+    mark: string;
+    words: string | null;
+  }[];
 };
 
 describe('the page says what the app says', () => {
@@ -34,6 +46,7 @@ describe('the page says what the app says', () => {
       'notReadable',
       'notSent',
       'notTaken',
+      'reading',
       'sent',
       'sentNotReadable',
       'unknown',
@@ -41,25 +54,26 @@ describe('the page says what the app says', () => {
     expect([...new Set(FACES.marks.map((m) => m.mark))].sort()).toEqual([
       'current',
       'none',
+      'reading',
       'unknown',
       'unreadable',
     ]);
   });
 
   test('of what the control shows, and the words beside its name', () => {
-    for (const { item: id, value, pick, face } of FACES.faces) {
+    for (const { item: id, value, slow, pick, face } of FACES.faces) {
       const item = FACES.items.find((i) => i.id === id) as PanelItem;
       expect(
-        panelItemFace(item, value ?? undefined, pick),
-        JSON.stringify({ id, value, pick }),
+        panelItemFace(item, value ?? undefined, pick, slow ? 'reading' : null),
+        JSON.stringify({ id, value, slow, pick }),
       ).toEqual(face);
     }
   });
 
   test('of the mark on each button', () => {
-    for (const { value, option, mark, words } of FACES.marks) {
-      const mine = panelButtonMark(value ?? undefined, option);
-      expect(mine, JSON.stringify({ value, option })).toBe(mark);
+    for (const { value, slow, option, mark, words } of FACES.marks) {
+      const mine = panelButtonMark(value ?? undefined, option, slow ? 'reading' : null);
+      expect(mine, JSON.stringify({ value, slow, option })).toBe(mark);
       expect(MARK_WORDS[mine]).toBe(words ?? '');
     }
   });

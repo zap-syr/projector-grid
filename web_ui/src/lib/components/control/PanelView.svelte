@@ -24,6 +24,7 @@
     type PanelItemSupport,
     type PanelPress,
     type PanelSupportNote,
+    sendsAtOnce,
     showsAsButtons,
     stepWord,
     TOGGLE_OFF,
@@ -45,6 +46,7 @@
   import { selection } from '../../state/selection.svelte';
   import { passPressed } from '../../state/shortcuts.svelte';
   import Icon from '../Icon.svelte';
+  import PanelAtOnceRow from './PanelAtOnceRow.svelte';
   import PanelButtons from './PanelButtons.svelte';
   import PanelDropdown from './PanelDropdown.svelte';
   import PanelIcon from './PanelIcon.svelte';
@@ -248,11 +250,12 @@
 
 {#snippet toggle(item: PanelItem, off: boolean, projector: string | null)}
   {@const value = projector === null ? undefined : panelValues.value(item.id)}
+  {@const wait = projector === null ? null : panelValues.wait(item.id)}
   <div class="row">
     <span class="l" class:off title={item.label}>{@render marked(item.label)}</span>
     <!-- The pair's buttons say which item they are for to a screen reader. -->
     {#each [[TOGGLE_ON, 'On'], [TOGGLE_OFF, 'Off']] as const as [option, word] (option)}
-      {@const mark = panelButtonMark(value, option)}
+      {@const mark = panelButtonMark(value, option, wait)}
       <button
         class="ab mark-{mark}"
         title={MARK_WORDS[mark] || undefined}
@@ -288,6 +291,7 @@
     <PanelButtons
       {item}
       value={projector === null ? undefined : panelValues.value(item.id)}
+      wait={projector === null ? null : panelValues.wait(item.id)}
       {touch}
       dead={support.deadOptions}
       off={support.disabled}
@@ -314,6 +318,10 @@
     {@render toggle(item, support.disabled, projector)}
   {:else if item.kind === 'choice'}
     {@render choice(item, support, projector)}
+  {:else if item.kind === 'value' && sendsAtOnce(item)}
+    <PanelAtOnceRow {item} {projector} {touch} disabled={support.disabled}>
+      {#snippet caption()}{@render marked(item.label)}{/snippet}
+    </PanelAtOnceRow>
   {:else if item.kind === 'value'}
     <PanelValueRow
       {item}

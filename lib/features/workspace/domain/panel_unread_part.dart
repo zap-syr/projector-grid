@@ -58,6 +58,7 @@ class PanelUnreadPart {
     'pick': 'Last pick',
     'value': 'Last number',
     'show': 'Layout',
+    'send': 'Send choice',
     'osc': 'OSC name',
   };
 

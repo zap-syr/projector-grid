@@ -1657,6 +1657,17 @@ export interface components {
              *     for a raw or unknown item. A projector whose series is null takes everything.
              */
             notOn: string[];
+            /**
+             * @description Only on a value that has no send button: every finished press sends its number.
+             *     Without it, or with a word the page does not know, the value has its button.
+             * @enum {string}
+             */
+            send?: "atOnce";
+            /**
+             * @description What a value with `send` is a number of. Two items with the same one send the same
+             *     command, so the page sends one number for both of them at a time.
+             */
+            entry?: string;
         };
         PanelCard: {
             id: string;

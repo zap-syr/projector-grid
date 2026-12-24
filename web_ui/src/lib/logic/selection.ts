@@ -6,6 +6,13 @@ export function isSelectable(p: Projector): boolean {
   return p.connection === 'connected' || p.connection === 'unprotected';
 }
 
+/**
+ * The same projectors, in whatever order they were picked. The same id at
+ * another address is another projector, as in the app (`projectorKey`).
+ */
+export const targetsKey = (projectors: readonly Pick<Projector, 'id' | 'ip'>[]): string =>
+  JSON.stringify(projectors.map((p) => [p.id, p.ip]).sort());
+
 export type TriState = 'none' | 'some' | 'all';
 
 /** Checkbox state of a set of rows (select-all, a group header). */

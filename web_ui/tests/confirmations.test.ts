@@ -671,6 +671,25 @@ describe('lens steps ask once per target set', () => {
     expect(control.pending).toBeNull();
   });
 
+  test('the same projector at another address asks again', () => {
+    const move = (ip: string) => {
+      live.projectors = live.projectors.map((p) => (p.id === '2' ? { ...p, ip } : p));
+    };
+    select('1', '2');
+    step();
+    control.confirm();
+    expect(step()).toBe(true);
+    move('10.9.9.9');
+    expect(step()).toBe(false);
+    // The yes is for the address that was asked about.
+    move('10.9.9.8');
+    control.confirm();
+    expect(step()).toBe(false);
+    control.cancel();
+    move('10.9.9.9');
+    expect(step()).toBe(true);
+  });
+
   test('approving a new set moves the approval to it', () => {
     select('4', '5');
     step();
