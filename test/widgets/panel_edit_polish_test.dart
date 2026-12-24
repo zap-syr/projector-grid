@@ -143,17 +143,22 @@ void main() {
       );
     });
 
-    testWidgets('clicking the pencil hides its tooltip', (tester) async {
+    testWidgets('the tooltip of the panel menu goes as it opens and stays '
+        'away when a click there closes it', (tester) async {
       await h.pump(tester);
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.moveTo(tester.getCenter(key('panel-edit')));
+      final at = tester.getCenter(key('panel-menu'));
+      await mouse.moveTo(at);
       await tester.pump(const Duration(seconds: 2));
-      expect(find.text('Edit panel'), findsOneWidget);
-      await mouse.down(tester.getCenter(key('panel-edit')));
-      await mouse.up();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Edit panel'), findsNothing);
-      expect(find.text('Done'), findsNothing);
+      expect(find.text('Panel menu'), findsOneWidget);
+      for (final open in [true, false]) {
+        await mouse.down(at);
+        await mouse.up();
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 2));
+        expect(key('panel-menu-edit').evaluate().isNotEmpty, open);
+        expect(find.text('Panel menu'), findsNothing);
+      }
     });
   });
 
@@ -607,8 +612,8 @@ void main() {
   group('Escape in Edit mode', () {
     bool stillEditing() => key('panel-card-handle-c-1').evaluate().isNotEmpty;
 
-    testWidgets('on the page switcher ends Edit mode and focuses the Edit '
-        'button', (tester) async {
+    testWidgets('on the page switcher ends Edit mode and focuses the panel '
+        'menu', (tester) async {
       await editing(tester);
       for (var i = 0; i < 8 && !focusIn('panel-page-switcher'); i++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -618,7 +623,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(stillEditing(), isFalse);
-      expect(focusIn('panel-edit'), isTrue);
+      expect(focusIn('panel-menu'), isTrue);
     });
 
     testWidgets('outside Edit mode the page switcher keeps its own Escape', (
@@ -635,7 +640,7 @@ void main() {
       expect(focusIn('panel-page-switcher'), isFalse);
     });
 
-    testWidgets('from inside a card puts the focus on the Edit button', (
+    testWidgets('from inside a card puts the focus on the panel menu', (
       tester,
     ) async {
       await editing(tester);
@@ -647,7 +652,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(stillEditing(), isFalse);
-      expect(focusIn('panel-edit'), isTrue);
+      expect(focusIn('panel-menu'), isTrue);
     });
   });
 

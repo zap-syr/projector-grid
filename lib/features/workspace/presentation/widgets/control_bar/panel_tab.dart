@@ -10,6 +10,7 @@ import '../../providers/command_panel_provider.dart';
 import '../command_library/command_library_dialog.dart';
 import '../common/app_dropdown.dart';
 import '../common/dialog_parts.dart';
+import '../common/focus_clear_of_fade.dart';
 import 'control_bar_parts.dart';
 import '../panel/new_card_dialog.dart';
 import 'control_bar_scroll.dart';
@@ -47,6 +48,9 @@ class PanelTab extends ConsumerStatefulWidget {
 
   /// Asks the control bar to close the bar.
   final VoidCallback? onCloseSearch;
+
+  /// The height of the page row, which stands over the cards in Edit mode.
+  static const double pageRowHeight = _PageSwitcher.height;
 
   @override
   ConsumerState<PanelTab> createState() => _PanelTabState();
@@ -405,11 +409,11 @@ class _EmptyPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
-    return Padding(
+    // Scrolls when the window is too short for it, as the cards do.
+    return DialogScrollBody(
       key: const ValueKey('panel-empty'),
-      padding: const EdgeInsets.fromLTRB(24, 64, 24, 0),
-      child: Align(
-        alignment: Alignment.topCenter,
+      padding: const EdgeInsets.fromLTRB(24, 64, 24, ControlBarMetrics.gutter),
+      child: FocusClearOfFade(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

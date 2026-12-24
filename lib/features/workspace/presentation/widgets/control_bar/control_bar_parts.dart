@@ -169,25 +169,29 @@ Color commandDisabledBorderColor(ColorScheme cs) =>
 
 /// The tonal style of the send buttons (*Set*, *Show*, *Run*): they send what
 /// is picked next to them, so they stand out from the outlined On / Off
-/// pairs.
+/// pairs. [primary] is the filled look of the same button, for the one main
+/// action of the bar (Done of Edit mode).
 ButtonStyle sendButtonStyle(
   BuildContext context, {
   double height = ControlBarMetrics.commandButtonHeight,
+  EdgeInsets padding = const EdgeInsets.symmetric(horizontal: 12),
+  bool primary = false,
 }) {
   final cs = Theme.of(context).colorScheme;
   final t = AppText.of(context);
+  final ink = primary ? cs.onPrimary : cs.onPrimaryContainer;
   return FilledButton.styleFrom(
     minimumSize: Size(0, height),
     maximumSize: Size(double.infinity, height),
     visualDensity: VisualDensity.standard,
-    padding: const EdgeInsets.symmetric(horizontal: 12),
+    padding: padding,
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.all(Radius.circular(commandButtonRadius)),
     ),
-    backgroundColor: cs.primaryContainer,
-    foregroundColor: cs.onPrimaryContainer,
-    iconColor: cs.onPrimaryContainer,
+    backgroundColor: primary ? cs.primary : cs.primaryContainer,
+    foregroundColor: ink,
+    iconColor: ink,
     iconSize: 18,
     textStyle: t.body.copyWith(fontWeight: FontWeight.w600),
   );

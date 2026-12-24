@@ -27,6 +27,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/projector
 import '../helpers/app_fonts.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/focus_ring_probe.dart';
+import '../helpers/panel_edit_harness.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/sample_panel.dart';
 import '../helpers/test_config_dir.dart';
@@ -103,7 +104,6 @@ void main() {
   final menu = find.byKey(const ValueKey('panel-menu'));
   final searchRow = find.byKey(const ValueKey('panel-menu-search'));
   final tabs = find.byKey(const ValueKey('control-bar-tabs'));
-  final pencil = find.byKey(const ValueKey('panel-edit'));
   final switcher = find.byKey(const ValueKey('panel-page-switcher'));
   Finder found(String cardId) => find.byKey(ValueKey('panel-result-$cardId'));
   Finder card(String cardId) => find.byKey(ValueKey('panel-card-$cardId'));
@@ -252,9 +252,10 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await click(tester, pencil);
+      await startPanelEditing(tester);
       await ctrlF(tester);
       expect(field, findsNothing);
+      expect(panelIsEditing(), isTrue);
       container.read(panelSearchRequestProvider.notifier).request();
       await tester.pumpAndSettle();
       expect(field, findsNothing);
@@ -276,11 +277,16 @@ void main() {
       await pump(tester);
       await openFromMenu(tester);
       await typeQuery(tester, 'lens');
-      await click(tester, pencil);
+      await startPanelEditing(tester);
       expect(field, findsNothing);
-      expect(find.byIcon(Icons.check), findsOneWidget);
       // The page is back under the cards of Edit mode.
       expect(card('c-4'), findsOneWidget);
+      // The focus is on Done, not back on what opened the bar.
+      expect(focusIn(['panel-edit-done']), 'panel-edit-done');
+      await escape(tester);
+      expect(panelIsEditing(), isFalse);
+      expect(field, findsNothing);
+      expect(focusIn(['panel-menu']), 'panel-menu');
     });
 
     testWidgets('does nothing with an empty panel, and the menu row is off', (
@@ -468,7 +474,7 @@ void main() {
     ) async {
       await pump(tester);
       List<Rect> row() => [
-        for (final f in [tabs, pencil, menu]) tester.getRect(f),
+        for (final f in [tabs, menu]) tester.getRect(f),
       ];
       final before = row();
       await sendCtrlF(tester);
