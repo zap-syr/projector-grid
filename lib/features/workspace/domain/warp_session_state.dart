@@ -41,7 +41,8 @@ enum WarpUnsupportedReason {
   noModel,
 
   /// The model has no stored free grid memories: its first read answered
-  /// "not available" although the model does not skip that table.
+  /// "not available" although the model does not skip that table and is not
+  /// an older one, known to have them ([WarpModelCaps.isOlderModel]).
   notAvailable,
 
   /// The model's table format is not understood: even its neutral table is

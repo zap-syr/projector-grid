@@ -422,6 +422,56 @@ void main() {
       expect(queries(), ['QVX:MIDS1', 'QID']);
     });
 
+    test('an empty memory (FF 8B) is a neutral grid, on every one', () async {
+      projector()
+        ..blocks.clear()
+        ..storedTimes.clear()
+        ..gridCounts.clear();
+      for (final name in [
+        ...['RZ970', 'RZ770', 'RZ670', 'RZ660', 'RZ12K'],
+        ...['RS11K', 'RZ31K', 'RS30K', 'RQ13K', 'RQ32K'],
+      ]) {
+        fake.rawResponses['QID'] = 'PT-$name';
+        fake.sentCommands.clear();
+        projector().mode = 0;
+        final c = newContainer();
+        keep(c);
+        await session(c).open(switchTo: WarpSlot.pc1);
+        final s = stateOf(c);
+        expect(s.phase, WarpSessionPhase.ready, reason: name);
+        expect(s.rawBlock, isNull, reason: name);
+        expect(s.controlGrid, isNotNull, reason: name);
+        expect(s.readOnly, isFalse, reason: name);
+        expect(
+          s.table!.planes.single.points,
+          identityWarpTable(s.caps!.geometry).planes.single.points,
+          reason: name,
+        );
+        expect(fake.sentCommands, [(_ip, 'VXX:GMMI0=+00003')], reason: name);
+        await session(c).selectMemory(WarpSlot.pc2);
+        expect(stateOf(c).phase, WarpSessionPhase.ready, reason: name);
+      }
+      expect(writeFrames(), isEmpty);
+    });
+
+    test('a stored table of a 2 bits model is read', () async {
+      final rq = lookupWarpModelCaps('5a_00_28')!;
+      final table = _gridTable(rq, dx: 60);
+      projector().blocks.clear();
+      seed(WarpSlot.pc1, table, rq);
+      fake.rawResponses['QID'] = 'PT-RQ13K';
+      final c = await opened();
+      final s = stateOf(c);
+      expect(s.phase, WarpSessionPhase.ready);
+      expect(s.caps, same(rq));
+      expect(s.rawBlock, _blockOf(table, rq));
+      expect(s.readOnly, isFalse);
+      expect(s.controlGrid!.panelHeight, 1920);
+      // The centre point of the 3 x 3 grid, moved by 60 px.
+      expect(s.controlGrid!.points[8], closeTo(1980, 0.5));
+      expect(s.controlGrid!.points[9], closeTo(960, 0.5));
+    });
+
     test('a model that answers MIDS1 is not asked for its name', () async {
       for (final mids in [_mids, 'MIDS1=0999:00:26']) {
         fake.sentRaw.clear();

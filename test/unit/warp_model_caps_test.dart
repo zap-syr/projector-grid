@@ -249,6 +249,13 @@ void main() {
       expect(idFor(null, null), isNull);
     });
 
+    test('exactly these rows are older models', () {
+      expect({
+        for (final caps in warpModelCapsTable.values)
+          if (caps.isOlderModel) caps.id,
+      }, older.values.toSet());
+    });
+
     test('a usable reply to the model query decides alone', () {
       expect(idFor('MIDS1=0028:00:26', 'PT-RZ770'), '001c_00_26');
       expect(idFor('MIDS1=0028:00:26', null), '001c_00_26');

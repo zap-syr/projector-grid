@@ -586,6 +586,7 @@ class WarpEditSession extends _$WarpEditSession
   bool _hasNoMemories(WarpReloadResult result) =>
       result.read is WarpBlockNotAvailable &&
       !state.caps!.isNoInverse &&
+      !state.caps!.isOlderModel &&
       !_firstReadDone;
 
   void _markNotAvailable() {

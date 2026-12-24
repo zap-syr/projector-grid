@@ -62,6 +62,11 @@ class WarpModelCaps {
   final int cursorSelect;
   final int displayAdjPoints;
 
+  /// One of the older models that are found by name (see [warpModelCapsFor]).
+  /// They are known to have the memories PC-1 to PC-3, so "not available" for
+  /// one of them means that nothing was stored there.
+  bool get isOlderModel => _idsOfOlderModels.containsValue(id);
+
   /// Models with a 4K FPGA or a GCX2 use the 0x70 / 0x80 table types, the
   /// others 0x40 / 0x50.
   bool get _wideTables => is4kFpga || isGcx2;
