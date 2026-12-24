@@ -18,6 +18,11 @@
 // so Alignment mode's fade zeroing and restore show up in the event log.
 // Every command is printed as it arrives.
 //
+// The shutter answers as measured on one PT-RQ25KE: the reply to OSH, OSH:0 and
+// OSH:1 is the echo; QSH says closed at once when it closes, with any fade, and
+// open only after the fade in plus 0.6 s; a second OSH turns round the state
+// the shutter is heading for, so a closing during an opening leaves QSH at 1.
+//
 // --models=<name>,<name>,... gives a mixed selection: projector n answers QID
 // with the nth name (the last one repeats when there are fewer names than
 // projectors), and the project file names its card the same. Without it every
@@ -161,6 +166,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
 import 'package:crypto/crypto.dart';
 import 'package:projector_grid/core/services/warp_transfer.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
@@ -180,6 +186,9 @@ const String defaultModel = 'PT-RQ35K2';
 const int gridColumns = 3;
 const Duration warmUp = Duration(seconds: 4);
 const Duration coolDown = Duration(seconds: 2);
+
+/// How long after the fade in `QSH` reports an opening.
+const Duration openingReportDelay = Duration(milliseconds: 600);
 
 // Card grid matching WorkspaceNotifier.addProjectors (140×100 cards,
 // 20 px horizontal / 40 px vertical gaps, origin 40,40).
@@ -219,7 +228,27 @@ class SimProjector {
 
   // POWI1 codes: 1 standby, 2 turning on, 3 on, 4 cooling.
   int power = 3;
-  String shutter = '0'; // 0 open, 1 closed
+
+  /// Where the shutter is or is heading for: 0 open, 1 closed.
+  String shutter = '0';
+
+  /// Until then an opening is still reported as closed.
+  DateTime? _openAt;
+
+  void _moveShutter(String to) {
+    if (to == shutter) return;
+    shutter = to;
+    final fade = Duration(
+      milliseconds: ((double.tryParse(fadeIn) ?? 0) * 1000).round(),
+    );
+    _openAt = to == '0' ? clock.now().add(openingReportDelay + fade) : null;
+  }
+
+  String get _reportedShutter {
+    final openAt = _openAt;
+    return openAt != null && clock.now().isBefore(openAt) ? '1' : shutter;
+  }
+
   String input = 'HD1';
   String pattern = '00';
   String fadeIn;
@@ -307,10 +336,13 @@ class SimProjector {
       if (power == 3 || power == 2) _powerTo(4, 1, coolDown);
       return 'POF';
     }
-    if (cmd.startsWith('OSH:')) return shutter = cmd.substring(4);
-    // The reply is a guess: no projector was asked.
+    if (cmd.startsWith('OSH:')) {
+      _moveShutter(cmd.substring(4));
+      return cmd;
+    }
     if (cmd == kShutterToggleCommand) {
-      return shutter = shutter == '0' ? '1' : '0';
+      _moveShutter(shutter == '0' ? '1' : '0');
+      return cmd;
     }
     if (cmd.startsWith('OTS:')) return pattern = cmd.substring(4);
     if (cmd.startsWith('IIS:')) return input = cmd.substring(4);
@@ -324,7 +356,7 @@ class SimProjector {
       'QID' => model,
       'QSN' => serial,
       'QVX:POWI1' => 'POWI1=+0000$power',
-      'QSH' => shutter,
+      'QSH' => _reportedShutter,
       'QIN' => input,
       'QTS' => pattern,
       'QVX:NSGS1' => _signal,

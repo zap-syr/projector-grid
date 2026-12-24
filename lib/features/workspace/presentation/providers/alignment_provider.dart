@@ -6,6 +6,7 @@ import '../../../../core/services/panasonic_protocol_service.dart';
 import '../../domain/alignment.dart';
 import '../../domain/log_event.dart';
 import '../../domain/projector_node.dart';
+import '../../domain/shutter_settling.dart';
 import '../../domain/test_patterns.dart';
 import 'app_settings_provider.dart';
 import 'event_log_provider.dart';
@@ -562,13 +563,18 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     return results;
   }
 
-  /// Null when the shutter can't be read — without it the projector can't
-  /// be restored, so it stays out of the mode.
+  /// Null when the shutter can't be read, or nobody can say yet where the
+  /// last command to it leads: without that the projector can't be restored,
+  /// so it stays out of the mode.
   Future<_Managed?> _capture(ProjectorNode n, int project) async {
     Future<String?> query(String cmd) =>
         _protocol.sendRawCommand(n.ipAddress, n.port, n.login, n.password, cmd);
-    final shutter = await query('QSH');
-    if (shutter != '0' && shutter != '1') return null;
+    final workspace = ref.read(workspaceProvider.notifier);
+    await workspace.shutterCommandsSent(n.id);
+    if (!ref.mounted) return null;
+    final mark = workspace.shutterMark(n.id);
+    final shutter = shutterOpenIn(await query('QSH'));
+    if (shutter == null) return null;
     final pattern = parseTestPattern(await query('QTS'));
     final fadeIn = parseShutterFade(await query('QVX:SEFS1'));
     final fadeOut = parseShutterFade(await query('QVX:SEFS2'));
@@ -576,6 +582,10 @@ class AlignmentNotifier extends _$AlignmentNotifier {
         fadeIn != null &&
         fadeOut != null &&
         !(isZeroFade(fadeIn) && isZeroFade(fadeOut));
+    if (!ref.mounted || project != _project()) return null;
+    // A shutter on its way to open still answers that it is closed.
+    final wasOpen = workspace.shutterOpenSince(n.id, mark, read: shutter);
+    if (wasOpen == null) return null;
     return _Managed(
       project: project,
       id: n.id,
@@ -584,7 +594,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
       port: n.port,
       login: n.login,
       password: n.password,
-      wasOpen: shutter == '0',
+      wasOpen: wasOpen,
       pattern: pattern,
       fade: zeroed ? (fadeIn: fadeIn, fadeOut: fadeOut) : null,
     );
@@ -610,6 +620,9 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   }
 
   Future<void> _restore(_Managed m) async {
+    // A toggle pressed before the exit would undo what is restored here.
+    await ref.read(workspaceProvider.notifier).shutterCommandsSent(m.id);
+    if (!ref.mounted) return;
     final applied = _applied[m.id]!;
     final commands = commandsFor(applied, (
       open: m.wasOpen,

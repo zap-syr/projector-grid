@@ -74,16 +74,11 @@ void main() {
     expect(told, 1);
   });
 
-  test('the reply is lost after the shutter moved: the state is right, one '
-      'command, no retry', () async {
+  test('the reply is lost: one command, no retry', () async {
     fake.loseReplies.addAll({ip1, ip2});
     final result = await send('OSH', ['1', '2']);
     expect(result.failed, hasLength(2));
     expect(fake.sentCommands, hasLength(2));
-    expect(
-      (shown('1'), shown('2')),
-      (ShutterStatus.closed, ShutterStatus.open),
-    );
     expect((batchRow().failed, batchRow().canRetry), (2, false));
 
     await send('OSH:1', ['1', '2']);
@@ -113,27 +108,17 @@ void main() {
     expect(workspace().isNodeBusy('1'), isFalse);
   });
 
-  test('two quick toggles: the first answer, come last, is dropped', () async {
-    final hold = fake.holdRaw[ip1] = Completer<void>();
-    final first = send('OSH');
-    await pumpEventQueue();
-    fake.holdRaw.clear();
-    await send('OSH');
-    expect(shown('1'), ShutterStatus.open);
-    hold.complete();
-    await first;
-    expect(fake.isOpen(ip1), isTrue);
-    expect(shown('1'), ShutterStatus.open);
-  });
-
-  test('a read answered after a later Close does not show it open', () async {
+  test('a Close given while a toggle still reads goes out after it', () async {
     fake.closed.add(ip1);
     final hold = fake.holdRaw[ip1] = Completer<void>();
     final first = send('OSH');
     await pumpEventQueue();
-    await send('OSH:1');
+    final second = send('OSH:1');
+    await pumpEventQueue();
+    expect(fake.sentCommands, isEmpty);
     hold.complete();
-    await first;
+    await Future.wait([first, second]);
+    expect(fake.shuttersSentTo(ip1), ['OSH', 'OSH:1']);
     expect(shown('1'), ShutterStatus.closed);
   });
 
@@ -169,6 +154,7 @@ void main() {
     final sending = send('OSH');
     await pumpEventQueue();
     workspace().setNodes([node('1', ip: '10.0.9.1')]);
+    fake.sentRaw.clear();
     hold.complete();
     await sending;
     expect(fake.sentRaw, isEmpty);

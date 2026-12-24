@@ -276,9 +276,11 @@ void main() {
       final hold = fake.holdRaw[ip1] = Completer<void>();
       final sending = byHand('OSH');
       await settle();
-      await mode().exit();
+      // The exit waits for the toggle to be out, else that would come last.
+      final leaving = mode().exit();
+      await settle();
       hold.complete();
-      await sending;
+      await Future.wait([sending, leaving]);
       expect(open(), [true, true, true]);
       expect(c.read(workspaceProvider).first.shutterStatus, ShutterStatus.open);
     });

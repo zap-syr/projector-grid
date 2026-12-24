@@ -1,9 +1,9 @@
 /// The NTCONTROL shutter commands, for what has to tell them apart.
 library;
 
-/// `SHUTTER(Toggle)`: a projector flips its own shutter. Known from Panasonic's
-/// command lists only, not tried on a projector, so nothing relies on its
-/// reply: the state is read back with `QSH`.
+/// `SHUTTER(Toggle)`: a projector flips its own shutter, or turns it round
+/// while it still moves. The reply is the echo `OSH`, not the new state as
+/// Panasonic's command lists say (measured on a PT-RQ25KE).
 const String kShutterToggleCommand = 'OSH';
 
 /// Whether [cmd] is [kShutterToggleCommand]. Upper-cased first: a custom
