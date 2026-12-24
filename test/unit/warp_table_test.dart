@@ -136,6 +136,25 @@ void main() {
       );
     }
 
+    test('only a table with every node in its place corrects nothing', () {
+      expect(isIdentityWarpTable(identityWarpTable(_geo4k), _geo4k), isTrue);
+      expect(
+        isIdentityWarpTable(identityWarpTable(_geo4k, planes: 3), _geo4k),
+        isTrue,
+      );
+      // The first and the last node, one step of the format off.
+      for (final (c, r) in [(0, 0), (127, 77)]) {
+        for (final (dx, dy) in [(1 / 256, 0.0), (0.0, -1 / 256)]) {
+          final table = withNode(_geo4k, c, r, dx, dy);
+          expect(isIdentityWarpTable(table, _geo4k), isFalse);
+        }
+      }
+      expect(
+        isIdentityWarpTable(identityWarpTable(_geoCoarse), _geo4k),
+        isFalse,
+      );
+    });
+
     test('an identity table stays identity', () {
       final full = identityWarpTable(_geo4k);
       final fpga = fpgaTableFromFull(full, _geo4k);

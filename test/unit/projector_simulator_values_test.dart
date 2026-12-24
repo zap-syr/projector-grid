@@ -111,12 +111,25 @@ void main() {
         );
         expect((table.columns, table.rows), (128, 78));
         expect(table.planes.single.x(60, 38), closeTo(960, 5));
-        expect(p.reply('QVX:GGNS1=1'), 'GGNS1=1:9:7');
+        // Stored, but without a time and a grid size.
+        for (final command in [
+          ...['QVX:GDTS1=1', 'QVX:GGNS1=1', 'QVX:GDTS1=2', 'QVX:GGNS1=2'],
+          ...['VXX:GDTS1=1:20260101120000', 'VXX:GGNS1=1:9:7'],
+        ]) {
+          expect(p.reply(command), 'ER401', reason: command);
+        }
         expect(
           await readWarpBlock(link, type: 0x44),
           isA<WarpBlockNotAvailable>(),
         );
       }
+    });
+
+    test('a newer one keeps the stored time and the grid size', () async {
+      final p = SimProjector(1, '127.0.0.1', model: 'PT-RQ25K');
+      await seedWarp(p);
+      expect(p.reply('QVX:GDTS1=1'), startsWith('GDTS1=1:20'));
+      expect(p.reply('QVX:GGNS1=1'), 'GGNS1=1:9:7');
     });
 
     test('a model of 2 bits holds its own table too', () async {

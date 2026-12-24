@@ -583,6 +583,7 @@ class WarpEditSession extends _$WarpEditSession
       table: null,
       readHeader: null,
       rawBlock: null,
+      holdsTable: false,
       controlGrid: null,
       curves: null,
       residual: null,
@@ -761,7 +762,7 @@ class WarpEditSession extends _$WarpEditSession
     if (!ref.mounted) return;
     _previewShown = false;
     state = state.copyWith(
-      backupOfUnstored: backup != null && backup.storedAt == null,
+      backupOfUnstored: backup != null && _isOfUnstored(backup, caps),
       phase: WarpSessionPhase.ready,
       storedAt: result.storedAt,
       gridCounts: counts,
@@ -770,6 +771,7 @@ class WarpEditSession extends _$WarpEditSession
       readHeader: rawBlock == null ? null : table.header,
       readMethod: method,
       rawBlock: rawBlock,
+      holdsTable: rawBlock != null,
       controlGrid: grid,
       curves: curves,
       residual: residual,
@@ -1035,9 +1037,9 @@ class WarpEditSession extends _$WarpEditSession
         // the backup of an earlier session.
         checkWarpStorable(table, caps);
         if (takeBackup && !_backedUp.contains(slot)) {
-          final neverStored = state.storedAt == null;
-          backupTakenAt = await _saveBackup(node, caps, slot);
-          backupOfUnstored = neverStored;
+          final backup = await _saveBackup(node, caps, slot);
+          backupTakenAt = backup.takenAt;
+          backupOfUnstored = _isOfUnstored(backup, caps);
           _backedUp.add(slot);
         }
         nothingSent = false;
@@ -1105,6 +1107,10 @@ class WarpEditSession extends _$WarpEditSession
     }
 
     final warpResult = result;
+    // A model that never keeps the two values has lost nothing, whatever it
+    // answered to them: the memory is stored as well as it can be.
+    final incomplete =
+        warpResult != null && !warpResult.complete && caps.keepsStoredValues;
     final String? failure;
     String? failureDetail;
     final String logMessage;
@@ -1132,19 +1138,20 @@ class WarpEditSession extends _$WarpEditSession
     } else if (warpResult.gap case final gap?) {
       failure = null;
       final why = refusal == null ? '' : ' (${refusal.message})';
-      final incomplete = warpResult.complete
-          ? ''
-          : '. The stored time or the number of control points could not be '
-                'saved';
       logMessage =
           'Free Grid $label ${kind.done}, but ${freeGridGapReason(gap)}$why. '
-          '$freeGridGapAdvice$incomplete';
+          '$freeGridGapAdvice';
       severity = LogSeverity.warning;
-    } else if (!warpResult.complete) {
+    } else if (incomplete) {
       failure = null;
+      final why = switch (warpResult.metadataError) {
+        WarpProtocolException(:final message) ||
+        WarpTransportException(:final message) => ' ($message)',
+        _ => '',
+      };
       logMessage =
           'Free Grid $label ${kind.done}, but the stored time or the number '
-          'of control points could not be saved';
+          'of control points could not be saved$why';
       severity = LogSeverity.warning;
     } else {
       failure = null;
@@ -1163,7 +1170,7 @@ class WarpEditSession extends _$WarpEditSession
     if (!ref.mounted) {
       return (
         ok: warpResult != null,
-        incomplete: warpResult?.complete == false,
+        incomplete: incomplete,
         gap: warpResult?.gap,
       );
     }
@@ -1212,6 +1219,7 @@ class WarpEditSession extends _$WarpEditSession
       phase: WarpSessionPhase.ready,
       workingTableRefusal: refusal,
       table: table,
+      holdsTable: true,
       // What the memory holds now is the grid the table was built from: the
       // stored shape has no detail the grid cannot describe, and it is the
       // new "as last stored" the editor compares its edits with.
@@ -1227,19 +1235,32 @@ class WarpEditSession extends _$WarpEditSession
       gridCountsDefaulted: warpResult.gridCountsSaved
           ? false
           : state.gridCountsDefaulted,
-      lastStoreIncomplete: !warpResult.complete,
+      lastStoreIncomplete: incomplete,
       workingTableGap: warpResult.gap,
       progressDone: 0,
       progressTotal: 0,
       backupTakenAt: takenAt,
       backupOfUnstored: backupOfUnstored ?? state.backupOfUnstored,
     );
-    return (ok: true, incomplete: !warpResult.complete, gap: warpResult.gap);
+    return (ok: true, incomplete: incomplete, gap: warpResult.gap);
+  }
+
+  /// Whether a Restore of [backup] puts the memory back to no correction:
+  /// nothing had been stored there. A model that keeps no stored time does not
+  /// tell, so its table decides.
+  bool _isOfUnstored(WarpBackup backup, WarpModelCaps caps) {
+    if (caps.keepsStoredValues) return backup.storedAt == null;
+    try {
+      final table = decodeTable(backup.block, WarpEncoding.triple, caps.bits);
+      return isIdentityWarpTable(table, caps.geometry);
+    } on FormatException {
+      return false;
+    }
   }
 
   /// Saves the memory as it was read, or the neutral table when it was empty,
   /// so Restore brings back what was there.
-  Future<DateTime> _saveBackup(
+  Future<WarpBackup> _saveBackup(
     ProjectorNode node,
     WarpModelCaps caps,
     WarpSlot slot,
@@ -1260,26 +1281,24 @@ class WarpEditSession extends _$WarpEditSession
       block = Uint8List.fromList([...neutral.head, ...neutral.points]);
       method = warpMethodFull;
     }
-    final takenAt = DateTime.now().toUtc();
+    final backup = WarpBackup(
+      projectorKey: _backupKey(node, caps),
+      modelId: caps.id,
+      slot: slot,
+      takenAt: DateTime.now().toUtc(),
+      type: warpTypeCode(caps.fullBase, slot),
+      method: method,
+      gridColumns: s.gridCountsDefaulted ? null : s.gridCounts.columns,
+      gridRows: s.gridCountsDefaulted ? null : s.gridCounts.rows,
+      storedAt: s.storedAt,
+      block: block,
+    );
     try {
-      await _backups.save(
-        WarpBackup(
-          projectorKey: _backupKey(node, caps),
-          modelId: caps.id,
-          slot: slot,
-          takenAt: takenAt,
-          type: warpTypeCode(caps.fullBase, slot),
-          method: method,
-          gridColumns: s.gridCountsDefaulted ? null : s.gridCounts.columns,
-          gridRows: s.gridCountsDefaulted ? null : s.gridCounts.rows,
-          storedAt: s.storedAt,
-          block: block,
-        ),
-      );
+      await _backups.save(backup);
     } catch (e) {
       throw _BackupFailedException(e);
     }
-    return takenAt;
+    return backup;
   }
 
   // -------------------------------------------------------------- preview

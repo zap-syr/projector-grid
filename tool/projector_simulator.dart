@@ -63,8 +63,10 @@
 //                RZ31K, RS30K, RQ13K, RQ32K): QVX:MIDS1 answers ER401, but it
 //                takes the binary frames of the table types it really has (FF
 //                8B for the others) and has the memories. PC-1 holds the
-//                barrel table, PC-2 and PC-3 are empty. Its start-up line says
-//                so.
+//                barrel table, PC-2 and PC-3 are empty. It keeps no stored
+//                time and no control point counts: QVX:GDTS1 and QVX:GGNS1
+//                answer ER401 as on a real one, and so do the two writes (an
+//                assumption). Its start-up line says that it is one.
 //   warp <n|all>   prints each memory: stored time, control points, table.
 //
 // Self-diagnosis codes (QVX:ERRS2, see the panasonic-ntcontrol skill's
@@ -240,7 +242,8 @@ class SimProjector {
       : (FakeWarpProjector()
           ..marksNeedGrid = true
           // Null for a newer model: it takes every type.
-          ..tableBases = olderModelTableBases[warpCaps!.id]);
+          ..tableBases = olderModelTableBases[warpCaps!.id]
+          ..keepsStoredValues = warpCaps!.keepsStoredValues);
 
   /// The row the app finds for this projector, null without the feature.
   final WarpModelCaps? warpCaps;

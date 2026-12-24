@@ -345,9 +345,12 @@ class _MemoryGroup extends StatelessWidget {
     final stored = session.storedAt;
     final String? caption = session.table == null
         ? null
-        : stored == null
-        ? 'Not stored yet'
-        : 'Stored ${freeGridTimeLabel(stored)}';
+        : stored != null
+        ? 'Stored ${freeGridTimeLabel(stored)}'
+        // A model that keeps no time: only the table tells.
+        : session.holdsTable && !session.caps!.keepsStoredValues
+        ? 'Stored'
+        : 'Not stored yet';
     // After a read that failed no memory is on screen: no tab is selected, so
     // a click on any of them (the same memory too) switches the projector and
     // reads it.

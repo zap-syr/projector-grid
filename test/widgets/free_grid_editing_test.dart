@@ -229,6 +229,7 @@ void main() {
     fake.rawResponses['QVX:MIDS1'] = null;
     fake.warpFor(_ip)
       ..blocks.clear()
+      ..keepsStoredValues = false
       ..tableBases = olderModelTableBases[id];
   }
 

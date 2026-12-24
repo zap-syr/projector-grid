@@ -204,10 +204,7 @@ class FreeGridFooter extends ConsumerWidget {
         key: const ValueKey('free-grid-footer-gap'),
         leading: Icon(FreeGridIcons.warning, size: 16, color: warning),
         text: text,
-        tooltip:
-            '$text ${reason[0].toUpperCase()}${reason.substring(1)}.'
-            '${session.lastStoreIncomplete ? ' Its stored time or grid size '
-                      'was not kept either.' : ''}',
+        tooltip: '$text ${reason[0].toUpperCase()}${reason.substring(1)}.',
         style: t.description.copyWith(color: t.primary),
       );
     }

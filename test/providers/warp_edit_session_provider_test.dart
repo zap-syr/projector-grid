@@ -497,10 +497,10 @@ void main() {
     void beModel(String name, WarpModelCaps caps, WarpTable original) {
       fake.rawResponses['QVX:MIDS1'] = null;
       fake.rawResponses['QID'] = 'PT-$name';
-      projector().tableBases = olderModelTableBases[caps.id];
+      projector()
+        ..tableBases = olderModelTableBases[caps.id]
+        ..keepsStoredValues = false;
       seed(WarpSlot.pc1, original, caps);
-      projector().storedTimes[1] = '20260101120000';
-      projector().gridCounts[1] = '3:3';
     }
 
     /// A table whose centre point is past the right edge: it folds.
@@ -648,6 +648,124 @@ void main() {
       await session(c)
           .store(_gridTable(caps, dx: 10), gridColumns: 3, gridRows: 3);
       expect(writtenTypes(), {0x50, 0x52, 0x42});
+    });
+
+    group('the stored time and the grid size it does not keep', () {
+      final caps = lookupWarpModelCaps('6e_00_26')!;
+
+      List<String> metadataWrites() => [
+        for (final command in projector().asciiCommands)
+          if (command.startsWith('VXX:G') && !command.startsWith('VXX:GMMI0'))
+            command.replaceFirst(RegExp(r'\d{14}'), '<time>'),
+      ];
+
+      for (final MapEntry(key: name, value: id) in {
+        ...invertedModels,
+        ...modelsWithout,
+        ...{'RZ12K': '59_00_26', 'RS11K': '59_00_22'},
+        ...{'RZ31K': '5b_00_26', 'RS30K': '5b_00_22'},
+      }.entries) {
+        test('$name: sent as ever, a refusal is no fault', () async {
+          final caps = lookupWarpModelCaps(id)!;
+          beModel(name, caps, _gridTable(caps, dx: 40));
+          final c = await opened();
+          expect(stateOf(c).holdsTable, isTrue);
+          await session(c)
+              .store(_gridTable(caps, dx: 10), gridColumns: 5, gridRows: 4);
+          expect(metadataWrites(), ['VXX:GDTS1=1:<time>', 'VXX:GGNS1=1:5:4']);
+          var s = stateOf(c);
+          expect(s.phase, WarpSessionPhase.ready);
+          expect(s.lastStoreIncomplete, isFalse);
+          expect(s.workingTableGap, isNull);
+          expect(s.storedAt, isNull);
+          expect(logRows(c).first.message, 'Free Grid PC-1 stored');
+          expect(logRows(c).first.severity, LogSeverity.success);
+
+          projector().asciiCommands.clear();
+          await session(c).restoreBackup();
+          expect(metadataWrites(), ['VXX:GDTS1=1:<time>', 'VXX:GGNS1=1:3:3']);
+          s = stateOf(c);
+          expect(s.lastStoreIncomplete, isFalse);
+          expect(logRows(c).first.severity, LogSeverity.success);
+        });
+      }
+
+      test('no answer to them is none either', () async {
+        beModel('RZ770', caps, _gridTable(caps, dx: 40));
+        projector().droppedAscii.addAll(['VXX:GDTS1', 'VXX:GGNS1']);
+        final c = await opened();
+        await session(c)
+            .store(_gridTable(caps, dx: 10), gridColumns: 3, gridRows: 3);
+        expect(metadataWrites(), hasLength(2));
+        expect(stateOf(c).lastStoreIncomplete, isFalse);
+        expect(logRows(c).first.message, 'Free Grid PC-1 stored');
+        expect(logRows(c).first.severity, LogSeverity.success);
+      });
+
+      test('a table or a SAVE that fails is reported as ever', () async {
+        beModel('RZ770', caps, _gridTable(caps, dx: 40));
+        final c = await opened();
+        projector().refusedWrite = (
+          base: 4,
+          frame: 0,
+          line: FakeWarpProjector.errorLine(0x8B),
+        );
+        final table = _gridTable(caps, dx: 10);
+        await session(c).store(table, gridColumns: 3, gridRows: 3);
+        expect(stateOf(c).phase, WarpSessionPhase.failed);
+        expect(logRows(c).first.severity, LogSeverity.error);
+        expect(metadataWrites(), isEmpty);
+
+        projector().refusedWrite = null;
+        await session(c).reload();
+        final from = projector().frames.length;
+        await session(c).store(table, gridColumns: 3, gridRows: 3);
+        final save = projector().frames.length - from - 1;
+        projector().asciiCommands.clear();
+        projector().dropFrame(projector().frames.length + save);
+        await session(c).store(table, gridColumns: 3, gridRows: 3);
+        expect(_isSave(projector().frames.last), isTrue);
+        expect(stateOf(c).phase, WarpSessionPhase.failed);
+        expect(logRows(c).first.severity, LogSeverity.error);
+        expect(metadataWrites(), isEmpty);
+      });
+
+      test('a memory holds a table once one is stored', () async {
+        beModel('RZ770', caps, _gridTable(caps));
+        projector().blocks.clear();
+        final c = await opened();
+        expect(stateOf(c).table, isNotNull);
+        expect(stateOf(c).holdsTable, isFalse);
+        await session(c)
+            .store(_gridTable(caps, dx: 10), gridColumns: 3, gridRows: 3);
+        expect(stateOf(c).holdsTable, isTrue);
+        await session(c).selectMemory(WarpSlot.pc2);
+        expect(stateOf(c).holdsTable, isFalse);
+        await session(c).selectMemory(WarpSlot.pc1);
+        expect(stateOf(c).holdsTable, isTrue);
+      });
+
+      test('a backup is of no correction when its table is', () async {
+        // Empty, a neutral table, a correction.
+        for (final (table, none) in [
+          (null, true),
+          (identityWarpTable(caps.geometry), true),
+          (_gridTable(caps, dx: 40), false),
+        ]) {
+          beModel('RZ770', caps, table ?? _gridTable(caps));
+          if (table == null) projector().blocks.clear();
+          final c = await opened();
+          expect(stateOf(c).backupOfUnstored, isFalse, reason: 'no backup');
+          await session(c)
+              .store(_gridTable(caps, dx: 10), gridColumns: 3, gridRows: 3);
+          expect(stateOf(c).backupOfUnstored, none);
+          await session(c).reload();
+          expect(stateOf(c).backupOfUnstored, none, reason: 'from the file');
+          final saved = await backups.load('$_ip|${caps.id}', WarpSlot.pc1);
+          expect(saved!.storedAt, isNull);
+          await backups.delete('$_ip|${caps.id}', WarpSlot.pc1);
+        }
+      });
     });
 
     test('a PT-RZ870 keeps the plain table, a refusal is an error', () async {
@@ -1160,7 +1278,10 @@ void main() {
         expect(s.backupTakenAt, isNull);
         expect(await backups.load('$_ip|${caps.id}', WarpSlot.pc1), isNull);
         expect(frames(), hasLength(before));
-        expect(projector().storedTimes[1], '20260101120000');
+        expect(
+          projector().asciiCommands.where((e) => e.startsWith('VXX:')),
+          isEmpty,
+        );
         expect(isBusy(c), isFalse);
         expect(
           logRows(c).first.message,
@@ -3397,6 +3518,50 @@ void main() {
       await session(c)
           .store(_gridTable(_caps, dx: 30), gridColumns: 3, gridRows: 3);
       expect(stateOf(c).lastStoreIncomplete, isFalse);
+    });
+
+    test('a refusal is a warning, with the answer of the projector', () async {
+      seed(WarpSlot.pc1, _gridTable(_caps), _caps);
+      projector().keepsStoredValues = false;
+      final c = await opened();
+      await session(c)
+          .store(_gridTable(_caps, dx: 10), gridColumns: 3, gridRows: 3);
+      expect(stateOf(c).lastStoreIncomplete, isTrue);
+      final row = logRows(c).first;
+      expect(row.severity, LogSeverity.warning);
+      expect(
+        row.message,
+        matches(
+          r'^Free Grid PC-1 stored, but the stored time or the number of '
+          r'control points could not be saved \(VXX:GDTS1=1:\d{14} answered '
+          r'ER401\)$',
+        ),
+      );
+      await session(c).restoreBackup();
+      expect(stateOf(c).lastStoreIncomplete, isTrue);
+
+      // Only one of the two, and no answer at all.
+      projector()
+        ..keepsStoredValues = true
+        ..droppedAscii.add('VXX:GGNS1');
+      await session(c)
+          .store(_gridTable(_caps, dx: 20), gridColumns: 5, gridRows: 4);
+      expect(stateOf(c).lastStoreIncomplete, isTrue);
+      expect(
+        logRows(c).first.message,
+        endsWith('could not be saved (no reply to VXX:GGNS1=1:5:4)'),
+      );
+    });
+
+    test('a backup without a stored time is of a memory never stored, '
+        'whatever it holds', () async {
+      seed(WarpSlot.pc1, _gridTable(_caps, dx: 40), _caps);
+      final c = await opened();
+      await session(c)
+          .store(_gridTable(_caps, dx: 10), gridColumns: 3, gridRows: 3);
+      expect(stateOf(c).backupOfUnstored, isTrue);
+      await session(c).reload();
+      expect(stateOf(c).backupOfUnstored, isTrue);
     });
   });
 }

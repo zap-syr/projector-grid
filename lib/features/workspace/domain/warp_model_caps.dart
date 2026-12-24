@@ -80,6 +80,11 @@ class WarpModelCaps {
   /// one of them means that nothing was stored there.
   bool get isOlderModel => _idsOfOlderModels.containsValue(id);
 
+  /// Whether the projector keeps the stored time and the numbers of control
+  /// points next to a table. The older models have no such values: a stored
+  /// memory of theirs looks like one without them.
+  bool get keepsStoredValues => !isOlderModel;
+
   /// Models with a 4K FPGA or a GCX2 use the 0x70 / 0x80 table types, the
   /// others 0x40 / 0x50.
   bool get _wideTables => is4kFpga || isGcx2;

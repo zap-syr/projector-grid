@@ -46,6 +46,12 @@ class FakeWarpProjector {
   final Map<int, String> storedTimes = {};
   final Map<int, String> gridCounts = {};
 
+  /// False for a projector without a stored time and numbers of control points:
+  /// both queries answer ER401, also for a memory that holds a table (seen on
+  /// a real one). That it answers the two writes with ER401 too is assumed:
+  /// what is known is that they fail.
+  bool keepsStoredValues = true;
+
   /// The method byte of every READ reply packet.
   int readMethod = 0;
 
@@ -272,12 +278,14 @@ class FakeWarpProjector {
     }
     final set = _setValue.firstMatch(command);
     if (set != null) {
+      if (!keepsStoredValues) return 'ER401';
       final target = set.group(1) == 'GDTS1' ? storedTimes : gridCounts;
       target[int.parse(set.group(2)!)] = set.group(3)!;
       return command;
     }
     final get = _getValue.firstMatch(command);
     if (get != null) {
+      if (!keepsStoredValues) return 'ER401';
       final target = get.group(1) == 'GDTS1' ? storedTimes : gridCounts;
       final n = int.parse(get.group(2)!);
       final value = target[n];

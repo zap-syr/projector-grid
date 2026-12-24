@@ -83,6 +83,7 @@ class WarpSessionState {
     this.readHeader,
     this.readMethod = warpMethodFull,
     this.rawBlock,
+    this.holdsTable = false,
     this.controlGrid,
     this.curves,
     this.residual,
@@ -138,6 +139,9 @@ class WarpSessionState {
   /// and planes); null for an empty memory. A store does not update it.
   final Uint8List? rawBlock;
 
+  /// Whether the memory holds a table: one was read from it or stored to it.
+  final bool holdsTable;
+
   /// The control points recovered from [table]; null when [readOnly] and
   /// while nothing is loaded.
   final WarpControlGrid? controlGrid;
@@ -163,11 +167,14 @@ class WarpSessionState {
   final DateTime? backupTakenAt;
 
   /// True when the backup was taken from a memory that had never been
-  /// stored: restoring it puts the memory back to no correction.
+  /// stored: restoring it puts the memory back to no correction. A model that
+  /// keeps no stored time does not tell, so there it is true when the backup
+  /// corrects nothing.
   final bool backupOfUnstored;
 
   /// True when the last write put the table in the projector but not the
-  /// stored time or the numbers of control points.
+  /// stored time or the numbers of control points. Never for a model that
+  /// keeps neither ([WarpModelCaps.keepsStoredValues]).
   final bool lastStoreIncomplete;
 
   /// Set when the last write left the inverted working table out: the memory
@@ -233,6 +240,7 @@ class WarpSessionState {
     Object? readHeader = _keep,
     int? readMethod,
     Object? rawBlock = _keep,
+    bool? holdsTable,
     Object? controlGrid = _keep,
     Object? curves = _keep,
     Object? residual = _keep,
@@ -271,6 +279,7 @@ class WarpSessionState {
     rawBlock: identical(rawBlock, _keep)
         ? this.rawBlock
         : rawBlock as Uint8List?,
+    holdsTable: holdsTable ?? this.holdsTable,
     controlGrid: identical(controlGrid, _keep)
         ? this.controlGrid
         : controlGrid as WarpControlGrid?,
