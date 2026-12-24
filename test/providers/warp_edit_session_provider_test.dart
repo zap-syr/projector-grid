@@ -513,7 +513,7 @@ void main() {
         writeFrames().where((f) => f[6] == type && f[8] >= 2).length;
 
     Uint8List invertedBlock(WarpTable full, WarpModelCaps caps) {
-      final table = invertedWorkingTable(full, caps.geometry);
+      final table = invertedWorkingTable(full, caps.geometry, caps.bits);
       final e = encodeTable(
         table,
         fpgaEncodingFor(table, bits: caps.bits),
@@ -734,11 +734,138 @@ void main() {
         refuse();
         session(c).preview(_gridTable(caps, dx: 120));
         await pollUntil(() => stateOf(c).previewRefused, reason: 'the refusal');
-        expect(await session(c).resendStored(), isTrue);
         expect(
-          logRows(c).map((e) => e.message),
-          contains(contains('may still show changes that were not stored')),
+          stateOf(c).previewError,
+          'The projector refused the live preview, the last one may still '
+          'show. Store still works.',
         );
+        expect(await session(c).resendStored(), isTrue);
+        const left =
+            'PC-1 may still show changes that were not stored, the projector '
+            'no longer takes the live preview';
+        expect(logRows(c).first.message, left);
+        expect(stateOf(c).previewError, left);
+        expect(stateOf(c).previewErrorDetail, contains('0x8B'));
+        await session(c).showCursor(on: true, x: 10, y: 10);
+        expect(stateOf(c).previewError, left);
+      });
+
+      test('the message stays until the memory is read or written', () async {
+        const message =
+            'This projector does not take the live preview, Store still works';
+        refuse();
+        final c = await opened();
+        session(c).preview(_gridTable(caps, dx: 90));
+        await pollUntil(() => stateOf(c).previewRefused, reason: 'the refusal');
+        await session(c).showCursor(on: true, x: 10, y: 10);
+        await session(c).markPoints(List.filled(9, 0)..[4] = 1);
+        expect(stateOf(c).previewError, message);
+        // A failure in between has its say, then it is back.
+        projector().dropFrame(projector().frames.length);
+        await session(c).showCursor(on: true, x: 20, y: 10);
+        expect(stateOf(c).previewError, contains('did not move the cursor'));
+        await session(c).showCursor(on: true, x: 20, y: 10);
+        expect(stateOf(c).previewError, message);
+        session(c).livePreviewSwitchedOff();
+        expect(await session(c).resendStored(), isTrue);
+        expect(stateOf(c).previewError, message);
+        await session(c).reload();
+        expect(stateOf(c).previewError, isNull);
+      });
+
+      test('in words, to the first frame only', () async {
+        projector().refusedWrite = (base: 1, frame: 0, line: '00ERR1');
+        final c = await opened();
+        session(c).preview(_gridTable(caps, dx: 90));
+        await pollUntil(() => stateOf(c).previewRefused, reason: 'the refusal');
+        expect(stateOf(c).workingTableRefusal!.textError, 'ERR1');
+      });
+
+      test('busy is no refusal: the next preview goes out', () async {
+        projector().refusedWrite = (base: 1, frame: 0, line: '00ERR3');
+        final c = await opened();
+        session(c).preview(_gridTable(caps, dx: 90));
+        await pollUntil(
+          () => stateOf(c).previewError != null,
+          reason: 'the preview error',
+        );
+        expect(stateOf(c).previewRefused, isFalse);
+        projector().refusedWrite = null;
+        await previewed(c, _gridTable(caps, dx: 90));
+      });
+
+      test('a store without it says so, in the state and the log', () async {
+        refuse();
+        final c = await opened();
+        for (final dx in [10.0, 20.0]) {
+          await session(c)
+              .store(_gridTable(caps, dx: dx), gridColumns: 3, gridRows: 3);
+          expect(stateOf(c).phase, WarpSessionPhase.ready);
+          expect(stateOf(c).workingTableGap, WarpWorkingTableGap.refused);
+          final row = logRows(c).first;
+          expect(row.severity, LogSeverity.warning);
+          expect(
+            row.message,
+            startsWith(
+              'Free Grid PC-1 stored, but the projector did not take the '
+              'table for its picture',
+            ),
+          );
+          expect(
+            row.message,
+            endsWith(
+              'The picture may not match, switch the mode off and on to '
+              'check it',
+            ),
+          );
+        }
+        await session(c).restoreBackup();
+        expect(stateOf(c).workingTableGap, WarpWorkingTableGap.refused);
+        await session(c).selectMemory(WarpSlot.pc2);
+        expect(stateOf(c).workingTableGap, isNull);
+      });
+
+      test('after a store that stopped half way: no SAVE', () async {
+        final c = await opened();
+        projector().dropFrame(projector().frames.length + 2);
+        await session(c)
+            .store(_gridTable(caps, dx: 10), gridColumns: 3, gridRows: 3);
+        expect(stateOf(c).phase, WarpSessionPhase.failed);
+        refuse();
+        // Also after a Reload, and as often as it is tried.
+        await session(c).reload();
+        for (var i = 0; i < 2; i++) {
+          fake.sentBinary.clear();
+          await session(c)
+              .store(_gridTable(caps, dx: 10), gridColumns: 3, gridRows: 3);
+          expect(stateOf(c).phase, WarpSessionPhase.failed);
+          expect(
+            stateOf(c).failureMessage,
+            'PC-1 is not complete, the projector did not take the table for '
+            'its picture. Store again.',
+          );
+          expect(writeFrames(), hasLength(1));
+          expect(projector().saves, isEmpty);
+        }
+        // Another memory has no such half.
+        await session(c).selectMemory(WarpSlot.pc2);
+        await session(c)
+            .store(_gridTable(caps, dx: 10), gridColumns: 3, gridRows: 3);
+        expect(stateOf(c).phase, WarpSessionPhase.ready);
+        expect(projector().saves, [0xE2]);
+        await session(c).selectMemory(WarpSlot.pc1);
+
+        // A whole one ends it: from then on it can be left out again.
+        projector().refusedWrite = null;
+        await session(c)
+            .store(_gridTable(caps, dx: 10), gridColumns: 3, gridRows: 3);
+        expect(stateOf(c).workingTableGap, isNull);
+        expect(projector().saves, [0xE2, 0xE1]);
+        refuse();
+        await session(c)
+            .store(_gridTable(caps, dx: 20), gridColumns: 3, gridRows: 3);
+        expect(stateOf(c).phase, WarpSessionPhase.ready);
+        expect(stateOf(c).workingTableGap, WarpWorkingTableGap.refused);
       });
 
       test('when the stored table is put back: nothing holds it up', () async {
@@ -810,14 +937,148 @@ void main() {
         );
       });
 
-      test('is stored without a working table', () async {
+      test('it goes when the preview is off or the grid is right', () async {
         final c = await opened();
+        Future<void> folds() async {
+          session(c).preview(foldedTable(caps));
+          await pollUntil(
+            () => stateOf(c).previewError == behind,
+            reason: 'the message',
+          );
+        }
+
+        await folds();
+        session(c).livePreviewSwitchedOff();
+        expect(stateOf(c).previewError, isNull);
+
+        await folds();
+        session(c).gridChanged(() => foldedTable(caps));
+        expect(stateOf(c).previewError, behind);
+        session(c).gridChanged(() => _gridTable(caps, dx: 10));
+        expect(stateOf(c).previewError, isNull);
+        // Nothing to clear: the table is not even built.
+        session(c).gridChanged(() => throw StateError('built'));
+        expect(writeFrames(), isEmpty);
+      });
+
+      test('is not stored: nothing sent, no backup, the edits stay', () async {
+        final c = await opened();
+        final before = frames().length;
+        final read = stateOf(c).table;
+        await session(c).store(foldedTable(caps), gridColumns: 3, gridRows: 3);
+        final s = stateOf(c);
+        const message =
+            'This grid folds over itself, this model cannot store it. Undo the '
+            'fold.';
+        expect(s.phase, WarpSessionPhase.ready);
+        expect(s.previewError, message);
+        expect(s.table, same(read));
+        expect(s.backupTakenAt, isNull);
+        expect(await backups.load('$_ip|${caps.id}', WarpSlot.pc1), isNull);
+        expect(frames(), hasLength(before));
+        expect(projector().storedTimes[1], '20260101120000');
+        expect(isBusy(c), isFalse);
+        expect(
+          logRows(c).first.message,
+          'Free Grid PC-1 store failed, nothing was sent: the grid folds over '
+          'itself',
+        );
+
+        // The cursor does not take it away, the next Store does.
+        await session(c).showCursor(on: true, x: 10, y: 10);
+        expect(stateOf(c).previewError, message);
+        await session(c)
+            .store(_gridTable(caps, dx: 50), gridColumns: 3, gridRows: 3);
+        expect(stateOf(c).previewError, isNull);
+        expect(stateOf(c).workingTableGap, isNull);
+        expect(projector().saves, [0xE1]);
+      });
+
+      test('a backup of one is restored, and it says what is left', () async {
         final folded = foldedTable(caps);
-        await session(c).store(folded, gridColumns: 3, gridRows: 3);
-        expect(stateOf(c).phase, WarpSessionPhase.ready);
+        seed(WarpSlot.pc1, folded, caps);
+        final c = await opened();
+        await session(c)
+            .store(_gridTable(caps, dx: 50), gridColumns: 3, gridRows: 3);
+        fake.sentBinary.clear();
+        await session(c).restoreBackup();
         expect(writtenTypes(), {0x42});
         expect(projector().blockOf(0x42), _blockOf(folded, caps));
-        expect(projector().saves, [0xE1]);
+        expect(projector().saves, [0xE1, 0xE1]);
+        expect(stateOf(c).phase, WarpSessionPhase.ready);
+        expect(stateOf(c).workingTableGap, WarpWorkingTableGap.noInverse);
+        final row = logRows(c).first;
+        expect(row.severity, LogSeverity.warning);
+        expect(
+          row.message,
+          'Free Grid PC-1 restored from backup, but this grid folds over '
+          'itself, there is no table for the picture. The picture may not '
+          'match, switch the mode off and on to check it',
+        );
+        await session(c).reload();
+        expect(stateOf(c).workingTableGap, isNull);
+      });
+
+      test('a backup of one does not cover half a working table', () async {
+        final folded = foldedTable(caps);
+        seed(WarpSlot.pc1, folded, caps);
+        final c = await opened();
+        projector().dropFrame(projector().frames.length + 1);
+        await session(c)
+            .store(_gridTable(caps, dx: 50), gridColumns: 3, gridRows: 3);
+        expect(stateOf(c).phase, WarpSessionPhase.failed);
+        fake.sentBinary.clear();
+        await session(c).restoreBackup();
+        expect(stateOf(c).phase, WarpSessionPhase.failed);
+        expect(
+          stateOf(c).failureMessage,
+          'PC-1 is not complete and this backup folds over itself. Reset to '
+          'neutral first, then restore.',
+        );
+        expect(writeFrames(), isEmpty);
+        expect(projector().saves, isEmpty);
+
+        await session(c).resetToNeutral(gridColumns: 3, gridRows: 3);
+        await session(c).restoreBackup();
+        expect(stateOf(c).phase, WarpSessionPhase.ready);
+        expect(stateOf(c).workingTableGap, WarpWorkingTableGap.noInverse);
+        expect(projector().saves, [0xE1, 0xE1]);
+      });
+
+      test('that is stored: nothing to put back without a preview', () async {
+        seed(WarpSlot.pc1, foldedTable(caps), caps);
+        final c = await opened();
+        final before = frames().length;
+        final rows = logRows(c).length;
+        expect(await session(c).resendStored(), isTrue);
+        // A preview that sent nothing is none.
+        session(c).preview(foldedTable(caps));
+        await pollUntil(
+          () => stateOf(c).previewError == behind,
+          reason: 'the message',
+        );
+        expect(await session(c).resendStored(), isTrue);
+        expect(stateOf(c).previewError, isNull);
+        expect(frames(), hasLength(before));
+        expect(logRows(c), hasLength(rows));
+
+        // Read again: what an earlier preview showed is over.
+        await previewed(c, _gridTable(caps, dx: 50));
+        await session(c).reload();
+        expect(await session(c).resendStored(), isTrue);
+        expect(tablesWritten(0x10), 1);
+      });
+
+      test('that is stored: half a preview counts as one', () async {
+        seed(WarpSlot.pc1, foldedTable(caps), caps);
+        final c = await opened();
+        projector().dropFrame(projector().frames.length + 1);
+        session(c).preview(_gridTable(caps, dx: 50));
+        await pollUntil(
+          () => stateOf(c).previewError != null,
+          reason: 'the preview error',
+        );
+        expect(await session(c).resendStored(), isFalse);
       });
 
       test('that is stored cannot be put back, and it says so', () async {

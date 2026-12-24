@@ -397,5 +397,17 @@ void main() {
         contains('Refused fpga table: type 0x12, frame 3, reply $hex'),
       );
     }
+    final inWords = _report(
+      result,
+      refusal: WarpWorkingTableRefusal(
+        const WarpProtocolException('refused', textError: 'ERR1'),
+        type: 0x10,
+        frameNumber: 1,
+      ),
+    );
+    expect(
+      _lines(inWords),
+      contains('Refused fpga table: type 0x10, frame 1, reply ERR1'),
+    );
   });
 }

@@ -8,6 +8,7 @@ import '../../../../core/services/panasonic_protocol_service.dart';
 import '../../../../core/services/warp_backup_store.dart';
 import '../../../../core/services/warp_transfer.dart';
 import '../../domain/free_grid_curves.dart';
+import '../../domain/free_grid_view.dart';
 import '../../domain/geometry_modes.dart';
 import '../../domain/log_event.dart';
 import '../../domain/projector_node.dart';
@@ -80,6 +81,9 @@ const _OverlayCommand _selectionCommand = (
       'The projector did not move the cursor. Select another point to retry.',
 );
 
+/// A line for the footer and its tooltip.
+typedef _SessionLine = ({String text, String? detail});
+
 /// A protocol reason as a tooltip line: the first letter and the hex of an
 /// error code in capitals ("Projector error 0x8C (unknown error)").
 String _detailText(String raw) {
@@ -110,6 +114,10 @@ enum _WriteKind {
   /// "Free Grid PC-1 store failed".
   final String noun;
 }
+
+/// How a write ended: whether the memory is written, whether its stored time or
+/// grid size is missing, and why its working table was left out, if it was.
+typedef _WriteOutcome = ({bool ok, bool incomplete, WarpWorkingTableGap? gap});
 
 /// The free grid editor's session with one projector: the memory PC-1 to
 /// PC-3 it shows, and every read and write of it. Not `keepAlive`: it lives
@@ -145,13 +153,22 @@ class WarpEditSession extends _$WarpEditSession
   // write: this session's writes leave it out from then on.
   bool _withoutWorkingTable = false;
 
-  // A live preview may be on the projector: it was sent, and neither the
-  // stored table nor a write took its place yet.
+  // Memories in which a write of this session may have left a working table
+  // that was cut off half way, until a whole one is saved there.
+  final Set<WarpSlot> _unfinished = {};
+
+  // A live preview may be on the projector, or a part of one: it was sent
+  // since the memory was read or stored, and the stored table did not take its
+  // place yet.
   bool _previewShown = false;
 
-  // The preview error is that the grid has no inverse: the projector shows an
-  // older one until a preview goes out, whatever else works meanwhile.
-  bool _previewBehind = false;
+  // What [WarpSessionState.previewError] is made of, the first one that is set:
+  // the last command that failed, until one works; that the grid folds, until
+  // it does not; that the projector takes no preview, until the memory is
+  // written or read again.
+  _SessionLine? _commandLine;
+  _SessionLine? _foldLine;
+  _SessionLine? _refusalLine;
 
   WarpTable? _pendingPreview;
   bool _previewInFlight = false;
@@ -546,14 +563,17 @@ class WarpEditSession extends _$WarpEditSession
   /// Forgets the data of the memory shown so far: nothing of it may be
   /// written into [slot] if the read fails.
   void _beginLoad(WarpSlot slot) {
-    // It was about the grid of the memory shown so far.
-    if (_previewBehind) _setPreviewError(null);
+    // Both were about the memory shown so far.
+    _foldLine = null;
+    _refusalLine = null;
+    _showLines();
     state = state.copyWith(
       phase: WarpSessionPhase.loading,
       slot: slot,
       failureMessage: null,
       failureDetail: null,
       lastStoreIncomplete: false,
+      workingTableGap: null,
       storedAt: null,
       table: null,
       readHeader: null,
@@ -734,6 +754,7 @@ class WarpEditSession extends _$WarpEditSession
       // A backup that cannot be read is no backup: the memory still shows.
     }
     if (!ref.mounted) return;
+    _previewShown = false;
     state = state.copyWith(
       backupOfUnstored: backup != null && backup.storedAt == null,
       phase: WarpSessionPhase.ready,
@@ -878,8 +899,11 @@ class WarpEditSession extends _$WarpEditSession
       // Read back what was written: the projector was in the memory for the
       // write, so the mode is not asked again.
       await _load(slot, checkMode: false);
-      if (ref.mounted && outcome.incomplete) {
-        state = state.copyWith(lastStoreIncomplete: true);
+      if (ref.mounted && (outcome.incomplete || outcome.gap != null)) {
+        state = state.copyWith(
+          lastStoreIncomplete: outcome.incomplete,
+          workingTableGap: outcome.gap,
+        );
       }
     } finally {
       _working = false;
@@ -888,7 +912,7 @@ class WarpEditSession extends _$WarpEditSession
 
   /// Everything a Store, Restore and Reset share, known to the window close
   /// while it runs.
-  Future<({bool ok, bool incomplete})> _write(
+  Future<_WriteOutcome> _write(
     _WriteKind kind,
     WarpTable table, {
     required int gridColumns,
@@ -920,7 +944,7 @@ class WarpEditSession extends _$WarpEditSession
 
   /// Failures end in the `failed` phase and an event log row; the session
   /// stays usable.
-  Future<({bool ok, bool incomplete})> _writeInner(
+  Future<_WriteOutcome> _writeInner(
     _WriteKind kind,
     WarpTable table, {
     required int gridColumns,
@@ -938,19 +962,43 @@ class WarpEditSession extends _$WarpEditSession
     var done = 0;
     var total = 0;
 
+    // Without its working table the picture would not match the memory. Only a
+    // Restore may write such a grid: it puts back what was there.
+    final noTable = kind == _WriteKind.restore
+        ? null
+        : whyNoWorkingTable(table, caps);
+    if (noTable != null) {
+      _commandLine = null;
+      _foldLine = (
+        text: noTable.folded
+            ? 'This grid folds over itself, this model cannot store it. Undo '
+                  'the fold.'
+            : 'This model cannot store this grid. Undo the last change.',
+        detail: null,
+      );
+      _showLines();
+      _logProblem(
+        'Free Grid $label ${kind.noun} failed, nothing was sent: '
+        '${noTable.reason}',
+      );
+      return (ok: false, incomplete: false, gap: null);
+    }
+
     // A preview still waiting would land after the store and undo it.
-    _previewTimer?.cancel();
-    _previewTimer = null;
-    _pendingPreview = null;
-    _previewBehind = false;
+    _dropPendingPreview();
+    // A newer action: what a preview or a put-back said before is old. That
+    // the projector takes no preview is still on the switch.
+    _commandLine = null;
+    _foldLine = null;
+    _refusalLine = null;
     state = state.copyWith(
       phase: WarpSessionPhase.storing,
       writeKind: WarpWriteKind.values.byName(kind.name),
       failureMessage: null,
-      // A newer action: what a preview or a put-back said before is old.
       previewError: null,
       previewErrorDetail: null,
       lastStoreIncomplete: false,
+      workingTableGap: null,
       progressDone: 0,
       progressTotal: 0,
     );
@@ -966,8 +1014,15 @@ class WarpEditSession extends _$WarpEditSession
     String? reason;
     var nothingSent = true;
 
+    // An earlier write may have left half a working table in this memory.
+    final unfinished = _unfinished.contains(slot);
+    // The projector took nothing in place of that half, so there was no SAVE.
+    var stopped = false;
+    // A folding backup cannot take the place of that half either.
+    var needsReset = false;
+
     if (!await _claim(_claimTimeout)) {
-      if (!ref.mounted) return (ok: false, incomplete: false);
+      if (!ref.mounted) return (ok: false, incomplete: false, gap: null);
       reason = _busyMessage;
     } else {
       try {
@@ -990,7 +1045,11 @@ class WarpEditSession extends _$WarpEditSession
           gridColumns: gridColumns,
           gridRows: gridRows,
           now: now,
-          withWorkingTable: !_withoutWorkingTable,
+          // Half a table must not be saved: the projector is asked again.
+          withWorkingTable: !_withoutWorkingTable || unfinished,
+          workingTableUnfinished: unfinished,
+          onWorkingTable: ({required unfinished}) =>
+              unfinished ? _unfinished.add(slot) : _unfinished.remove(slot),
           onProgress: (d, t) {
             done = d;
             total = t;
@@ -1001,10 +1060,17 @@ class WarpEditSession extends _$WarpEditSession
         );
         refusal = result.refusal;
         if (refusal != null) _withoutWorkingTable = true;
-        if (result.fpgaEncoding != null) _previewShown = false;
+        _previewShown = false;
       } on WarpWorkingTableRefusal catch (e) {
         refusal = e;
         reason = e.message;
+        stopped = e.frameNumber == 1;
+      } on WarpNoInverseException catch (e) {
+        nothingSent = true;
+        needsReset = true;
+        reason =
+            '${e.reason}, and the memory still holds a part of an earlier '
+            'write';
       } on WarpNotEncodableException catch (e) {
         nothingSent = true;
         reason =
@@ -1036,8 +1102,14 @@ class WarpEditSession extends _$WarpEditSession
     if (warpResult == null) {
       final step = 'step ${done + 1}${total > 0 ? ' of $total' : ''}';
       // One line that ends with what to do; the reason is the tooltip's.
-      failure = nothingSent
+      failure = needsReset
+          ? '$label is not complete and this backup folds over itself. Reset '
+                'to neutral first, then restore.'
+          : nothingSent
           ? '${kind.progressive} $label failed, nothing was sent. Try again.'
+          : stopped
+          ? '$label is not complete, the projector did not take the table for '
+                'its picture. ${kind.again}.'
           : '${kind.progressive} $label failed at $step, it may be partly '
                 'written. ${kind.again}, or Reload to see what it holds.';
       failureDetail = reason;
@@ -1045,6 +1117,17 @@ class WarpEditSession extends _$WarpEditSession
           ? 'Free Grid $label ${kind.noun} failed, nothing was sent: $reason'
           : 'Free Grid $label ${kind.noun} failed at $step: $reason';
       severity = LogSeverity.error;
+    } else if (warpResult.gap case final gap?) {
+      failure = null;
+      final why = refusal == null ? '' : ' (${refusal.message})';
+      final incomplete = warpResult.complete
+          ? ''
+          : '. The stored time or the number of control points could not be '
+                'saved';
+      logMessage =
+          'Free Grid $label ${kind.done}, but ${freeGridGapReason(gap)}$why. '
+          '$freeGridGapAdvice$incomplete';
+      severity = LogSeverity.warning;
     } else if (!warpResult.complete) {
       failure = null;
       logMessage =
@@ -1069,6 +1152,7 @@ class WarpEditSession extends _$WarpEditSession
       return (
         ok: warpResult != null,
         incomplete: warpResult?.complete == false,
+        gap: warpResult?.gap,
       );
     }
 
@@ -1084,7 +1168,7 @@ class WarpEditSession extends _$WarpEditSession
         backupTakenAt: takenAt,
         backupOfUnstored: backupOfUnstored ?? state.backupOfUnstored,
       );
-      return (ok: false, incomplete: false);
+      return (ok: false, incomplete: false, gap: null);
     }
     // The project keeps the handles of what the memory holds, with the time
     // it was stored at: only a Store of curved edges that set the time leaves
@@ -1128,12 +1212,13 @@ class WarpEditSession extends _$WarpEditSession
           ? false
           : state.gridCountsDefaulted,
       lastStoreIncomplete: !warpResult.complete,
+      workingTableGap: warpResult.gap,
       progressDone: 0,
       progressTotal: 0,
       backupTakenAt: takenAt,
       backupOfUnstored: backupOfUnstored ?? state.backupOfUnstored,
     );
-    return (ok: true, incomplete: !warpResult.complete);
+    return (ok: true, incomplete: !warpResult.complete, gap: warpResult.gap);
   }
 
   /// Saves the memory as it was read, or the neutral table when it was empty,
@@ -1237,28 +1322,24 @@ class WarpEditSession extends _$WarpEditSession
         return;
       }
       String? error;
-      String? detail;
-      var behind = false;
+      _SessionLine? fold;
       try {
-        await writeWarpPreview(link, caps: caps, full: table);
-        _previewShown = true;
+        await _writePreview(link, caps, table);
       } on WarpNotEncodableException catch (e) {
         error =
             'Preview skipped: ${e.check.badCount} table node(s) are out of '
             'range';
       } on WarpNoInverseException catch (e) {
-        behind = true;
-        error = e.folded
-            ? 'This grid folds over itself, the projector still shows the '
-                  'last one'
-            : 'This grid bends too far for the live preview, the projector '
-                  'still shows the last one';
+        fold = (
+          text: e.folded
+              ? 'This grid folds over itself, the projector still shows the '
+                    'last one'
+              : 'This grid has no live preview, the projector still shows the '
+                    'last one',
+          detail: null,
+        );
       } on WarpWorkingTableRefusal catch (e) {
         _refusePreviews(e);
-        error =
-            'This projector does not take the live preview, Store still '
-            'works';
-        detail = _detailText(e.message);
       } on WarpProtocolException catch (e) {
         error = e.message;
       } on WarpTransportException catch (e) {
@@ -1266,22 +1347,80 @@ class WarpEditSession extends _$WarpEditSession
       } finally {
         _release();
       }
-      _setPreviewError(error, detail: detail, behind: behind);
+      _commandLine = error == null ? null : (text: error, detail: null);
+      _foldLine = fold;
+      _showLines();
     } finally {
       _previewInFlight = false;
       _pumpPreview();
     }
   }
 
+  /// [writeWarpPreview], and what it means for [_previewShown].
+  Future<void> _writePreview(
+    WarpLink link,
+    WarpModelCaps caps,
+    WarpTable full,
+  ) async {
+    final before = _previewShown;
+    final stored = state.table;
+    // Before the first frame: one that is cut off half way counts too.
+    _previewShown = true;
+    try {
+      await writeWarpPreview(link, caps: caps, full: full);
+      if (identical(full, stored)) _previewShown = false;
+    } on WarpNotEncodableException {
+      _previewShown = before;
+      rethrow;
+    } on WarpNoInverseException {
+      _previewShown = before;
+      rethrow;
+    } on WarpWorkingTableRefusal catch (e) {
+      if (e.frameNumber == 1) _previewShown = before;
+      rethrow;
+    }
+  }
+
+  void _dropPendingPreview() {
+    _previewTimer?.cancel();
+    _previewTimer = null;
+    _pendingPreview = null;
+  }
+
   /// The projector does not take the live preview: nothing more of it is sent
   /// in this session.
   void _refusePreviews(WarpWorkingTableRefusal refusal) {
-    // A refusal half way may have changed the picture.
-    if (refusal.frameNumber > 1) _previewShown = true;
     if (!ref.mounted) return;
-    _pendingPreview = null;
+    _dropPendingPreview();
     state = state.copyWith(previewRefused: true, workingTableRefusal: refusal);
+    _refusalLine = (
+      text: _previewShown
+          ? 'The projector refused the live preview, the last one may still '
+                'show. Store still works.'
+          : 'This projector does not take the live preview, Store still works',
+      detail: _detailText(refusal.message),
+    );
     _logProblem('The projector refused the live preview: ${refusal.message}');
+  }
+
+  /// The live preview was switched off: what it said about a grid that folds
+  /// goes with it.
+  void livePreviewSwitchedOff() {
+    if (state.caps?.workingTable != WarpWorkingTable.inverted) return;
+    // It could only say it again.
+    _dropPendingPreview();
+    _foldLine = null;
+    _showLines();
+  }
+
+  /// The grid changed and is not previewed: while the footer says that it
+  /// folds, [table] builds the new one to see whether it still does.
+  void gridChanged(WarpTable Function() table) {
+    final caps = state.caps;
+    if (_foldLine == null || caps == null) return;
+    if (warpTableFolds(table(), caps.geometry)) return;
+    _foldLine = null;
+    _showLines();
   }
 
   /// Completes when the write that runs now (if any) has ended.
@@ -1302,14 +1441,14 @@ class WarpEditSession extends _$WarpEditSession
   ///
   /// Where there is no live preview nothing is sent and it is true: the edits
   /// were never on the projector, or (a refusal after previews that worked)
-  /// nothing can take them off, which the event log says.
+  /// nothing can take them off, which the footer and the event log say. The
+  /// same goes for a stored grid without a working table when no preview was
+  /// sent since it was read or stored: the projector still shows the memory.
   Future<bool> resendStored({bool logFailure = true}) async {
     final write = _activeWrite;
     if (write != null) await write;
     // A preview still waiting would land after this and bring the edits back.
-    _previewTimer?.cancel();
-    _previewTimer = null;
-    _pendingPreview = null;
+    _dropPendingPreview();
     while (ref.mounted && _previewInFlight) {
       await Future<void>.delayed(_claimStep);
     }
@@ -1319,7 +1458,14 @@ class WarpEditSession extends _$WarpEditSession
     if (caps == null || table == null) return false;
     final label = GeometryMode.forWarpSlot(state.slot).label;
     if (!state.livePreviewAvailable) {
+      _foldLine = null;
       _leftWithoutPreview(label);
+      return true;
+    }
+    if (!_previewShown && whyNoWorkingTable(table, caps) != null) {
+      _commandLine = null;
+      _foldLine = null;
+      _showLines();
       return true;
     }
     final link = _linkFor(_node);
@@ -1329,14 +1475,15 @@ class WarpEditSession extends _$WarpEditSession
       error = _busyMessage;
     } else {
       try {
-        await writeWarpPreview(link, caps: caps, full: table);
-        _previewShown = false;
+        await _writePreview(link, caps, table);
       } on WarpNoInverseException catch (e) {
         error = e.folded
             ? 'the stored grid folds over itself'
-            : 'the stored grid bends too far for the live preview';
+            : 'the stored grid has no live preview';
         hint = 'Undo the changes, or Store them.';
       } on WarpWorkingTableRefusal catch (e) {
+        _commandLine = null;
+        _foldLine = null;
         _refusePreviews(e);
         _leftWithoutPreview(label);
         return true;
@@ -1352,10 +1499,12 @@ class WarpEditSession extends _$WarpEditSession
     }
     if (!ref.mounted) return error == null;
     if (error == null) {
-      _setPreviewError(null);
+      _commandLine = null;
+      _foldLine = null;
+      _showLines();
       return true;
     }
-    _setPreviewError(
+    _commandFailed(
       '$label could not be put back on the projector. $hint',
       detail: _detailText(error),
     );
@@ -1366,24 +1515,44 @@ class WarpEditSession extends _$WarpEditSession
   }
 
   /// The edits of [label] are dropped and nothing can be sent. A preview from
-  /// before the refusal may still be on the projector: the log says so.
+  /// before the refusal may still be on the projector: the footer and the log
+  /// say so.
   void _leftWithoutPreview(String label) {
-    if (!_previewShown || !ref.mounted) return;
-    _previewShown = false;
-    _logProblem(
-      '$label may still show changes that were not stored, the projector no '
-      'longer takes the live preview',
-    );
+    if (!ref.mounted) return;
+    if (_previewShown) {
+      _previewShown = false;
+      final text =
+          '$label may still show changes that were not stored, the projector '
+          'no longer takes the live preview';
+      _refusalLine = (text: text, detail: _refusalLine?.detail);
+      _logProblem(text);
+    }
+    _showLines();
   }
 
-  /// [behind]: see [_previewBehind].
-  void _setPreviewError(String? error, {String? detail, bool behind = false}) {
-    _previewBehind = behind;
+  /// A command that failed: said until the next one that works.
+  void _commandFailed(String text, {String? detail}) {
+    _commandLine = (text: text, detail: detail);
+    _showLines();
+  }
+
+  void _commandWorked() {
+    _commandLine = null;
+    _showLines();
+  }
+
+  /// Puts the line that counts in [WarpSessionState.previewError].
+  void _showLines() {
+    final line = _commandLine ?? _foldLine ?? _refusalLine;
     if (!ref.mounted ||
-        (state.previewError == error && state.previewErrorDetail == detail)) {
+        (state.previewError == line?.text &&
+            state.previewErrorDetail == line?.detail)) {
       return;
     }
-    state = state.copyWith(previewError: error, previewErrorDetail: detail);
+    state = state.copyWith(
+      previewError: line?.text,
+      previewErrorDetail: line?.detail,
+    );
   }
 
   // -------------------------------------------------------------- overlay
@@ -1553,7 +1722,7 @@ class WarpEditSession extends _$WarpEditSession
     if (!ref.mounted || !_liveAllowed) return;
     final link = _linkFor(_node);
     if (!await _claim(_overlayClaimTimeout)) {
-      _setPreviewError(_busyMessage);
+      _commandFailed(_busyMessage);
       return;
     }
     String? error;
@@ -1571,12 +1740,12 @@ class WarpEditSession extends _$WarpEditSession
       _release();
     }
     if (error == null) {
-      if (!_previewBehind) _setPreviewError(null);
+      _commandWorked();
       return;
     }
     // The footer gets a sentence, the protocol reason is its tooltip and the
     // event log row.
-    _setPreviewError(command.message, detail: _detailText(error));
+    _commandFailed(command.message, detail: _detailText(error));
     _logProblem('Free Grid could not show ${command.what}: $error');
   }
 
@@ -1645,14 +1814,14 @@ class WarpEditSession extends _$WarpEditSession
         }
       }
       if (ok) {
-        if (!_previewBehind) _setPreviewError(null);
+        _commandWorked();
         return;
       }
       if (!ref.mounted) return;
       // Still marked as shown (see [_overlayOn]): the editor puts its switch
       // back on and the footer says so, and the next off is tried when the
       // mode or the window goes.
-      _setPreviewError(
+      _commandFailed(
         overlay
             ? 'The grid overlay could not be turned off. Try again.'
             : cursor

@@ -99,9 +99,11 @@ String _workingTable(WarpModelCaps c) {
 
 /// What the projector answered when it did not take the working table.
 String _refusalLine(WarpWorkingTableRefusal r) {
-  final reply = r.frame;
-  return 'type ${_hex(r.type)}, frame ${r.frameNumber}, reply '
-      '${reply == null ? 'not known' : warpDiagnosticsHex(reply, indent: 0)}';
+  final frame = r.frame;
+  final reply = frame == null
+      ? r.textError ?? 'not known'
+      : warpDiagnosticsHex(frame, indent: 0);
+  return 'type ${_hex(r.type)}, frame ${r.frameNumber}, reply $reply';
 }
 
 String _flag(bool value) => value ? '1' : '0';

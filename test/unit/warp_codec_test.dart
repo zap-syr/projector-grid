@@ -761,6 +761,54 @@ void main() {
       expect(checkWarpEncodable(tableWith(6144), 3).ok, isFalse);
     });
 
+    test('goes by the number that is written, as the encoder does', () {
+      void agrees(double x, int bits, {required bool words}) {
+        final encoded = switch (words) {
+          true => () => encodeWord(x, bits, Uint8List(2), 0),
+          false => () => encodeTriple(x, bits, Uint8List(3), 0),
+        };
+        final ok = checkWarpEncodable(tableWith(x), bits, fpgaTable: words).ok;
+        // Three bytes of bits 3 hold more than the range, which is what its
+        // words hold too.
+        if (!ok && !words && bits == 3) return;
+        expect(
+          encoded,
+          ok ? returnsNormally : throwsArgumentError,
+          reason: '$x, bits $bits, words $words',
+        );
+      }
+
+      // Under the limit, and rounded up to it.
+      expect(checkWarpEncodable(tableWith(3071.99999), 4).ok, isFalse);
+      expect(checkWarpEncodable(tableWith(3071.98), 4).ok, isTrue);
+      expect(
+        checkWarpEncodable(tableWith(3071.98), 4, fpgaTable: true).ok,
+        isFalse,
+      );
+      expect(warpLargestWord(4), 3071.9375);
+      // Bits 2 gets no words.
+      for (final bits in [3, 4]) {
+        final (:min, :max) = warpEncodableRange(bits);
+        for (final words in [true, false]) {
+          expect(
+            checkWarpEncodable(
+              tableWith(warpLargestWord(bits)),
+              bits,
+              fpgaTable: words,
+            ).ok,
+            isTrue,
+          );
+          for (final off in [0.0, 1e-9, 0.001, 0.02, 0.05, 0.07, 1.0]) {
+            agrees(max - off, bits, words: words);
+            agrees(min - off, bits, words: words);
+            agrees(min + off, bits, words: words);
+          }
+        }
+      }
+      expect(checkWarpEncodable(tableWith(double.nan), 4).ok, isFalse);
+      expect(checkWarpEncodable(tableWith(double.infinity), 4).ok, isFalse);
+    });
+
     test('the reader limit warning applies to bits 4 below -512 only', () {
       expect(warpLegacyReaderLimit(4), -512);
       expect(warpLegacyReaderLimit(3), isNull);

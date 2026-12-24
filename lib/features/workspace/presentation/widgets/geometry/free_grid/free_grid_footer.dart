@@ -196,6 +196,21 @@ class FreeGridFooter extends ConsumerWidget {
       );
     }
     final warning = AppStatusColors.of(context).warning;
+    // The memory is written, but the picture is made from another table.
+    if (session.workingTableGap case final gap?) {
+      final text = freeGridGapLine(label, session.writeKind);
+      final reason = freeGridGapReason(gap);
+      return _Line(
+        key: const ValueKey('free-grid-footer-gap'),
+        leading: Icon(FreeGridIcons.warning, size: 16, color: warning),
+        text: text,
+        tooltip:
+            '$text ${reason[0].toUpperCase()}${reason.substring(1)}.'
+            '${session.lastStoreIncomplete ? ' Its stored time or grid size '
+                      'was not kept either.' : ''}',
+        style: t.description.copyWith(color: t.primary),
+      );
+    }
     // The table is in the projector, but its stored time or grid size is
     // not: until the next read or write the operator is told.
     if (session.lastStoreIncomplete) {

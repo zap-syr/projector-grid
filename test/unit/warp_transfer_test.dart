@@ -813,11 +813,12 @@ void main() {
       final result = await _store(link, caps: inverted, full: full);
       expect(result.fpgaEncoding, WarpEncoding.delta);
       expect(result.refusal, isNull);
+      expect(result.gap, isNull);
       final types = [for (final (type, _, _) in _writes(link)) type];
       expect(types.toSet().toList(), [0x12, 0x42]);
       expect(link.projector.frames.length, result.frames);
       final want = encodeTable(
-        invertedWorkingTable(full, inverted.geometry),
+        invertedWorkingTable(full, inverted.geometry, inverted.bits),
         WarpEncoding.delta,
         4,
       );
@@ -851,7 +852,7 @@ void main() {
       expect(result.encoding, WarpEncoding.word);
       expect({for (final (t, m, _) in _writes(wide)) (t, m)}, {(0x10, 0x10)});
       final want = encodeTable(
-        invertedWorkingTable(far, inverted.geometry),
+        invertedWorkingTable(far, inverted.geometry, inverted.bits),
         WarpEncoding.word,
         4,
       );
@@ -878,6 +879,7 @@ void main() {
         onProgress: (done, total) => calls.add((done, total)),
       );
       expect(result.fpgaEncoding, isNull);
+      expect(result.gap, WarpWorkingTableGap.noInverse);
       expect(result.complete, isTrue);
       expect({for (final (t, _, _) in _writes(link)) t}, {0x42});
       expect(link.projector.saves, [0xE1]);
@@ -888,6 +890,9 @@ void main() {
     for (final (what, line, code) in [
       ('an FF frame', FakeWarpProjector.errorLine(0x8B), 0x8B),
       ('a status', FakeWarpProjector.writeAckLine(status: 1), 1),
+      ('ERR1', '00ERR1', null),
+      ('ERR2', '00ERR2', null),
+      ('ER401', '00ER401', null),
     ]) {
       test('$what on the first frame: stored without it', () async {
         final link = MemoryWarpLink()
@@ -902,7 +907,14 @@ void main() {
         final refusal = result.refusal!;
         expect((refusal.type, refusal.frameNumber), (0x12, 1));
         expect(refusal.code, code);
-        expect(refusal.frame, warpHexToBytes(line.substring(2)));
+        if (code == null) {
+          expect(refusal.textError, what);
+          expect(refusal.frame, isNull);
+        } else {
+          expect(refusal.textError, isNull);
+          expect(refusal.frame, warpHexToBytes(line.substring(2)));
+        }
+        expect(result.gap, WarpWorkingTableGap.refused);
         expect(result.fpgaEncoding, isNull);
         expect(result.frames, link.projector.frames.length);
         final types = [for (final (t, _, _) in _writes(link)) t];
@@ -913,6 +925,112 @@ void main() {
         expect(calls.last.$1, calls.last.$2);
       });
     }
+
+    for (final (line, frame) in [
+      // Busy, the wrong login, nothing, and a frame of something else.
+      ('00ERR3', 0),
+      ('00ERRA', 0),
+      ('', 0),
+      ('01', 0),
+      ('00ERR4', 0),
+      // The command is known by then: something went wrong.
+      ('00ERR1', 1),
+      ('00ERR2', 1),
+      ('00ER401', 1),
+    ]) {
+      test('"$line" to frame ${frame + 1} is no refusal', () async {
+        final marks = <bool>[];
+        final link = MemoryWarpLink()
+          ..projector.refusedWrite = (base: 1, frame: frame, line: line);
+        await expectLater(
+          storeWarpMemory(
+            link,
+            slot: WarpSlot.pc1,
+            caps: inverted,
+            full: bent(inverted),
+            gridColumns: 3,
+            gridRows: 3,
+            now: DateTime.utc(2026),
+            onWorkingTable: ({required unfinished}) => marks.add(unfinished),
+          ),
+          throwsA(
+            allOf(isA<Exception>(), isNot(isA<WarpWorkingTableRefusal>())),
+          ),
+        );
+        expect({for (final (t, _, _) in _writes(link)) t}, {0x12});
+        expect(link.projector.saves, isEmpty);
+        expect(marks, [true]);
+      });
+    }
+
+    group('a working table that was cut off in this memory', () {
+      Future<(WarpStoreResult?, Object?, List<bool>)> store(
+        MemoryWarpLink link, {
+        required bool unfinished,
+        WarpTable? full,
+      }) async {
+        final marks = <bool>[];
+        WarpStoreResult? result;
+        Object? error;
+        try {
+          result = await storeWarpMemory(
+            link,
+            slot: WarpSlot.pc1,
+            caps: inverted,
+            full: full ?? bent(inverted),
+            gridColumns: 3,
+            gridRows: 3,
+            now: DateTime.utc(2026),
+            workingTableUnfinished: unfinished,
+            onWorkingTable: ({required unfinished}) => marks.add(unfinished),
+          );
+        } on Exception catch (e) {
+          error = e;
+        }
+        return (result, error, marks);
+      }
+
+      MemoryWarpLink refusing() =>
+          MemoryWarpLink()
+            ..projector.refusedWrite = (base: 1, frame: 0, line: '00ERR1');
+
+      test('is over once a whole one is saved', () async {
+        final (result, _, marks) = await store(
+          MemoryWarpLink(),
+          unfinished: true,
+        );
+        expect(result!.gap, isNull);
+        expect(marks, [true, false]);
+      });
+
+      test('a refused first frame: no full table, no SAVE', () async {
+        final link = refusing();
+        final (result, error, marks) = await store(link, unfinished: true);
+        expect(result, isNull);
+        expect(error, isA<WarpWorkingTableRefusal>());
+        expect(marks, [true]);
+        expect(link.projector.frames, hasLength(1));
+        expect(link.projector.saves, isEmpty);
+      });
+
+      test('without one a refused first frame leaves nothing', () async {
+        final (result, _, marks) = await store(refusing(), unfinished: false);
+        expect(result!.gap, WarpWorkingTableGap.refused);
+        expect(marks, [true, false]);
+      });
+
+      test('a folded grid sends nothing', () async {
+        final link = MemoryWarpLink();
+        final (_, error, marks) = await store(
+          link,
+          unfinished: true,
+          full: _foldedTable(inverted),
+        );
+        expect(error, isA<WarpNoInverseException>());
+        expect(marks, isEmpty);
+        expect(link.log, isEmpty);
+      });
+    });
 
     test('a later frame refused stops the store, no SAVE', () async {
       final link = MemoryWarpLink()
@@ -946,7 +1064,7 @@ void main() {
 
     test('withWorkingTable off sends the full table only', () async {
       final link = MemoryWarpLink();
-      await storeWarpMemory(
+      final result = await storeWarpMemory(
         link,
         slot: WarpSlot.pc3,
         caps: inverted,
@@ -956,6 +1074,7 @@ void main() {
         now: DateTime.utc(2026),
         withWorkingTable: false,
       );
+      expect(result.gap, WarpWorkingTableGap.refused);
       expect({for (final (t, _, _) in _writes(link)) t}, {0x46});
       expect(link.projector.saves, [0xE3]);
     });
@@ -978,6 +1097,7 @@ void main() {
       );
       final full = tableFromControlGrid(grid, none.geometry);
       final result = await _store(link, caps: none, full: full);
+      expect(result.gap, isNull);
       expect(result.complete, isTrue);
       expect(result.fpgaEncoding, isNull);
       expect({for (final (t, _, _) in _writes(link)) t}, {0x72});

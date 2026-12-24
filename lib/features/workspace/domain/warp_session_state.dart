@@ -91,6 +91,7 @@ class WarpSessionState {
     this.backupTakenAt,
     this.backupOfUnstored = false,
     this.lastStoreIncomplete = false,
+    this.workingTableGap,
     this.previewError,
     this.previewErrorDetail,
     this.previewRefused = false,
@@ -169,8 +170,14 @@ class WarpSessionState {
   /// stored time or the numbers of control points.
   final bool lastStoreIncomplete;
 
-  /// The last error of a preview or overlay command; cleared by the next one
-  /// that works. It never changes [phase].
+  /// Set when the last write left the inverted working table out: the memory
+  /// is written, but the picture of the projector may not match it.
+  final WarpWorkingTableGap? workingTableGap;
+
+  /// What a preview, an overlay command or a Store that was turned down before
+  /// anything was sent has to say. Most of it is cleared by the next command
+  /// that works; that the grid folds or that the projector takes no preview
+  /// stays as long as it is so. It never changes [phase].
   final String? previewError;
 
   /// The reason behind [previewError] as the projector or the protocol gave
@@ -234,6 +241,7 @@ class WarpSessionState {
     Object? backupTakenAt = _keep,
     bool? backupOfUnstored,
     bool? lastStoreIncomplete,
+    Object? workingTableGap = _keep,
     Object? previewError = _keep,
     Object? previewErrorDetail = _keep,
     bool? previewRefused,
@@ -277,6 +285,9 @@ class WarpSessionState {
         : backupTakenAt as DateTime?,
     backupOfUnstored: backupOfUnstored ?? this.backupOfUnstored,
     lastStoreIncomplete: lastStoreIncomplete ?? this.lastStoreIncomplete,
+    workingTableGap: identical(workingTableGap, _keep)
+        ? this.workingTableGap
+        : workingTableGap as WarpWorkingTableGap?,
     previewError: identical(previewError, _keep)
         ? this.previewError
         : previewError as String?,

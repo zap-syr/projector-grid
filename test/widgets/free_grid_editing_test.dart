@@ -29,6 +29,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/warp_wi
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/mode_tile.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/segmented_tabs.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_canvas_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_controls_card.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry/free_grid/free_grid_painter.dart';
@@ -891,9 +892,7 @@ void main() {
     expect(tester.widget<Switch>(liveSwitch).value, isTrue);
     final at = tester.getRect(liveSwitch);
 
-    // Without the cursor, whose success would take the line away.
-    await tester.tap(find.byKey(const ValueKey('free-grid-switch-cursor')));
-    await tester.pump();
+    // With the cursor: its success does not take the line away.
     await clickPoint(tester, 4);
     await flush(tester);
     await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
@@ -917,6 +916,67 @@ void main() {
     await settle(tester);
     expect(editState().unstored, isFalse);
     expect(fake.warpFor(_ip).saves, [0xE1]);
+    // Not a plain success: the picture comes from an older table.
+    final gap = find.byKey(const ValueKey('free-grid-footer-gap'));
+    const said =
+        'PC-1 stored. The picture may not match, switch the mode off and on '
+        'to check it.';
+    expect(find.descendant(of: gap, matching: find.text(said)), findsOneWidget);
+    expect(
+      tester
+          .widget<CustomTooltip>(
+            find.descendant(of: gap, matching: find.byType(CustomTooltip)),
+          )
+          .message,
+      '$said The projector did not take the table for its picture.',
+    );
+    expect(
+      tester.renderObject<RenderParagraph>(find.text(said)).didExceedMaxLines,
+      isFalse,
+    );
+  });
+
+  dialogTest('a grid that folds on a model with the inverted table: said, not '
+      'stored, and gone with the fold', (tester) async {
+    beOlderModel('RZ770', '6e_00_26');
+    await open(tester, size: const Size(920, 800));
+    void whole(Finder text) => expect(
+      tester.renderObject<RenderParagraph>(text).didExceedMaxLines,
+      isFalse,
+    );
+    const shows =
+        'This grid folds over itself, the projector still shows the last one';
+    const stores =
+        'This grid folds over itself, this model cannot store it. Undo the '
+        'fold.';
+    // The projector shows the last good one, and the canvas does not say that
+    // it shows this one mirrored.
+    await clickPoint(tester, 4);
+    await flush(tester);
+    container
+        .read(freeGridEditProvider(_id).notifier)
+        .applyField(FreeGridField.positionX, 2400);
+    await flush(tester);
+    expect(find.text(shows), findsOneWidget);
+    whole(find.text(shows));
+    whole(find.textContaining('not shown or stored'));
+    expect(find.textContaining('mirrored'), findsNothing);
+    await tester.tap(liveSwitch);
+    await flush(tester);
+    expect(find.text(shows), findsNothing);
+
+    // Nothing of it is stored, the edits stay.
+    await tester.tap(storeButton);
+    await settle(tester);
+    whole(find.text(stores));
+    expect(editState().unstored, isTrue);
+    expect(fake.warpFor(_ip).saves, isEmpty);
+
+    // Without the live preview too the line goes with the fold.
+    await key(tester, LogicalKeyboardKey.keyZ, control: true);
+    await flush(tester);
+    expect(find.text(stores), findsNothing);
+    expect(find.textContaining('folds over itself'), findsNothing);
   });
 
   dialogTest('cursor follows the last clicked point and goes off', (

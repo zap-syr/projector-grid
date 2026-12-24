@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import '../../../core/services/warp_transfer.dart';
 import 'warp_codec.dart';
 import 'warp_control_grid.dart';
 import 'warp_curve_grid.dart';
+import 'warp_model_caps.dart';
 import 'warp_session_state.dart';
 import 'warp_table.dart';
 
@@ -303,6 +305,11 @@ class FreeGridNote {
   };
 }
 
+/// Whether the projector works with the inverse of the table: a grid that folds
+/// has none.
+bool _foldsAreLost(WarpSessionState s) =>
+    s.caps?.workingTable == WarpWorkingTable.inverted;
+
 /// The text of a warning note (the five kinds with [FreeGridNote.isWarning]);
 /// the empty string for the others. It is the canvas card's note line, and the
 /// footer's message in a compact window.
@@ -321,6 +328,11 @@ String freeGridWarningText(FreeGridNote note, WarpSessionState s) {
       'Some points are below ${warpLegacyReaderLimit(s.caps!.bits)} px. '
           'The projector shows them correctly, but other Panasonic tools '
           'may read this memory as broken.',
+    FreeGridNoteKind.folded when _foldsAreLost(s) =>
+      note.foldedCells == 1
+          ? '1 cell is folded, this model cannot show or store it.'
+          : '${note.foldedCells} cells are folded, this model cannot show or '
+                'store them.',
     FreeGridNoteKind.folded =>
       note.foldedCells == 1
           ? '1 cell is folded, the image shows it mirrored.'
@@ -338,6 +350,29 @@ String freeGridWriteName(WarpWriteKind kind) => switch (kind) {
   WarpWriteKind.reset => 'Resetting',
 };
 
+/// Why a memory was written without the table the projector makes its picture
+/// from, to follow "PC-1 stored, but ".
+String freeGridGapReason(WarpWorkingTableGap gap) => switch (gap) {
+  WarpWorkingTableGap.noInverse =>
+    'this grid folds over itself, there is no table for the picture',
+  WarpWorkingTableGap.refused =>
+    'the projector did not take the table for its picture',
+};
+
+/// What the operator does about a [WarpWorkingTableGap].
+const String freeGridGapAdvice =
+    'The picture may not match, switch the mode off and on to check it';
+
+/// The footer line of a memory that was written with a gap.
+String freeGridGapLine(String label, WarpWriteKind kind) {
+  final done = switch (kind) {
+    WarpWriteKind.store => 'stored',
+    WarpWriteKind.restore => 'restored',
+    WarpWriteKind.reset => 'reset',
+  };
+  return '$label $done. $freeGridGapAdvice.';
+}
+
 /// [freeGridWarningText] cut down to fit one line of the canvas card's note
 /// (about 60 characters, or 40 when it has a link after it). The note shows
 /// the whole text as a tooltip. A warning that is short already is the same.
@@ -354,6 +389,10 @@ String freeGridWarningShortText(FreeGridNote note, WarpSessionState s) {
     FreeGridNoteKind.belowLegacyLimit =>
       'Points below ${warpLegacyReaderLimit(s.caps!.bits)} px: other '
           'Panasonic tools may misread the table.',
+    FreeGridNoteKind.folded when _foldsAreLost(s) =>
+      note.foldedCells == 1
+          ? '1 cell is folded, not shown or stored.'
+          : '${note.foldedCells} cells folded, not shown or stored.',
     FreeGridNoteKind.folded =>
       note.foldedCells == 1
           ? '1 cell is folded, shown mirrored.'

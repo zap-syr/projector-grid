@@ -393,6 +393,41 @@ void main() {
       expect(note.foldedCells, greaterThan(0));
     });
 
+    test('folded cells of a model that cannot show them', () {
+      const one = FreeGridNote(FreeGridNoteKind.folded, foldedCells: 1);
+      const more = FreeGridNote(FreeGridNoteKind.folded, foldedCells: 12);
+      for (final id in ['6d_00_26', '6e_00_26', '6a_00_26', '6f_00_26']) {
+        final s = ready(useCaps: lookupWarpModelCaps(id));
+        expect(
+          freeGridWarningText(one, s),
+          '1 cell is folded, this model cannot show or store it.',
+        );
+        expect(
+          freeGridWarningText(more, s),
+          '12 cells are folded, this model cannot show or store them.',
+        );
+        expect(
+          freeGridWarningShortText(one, s),
+          '1 cell is folded, not shown or stored.',
+        );
+        expect(
+          freeGridWarningShortText(more, s),
+          '12 cells folded, not shown or stored.',
+        );
+      }
+      for (final id in ['001c_00_26', '59_00_26', '5a_00_28']) {
+        final s = ready(useCaps: lookupWarpModelCaps(id));
+        expect(
+          freeGridWarningText(more, s),
+          '12 cells are folded, the image shows them mirrored.',
+        );
+        expect(
+          freeGridWarningShortText(more, s),
+          '12 cells are folded, shown mirrored.',
+        );
+      }
+    });
+
     test('while a memory is read or written, the backup line', () {
       expect(
         freeGridNote(const WarpSessionState(phase: WarpSessionPhase.loading))

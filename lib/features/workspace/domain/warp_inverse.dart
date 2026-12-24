@@ -10,33 +10,43 @@ import 'warp_table.dart';
 class WarpNoInverseException implements Exception {
   const WarpNoInverseException({required this.folded});
 
-  /// True when the grid folds over itself. False when the inverse exists but
-  /// is not a number or too far out for the table format.
+  /// True when the grid folds over itself. False when a value of the inverse
+  /// is not a number, or the table ends short of the panel.
   final bool folded;
 
+  /// In words, for a log row.
+  String get reason =>
+      folded ? 'the grid folds over itself' : 'the grid has no inverse';
+
   @override
-  String toString() =>
-      'WarpNoInverseException: '
-      '${folded ? 'the grid folds over itself' : 'the inverse does not fit'}';
+  String toString() => 'WarpNoInverseException: $reason';
 }
 
 /// The working table that goes to a projector of this model with [full], or
 /// null for a model that gets none (see [WarpModelCaps.workingTable]).
 ///
 /// Throws a [WarpNoInverseException] when the model needs the inverse and
-/// there is none, or it does not fit the table format.
-WarpTable? workingTableFor(WarpTable full, WarpModelCaps caps) {
-  switch (caps.workingTable) {
-    case WarpWorkingTable.plain:
-      return fpgaTableFromFull(full, caps.geometry);
-    case WarpWorkingTable.inverted:
-      final table = invertedWorkingTable(full, caps.geometry);
-      if (!checkWarpEncodable(table, caps.bits).ok) {
-        throw const WarpNoInverseException(folded: false);
-      }
-      return table;
-    case WarpWorkingTable.none:
-      return null;
+/// there is none.
+WarpTable? workingTableFor(WarpTable full, WarpModelCaps caps) =>
+    switch (caps.workingTable) {
+      WarpWorkingTable.plain => fpgaTableFromFull(full, caps.geometry),
+      WarpWorkingTable.inverted => invertedWorkingTable(
+        full,
+        caps.geometry,
+        caps.bits,
+      ),
+      WarpWorkingTable.none => null,
+    };
+
+/// Why a projector of this model cannot get its working table for [full]; null
+/// when it can, and for a model that gets none or the plain one.
+WarpNoInverseException? whyNoWorkingTable(WarpTable full, WarpModelCaps caps) {
+  if (caps.workingTable != WarpWorkingTable.inverted) return null;
+  try {
+    invertedWorkingTable(full, caps.geometry, caps.bits);
+    return null;
+  } on WarpNoInverseException catch (e) {
+    return e;
   }
 }
 
@@ -46,38 +56,47 @@ WarpTable? workingTableFor(WarpTable full, WarpModelCaps caps) {
 ///
 /// Every node on the panel is looked up in the bent grid, cell by cell, and
 /// carried back by the projective map from the bent cell to the nominal one.
-/// Nodes outside the panel are neutral. The header ends in the marker of the
-/// working table, the rest of it is kept.
+/// A node that no cell holds lies outside the picture: it gets a place off the
+/// panel, so it stays black, within what a table with [bits] can hold. Nodes
+/// outside the panel are neutral. The header ends in the marker of the working
+/// table, the rest of it is kept.
 ///
-/// Throws a [WarpNoInverseException] for a grid that folds, and when a value
-/// is not finite.
-WarpTable invertedWorkingTable(WarpTable full, WarpGeometry geometry) =>
-    WarpTable(
-      columns: full.columns,
-      rows: full.rows,
-      header: warpHeaderWithLast(full.header, warpHeaderLastFpga),
-      planes: [for (final p in full.planes) _invertedPlane(p, geometry)],
-    );
+/// Throws a [WarpNoInverseException] for a grid that folds, for one that ends
+/// short of the panel, and when a value is not finite; any other grid gives a
+/// table that can be encoded.
+WarpTable invertedWorkingTable(
+  WarpTable full,
+  WarpGeometry geometry,
+  int bits,
+) => WarpTable(
+  columns: full.columns,
+  rows: full.rows,
+  header: warpHeaderWithLast(full.header, warpHeaderLastFpga),
+  planes: [for (final p in full.planes) _invertedPlane(p, geometry, bits)],
+);
 
-WarpPlane _invertedPlane(WarpPlane full, WarpGeometry geometry) {
+WarpPlane _invertedPlane(WarpPlane full, WarpGeometry geometry, int bits) {
   final columns = geometry.lastInsideColumn + 1;
   final rows = geometry.lastInsideRow + 1;
   final stepX = geometry.stepX;
   final stepY = geometry.stepY;
-  // The projector's own software keeps the bent corners as 32-bit floats: the
-  // borders of a cell, and so the cell a node is found in, follow from it.
-  final bent = Float32List(columns * rows * 2);
-  for (var r = 0; r < rows; r++) {
-    for (var c = 0; c < columns; c++) {
-      bent[(r * columns + c) * 2] = full.x(c, r);
-      bent[(r * columns + c) * 2 + 1] = full.y(c, r);
-    }
+  // A table that ends short of the panel says nothing about the rest of it.
+  if (full.columns < columns || full.rows < rows) {
+    throw const WarpNoInverseException(folded: false);
   }
+  final bent = _bentOf(full, columns, rows);
   if (_folds(bent, columns, rows)) {
     throw const WarpNoInverseException(folded: true);
   }
 
+  final width = (columns - 1) * stepX;
+  final height = (rows - 1) * stepY;
+  final min = warpEncodableRange(bits).min;
+  final max = warpLargestWord(bits);
   final out = Float64List(full.points.length);
+  // Only a grid that the walk does not get through needs these.
+  Int32List? owners;
+  List<_BorderNode>? outline;
   for (var r = 0; r < full.rows; r++) {
     for (var c = 0; c < full.columns; c++) {
       final o = (r * full.columns + c) * 2;
@@ -88,7 +107,14 @@ WarpPlane _invertedPlane(WarpPlane full, WarpGeometry geometry) {
         out[o + 1] = y;
         continue;
       }
-      final cell = _cellOf(bent, columns, rows, c, r, x, y);
+      var cell = _walk(bent, columns, rows, c, r, x, y);
+      var held = cell >= 0;
+      if (!held) {
+        owners ??= _ownersOf(bent, columns, rows, stepX, stepY);
+        final owner = owners[r * columns + c];
+        held = owner >= 0;
+        cell = held ? owner : ~cell;
+      }
       _carryBack(
         bent,
         columns,
@@ -101,9 +127,27 @@ WarpPlane _invertedPlane(WarpPlane full, WarpGeometry geometry) {
         out,
         o,
       );
-      if (!out[o].isFinite || !out[o + 1].isFinite) {
-        throw const WarpNoInverseException(folded: false);
+      final finite = out[o].isFinite && out[o + 1].isFinite;
+      if (held) {
+        if (!finite) throw const WarpNoInverseException(folded: false);
+        continue;
       }
+      // Outside the picture the map of the last cell goes on, as long as it
+      // leads off the panel: a place on it would show a piece of the picture
+      // in the black border.
+      if (!finite ||
+          (out[o] >= 0 &&
+              out[o + 1] >= 0 &&
+              out[o] <= width &&
+              out[o + 1] <= height)) {
+        outline ??= _outlineOf(bent, columns, rows, stepX, stepY);
+        final (px, py) = _beyond(outline, x, y);
+        out[o] = px;
+        out[o + 1] = py;
+      }
+      // Nothing is shown there, so nothing is lost by the limit of the format.
+      out[o] = out[o].clamp(min, max);
+      out[o + 1] = out[o + 1].clamp(min, max);
     }
   }
   return WarpPlane(
@@ -111,6 +155,30 @@ WarpPlane _invertedPlane(WarpPlane full, WarpGeometry geometry) {
     columns: full.columns,
     rows: full.rows,
     points: out,
+  );
+}
+
+/// The nodes of [full] on the panel. The projector's own software keeps them as
+/// 32-bit floats: the borders of a cell, and so the cell a node is found in,
+/// follow from it.
+Float32List _bentOf(WarpPlane full, int columns, int rows) {
+  final bent = Float32List(columns * rows * 2);
+  for (var r = 0; r < rows; r++) {
+    for (var c = 0; c < columns; c++) {
+      bent[(r * columns + c) * 2] = full.x(c, r);
+      bent[(r * columns + c) * 2 + 1] = full.y(c, r);
+    }
+  }
+  return bent;
+}
+
+/// Whether the grid of [full] folds over itself on the panel, so that it has no
+/// inverted working table. Much cheaper than building that.
+bool warpTableFolds(WarpTable full, WarpGeometry geometry) {
+  final columns = math.min(geometry.lastInsideColumn + 1, full.columns);
+  final rows = math.min(geometry.lastInsideRow + 1, full.rows);
+  return full.planes.any(
+    (p) => _folds(_bentOf(p, columns, rows), columns, rows),
   );
 }
 
@@ -132,15 +200,42 @@ bool _folds(Float32List bent, int columns, int rows) {
   return false;
 }
 
-/// The number (row-major) of the bent cell that holds ([x], [y]), looked for
-/// from the cell of node ([column], [row]) on, one step at a time towards the
-/// point. When no cell holds it, or the search comes back to a cell it was in
-/// lately, the last cell counts: outside the picture its map goes on.
+/// Whether the bent cell ([i], [j]) holds ([x], [y]), its border included.
+bool _holds(Float32List bent, int columns, int i, int j, double x, double y) {
+  final a = (j * columns + i) * 2;
+  final b = a + columns * 2;
+  final tlX = bent[a];
+  final tlY = bent[a + 1];
+  final trX = bent[a + 2];
+  final trY = bent[a + 3];
+  final blX = bent[b];
+  final blY = bent[b + 1];
+  final brX = bent[b + 2];
+  final brY = bent[b + 3];
+
+  final top = (trX - tlX) * (y - tlY) - (trY - tlY) * (x - tlX);
+  final right = (brX - trX) * (y - trY) - (brY - trY) * (x - trX);
+  final bottom = (blX - brX) * (y - brY) - (blY - brY) * (x - brX);
+  final left = (tlX - blX) * (y - blY) - (tlY - blY) * (x - blX);
+  final someOut = top < 0 || right < 0 || bottom < 0 || left < 0;
+  final someIn = top > 0 || right > 0 || bottom > 0 || left > 0;
+  return !(someOut && someIn);
+}
+
+/// Most steps of [_walk]: more than twice the cells from one corner of the
+/// panel to the other, so only a search that goes round in circles gets there.
+const int _maxSteps = 400;
+
+/// Looks for the bent cell that holds ([x], [y]) from the cell of node
+/// ([column], [row]) on, one step at a time towards the point. Its number
+/// (row-major) when it was found; otherwise, when the search is back in a cell
+/// it was in lately or took too many steps, `~` the number of the last cell.
 ///
-/// The y test looks at the top right corner on both sides. That is how the
-/// projector's own software searches, and it decides which cell counts for
-/// some nodes: do not even it out.
-int _cellOf(
+/// This is the search of the projector's own software, so the nodes it finds
+/// get the very values that one would send. On a grid that is bent far it can
+/// end next to the right cell or never end, although a cell holds the point:
+/// [_ownersOf] catches those.
+int _walk(
   Float32List bent,
   int columns,
   int rows,
@@ -158,8 +253,9 @@ int _cellOf(
   var seen1 = -1;
   var seen2 = -1;
   var seen3 = -1;
-  while (true) {
+  for (var step = 0; step < _maxSteps; step++) {
     final id = j * (columns - 1) + i;
+    if (_holds(bent, columns, i, j, x, y)) return id;
     seen3 = seen2;
     seen2 = seen1;
     seen1 = seen0;
@@ -171,17 +267,8 @@ int _cellOf(
     final trX = bent[a + 2];
     final trY = bent[a + 3];
     final blX = bent[b];
-    final blY = bent[b + 1];
     final brX = bent[b + 2];
     final brY = bent[b + 3];
-
-    final top = (trX - tlX) * (y - tlY) - (trY - tlY) * (x - tlX);
-    final right = (brX - trX) * (y - trY) - (brY - trY) * (x - trX);
-    final bottom = (blX - brX) * (y - brY) - (blY - brY) * (x - brX);
-    final left = (tlX - blX) * (y - blY) - (tlY - blY) * (x - blX);
-    final someOut = top < 0 || right < 0 || bottom < 0 || left < 0;
-    final someIn = top > 0 || right > 0 || bottom > 0 || left > 0;
-    if (!(someOut && someIn)) return id;
 
     final di = x < tlX || x < blX
         ? -1
@@ -197,11 +284,127 @@ int _cellOf(
     final nj = math.max(0, math.min(lastJ, j + dj));
     final next = nj * (columns - 1) + ni;
     if (next == seen0 || next == seen1 || next == seen2 || next == seen3) {
-      return id;
+      break;
     }
     i = ni;
     j = nj;
   }
+  return ~(j * (columns - 1) + i);
+}
+
+/// The number of the bent cell that holds each node of the panel, -1 where
+/// none does: one pass over all the cells, whatever the shape of the grid.
+Int32List _ownersOf(
+  Float32List bent,
+  int columns,
+  int rows,
+  int stepX,
+  int stepY,
+) {
+  final owners = Int32List(columns * rows)..fillRange(0, columns * rows, -1);
+  for (var j = 0; j < rows - 1; j++) {
+    for (var i = 0; i < columns - 1; i++) {
+      final a = (j * columns + i) * 2;
+      final b = a + columns * 2;
+      double low(int k) => math.min(
+        math.min(bent[a + k], bent[a + 2 + k]),
+        math.min(bent[b + k], bent[b + 2 + k]),
+      );
+      double high(int k) => math.max(
+        math.max(bent[a + k], bent[a + 2 + k]),
+        math.max(bent[b + k], bent[b + 2 + k]),
+      );
+      // The nodes in the rectangle around the cell.
+      final firstC = math.max(0, (low(0) / stepX).ceil());
+      final lastC = math.min(columns - 1, (high(0) / stepX).floor());
+      final firstR = math.max(0, (low(1) / stepY).ceil());
+      final lastR = math.min(rows - 1, (high(1) / stepY).floor());
+      for (var r = firstR; r <= lastR; r++) {
+        for (var c = firstC; c <= lastC; c++) {
+          final node = r * columns + c;
+          if (owners[node] < 0 &&
+              _holds(
+                bent,
+                columns,
+                i,
+                j,
+                (c * stepX).toDouble(),
+                (r * stepY).toDouble(),
+              )) {
+            owners[node] = j * (columns - 1) + i;
+          }
+        }
+      }
+    }
+  }
+  return owners;
+}
+
+/// One node of the border of the bent grid.
+typedef _BorderNode = ({
+  /// Where it is.
+  double x,
+  double y,
+
+  /// Its place in the grid that is not bent.
+  double nominalX,
+  double nominalY,
+
+  /// Which way is out of that grid.
+  int outX,
+  int outY,
+});
+
+/// The border of the bent grid, clockwise from the top left.
+List<_BorderNode> _outlineOf(
+  Float32List bent,
+  int columns,
+  int rows,
+  int stepX,
+  int stepY,
+) {
+  _BorderNode at(int i, int j, int outX, int outY) => (
+    x: bent[(j * columns + i) * 2],
+    y: bent[(j * columns + i) * 2 + 1],
+    nominalX: (i * stepX).toDouble(),
+    nominalY: (j * stepY).toDouble(),
+    outX: outX,
+    outY: outY,
+  );
+  return [
+    for (var i = 0; i < columns - 1; i++) at(i, 0, 0, -1),
+    for (var j = 0; j < rows - 1; j++) at(columns - 1, j, 1, 0),
+    for (var i = columns - 1; i > 0; i--) at(i, rows - 1, 0, 1),
+    for (var j = rows - 1; j > 0; j--) at(0, j, -1, 0),
+  ];
+}
+
+/// A place off the panel for ([x], [y]), which lies outside the bent grid: the
+/// nominal place of the nearest point of the border, moved out by the distance.
+(double, double) _beyond(List<_BorderNode> outline, double x, double y) {
+  var nearest = double.infinity;
+  var place = (0.0, 0.0);
+  for (var k = 0; k < outline.length; k++) {
+    final a = outline[k];
+    final b = outline[(k + 1) % outline.length];
+    final dx = b.x - a.x;
+    final dy = b.y - a.y;
+    final length2 = dx * dx + dy * dy;
+    final s = length2 == 0
+        ? 0.0
+        : (((x - a.x) * dx + (y - a.y) * dy) / length2).clamp(0.0, 1.0);
+    final offX = x - a.x - s * dx;
+    final offY = y - a.y - s * dy;
+    final distance = math.sqrt(offX * offX + offY * offY);
+    if (distance < nearest) {
+      nearest = distance;
+      place = (
+        a.nominalX + s * (b.nominalX - a.nominalX) + a.outX * distance,
+        a.nominalY + s * (b.nominalY - a.nominalY) + a.outY * distance,
+      );
+    }
+  }
+  return place;
 }
 
 /// Writes the place of ([x], [y]) under the projective map from the bent cell
