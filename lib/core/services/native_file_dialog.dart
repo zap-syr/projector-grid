@@ -18,6 +18,7 @@ typedef NativeOpenDialog = Future<String?> Function({
   required String title,
   required String filterLabel,
   required String extension,
+  String? initialDirectory,
 });
 
 /// The first line of every Windows dialog script. PowerShell 5.1 writes to
@@ -90,11 +91,12 @@ Future<String?> showNativeSaveDialog({
 
 /// Asks for an existing file with the operating system's own dialog, the
 /// same way as [showNativeSaveDialog]. Returns null when the user cancels,
-/// and on a platform without a dialog.
+/// and on a platform without a dialog. [initialDirectory] must exist.
 Future<String?> showNativeOpenDialog({
   required String title,
   required String filterLabel,
   required String extension,
+  String? initialDirectory,
 }) async {
   if (Platform.isWindows) {
     return runWindowsDialogScript(
@@ -102,12 +104,17 @@ Future<String?> showNativeOpenDialog({
         title: title,
         filterLabel: filterLabel,
         extension: extension,
+        initialDirectory: initialDirectory,
       ),
     );
   } else if (Platform.isMacOS) {
     return runNativeDialog('osascript', [
       '-e',
-      macOpenDialogScript(title: title, extension: extension),
+      macOpenDialogScript(
+        title: title,
+        extension: extension,
+        initialDirectory: initialDirectory,
+      ),
     ]);
   }
   return null;
@@ -115,6 +122,10 @@ Future<String?> showNativeOpenDialog({
 
 /// A value inside a PowerShell single-quoted string literal.
 String _psQuoted(String value) => "'${value.replaceAll("'", "''")}'";
+
+/// The script line for the folder a Windows dialog opens in, or nothing.
+String _windowsFolderLine(String? folder) =>
+    folder == null ? '' : '\$dialog.InitialDirectory = ${_psQuoted(folder)}\n';
 
 /// The PowerShell script of the Windows save dialog; it prints the chosen
 /// path, or nothing when the dialog is cancelled. Shown on top of every other
@@ -136,7 +147,7 @@ Add-Type -AssemblyName System.Windows.Forms
 \$dialog.Filter = ${_psQuoted(filter)}
 \$dialog.DefaultExt = ${_psQuoted(extension)}
 \$dialog.FileName = ${_psQuoted(defaultName)}
-${initialDirectory == null ? '' : '\$dialog.InitialDirectory = ${_psQuoted(initialDirectory)}\n'}\$dialog.Title = ${_psQuoted(title)}
+${_windowsFolderLine(initialDirectory)}\$dialog.Title = ${_psQuoted(title)}
 \$r = \$dialog.ShowDialog(\$owner)
 \$owner.Dispose()
 if (\$r -eq 'OK') { Write-Output \$dialog.FileName }
@@ -149,6 +160,7 @@ String windowsOpenDialogScript({
   required String title,
   required String filterLabel,
   required String extension,
+  String? initialDirectory,
 }) {
   final filter = '$filterLabel (*.$extension)|*.$extension';
   return '''
@@ -158,7 +170,7 @@ Add-Type -AssemblyName System.Windows.Forms
 \$owner.TopMost = \$true
 \$dialog = New-Object System.Windows.Forms.OpenFileDialog
 \$dialog.Filter = ${_psQuoted(filter)}
-\$dialog.Title = ${_psQuoted(title)}
+${_windowsFolderLine(initialDirectory)}\$dialog.Title = ${_psQuoted(title)}
 \$r = \$dialog.ShowDialog(\$owner)
 \$owner.Dispose()
 if (\$r -eq 'OK') { Write-Output \$dialog.FileName }
@@ -169,21 +181,29 @@ if (\$r -eq 'OK') { Write-Output \$dialog.FileName }
 String _asQuoted(String value) =>
     '"${value.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"';
 
+/// The end of an AppleScript dialog command for the folder it opens in, or
+/// nothing.
+String _macLocation(String? folder) =>
+    folder == null ? '' : ' default location (POSIX file ${_asQuoted(folder)})';
+
 /// The AppleScript of the macOS save dialog; it prints the chosen POSIX path.
 String macSaveDialogScript({
   required String title,
   required String defaultName,
   String? initialDirectory,
 }) {
-  final location = initialDirectory == null
-      ? ''
-      : ' default location (POSIX file ${_asQuoted(initialDirectory)})';
   return 'POSIX path of (choose file name with prompt ${_asQuoted(title)} '
-      'default name ${_asQuoted(defaultName)}$location)';
+      'default name ${_asQuoted(defaultName)}'
+      '${_macLocation(initialDirectory)})';
 }
 
 /// The AppleScript of the macOS open dialog; it prints the chosen POSIX path.
-String macOpenDialogScript({required String title, required String extension}) {
+String macOpenDialogScript({
+  required String title,
+  required String extension,
+  String? initialDirectory,
+}) {
   return 'POSIX path of (choose file with prompt ${_asQuoted(title)} '
-      'of type {${_asQuoted(extension)}})';
+      'of type {${_asQuoted(extension)}}'
+      '${_macLocation(initialDirectory)})';
 }

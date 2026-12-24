@@ -94,6 +94,7 @@ void main() {
           required title,
           required filterLabel,
           required extension,
+          initialDirectory,
         }) {
           final dialog = Completer<String?>();
           dialogs.add(dialog);

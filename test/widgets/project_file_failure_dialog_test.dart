@@ -12,7 +12,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/app_set
 import 'package:projector_grid/features/workspace/presentation/providers/project_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
-import 'package:projector_grid/features/workspace/presentation/widgets/project_file_failure_dialog.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/file_failure_dialog.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/app_harness.dart';

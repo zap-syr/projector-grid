@@ -5,6 +5,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../providers/workspace_provider.dart';
 import 'common/ring_focus.dart';
 import 'common/status_pill.dart';
+import 'custom_tooltip.dart';
 
 /// The title bar every dialog in the app uses: an icon tile, a title and a
 /// close (✕) button — the one dismiss affordance across the app, replacing
@@ -30,6 +31,7 @@ class DialogTitleBar extends StatelessWidget {
     this.pairIds,
     this.subtitle,
     this.plainSubtitle = false,
+    this.subtitleTooltip,
     this.badges = const [],
     this.closeFocusNode,
   });
@@ -68,6 +70,10 @@ class DialogTitleBar extends StatelessWidget {
   /// Sets [subtitle] in the description role instead of the monospace one:
   /// it is words, not an address.
   final bool plainSubtitle;
+
+  /// What [subtitle] is short for, in Plex Mono on hover: the whole path of a
+  /// file name.
+  final String? subtitleTooltip;
 
   /// Read-only pills before ✕ for the multi-projector cases.
   final List<Widget> badges;
@@ -112,6 +118,7 @@ class DialogTitleBar extends StatelessWidget {
                               title: titleText,
                               subtitle: subtitle,
                               plain: plainSubtitle,
+                              tooltip: subtitleTooltip,
                             ),
                           ),
                           for (final b in badges) ...[
@@ -151,30 +158,46 @@ class DialogTitleBar extends StatelessWidget {
 }
 
 class _TitleBlock extends StatelessWidget {
-  const _TitleBlock({required this.title, this.subtitle, this.plain = false});
+  const _TitleBlock({
+    required this.title,
+    this.subtitle,
+    this.plain = false,
+    this.tooltip,
+  });
 
   final Widget title;
   final String? subtitle;
   final bool plain;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
     if (subtitle == null) return title;
+    final line = Text(
+      subtitle!,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style:
+          (plain
+                  ? AppText.of(context).description
+                  : AppText.of(context).monoSmall)
+              .copyWith(height: 1.25),
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         title,
-        Text(
-          subtitle!,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style:
-              (plain
-                      ? AppText.of(context).description
-                      : AppText.of(context).monoSmall)
-                  .copyWith(height: 1.25),
-        ),
+        if (tooltip case final whole?)
+          CustomTooltip(
+            message: whole,
+            monoMessage: true,
+            insideDialog: true,
+            placement: TooltipPlacement.bottom,
+            child: line,
+          )
+        else
+          line,
       ],
     );
   }

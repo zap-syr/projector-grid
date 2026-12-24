@@ -26,6 +26,17 @@ class _Reader extends PanelReaderNotifier {
 const _item = PanelItem(id: 'i', entry: 'contrast', osc: 'contrast', value: 32);
 const _twin = PanelItem(id: 'j', entry: 'contrast', osc: 'twin');
 
+CommandPanel _panelOf(List<PanelItem> items) => CommandPanel(
+  page: 'p-1',
+  pages: [
+    PanelPage(
+      id: 'p-1',
+      name: 'Show',
+      cards: [PanelCard(id: 'c-1', title: 'Picture', items: items)],
+    ),
+  ],
+);
+
 void main() {
   useTempConfigDir();
   late ProviderContainer container;
@@ -57,6 +68,9 @@ void main() {
       valuesNode('2'),
     ]);
     select({'1'});
+    container
+        .read(commandPanelProvider.notifier)
+        .edit((_) => _panelOf([_item, _twin]));
     container.listen(panelPicksProvider, (_, _) {});
     picks = container.read(panelPicksProvider.notifier);
     reading(forty);
@@ -217,6 +231,25 @@ void main() {
       ..giveUpEdit('1', _item)
       ..giveUpEdit('2', _item);
     expect(now(), isEmpty);
+  });
+
+  test('a pick goes with its item, and none comes for one that is gone', () {
+    picks
+      ..set('1', _item, other)
+      ..set('1', _twin, other)
+      ..beginEdit('1', _item);
+    final panel = container.read(commandPanelProvider.notifier);
+    panel.edit((_) => _panelOf([_twin]));
+    expect(now(), {'j': const PanelPick(other)});
+    // The row that went away with its item, and a send that ends late.
+    picks
+      ..giveUpEdit('1', _item)
+      ..set('1', _item, other)
+      ..release(picks.hold('1', _item, other));
+    expect(now(), {'j': const PanelPick(other)});
+    // An item that gets the same id later starts without a pick.
+    panel.edit((_) => _panelOf([_item, _twin]));
+    expect(now(), {'j': const PanelPick(other)});
   });
 
   test('answers about another projector say nothing', () {

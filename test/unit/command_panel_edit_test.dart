@@ -1,7 +1,14 @@
+import 'dart:math';
+
+import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_entry.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
-import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
+import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart'
+    hide addEntryItem, addRawItem;
+import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart'
+    as edit;
 import 'package:projector_grid/features/workspace/domain/custom_command.dart';
 
 /// Two pages: `Show` (cards `Picture` and `Display`) and `Rehearsal` (card
@@ -9,12 +16,51 @@ import 'package:projector_grid/features/workspace/domain/custom_command.dart';
 CommandPanel _panel() {
   var panel = CommandPanel.empty();
   panel = renamePage(panel, 'p-1', 'Show');
-  panel = addCard(panel, 'p-1', 'Picture', icon: 'image');
-  panel = addCard(panel, 'p-1', 'Display');
-  panel = addPage(panel, 'Rehearsal');
-  panel = addCard(panel, 'p-2', 'Other');
+  panel = addCard(panel, 'p-1', 'Picture', icon: 'image', id: 'c-1');
+  panel = addCard(panel, 'p-1', 'Display', id: 'c-2');
+  panel = addPage(panel, 'Rehearsal', id: 'p-2');
+  panel = addCard(panel, 'p-2', 'Other', id: 'c-3');
   return showPage(panel, 'p-1');
 }
+
+/// The items of these tests are `i-1`, `i-2` and so on, one more than the
+/// highest there is.
+String _nextItem(CommandPanel panel) {
+  final numbers = [for (final i in panel.items) int.parse(i.id.substring(2))];
+  return 'i-${numbers.fold(0, max) + 1}';
+}
+
+CommandPanel addEntryItem(
+  CommandPanel panel,
+  String cardId,
+  LibraryEntry entry, {
+  PanelShow show = PanelShow.dropdown,
+  String? label,
+  int? index,
+}) => edit.addEntryItem(
+  panel,
+  cardId,
+  entry,
+  show: show,
+  label: label,
+  index: index,
+  id: _nextItem(panel),
+);
+
+CommandPanel? addRawItem(
+  CommandPanel panel,
+  String cardId,
+  String name,
+  String command, {
+  required String rawId,
+}) => edit.addRawItem(
+  panel,
+  cardId,
+  name,
+  command,
+  rawId: rawId,
+  id: _nextItem(panel),
+);
 
 PanelCard _card(CommandPanel panel, String id) =>
     [for (final p in panel.pages) ...p.cards].firstWhere((c) => c.id == id);
@@ -33,23 +79,33 @@ void main() {
   final gamma = libraryEntryById('gamma')!;
 
   group('ids', () {
-    test('the next id is one more than the highest in use', () {
-      final panel = _panel();
-      expect(nextPanelId(panel, 'p'), 'p-3');
-      expect(nextPanelId(panel, 'c'), 'c-4');
-      expect(nextPanelId(panel, 'i'), 'i-1');
+    test('the id of something deleted is not given again', () {
+      withClock(Clock.fixed(DateTime(2026, 3, 4)), () {
+        var panel = _panel();
+        final seen = <String>{};
+        for (var i = 0; i < 3; i++) {
+          panel = addPage(panel, 'Page');
+          final page = panel.pages.last.id;
+          panel = addCard(panel, page, 'Card');
+          final card = panel.pages.last.cards.single.id;
+          panel = edit.addEntryItem(panel, card, picture);
+          final item = panel.pages.last.items.single.id;
+          expect(page, startsWith('p-'));
+          expect(card, startsWith('c-'));
+          expect(item, startsWith('i-'));
+          expect([page, card, item].map(seen.add), everyElement(isTrue));
+          panel = deletePage(panel, page);
+        }
+      });
     });
 
-    test(
-      'an id of a deleted last card is taken again, one of a middle is not',
-      () {
-        var panel = _panel();
-        panel = deleteCard(panel, 'c-2');
-        expect(nextPanelId(panel, 'c'), 'c-4');
-        panel = deleteCard(panel, 'c-3');
-        expect(nextPanelId(panel, 'c'), 'c-2');
-      },
-    );
+    test('a new id is above every number in the panel, whatever the clock', () {
+      // The clock of the PC was years ahead when this page was made.
+      final ahead = DateTime(2099).microsecondsSinceEpoch;
+      final panel = addPage(_panel(), 'Page', id: 'p-$ahead');
+      final next = int.parse(nextPanelId(panel, 'p').substring(2));
+      expect(next, greaterThan(ahead));
+    });
   });
 
   group('pages', () {
@@ -77,7 +133,7 @@ void main() {
     });
 
     test('deleting the page shown shows the one before it', () {
-      var panel = addPage(_panel(), 'Three');
+      var panel = addPage(_panel(), 'Three', id: 'p-3');
       panel = showPage(panel, 'p-3');
       expect(deletePage(panel, 'p-3').page, 'p-2');
       panel = showPage(panel, 'p-1');
@@ -119,7 +175,8 @@ void main() {
     });
 
     test('a new card has the default icon', () {
-      expect(_card(addCard(_panel(), 'p-1', 'X'), 'c-4').icon, 'tune');
+      final panel = addCard(_panel(), 'p-1', 'X');
+      expect(panel.pages.first.cards.last.icon, 'tune');
     });
 
     test('renames, sets the icon and folds a card', () {

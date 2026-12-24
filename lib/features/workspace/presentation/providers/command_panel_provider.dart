@@ -92,10 +92,23 @@ class CommandPanelNotifier extends _$CommandPanelNotifier {
   }
 
   void _save(CommandPanel panel) {
+    _dropUnsaved();
+    saveConfigFileSync(_filePath, 'Command panel', panel.toJsonString());
+  }
+
+  void _dropUnsaved() {
     _pickTimer?.cancel();
     _pickTimer = null;
     _unsaved = null;
-    saveConfigFileSync(_filePath, 'Command panel', panel.toJsonString());
+  }
+
+  /// Shows [panel] once it is in the file. Throws when it cannot be written:
+  /// the panel is then as it was, on screen and in the file, a pick still to
+  /// be saved included.
+  void replaceOnceSaved(CommandPanel panel) {
+    writeFileAtomicSync(_filePath, panel.toJsonString());
+    _dropUnsaved();
+    state = panel;
   }
 
   void _flushPick() {

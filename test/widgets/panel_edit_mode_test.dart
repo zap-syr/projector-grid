@@ -136,6 +136,32 @@ void main() {
       expect(key('panel-card-menu-c-1-rename'), findsNothing);
       expect(key('panel-card-handle-c-1'), findsOneWidget);
     });
+
+    testWidgets('a held Escape closes a dialog of the panel menu, no more', (
+      tester,
+    ) async {
+      await h.pump(tester);
+      for (final (opener, open) in [
+        (() => h.edit(tester), 'panel-card-handle-c-1'),
+        (() => h.menu(tester, 'panel-menu', 'search'), 'panel-find-field'),
+      ]) {
+        await opener();
+        await h.menu(tester, 'panel-menu', 'new-page');
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(Dialog), findsNothing);
+        for (var i = 0; i < 3; i++) {
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+        }
+        expect(key(open), findsOneWidget);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+        // A press of its own does what it always did.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(key(open), findsNothing);
+      }
+    });
   });
 
   group('the commands are inert in Edit mode', () {

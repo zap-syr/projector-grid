@@ -30,6 +30,26 @@ void main() {
         script,
         contains(r"if ($r -eq 'OK') { Write-Output $dialog.FileName }"),
       );
+      expect(script, isNot(contains('InitialDirectory')));
+    });
+
+    test('sets the initial folder and escapes single quotes', () {
+      final script = windowsOpenDialogScript(
+        title: 'Import Panel',
+        filterLabel: 'Command Panel',
+        extension: 'pgpanel',
+        initialDirectory: r"C:\Users\O'Neil\AppData\Roaming\ProjectorGrid",
+      );
+      expect(
+        script.split('\n'),
+        containsAllInOrder([
+          r'$dialog = New-Object System.Windows.Forms.OpenFileDialog',
+          r"$dialog.InitialDirectory = "
+              r"'C:\Users\O''Neil\AppData\Roaming\ProjectorGrid'",
+          r"$dialog.Title = 'Import Panel'",
+          r'$r = $dialog.ShowDialog($owner)',
+        ]),
+      );
     });
   });
 
@@ -121,6 +141,19 @@ void main() {
         macOpenDialogScript(title: 'Open Project', extension: 'pgrid'),
         'POSIX path of (choose file with prompt "Open Project" '
         'of type {"pgrid"})',
+      );
+    });
+
+    test('sets the default folder and escapes quotes and backslashes', () {
+      expect(
+        macOpenDialogScript(
+          title: 'Import Panel',
+          extension: 'pgpanel',
+          initialDirectory: r'/Users/me/a "b" \c',
+        ),
+        r'POSIX path of (choose file with prompt "Import Panel" '
+        r'of type {"pgpanel"} '
+        r'default location (POSIX file "/Users/me/a \"b\" \\c"))',
       );
     });
   });

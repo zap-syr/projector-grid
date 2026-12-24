@@ -9,8 +9,10 @@ import 'package:projector_grid/core/services/web_event_hub.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
 import 'package:projector_grid/features/workspace/domain/log_event.dart';
+import 'package:projector_grid/features/workspace/domain/panel_file.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/panel_file_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/web_server_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
@@ -186,6 +188,30 @@ void main() {
       await pumpEventQueue();
 
       expect(page.panelEvents, before);
+    });
+
+    test('a replaced panel sends it, and what the page still shows of the old '
+        'one reaches nothing', () async {
+      final page = _Page(web, web.snapshotEvents());
+      addTearDown(page.close);
+      await pumpEventQueue();
+      final before = page.panelEvents;
+
+      final file = readPanelFile(utf8.encode(panelFileText(samplePanel)));
+      c
+          .read(panelFileProvider.notifier)
+          .replacePanel(file as PanelFile, at: DateTime(2026));
+      await pumpEventQueue();
+
+      expect(page.panelEvents, before + 1);
+      for (final item in samplePanel.items) {
+        await expectLater(
+          web.dispatch(_request(item.id, option: 'on'), _operator),
+          throwsA(isA<WebConflict>()),
+          reason: item.id,
+        );
+      }
+      expect(fake.sentCommands, isEmpty);
     });
 
     test('with no page connected nothing is built or sent', () async {

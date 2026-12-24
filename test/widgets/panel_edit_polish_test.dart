@@ -495,10 +495,8 @@ void main() {
       );
       await h.edit(tester);
       await h.menu(tester, 'panel-card-menu-c-1', 'delete');
-      final address = find.byWidgetPredicate(
-        (w) =>
-            w is Text &&
-            (w.data ?? '').startsWith('/pgrid/all/custom/a-very-long'),
+      final address = find.textContaining(
+        RegExp('^/pgrid/all/custom/a-very-long'),
       );
       expect(address, findsOneWidget);
       expect(tester.getSize(address).height, lessThan(24));

@@ -1,8 +1,10 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../domain/command_panel.dart';
+import '../../domain/command_panel_edit.dart';
 import '../../domain/panel_item_face.dart';
 import '../../domain/panel_values.dart';
+import 'command_panel_provider.dart';
 import 'panel_reader_provider.dart';
 import 'selection_provider.dart';
 import 'workspace_provider.dart';
@@ -41,7 +43,19 @@ class PanelPicksNotifier extends _$PanelPicksNotifier {
     // A selected projector can be deleted or come back.
     ref.listen(workspaceProvider, (_, _) => _onSelection());
     ref.listen(panelReaderProvider, (_, _) => _reconcile());
+    ref.listen(commandPanelProvider, (_, _) => _onPanel());
     return const {};
+  }
+
+  /// Items can go: deleted, or with the whole panel.
+  void _onPanel() {
+    if (_entries.isEmpty) return;
+    final ids = {for (final i in ref.read(commandPanelProvider).items) i.id};
+    _before.removeWhere((id, _) => !ids.contains(id));
+    _reconcile({
+      for (final MapEntry(key: id, value: pick) in state.entries)
+        if (ids.contains(id)) id: pick,
+    });
   }
 
   String? _selected() {
@@ -70,8 +84,13 @@ class PanelPicksNotifier extends _$PanelPicksNotifier {
       _put(projectorId, item, PanelPick(value));
 
   void _put(String projectorId, PanelItem item, PanelPick? pick) {
-    // A row that goes away reports its number after the frame.
-    if (!ref.mounted || projectorId != _projectorId) return;
+    // A row that goes away reports its number after the frame, also when it
+    // goes with its item.
+    if (!ref.mounted ||
+        projectorId != _projectorId ||
+        findPanelItem(ref.read(commandPanelProvider), item.id) == null) {
+      return;
+    }
     _entries[item.id] = item.entry!;
     final picks = {...state};
     if (pick == null) {

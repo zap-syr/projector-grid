@@ -507,6 +507,8 @@ class DialogFooter extends StatelessWidget {
     this.widestActionLabel,
     this.onAction,
     this.actionIcon,
+    this.actionFocusNode,
+    this.onCancel,
     this.message,
     this.actions,
     this.minHeight = 56,
@@ -531,6 +533,12 @@ class DialogFooter extends StatelessWidget {
 
   /// Null disables the action.
   final VoidCallback? onAction;
+
+  /// The primary button's focus node, for a dialog that puts the focus there.
+  final FocusNode? actionFocusNode;
+
+  /// What Cancel does; it closes the dialog when null.
+  final VoidCallback? onCancel;
   final Widget? message;
 
   /// Replaces Cancel + the primary button (e.g. Delete / Duplicate /
@@ -568,7 +576,7 @@ class DialogFooter extends StatelessWidget {
               radius: RingFocus.buttonRadius,
               child: TextButton(
                 style: RingFocus.style(),
-                onPressed: () => Navigator.of(context).pop(),
+                onPressed: onCancel ?? () => Navigator.of(context).pop(),
                 child: const Text('Cancel'),
               ),
             ),
@@ -577,6 +585,7 @@ class DialogFooter extends StatelessWidget {
               child: actionIcon != null
                   ? FilledButton.icon(
                       key: const ValueKey('dialog-footer-action'),
+                      focusNode: actionFocusNode,
                       style: RingFocus.style(),
                       onPressed: onAction,
                       icon: Icon(actionIcon, size: 18),
@@ -584,6 +593,7 @@ class DialogFooter extends StatelessWidget {
                     )
                   : FilledButton(
                       key: const ValueKey('dialog-footer-action'),
+                      focusNode: actionFocusNode,
                       style: RingFocus.style(),
                       onPressed: onAction,
                       child: labelText,
@@ -631,9 +641,14 @@ class SentRightAwayNote extends StatelessWidget {
     this.text,
     this.tone,
     this.shrink = false,
+    this.maxLines = 1,
   });
 
   final bool loading;
+
+  /// The most lines the text takes. Two fit beside a standard button without
+  /// making the footer taller.
+  final int maxLines;
 
   /// The line is only as wide as its icon and text (a hover target that does
   /// not reach across the empty footer).
@@ -688,7 +703,7 @@ class SentRightAwayNote extends StatelessWidget {
                 (loading
                     ? 'Reading current values from the projector'
                     : 'Changes are sent to the projector right away'),
-            maxLines: 1,
+            maxLines: maxLines,
             overflow: TextOverflow.ellipsis,
           ),
         ),

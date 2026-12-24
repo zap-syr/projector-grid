@@ -7,6 +7,7 @@ import 'command_library/library_entry.dart';
 import 'command_library/library_osc.dart';
 import 'custom_command.dart';
 import 'panel_icons.dart';
+import 'panel_unread_part.dart';
 
 /// How a Choice item is laid out on the panel.
 enum PanelShow { dropdown, buttons }
@@ -98,6 +99,25 @@ class PanelItem {
     unknownJson: unknownJson,
   );
 
+  /// The same item under the id [id], and with [osc] or [raw] in place of its
+  /// own when given. An item of a newer version keeps everything else of what
+  /// it was read with.
+  PanelItem renewed({required String id, String? osc, CustomCommand? raw}) =>
+      PanelItem(
+        id: id,
+        entry: entry,
+        raw: raw ?? this.raw,
+        label: label,
+        show: show,
+        options: options,
+        pick: pick,
+        value: value,
+        osc: osc ?? this.osc,
+        unknownJson: unknownJson == null
+            ? null
+            : {...unknownJson!, 'id': id, 'osc': ?osc},
+      );
+
   static final RegExp _latinLetter = RegExp('[a-z]');
 
   /// The slug [osc] starts from when the item is first named: its label, or
@@ -182,6 +202,9 @@ class PanelPage {
     this.cards = const [],
   });
 
+  /// The items of every card.
+  Iterable<PanelItem> get items => cards.expand((c) => c.items);
+
   PanelPage copyWith({String? name, List<PanelCard>? cards}) =>
       PanelPage(id: id, name: name ?? this.name, cards: cards ?? this.cards);
 
@@ -196,7 +219,6 @@ class PanelPage {
 class CommandPanel {
   static const int version = 1;
   static const String _what = 'Command panel';
-  static const int _maxRawLogChars = 300;
 
   /// The id of the page shown last.
   final String page;
@@ -213,6 +235,12 @@ class CommandPanel {
   /// The page shown: the one [page] names, the first one when it is gone.
   PanelPage get currentPage =>
       pages.firstWhere((p) => p.id == page, orElse: () => pages.first);
+
+  /// The items of every page, in panel order.
+  Iterable<PanelItem> get items => pages.expand((p) => p.items);
+
+  /// Whether there is nothing on it: one page without a card.
+  bool get isBlank => pages.length == 1 && pages.single.cards.isEmpty;
 
   /// Every raw command in panel order: pages, cards, items.
   List<CustomCommand> get rawCommands => [
@@ -239,34 +267,69 @@ class CommandPanel {
   /// throws, which quarantines the file.
   factory CommandPanel.fromJson(Object? json, {required String source}) {
     if (json is! Map) throw const FormatException('the root is not an object');
-    final root = LenientJson(json.cast<String, dynamic>(), _what);
+    final panel = readAsSaved(json, source: source);
+    return panel == null
+        ? CommandPanel.empty()
+        : panel.copyWith(pages: _withOscNames(panel.pages));
+  }
+
+  /// [json] read as [CommandPanel.fromJson] does, with every id and OSC name
+  /// as the file has it: doubles are the caller's to sort out. Null when no
+  /// page can be read.
+  ///
+  /// [onUnread] is for a file from elsewhere: every part that is left out goes
+  /// there instead of the app log, and a raw command is read as [_asListed]
+  /// says.
+  static CommandPanel? readAsSaved(
+    Map<dynamic, dynamic> json, {
+    required String source,
+    void Function(PanelUnreadPart part)? onUnread,
+  }) {
+    final root = LenientJson(
+      json.cast<String, dynamic>(),
+      _what,
+      onReset: onUnread == null ? null : (_) {},
+    );
     final pageIds = root.readStringOrNull('page');
     final entries = root.readList('pages') ?? const [];
     final pages = <PanelPage>[];
     for (var i = 0; i < entries.length; i++) {
-      final where = 'page ${i + 1} of ${entries.length}';
+      final place = _Place(
+        'page ${i + 1} of ${entries.length}',
+        PanelUnreadPart(page: i + 1, pageName: _textIn(entries[i], 'name')),
+        source,
+        onUnread,
+      );
       try {
-        pages.add(_readPage(entries[i], where, source));
+        pages.add(_readPage(entries[i], place));
       } catch (cause) {
-        _logDropped(where, source, cause, entries[i]);
+        place.dropped(cause, entries[i]);
       }
     }
-    if (pages.isEmpty) return CommandPanel.empty();
+    if (pages.isEmpty) return null;
     final shown = pages.any((p) => p.id == pageIds) ? pageIds! : pages.first.id;
-    return CommandPanel(page: shown, pages: _withOscNames(pages));
+    return CommandPanel(page: shown, pages: pages);
   }
 
-  static PanelPage _readPage(Object? json, String where, String source) {
+  static PanelPage _readPage(Object? json, _Place place) {
     final map = (json as Map).cast<String, dynamic>();
-    final reader = LenientJson(map, _what, prefix: '$where.');
+    final reader = place.fieldsOf(map);
     final cards = <PanelCard>[];
     final entries = reader.readList('cards') ?? const [];
     for (var i = 0; i < entries.length; i++) {
-      final at = 'card ${i + 1} of ${entries.length} on $where';
+      final at = place.inside(
+        'card ${i + 1} of ${entries.length}',
+        PanelUnreadPart(
+          page: place.part.page,
+          pageName: place.part.pageName,
+          card: i + 1,
+          cardTitle: _textIn(entries[i], 'title'),
+        ),
+      );
       try {
-        cards.add(_readCard(entries[i], at, source));
+        cards.add(_readCard(entries[i], at));
       } catch (cause) {
-        _logDropped(at, source, cause, entries[i]);
+        at.dropped(cause, entries[i]);
       }
     }
     return PanelPage(
@@ -276,17 +339,31 @@ class CommandPanel {
     );
   }
 
-  static PanelCard _readCard(Object? json, String where, String source) {
+  static String? _textIn(Object? json, String key) {
+    final value = json is Map ? json[key] : null;
+    return value is String ? value : null;
+  }
+
+  static PanelCard _readCard(Object? json, _Place place) {
     final map = (json as Map).cast<String, dynamic>();
-    final reader = LenientJson(map, _what, prefix: '$where.');
+    final reader = place.fieldsOf(map);
     final items = <PanelItem>[];
     final entries = reader.readList('items') ?? const [];
     for (var i = 0; i < entries.length; i++) {
-      final at = 'item ${i + 1} of ${entries.length} on $where';
+      final at = place.inside(
+        'item ${i + 1} of ${entries.length}',
+        PanelUnreadPart(
+          page: place.part.page,
+          pageName: place.part.pageName,
+          card: place.part.card,
+          cardTitle: place.part.cardTitle,
+          item: i + 1,
+        ),
+      );
       try {
         items.add(_readItem(entries[i], at));
       } catch (cause) {
-        _logDropped(at, source, cause, entries[i]);
+        at.dropped(cause, entries[i]);
       }
     }
     return PanelCard(
@@ -298,7 +375,7 @@ class CommandPanel {
     );
   }
 
-  static PanelItem _readItem(Object? json, String where) {
+  static PanelItem _readItem(Object? json, _Place place) {
     final map = (json as Map).cast<String, dynamic>();
     final id = map['id'] as String;
     final entry = map['entry'];
@@ -307,14 +384,20 @@ class CommandPanel {
       throw const FormatException('it needs exactly one of entry and raw');
     }
     if (raw != null) {
+      final command = CustomCommand.fromJson(
+        (raw as Map).cast<String, dynamic>(),
+      );
+      if (place.onUnread case final onUnread?) {
+        final listed = _asListed(command);
+        // The app gives a raw command none, and would call it by this instead
+        // of the name the user is shown.
+        if (map['label'] != null) onUnread(place.part.only('label'));
+        return PanelItem(id: id, raw: listed);
+      }
       return PanelItem(
         id: id,
-        raw: CustomCommand.fromJson((raw as Map).cast<String, dynamic>()),
-        label: LenientJson(
-          map,
-          _what,
-          prefix: '$where.',
-        ).readStringOrNull('label'),
+        raw: command,
+        label: place.fieldsOf(map).readStringOrNull('label'),
       );
     }
     final entryId = entry as String;
@@ -323,21 +406,44 @@ class CommandPanel {
       return PanelItem(id: id, entry: entryId, unknownJson: map);
     }
     final kind = known.kind;
-    final reader = LenientJson(map, _what, prefix: '$where.');
+    final reader = place.fieldsOf(map);
     final options = reader.readList('options');
+    final optionIds = options?.whereType<String>().toList();
+    if (options != null) {
+      reader.skipped('options', options.length - optionIds!.length);
+    }
+    // A number the entry does not have (a hand-edited file) is none.
+    final value = kind is ValueKind ? kind.stepsOf(map['value']) : null;
+    if (kind is ValueKind && value == null && map['value'] != null) {
+      place.onUnread?.call(place.part.only('value'));
+    }
+    // The item gets a new one, as it does without one.
+    final osc = reader.readStringOrNull('osc');
+    if (osc != null && CustomCommand.slugOf(osc) != osc) {
+      place.onUnread?.call(place.part.only('osc'));
+    }
     return PanelItem(
       id: id,
       entry: entryId,
       label: reader.readStringOrNull('label'),
       show: reader.readEnum(PanelShow.values, 'show', PanelShow.dropdown),
-      options: options == null
-          ? null
-          : LenientJson.stringsOf(options, _what, '$where.options'),
+      options: optionIds,
       pick: reader.readStringOrNull('pick'),
-      // A number the entry does not have (a hand-edited file) is none.
-      value: kind is ValueKind ? kind.stepsOf(map['value']) : null,
-      osc: reader.readStringOrNull('osc'),
+      value: value,
+      osc: osc,
     );
+  }
+
+  /// A raw command of a file from elsewhere: the user takes it over as it is
+  /// listed to him, a name on one line and nothing in the command he does not
+  /// see.
+  static CustomCommand _asListed(CustomCommand raw) {
+    if (raw.commandHasHiddenCharacters) {
+      throw const FormatException('it has characters that cannot be seen');
+    }
+    final name = CustomCommand.oneLineName(raw.name);
+    if (name.isEmpty) throw const FormatException('it has no name');
+    return CustomCommand(id: raw.id, name: name, command: raw.command);
   }
 
   /// Gives an OSC name to every Library item that has none (a hand-edited or
@@ -379,23 +485,43 @@ class CommandPanel {
         ),
     ];
   }
+}
+
+/// Where in a panel file the reader is, and who hears of what cannot be read
+/// there: [onUnread], or the app log.
+class _Place {
+  const _Place(this.where, this.part, this.source, this.onUnread);
+
+  static const int _maxRawLogChars = 300;
+
+  /// `item 2 of 5 on card 1 of 3 on page 1 of 2`.
+  final String where;
+  final PanelUnreadPart part;
+  final String source;
+  final void Function(PanelUnreadPart part)? onUnread;
+
+  _Place inside(String what, PanelUnreadPart part) =>
+      _Place('$what on $where', part, source, onUnread);
+
+  LenientJson fieldsOf(Map<String, dynamic> json) => LenientJson(
+    json,
+    CommandPanel._what,
+    prefix: '$where.',
+    onReset: onUnread == null ? null : (key) => onUnread!(part.only(key)),
+  );
 
   // The position is in the first line because the log collapses repeats by
   // that line, and two entries can fail with the same text. The dropped part
   // vanishes from the file on the next save, so the log keeps what the owner
   // needs to restore it.
-  static void _logDropped(
-    String where,
-    String source,
-    Object cause,
-    Object? json,
-  ) {
+  void dropped(Object cause, Object? json) {
+    if (onUnread != null) return onUnread!(part);
     var raw = jsonEncode(json);
     if (raw.length > _maxRawLogChars) {
       raw = '${raw.substring(0, _maxRawLogChars)}...';
     }
     AppLog.error(
-      '$_what load',
+      '${CommandPanel._what} load',
       '$where in $source dropped ($cause), raw JSON: $raw',
       null,
     );

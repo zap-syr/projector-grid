@@ -69,8 +69,12 @@ void main() {
           }) async => nextSavePath,
         ),
         projectOpenDialogProvider.overrideWithValue(
-          ({required title, required filterLabel, required extension}) async =>
-              nextOpenPath,
+          ({
+            required title,
+            required filterLabel,
+            required extension,
+            initialDirectory,
+          }) async => nextOpenPath,
         ),
       ],
     );

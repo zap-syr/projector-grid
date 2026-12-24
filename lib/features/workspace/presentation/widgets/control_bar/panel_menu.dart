@@ -116,6 +116,15 @@ class PanelMenu extends StatefulWidget {
   State<PanelMenu> createState() => _PanelMenuState();
 }
 
+/// The menu that is open now, if any.
+_PanelMenuState? _openMenu;
+
+/// Closes the menu that is open behind a dialog nobody opened from it: a key
+/// held in the system's file window goes on in the app and presses the menu's
+/// button before the dialog for the file is there. Call it once the dialog is
+/// up; the focus stays in it.
+void closePanelMenuUnderDialog() => _openMenu?._closeUnderDialog();
+
 class _PanelMenuState extends State<PanelMenu> {
   final _menu = MenuController();
   final _ownButton = FocusNode(debugLabel: 'panel menu button');
@@ -138,8 +147,17 @@ class _PanelMenuState extends State<PanelMenu> {
     _guard.attach();
   }
 
+  /// Whether a dialog is over the page the menu is on.
+  bool get _covered => ModalRoute.isCurrentOf(context) == false;
+
+  void _closeUnderDialog() {
+    _openedByKey = false; // the focus stays in the dialog
+    _menu.close();
+  }
+
   @override
   void dispose() {
+    if (identical(_openMenu, this)) _openMenu = null;
     HardwareKeyboard.instance.removeHandler(_onMenuKey);
     _guard.detach();
     _ownButton.dispose();
@@ -235,7 +253,7 @@ class _PanelMenuState extends State<PanelMenu> {
   /// the menu's own handling stays. Under a dialog the keys are the dialog's.
   bool _onMenuKey(KeyEvent event) {
     if (event is! KeyDownEvent || !_menu.isOpen || _focusInRows) return false;
-    if (ModalRoute.isCurrentOf(context) == false) return false;
+    if (_covered) return false;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape) {
       _openedByKey = true; // the focus goes back to the button on close
@@ -264,16 +282,18 @@ class _PanelMenuState extends State<PanelMenu> {
 
   void _onOpen() {
     setState(() => _open = true);
+    _openMenu = this;
     HardwareKeyboard.instance.addHandler(_onMenuKey);
     if (!_openedByKey) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_menu.isOpen) return;
+      if (!mounted || !_menu.isOpen || _covered) return;
       final first = widget.firstFocusId;
       if (first != null) _row(first).requestFocus();
     });
   }
 
   void _onClose() {
+    if (identical(_openMenu, this)) _openMenu = null;
     HardwareKeyboard.instance.removeHandler(_onMenuKey);
     final byKey = _openedByKey;
     _openedByKey = false;

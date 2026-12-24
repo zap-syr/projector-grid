@@ -53,8 +53,27 @@ class _ControlBarState extends ConsumerState<ControlBar> {
   /// nothing better is left.
   final _menuButton = FocusNode(debugLabel: 'panel menu button');
 
+  /// Whether the newest Escape event is a repeat of one held down: an action
+  /// is not told.
+  var _escapeRepeats = false;
+
+  bool _noteEscape(KeyEvent event) {
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      _escapeRepeats = event is KeyRepeatEvent;
+    }
+    // Only watching: the key still goes to the focused widget.
+    return false;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_noteEscape);
+  }
+
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_noteEscape);
     _editButton.dispose();
     _menuButton.dispose();
     super.dispose();
@@ -94,6 +113,15 @@ class _ControlBarState extends ConsumerState<ControlBar> {
     });
   }
 
+  /// Shows the page an import put in view: the tab can have changed while the
+  /// system's file window was open, and the results of the find bar would lie
+  /// over it.
+  void _showImported() {
+    if (!mounted) return;
+    _closeSearch();
+    setState(() => _tab = ControlBarTab.panel);
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen(panelSearchRequestProvider, (_, _) => _openSearch());
@@ -121,7 +149,11 @@ class _ControlBarState extends ConsumerState<ControlBar> {
           actions: {
             DismissIntent: _EscapeAction(
               isActive: () => _editing || _searching,
-              run: _escape,
+              // The Escape that closed a dialog of the panel menu may still
+              // be down as the focus comes back to the menu's button.
+              run: () {
+                if (!_escapeRepeats) _escape();
+              },
             ),
             OpenPanelSearchIntent: CallbackAction<OpenPanelSearchIntent>(
               onInvoke: (_) {
@@ -211,6 +243,7 @@ class _ControlBarState extends ConsumerState<ControlBar> {
               editFocusNode: _editButton,
               menuFocusNode: _menuButton,
               onSearch: () => _openSearch(opener: _menuButton),
+              onImported: _showImported,
               onEditingChanged: (editing) {
                 // Search and Edit mode exclude each other: the bar closes
                 // first, and the focus goes to the Done button below.

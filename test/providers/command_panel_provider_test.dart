@@ -377,7 +377,7 @@ void main() {
     test('add refuses a name whose slug is taken, also on another page', () {
       final c = commands();
       final panel = c.read(commandPanelProvider.notifier);
-      panel.edit((p) => addPage(p, 'Second'));
+      panel.edit((p) => addPage(p, 'Second', id: 'p-2'));
       panel.edit((p) => addCard(p, 'p-2', 'More', id: 'c-9'));
       panel.edit(
         (p) => addRawItem(p, 'c-9', 'Dynamic Contrast', 'A', rawId: '5')!,
@@ -459,7 +459,7 @@ void main() {
     });
 
     test('resolveBySlug finds a command on a second page', () {
-      var panel = addPage(CommandPanel.empty(), 'Second');
+      var panel = addPage(CommandPanel.empty(), 'Second', id: 'p-2');
       panel = addCard(panel, 'p-2', 'Late', id: 'c-9');
       panel = addRawItem(panel, 'c-9', 'House Lights', 'OSH:1', rawId: '5')!;
       file('command_panel.json').writeAsStringSync(panel.toJsonString());
