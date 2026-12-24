@@ -12,6 +12,7 @@ import 'package:projector_grid/features/workspace/domain/alerts.dart';
 import 'package:projector_grid/features/workspace/domain/alignment.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_entry.dart';
+import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/confirmation_policy.dart';
 import 'package:projector_grid/features/workspace/domain/dispatch_result.dart';
 import 'package:projector_grid/features/workspace/domain/monitoring_status.dart';
@@ -43,6 +44,32 @@ void expectFixture(String name, Object? json) {
   );
   expect(file.readAsStringSync().replaceAll('\r\n', '\n'), text);
 }
+
+/// [panel] with a number shown as a slider at the end of its *Levels* card.
+CommandPanel _withSlider(CommandPanel panel) => panel.copyWith(
+  pages: [
+    for (final page in panel.pages)
+      page.copyWith(
+        cards: [
+          for (final card in page.cards)
+            card.id != 'c-6'
+                ? card
+                : card.copyWith(
+                    items: [
+                      ...card.items,
+                      const PanelItem(
+                        id: 'i-15',
+                        entry: 'brightness',
+                        value: 32,
+                        osc: 'brightness',
+                        show: PanelShow.slider,
+                      ),
+                    ],
+                  ),
+        ],
+      ),
+  ],
+);
 
 const _stage = ProjectorGroup(id: 'g1', name: 'Stage', color: 0xFFE8710A);
 const _balcony = ProjectorGroup(id: 'g2', name: 'Balcony', color: 0xFF9334E6);
@@ -437,7 +464,7 @@ void main() {
     test('panel, with the series of the open project', () {
       expectFixture(
         'panel',
-        panelJson(samplePanel, [
+        panelJson(_withSlider(samplePanel), [
           for (final (i, model) in _modelNames.indexed)
             (id: _nodes[i].id, model: model),
         ]),

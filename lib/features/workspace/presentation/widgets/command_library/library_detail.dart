@@ -16,8 +16,8 @@ import 'library_show_as.dart';
 /// The id of the throw-away item the preview draws.
 const String kLibraryPreviewItemId = 'library-preview';
 
-/// The item the preview draws for [entry]: what `Add to panel` would add,
-/// except that it is never stored.
+/// The item the preview draws for [entry]: what `Add to panel` would add, with
+/// a number for a Value, and never stored.
 PanelItem libraryPreviewItem(LibraryEntry entry, PanelShow show) =>
     isRawCommandEntry(entry)
     ? const PanelItem(
@@ -28,11 +28,20 @@ PanelItem libraryPreviewItem(LibraryEntry entry, PanelShow show) =>
           command: 'Command text',
         ),
       )
-    : PanelItem(id: kLibraryPreviewItemId, entry: entry.id, show: show);
+    : PanelItem(
+        id: kLibraryPreviewItemId,
+        entry: entry.id,
+        show: show,
+        // A number, or a slider would have no thumb and not look like one.
+        value: switch (entry.kind) {
+          ValueKind(:final start) => start,
+          _ => null,
+        },
+      );
 
 /// The right pane: what the picked entry is, how the project and the panel
-/// stand with it, `Show as` for a Choice, and the preview of the item as the
-/// panel would draw it.
+/// stand with it, `Show as` for a Choice or a Value, and the preview of the
+/// item as the panel would draw it.
 class LibraryDetail extends StatelessWidget {
   const LibraryDetail({
     super.key,
@@ -40,7 +49,6 @@ class LibraryDetail extends StatelessWidget {
     required this.support,
     required this.placements,
     required this.show,
-    required this.buttonsOffered,
     required this.onShow,
     required this.cardTitle,
     required this.cardIcon,
@@ -62,7 +70,6 @@ class LibraryDetail extends StatelessWidget {
   /// `Page / Card` for every card that holds the entry.
   final List<String> placements;
   final PanelShow show;
-  final bool buttonsOffered;
   final ValueChanged<PanelShow> onShow;
 
   /// The target card as the preview's header shows it.
@@ -189,7 +196,7 @@ class LibraryDetail extends StatelessWidget {
               ),
           ],
         ),
-        if (entry.kind is ChoiceKind) ...[
+        if (libraryLooks(context, entry) case final looks?) ...[
           const SizedBox(height: 14),
           Text('Show as', style: t.label),
           const SizedBox(height: 6),
@@ -198,18 +205,16 @@ class LibraryDetail extends StatelessWidget {
             selected: show,
             onChanged: onShow,
             tabs: [
-              const SegmentedTab(value: PanelShow.dropdown, label: 'Dropdown'),
+              SegmentedTab(value: looks.first.$1, label: looks.first.$2),
               SegmentedTab(
-                value: PanelShow.buttons,
-                label: 'Buttons',
-                enabled: buttonsOffered,
+                value: looks.second.$1,
+                label: looks.second.$2,
+                enabled: looks.hint == null,
               ),
             ],
           ),
           const SizedBox(height: 6),
-          _ReservedHint(
-            text: buttonsOffered ? null : kLibraryTooManyOptionsHint,
-          ),
+          _ReservedHint(text: looks.hint),
         ],
         const SizedBox(height: 14),
         Text('How it looks on the panel', style: t.label),
@@ -280,7 +285,7 @@ class _Line extends StatelessWidget {
   }
 }
 
-/// The line under `Show as`: the hint when Buttons is off, else nothing, with
+/// The line under `Show as`: why the second look is off, else nothing, with
 /// the room of the hint kept either way.
 class _ReservedHint extends StatelessWidget {
   const _ReservedHint({required this.text});

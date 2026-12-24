@@ -72,6 +72,10 @@ const known = (value: PanelValue | undefined): PanelReading | null =>
 /** A command went out after the last answer, which says nothing any more. */
 const overtaken = (value: PanelValue | undefined): boolean => value?.sent?.outcome === 'awaited';
 
+/** What the projector has while [face] shows something else: the `now` of its words. */
+export const readingNow = (face: PanelFace, value: PanelValue | undefined): PanelReading | null =>
+  face.state === 'current' || overtaken(value) ? null : known(value);
+
 /** Whether the projector has [pick] already. */
 export const isCurrent = (value: PanelValue | undefined, pick: PanelReading): boolean =>
   known(value) === pick && !overtaken(value);

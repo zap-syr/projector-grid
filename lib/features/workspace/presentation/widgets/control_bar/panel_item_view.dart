@@ -32,7 +32,8 @@ import 'panel_value_row.dart';
 
 /// One item of a card as it looks outside Edit mode: an Action is a tonal
 /// button, a Toggle an On / Off pair, a Choice a dropdown with its send
-/// button or a group of buttons, a Value a number with its send button, a
+/// button or a group of buttons, a Value a number, with - and + or with a
+/// slider, and its send button, a
 /// Step a - and + pair, a raw command its name, its command and Run. Every
 /// send goes through [sendWithConfirmation].
 ///

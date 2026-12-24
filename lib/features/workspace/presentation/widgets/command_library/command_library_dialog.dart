@@ -270,13 +270,7 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
       );
       if (added != true || !mounted) return;
     } else {
-      // Buttons only when the preview could offer them.
-      final show =
-          entry.kind is ChoiceKind &&
-              _show == PanelShow.buttons &&
-              libraryButtonsOffered(context, entry)
-          ? PanelShow.buttons
-          : PanelShow.dropdown;
+      final show = libraryShow(context, entry, _show);
       ref
           .read(commandPanelProvider.notifier)
           .edit((p) => addEntryItem(p, cardId, entry, show: show));
@@ -311,10 +305,7 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
         .expand((p) => p.cards)
         .where((c) => c.id == target.cardId)
         .firstOrNull;
-    final offered = picked != null && libraryButtonsOffered(context, picked);
-    final show = offered && _show == PanelShow.buttons
-        ? PanelShow.buttons
-        : PanelShow.dropdown;
+    final show = picked == null ? _show : libraryShow(context, picked, _show);
 
     return Dialog(
       clipBehavior: Clip.antiAlias,
@@ -429,7 +420,6 @@ class _CommandLibraryDialogState extends ConsumerState<CommandLibraryDialog> {
                                 ? const []
                                 : entryPlacements(panel, picked.id),
                             show: show,
-                            buttonsOffered: offered,
                             onShow: (s) => setState(() => _show = s),
                             cardTitle:
                                 card?.title ?? picked?.category.label ?? '',

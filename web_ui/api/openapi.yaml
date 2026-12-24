@@ -917,8 +917,10 @@ components:
             $ref: '#/components/schemas/PanelOption'
         show:
           type: [string, 'null']
-          enum: [dropdown, buttons, null]
-          description: How a choice is drawn; null for any other kind.
+          enum: [dropdown, buttons, slider, null]
+          description: |
+            How a choice is drawn, `dropdown` or `buttons`; `slider` for a value drawn as one.
+            Null for a value with - and +, and for any other kind.
         pick:
           type: [string, 'null']
           description: The option the app has picked in the dropdown, a start for the page's own.

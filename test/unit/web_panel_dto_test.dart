@@ -232,6 +232,43 @@ void main() {
       });
     });
 
+    test('a value says its look: too long a range stored as a slider is a '
+        'number', () {
+      const looks = CommandPanel(
+        page: 'p-1',
+        pages: [
+          PanelPage(
+            id: 'p-1',
+            name: 'A',
+            cards: [
+              PanelCard(
+                id: 'c-1',
+                title: 'T',
+                items: [
+                  PanelItem(id: 'i-1', entry: 'contrast'),
+                  PanelItem(
+                    id: 'i-2',
+                    entry: 'contrast',
+                    show: PanelShow.slider,
+                  ),
+                  PanelItem(
+                    id: 'i-3',
+                    entry: 'digital-zoom',
+                    show: PanelShow.slider,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+      final items = maps(
+        maps(maps(panelJson(looks, const [])['pages']).single['cards'])
+            .single['items'],
+      );
+      expect([for (final i in items) i['show']], [null, 'slider', null]);
+    });
+
     test('a step has its two words and no send button', () {
       final step = item('i-12');
       expect(step['kind'], 'step');

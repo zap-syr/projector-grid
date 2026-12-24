@@ -45,6 +45,12 @@ export const showsAsButtons = (item: PanelItem): boolean =>
   item.show === 'buttons' && item.options.length <= MAX_BUTTONS;
 
 /**
+ * Whether a value item is drawn as a slider. The app decides it, long ranges
+ * included; no word, or one this page does not know, is a number with - and +.
+ */
+export const showsAsSlider = (item: PanelItem): boolean => item.show === 'slider';
+
+/**
  * What a button reads: the number alone for `Memory 3`, so the ten lens
  * memories fit in two rows of five; the option's own label otherwise.
  */

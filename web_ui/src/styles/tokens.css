@@ -18,6 +18,9 @@
   --menu: #e5e4e6;
   --field: #ffffff;
   --soft: #dfdee0;
+  /* What floats over a control: the app's tooltip and its edge. */
+  --tip: #ffffff;
+  --tip-line: #d6d5da;
   /* onSurface, onSurfaceVariant, outline; outlineVariant for borders. */
   --t1: #1b1b1d;
   --t2: #474648;
@@ -56,6 +59,8 @@
     --menu: #282a2f;
     --field: #0c0e13;
     --soft: #33353a;
+    --tip: #2e3238;
+    --tip-line: #42464e;
     --t1: #e2e2e9;
     --t2: #c4c6d0;
     --t3: #8e9099;
@@ -89,6 +94,8 @@
   --menu: #282a2f;
   --field: #0c0e13;
   --soft: #33353a;
+  --tip: #2e3238;
+  --tip-line: #42464e;
   --t1: #e2e2e9;
   --t2: #c4c6d0;
   --t3: #8e9099;

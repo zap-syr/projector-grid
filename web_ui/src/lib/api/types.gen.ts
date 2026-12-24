@@ -1622,10 +1622,11 @@ export interface components {
             /** @description A choice's options in the order to show them; empty for any other kind. */
             options: components["schemas"]["PanelOption"][];
             /**
-             * @description How a choice is drawn; null for any other kind.
+             * @description How a choice is drawn, `dropdown` or `buttons`; `slider` for a value drawn as one.
+             *     Null for a value with - and +, and for any other kind.
              * @enum {string|null}
              */
-            show: "dropdown" | "buttons" | null;
+            show: "dropdown" | "buttons" | "slider" | null;
             /** @description The option the app has picked in the dropdown, a start for the page's own. */
             pick: string | null;
             /**

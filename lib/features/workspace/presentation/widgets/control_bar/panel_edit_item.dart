@@ -180,7 +180,10 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
   Widget build(BuildContext context) {
     final panel = ref.watch(commandPanelProvider);
     final t = AppText.of(context);
-    final isChoice = item.libraryEntry?.kind is ChoiceKind;
+    final hasOptions = switch (item.libraryEntry?.kind) {
+      ChoiceKind() || ValueKind() => true,
+      _ => false,
+    };
     final raw = item.raw;
     final address = itemOscAddress(item);
     final lowered = _labelAbove ? 24.0 : 0.0;
@@ -234,7 +237,7 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
           id: 'options',
           icon: Icons.tune,
           label: 'Options',
-          onPressed: isChoice ? _openOptions : null,
+          onPressed: hasOptions ? _openOptions : null,
         ),
       ],
       PanelMenuRow(
@@ -343,12 +346,7 @@ class _PanelEditItemState extends ConsumerState<PanelEditItem> {
                       (_heldBody = ControlBarScroll.maybeOf(context))?.hold(),
                   onClose: () => _heldBody?.release(),
                   width: PanelOptionsForm.width,
-                  height: PanelOptionsForm.heightFor(
-                    switch (item.libraryEntry?.kind) {
-                      ChoiceKind(:final options) => options.length,
-                      _ => 0,
-                    },
-                  ),
+                  height: PanelOptionsForm.heightFor(item.libraryEntry?.kind),
                   placement: (more) => Offset(
                     more.right -
                         PanelOptionsForm.width -

@@ -420,7 +420,7 @@ describe('the results', () => {
     await fireEvent.click(searchButton());
     await type('setup');
     expect(headers()).toEqual(['Show / Signal', 'Setup / Display', 'Setup / Levels']);
-    expect(status()).toBe('7 results');
+    expect(status()).toBe('8 results');
   });
 
   test('the page field is away from the moment the bar opens, and back on close', async () => {

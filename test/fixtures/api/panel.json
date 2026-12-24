@@ -462,6 +462,28 @@
                 "RQ35K",
                 "RZ970"
               ]
+            },
+            {
+              "id": "i-15",
+              "kind": "value",
+              "label": "Brightness",
+              "options": [],
+              "show": "slider",
+              "pick": null,
+              "sendLabel": "Set",
+              "range": {
+                "min": 1,
+                "max": 63,
+                "step": 1,
+                "decimals": 0,
+                "start": 32,
+                "value": 32
+              },
+              "steps": null,
+              "hasValue": true,
+              "confirm": "customCommands",
+              "dangerous": false,
+              "notOn": []
             }
           ]
         },

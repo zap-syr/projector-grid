@@ -96,6 +96,24 @@ void main() {
       expect(file.unread, isEmpty);
     });
 
+    test('a slider comes back as one, on an imported and a copied panel', () {
+      final file = _file([
+        _page([
+          _card([
+            {..._item, 'show': 'slider'},
+          ]),
+        ]),
+      ]);
+      expect(file.unread, isEmpty);
+      final text = panelFileText(file.panel);
+      expect(text, contains('slider'));
+      final again = _readText(text) as PanelFile;
+      final item = again.panel.pages.single.cards.single.items.single;
+      expect(item.show, PanelShow.slider);
+      expect(item.renewed(id: 'i-9').show, PanelShow.slider);
+      expect(again.panel.toJsonString(), file.panel.toJsonString());
+    });
+
     test('a byte order mark from a text editor is no harm', () {
       final content = readPanelFile([
         0xEF, 0xBB, 0xBF, //
