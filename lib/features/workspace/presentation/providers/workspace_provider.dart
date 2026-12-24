@@ -16,6 +16,7 @@ import '../../domain/lens_commands.dart';
 import '../../domain/projector_node.dart';
 import '../../domain/projector_group.dart';
 import '../../domain/log_event.dart';
+import '../../domain/serial_queue.dart';
 import '../../domain/shutter_commands.dart';
 import '../../domain/shutter_settling.dart';
 import '../../domain/telemetry_parsing.dart';
@@ -1117,73 +1118,100 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
       logLine(n, CommandOutcome.skipped);
     }
 
-    for (var start = 0; start < targets.length; start += _networkBatchSize) {
-      // Disposed while the last batch was out: no more commands for nobody.
-      if (!ref.mounted) break;
-      final batch = targets.sublist(
-        start,
-        (start + _networkBatchSize).clamp(0, targets.length),
-      );
-      await Future.wait(
-        batch.map((node) async {
-          _markBusy(node.id);
-          final move = isShutterCommand(cmd) ? _ShutterMove(node) : null;
-          var success = false;
-          try {
-            if (move != null) {
-              final earlier = _shutterMoves.any(
-                (m) => m.node.id == node.id && !m.isSent,
-              );
-              final sent = earlier ? shutterCommandsSent(node.id) : null;
-              _shutterMoves.add(move);
-              _shutterCommands.add((nodeId: node.id, open: null));
-              // Never ahead of a toggle given before that still reads.
-              if (sent != null) await sent;
-              if (!ref.mounted) return;
-              if (isShutterToggle(cmd)) {
-                // Part of the batch, so it counts for the cap on connections.
-                await _readBeforeToggle(move);
-                if (!ref.mounted) return;
-              }
-              // A toggle whose project closed during that read is not sent.
-              if (!isShutterToggle(cmd) || !_isOver(project)) {
-                _startShutterMove(move);
-              }
-            }
-            if (move == null || move.isSent) {
-              success = await _protocolService.sendCommand(
-                node.ipAddress,
-                node.port,
-                node.login,
-                node.password,
-                cmd,
-              );
-            }
-          } finally {
-            _markIdle(node.id);
-            if (move != null) {
-              if (!move.isSent) move.sent.complete();
-              _shutterMoves.remove(move);
+    final shutter = isShutterCommand(cmd);
+    // Shutter commands that waited until their project was closed: not sent,
+    // and no line in the log of the project opened since.
+    var dropped = 0;
+
+    Future<void> sendTo(ProjectorNode node, {bool waited = false}) async {
+      if (shutter && waited && _isOver(project)) {
+        dropped++;
+        return;
+      }
+      ({bool overlapped, bool? target})? move;
+      final bool success;
+      _markBusy(node.id);
+      try {
+        if (shutter) {
+          bool? readBefore;
+          // Not the state shown, it may be a poll old. A running hold knows
+          // better than the projector.
+          if (isShutterToggle(cmd) && _holdOf(node) == null) {
+            readBefore = shutterOpenIn(await _askShutter(node));
+            if (_isOver(project)) {
+              dropped++;
+              return;
             }
           }
-          // The log and the optimistic update below need a live container.
-          if (!ref.mounted) return;
-          logLine(node, success ? CommandOutcome.sent : CommandOutcome.failed);
-          if (!success) {
-            failedIds.add(node.id);
-          } else if (!_isOver(project)) {
-            _applyOptimisticUpdate(node.id, cmd);
-          }
-          if (move != null && !_isOver(project)) {
-            _finishShutterMove(move, cmd, ok: success);
-          }
-        }),
-      );
+          move = _startShutterMove(node, readBefore);
+        }
+        success = await _protocolService.sendCommand(
+          node.ipAddress,
+          node.port,
+          node.login,
+          node.password,
+          cmd,
+        );
+      } finally {
+        _markIdle(node.id);
+      }
+      // The log and the optimistic update below need a live container.
+      if (!ref.mounted) return;
+      logLine(node, success ? CommandOutcome.sent : CommandOutcome.failed);
+      if (!success) {
+        failedIds.add(node.id);
+      } else if (!_isOver(project)) {
+        _applyOptimisticUpdate(node.id, cmd);
+      }
+      if (move != null && !_isOver(project)) {
+        final settling = ShutterSettling.after(
+          cmd,
+          ok: success,
+          target: move.target,
+          overlapped: move.overlapped,
+        );
+        if (settling != null) _holdShutter(node, settling, tell: true);
+      }
+    }
+
+    final batches = [
+      for (var start = 0; start < targets.length; start += _networkBatchSize)
+        targets.sublist(
+          start,
+          (start + _networkBatchSize).clamp(0, targets.length),
+        ),
+    ];
+    // Every shutter target takes its place in its projector's queue now, also
+    // those of a later batch: a command given after this one stays behind it.
+    final turns = [for (final _ in batches) Completer<bool>()];
+    final queued = [
+      if (shutter)
+        for (final (i, batch) in batches.indexed)
+          [
+            for (final node in batch)
+              _queueShutterCommand(node, (waited) async {
+                if (await turns[i].future) {
+                  await sendTo(node, waited: waited || i > 0);
+                }
+              }),
+          ],
+    ];
+    try {
+      for (final (i, batch) in batches.indexed) {
+        // Disposed while the last batch was out: no more commands for nobody.
+        if (!ref.mounted) break;
+        turns[i].complete(true);
+        await Future.wait(shutter ? queued[i] : batch.map(sendTo));
+      }
+    } finally {
+      for (final turn in turns) {
+        if (!turn.isCompleted) turn.complete(false);
+      }
     }
 
     final result = DispatchResult(
       command: cmd,
-      ok: targets.length - failedIds.length,
+      ok: targets.length - failedIds.length - dropped,
       // Filtered from targets, not collected in completion order, so the
       // summary lists projectors in workspace order.
       failed: [
@@ -1197,7 +1225,8 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           if (!unsupported(n) && lensBlocked(n)) n,
       ],
     );
-    if (batch != null && ref.mounted) {
+    // Closes the batch's row, if there is one.
+    if (batch != null && dropped < all.length && ref.mounted) {
       _logEvent(
         LogEvent(
           severity: result.allOk ? LogSeverity.info : LogSeverity.warning,
@@ -1216,13 +1245,28 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   // Counts the changes made to each projector's shutter: a `QSH` read asked
   // for before the last of them says what was, and is dropped.
   final Map<String, int> _shutterChanges = {};
-  int _noteShutterChange(String id) =>
+  void _noteShutterChange(String id) =>
       _shutterChanges.update(id, (n) => n + 1, ifAbsent: () => 1);
 
-  // Shutter commands from the key press to the reply.
-  final Set<_ShutterMove> _shutterMoves = {};
-  bool _shutterCommandOut(String id) =>
-      _shutterMoves.any((m) => m.node.id == id && m.isSent);
+  // The shutter commands of each projector (address and port), one after
+  // another: two that are out at once, each on its own connection, may arrive
+  // in any order.
+  final _shutterQueues = SerialQueues<(String, int)>();
+
+  /// Runs [task] when every shutter command given to the projector at
+  /// [ip]:[port] before has its reply and the state after it is known. Every
+  /// shutter command is sent from here. A task must not wait for another one.
+  Future<T> inShutterQueue<T>(String ip, int port, Future<T> Function() task) =>
+      _shutterQueues.run((ip, port), task);
+
+  Future<void> _queueShutterCommand(
+    ProjectorNode node,
+    Future<void> Function(bool waited) task,
+  ) {
+    _shutterCommands.add((nodeId: node.id, open: null));
+    final waited = _shutterQueues.isBusy((node.ipAddress, node.port));
+    return inShutterQueue(node.ipAddress, node.port, () => task(waited));
+  }
 
   // The projectors whose shutter may still move after a command.
   final Map<String, _ShutterHold> _shutterHolds = {};
@@ -1235,60 +1279,45 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     false => ShutterStatus.closed,
   };
 
-  /// Asks for the state a toggle starts from. Not the state shown: it may be
-  /// a poll old. Not needed when [_startShutterMove] will not look at it.
-  Future<void> _readBeforeToggle(_ShutterMove move) async {
-    final node = move.node;
-    if (_shutterHolds.containsKey(node.id) || _shutterCommandOut(node.id)) {
-      return;
-    }
-    final asked = _shutterChanges[node.id];
-    final answer = await _protocolService.sendRawCommand(
-      node.ipAddress,
-      node.port,
-      node.login,
-      node.password,
-      'QSH',
-    );
-    if (_shutterChanges[node.id] == asked) {
-      move.readBefore = shutterOpenIn(answer);
-    }
-  }
-
-  /// Right before [move] goes out: it ends the hold of an older command.
-  void _startShutterMove(_ShutterMove move) {
-    final id = move.node.id;
-    final running = _shutterHolds[id]?.settling;
-    final otherOut = _shutterCommandOut(id);
-    move
-      ..overlapped = running != null || otherOut
-      ..target = toggleTarget(
-        running: running,
-        readBefore: move.readBefore,
-        otherOut: otherOut,
+  /// The projector's `QSH` answer, or null when there is none, also when the
+  /// protocol service was shut down over it.
+  Future<String?> _askShutter(ProjectorNode node) async {
+    try {
+      return await _protocolService.sendRawCommand(
+        node.ipAddress,
+        node.port,
+        node.login,
+        node.password,
+        'QSH',
       );
-    _dropShutterHold(id);
-    move
-      ..change = _noteShutterChange(id)
-      ..sent.complete();
+    } catch (_) {
+      return null;
+    }
   }
 
-  void _finishShutterMove(_ShutterMove move, String cmd, {required bool ok}) {
-    final id = move.node.id;
-    // A later command has taken over.
-    if (_shutterChanges[id] != move.change) return;
-    final node = state.where((n) => n.id == id).firstOrNull;
-    if (node == null || !_sameUnit(node, move.node)) return;
-    final settling = ShutterSettling.after(
-      cmd,
-      ok: ok,
-      target: move.target,
-      overlapped: move.overlapped,
+  /// The hold of [node], not one its card got at another address since.
+  _ShutterHold? _holdOf(ProjectorNode node) {
+    final hold = _shutterHolds[node.id];
+    return hold != null && _sameUnit(hold.node, node) ? hold : null;
+  }
+
+  /// Right before a shutter command to [node] goes out: ends the hold of the
+  /// one before it, and says where a toggle leads.
+  ({bool overlapped, bool? target}) _startShutterMove(
+    ProjectorNode node,
+    bool? readBefore,
+  ) {
+    final running = _holdOf(node)?.settling;
+    if (running != null) _dropShutterHold(node.id);
+    _noteShutterChange(node.id);
+    return (
+      overlapped: running != null,
+      target: toggleTarget(running: running, readBefore: readBefore),
     );
-    if (settling != null) _holdShutter(node, settling, tell: true);
   }
 
-  /// Shows the state [settling] expects and holds it. [tell]: whether
+  /// Shows the state [settling] expects of [node] and holds it, unless its
+  /// card is gone or has another address since. [tell]: whether
   /// [shutterCommands] gets it.
   void _holdShutter(
     ProjectorNode node,
@@ -1296,6 +1325,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     required bool tell,
   }) {
     final id = node.id;
+    if (!state.any((n) => n.id == id && _sameUnit(n, node))) return;
     _dropShutterHold(id);
     _noteShutterChange(id);
     final hold = _shutterHolds[id] = _ShutterHold(node, settling, tell: tell);
@@ -1349,7 +1379,11 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   }
 
   void _shutterStep(_ShutterHold hold, {required bool last}) {
-    hold.last |= last;
+    if (last && !hold.last) {
+      hold.last = true;
+      // From here on the projector's word counts, if it was asked from here on.
+      _noteShutterChange(hold.node.id);
+    }
     // The read that is out comes back here when the last step was reached.
     if (hold.reading) return;
     if (hold.settling.readsAt(last: hold.last)) {
@@ -1357,7 +1391,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
       _shutterReadQueue.add(hold);
       _runShutterReads();
     } else if (hold.last) {
-      _dropShutterHold(hold.node.id);
+      _endShutterHold(hold.node.id);
     }
   }
 
@@ -1393,21 +1427,11 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     final last = hold.last;
     final asked = _shutterChanges[id];
     _markBusy(id);
-    final String? answer;
-    try {
-      answer = await _protocolService.sendRawCommand(
-        node.ipAddress,
-        node.port,
-        node.login,
-        node.password,
-        'QSH',
-      );
-    } finally {
-      _markIdle(id);
-    }
+    final answer = await _askShutter(node);
+    _markIdle(id);
     if (!identical(_shutterHolds[id], hold)) return;
     hold.reading = false;
-    final open = _takeShutterAnswer(id, answer, askedAt: asked, last: last);
+    final open = _takeShutterAnswer(id, answer, askedAt: asked);
     if (open != null) _showShutter(id, open);
     if (!identical(_shutterHolds[id], hold)) return;
     if (last ||
@@ -1421,17 +1445,12 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   /// The one way of a `QSH` [answer] into the state: whether [id] is to be
   /// shown open, or null to leave it as it is. [askedAt] is the count of its
   /// shutter changes when it was asked.
-  bool? _takeShutterAnswer(
-    String id,
-    String? answer, {
-    required int? askedAt,
-    bool last = false,
-  }) {
+  bool? _takeShutterAnswer(String id, String? answer, {required int? askedAt}) {
     final open = shutterOpenIn(answer);
     if (open == null || _shutterChanges[id] != askedAt) return null;
     final hold = _shutterHolds[id];
     if (hold == null) return open;
-    switch (hold.settling.judge(open, last: last)) {
+    switch (hold.settling.judge(open, last: hold.last)) {
       case ShutterAnswer.show:
         return open;
       case ShutterAnswer.holdBack:
@@ -1446,25 +1465,21 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     }
   }
 
-  /// Done when every shutter command given to [id] so far is on its way: a
-  /// toggle reads the shutter first.
-  Future<void> shutterCommandsSent(String id) => Future.wait([
-    for (final m in _shutterMoves)
-      if (m.node.id == id) m.sent.future,
-  ]);
+  /// Whether the shutter of [id] may still move after a command.
+  bool isShutterHeld(String id) => _shutterHolds.containsKey(id);
 
   /// For [shutterOpenSince]: taken before the shutter is asked for.
   int shutterMark(String id) => _shutterChanges[id] ?? 0;
 
-  /// Whether the shutter of [id] is open or on its way there, for a caller
+  /// Whether the shutter of [node] is open or on its way there, for a caller
   /// that asked for it itself after [mark] was taken and got [read]. Null
-  /// when a command to it is out or its outcome is not known yet.
-  bool? shutterOpenSince(String id, int mark, {required bool read}) {
-    if (_shutterCommandOut(id)) return null;
-    if (_shutterHolds[id] case final hold?) return hold.settling.open;
-    if (shutterMark(id) == mark) return read;
-    final node = state.where((n) => n.id == id).firstOrNull;
-    return node == null ? null : node.shutterStatus == ShutterStatus.open;
+  /// when a command to it has no reply yet or its outcome is not known.
+  bool? shutterOpenSince(ProjectorNode node, int mark, {required bool read}) {
+    if (_shutterQueues.isBusy((node.ipAddress, node.port))) return null;
+    if (_shutterHolds[node.id] case final hold?) return hold.settling.open;
+    if (shutterMark(node.id) == mark) return read;
+    final now = state.where((n) => n.id == node.id).firstOrNull;
+    return now == null ? null : now.shutterStatus == ShutterStatus.open;
   }
 
   // Helper to fetch a single specific telemetry string without hitting the entire sequence
@@ -1732,21 +1747,18 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   }
 
   /// Reflects a command another provider sent straight through the protocol
-  /// service (Alignment mode) the same way [_dispatchToNodes] does.
+  /// service (Alignment mode) the same way [_dispatchToNodes] does. A shutter
+  /// command is sent and noted in one task of [inShutterQueue].
   void noteCommandSent(String nodeId, String cmd) {
     _applyOptimisticUpdate(nodeId, cmd);
     final node = state.where((n) => n.id == nodeId).firstOrNull;
     if (node == null || !isShutterCommand(cmd)) return;
-    // With another command out nobody can say which of the two comes last.
-    final otherOut = _shutterCommandOut(nodeId);
     final settling = ShutterSettling.after(
       cmd,
-      ok: !otherOut,
-      overlapped: otherOut || _shutterHolds.containsKey(nodeId),
+      ok: true,
+      overlapped: _shutterHolds.containsKey(nodeId),
     );
-    if (settling != null) {
-      _holdShutter(node, settling, tell: settling.open == null);
-    }
+    if (settling != null) _holdShutter(node, settling, tell: false);
   }
 
   void _applyOptimisticUpdate(String nodeId, String cmd) {
@@ -1764,7 +1776,12 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           .toList();
       _notifyStateChanged();
     } else if (cmd == 'PON') {
-      _endShutterHold(nodeId);
+      // One that is on already stays on, and its shutter goes on moving.
+      if (!state.any(
+        (n) => n.id == nodeId && n.powerStatus == PowerStatus.on,
+      )) {
+        _endShutterHold(nodeId);
+      }
       _startPowerTransitionTracking(
         nodeId,
         PowerStatus.turningOn,
@@ -2078,26 +2095,6 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     }
     ref.read(selectionProvider.notifier).set(next);
   }
-}
-
-/// A shutter command from the key press to its reply.
-class _ShutterMove {
-  _ShutterMove(this.node);
-
-  final ProjectorNode node;
-  final sent = Completer<void>();
-  bool get isSent => sent.isCompleted;
-
-  /// What the projector said just before a toggle; null when it was not asked
-  /// or did not answer.
-  bool? readBefore;
-
-  /// Where a toggle leads, see [toggleTarget].
-  bool? target;
-  bool overlapped = false;
-
-  /// The count of shutter changes with this one, to see a later one.
-  int? change;
 }
 
 /// A shutter that may still move: the rule for its answers and the timers of

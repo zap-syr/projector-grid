@@ -163,9 +163,10 @@ void main() {
     workspace().setNodes([node('1', ip: '10.0.9.1')]);
     await settle();
     expect(c.read(alignmentProvider).active, isFalse);
-    expect(open(), [true, true, true]);
     hold.complete();
     await sending;
+    await settle();
+    expect(open(), [true, true, true]);
     expect(fake.sentCommands.where((s) => s.$1 == '10.0.9.1'), isEmpty);
   });
 
@@ -176,7 +177,8 @@ void main() {
       mode().next();
       await settle();
       // The pattern goes first.
-      expect(fake.sentCommands.last, (ip2, 'OTS:07'));
+      expect(fake.sentCommands, contains((ip2, 'OTS:07')));
+      expect(fake.shuttersSentTo(ip2), isEmpty);
       fake.holdCommands.clear();
       await byHand('OSH:0', id: '2');
       await byHand('OSH:1', id: '2');
@@ -190,18 +192,21 @@ void main() {
 
     test('its late answer does not hide the change', () async {
       await enter();
-      // The mode closes 1; the answer comes after 1 was opened by hand and
-      // the mode went back to it.
+      // The mode closes 1; until the answer comes 1 is opened by hand, which
+      // waits for it, and the mode has changed again.
       final hold = fake.holdCommands[ip1] = Completer<void>();
       mode().next();
       await settle();
       expect(fake.sentCommands.last, (ip2, 'OSH:0'));
       expect(fake.shuttersSentTo(ip1), ['OSH:1']);
       fake.holdCommands.clear();
-      await byHand('OSH:0');
+      final sending = byHand('OSH:0');
+      await settle();
+      expect(fake.shuttersSentTo(ip1), ['OSH:1']);
       mode().toggleShowAll();
       mode().toggleShowAll();
       hold.complete();
+      await sending;
       await settle();
       expect(open(), [false, true, false]);
 
@@ -230,12 +235,13 @@ void main() {
       expect(open(), [true, true, false]);
     });
 
-    test('and back by hand, then exit: nothing to put back', () async {
+    test('and back by hand, then exit: told all the same while it may still '
+        'move', () async {
       await enter();
       await byHand('OSH');
       await byHand('OSH');
       await mode().exit();
-      expect(fake.shuttersSentTo(ip1), ['OSH', 'OSH']);
+      expect(fake.shuttersSentTo(ip1), ['OSH', 'OSH', 'OSH:0']);
       expect(open(), [true, true, true]);
     });
 

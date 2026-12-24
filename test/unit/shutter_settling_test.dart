@@ -28,15 +28,8 @@ void main() {
     const opening = ShutterSettling(open: true);
     const unknown = ShutterSettling(open: null);
 
-    bool? target({
-      ShutterSettling? running,
-      bool? readBefore,
-      bool otherOut = false,
-    }) => toggleTarget(
-      running: running,
-      readBefore: readBefore,
-      otherOut: otherOut,
-    );
+    bool? target({ShutterSettling? running, bool? readBefore}) =>
+        toggleTarget(running: running, readBefore: readBefore);
 
     test('is the read before, turned round', () {
       expect(target(readBefore: true), isFalse);
@@ -47,11 +40,6 @@ void main() {
     test('is the running target, turned round, whatever was read', () {
       expect(target(running: opening, readBefore: false), isFalse);
       expect(target(running: unknown, readBefore: false), isNull);
-    });
-
-    test('is not known while another command is out', () {
-      expect(target(readBefore: true, otherOut: true), isNull);
-      expect(target(running: opening, otherOut: true), isNull);
     });
   });
 

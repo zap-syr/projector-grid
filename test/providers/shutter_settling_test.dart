@@ -10,6 +10,7 @@ import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/domain/web_api_dto.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/alignment_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
 import '../helpers/fake_shutters.dart';
@@ -183,6 +184,66 @@ void main() {
       staysFor(const Duration(seconds: 12), open: true);
     });
 
+    run('one that asked in the hold and answers after it is dropped', () {
+      fake
+        ..openDelay = _fade10
+        ..pollsShutters = true;
+      closeFirst();
+      send('OSH:0');
+      time.elapse(const Duration(milliseconds: 10500));
+      final hold = fake.holdPolls[_ip1] = Completer<void>();
+      poll();
+      time.elapse(const Duration(seconds: 3));
+      hold.complete();
+      staysFor(const Duration(seconds: 2), open: true);
+    });
+
+    run('one asked for after the last step is believed at once', () {
+      fake
+        ..ignores.add(_ip1)
+        ..pollsShutters = true;
+      send('OSH');
+      time.elapse(const Duration(seconds: 11));
+      final hold = fake.holdPolls[_ip1] = Completer<void>();
+      poll();
+      time.elapse(const Duration(milliseconds: 1300));
+      hold.complete();
+      time.flushMicrotasks();
+      expect(shown(), isFalse, reason: 'asked before it');
+      poll();
+      expect(shown(), isTrue);
+    });
+
+    run('a refresh of the one projector is no way around it', () {
+      fake
+        ..openDelay = _fade3
+        ..pollsShutters = true;
+      closeFirst();
+      send('OSH:0');
+      time.elapse(const Duration(seconds: 1));
+      unawaited(workspace().refreshNode('1'));
+      time.flushMicrotasks();
+      expect(fake.pollCount, 1);
+      staysFor(const Duration(seconds: 13), open: true);
+    });
+
+    run('a step that falls into it is skipped', () {
+      fake
+        ..openDelay = _fade10
+        ..pollsShutters = true;
+      closeFirst();
+      send('OSH');
+      time.elapse(const Duration(milliseconds: 1900));
+      expect(fake.readsOf(_ip1), 2, reason: 'before it, and at 0.8 s');
+      final hold = fake.holdPolls[_ip1] = Completer<void>();
+      poll();
+      time.elapse(const Duration(milliseconds: 600));
+      hold.complete();
+      expect(fake.readsOf(_ip1), 2);
+      staysFor(const Duration(seconds: 13), open: true);
+      expect(fake.readsOf(_ip1), 4, reason: 'at 5 and 12 s');
+    });
+
     run('its matching answer ends the wait: no read of our own', () {
       fake.pollsShutters = true;
       send('OSH');
@@ -291,16 +352,89 @@ void main() {
       expect(shown(), isTrue);
       expect(told.last, (nodeId: '1', open: true));
     });
+  });
 
-    run('pressed at the same moment: in order, the last read decides', () {
-      closeFirst();
-      unawaited(start('OSH'));
-      unawaited(start('OSH:1'));
+  group('one after another, however long each is on its way:', () {
+    /// The toggle takes longer to arrive than anything given after it.
+    void slowToggle() => fake
+      ..readTime = const Duration(milliseconds: 15)
+      ..arrivals['OSH'] = const Duration(milliseconds: 50)
+      ..arrivals['OSH:0'] = const Duration(milliseconds: 5)
+      ..arrivals['OSH:1'] = const Duration(milliseconds: 5)
+      ..replyTime = const Duration(milliseconds: 5);
+
+    for (final (later, open) in [
+      (['OSH:1'], false),
+      (['OSH:0'], true),
+      (['OSH'], false),
+      (['OSH:1', 'OSH'], true),
+    ]) {
+      run('OSH and $later pressed at the same moment', () {
+        slowToggle();
+        closeFirst();
+        for (final cmd in ['OSH', ...later]) {
+          unawaited(start(cmd));
+        }
+        time.elapse(const Duration(milliseconds: 300));
+        expect(fake.shuttersSentTo(_ip1), ['OSH', ...later]);
+        expect(fake.maxOutPerProjector, 1);
+        expect((fake.isOpen(_ip1), shown()), (open, open));
+        staysFor(const Duration(seconds: 13), open: open);
+      });
+    }
+
+    for (final count in [16, 101]) {
+      run('OSH to $count projectors, then OSH:0 to the last', () {
+        slowToggle();
+        final ids = [for (var i = 1; i <= count; i++) '$i'];
+        workspace().setNodes([
+          for (final id in ids)
+            node(id).copyWith(shutterStatus: ShutterStatus.open),
+        ]);
+        unawaited(start('OSH', ids));
+        time.elapse(const Duration(milliseconds: 5));
+        unawaited(start('OSH:0', [ids.last]));
+        time.elapse(const Duration(milliseconds: 400));
+        expect(fake.shuttersSentTo('10.0.0.$count'), ['OSH', 'OSH:0']);
+        expect(fake.isOpen('10.0.0.$count'), isTrue);
+        expect((shown(ids.last), shown('1')), (true, false));
+      });
+    }
+
+    for (final waiting in ['OSH:0', 'OSH']) {
+      run('$waiting is dropped when the project closes before its turn, '
+          'without a line in the log', () {
+        final hold = fake.holdRaw[_ip1] = Completer<void>();
+        final results = <DispatchResult>[];
+        for (final cmd in ['OSH', waiting]) {
+          unawaited(start(cmd).then(results.add));
+        }
+        time.flushMicrotasks();
+        workspace().setNodes([node('1', ip: '10.0.9.1')]);
+        final log = c.read(eventLogProvider).length;
+        hold.complete();
+        time.elapse(_lastStep);
+        expect(fake.sentCommands, isEmpty);
+        expect(
+          [for (final r in results) (r.ok, r.failed.length)],
+          [(0, 0), (0, 0)],
+        );
+        expect(c.read(eventLogProvider), hasLength(log));
+      });
+    }
+
+    run('the app closes before the turn: nothing waits for ever', () {
+      final hold = fake.holdRaw[_ip1] = Completer<void>();
+      var ended = 0;
+      for (final cmd in ['OSH', 'OSH:0', 'OSH']) {
+        unawaited(start(cmd).then((_) => ended++));
+      }
       time.flushMicrotasks();
-      expect(fake.shuttersSentTo(_ip1), ['OSH', 'OSH:1']);
-      expect(shown(), isFalse);
-      time.elapse(_lastStep);
-      expect((shown(), fake.isOpen(_ip1)), (false, false));
+      c.dispose();
+      hold.complete();
+      time.flushMicrotasks();
+      expect(ended, 3);
+      expect(fake.sentCommands, isEmpty);
     });
   });
 
@@ -343,7 +477,55 @@ void main() {
     });
   });
 
+  group('the power', () {
+    void powered(PowerStatus power) {
+      fake
+        ..openDelay = _fade10
+        ..closed.add(_ip1)
+        ..rawResponses['QVX:POWI1'] = 'POWI1=+00003'
+        ..rawResponses['QVX:NSGS1'] = 'NSGS1=1080/60p';
+      workspace().setNodes([node('1').copyWith(powerStatus: power)]);
+    }
+
+    run('on to one that is on: the shutter goes on opening', () {
+      powered(PowerStatus.on);
+      send('OSH');
+      send('PON');
+      staysFor(const Duration(seconds: 13), open: true);
+      expect(fake.sentRaw, contains((_ip1, 'QVX:POWI1')));
+    });
+
+    run('reached on: the read there does not bring the old state back', () {
+      powered(PowerStatus.standby);
+      send('PON');
+      time.elapse(const Duration(seconds: 1));
+      send('OSH:0');
+      staysFor(const Duration(seconds: 13), open: true);
+      expect(fake.readsOf(_ip1), 2, reason: 'there, and at the end');
+    });
+  });
+
   group('when an answer is missing', () {
+    run('the read before throws: sent all the same', () {
+      fake.throwing.add(_ip1);
+      send('OSH');
+      expect(fake.shuttersSentTo(_ip1), ['OSH']);
+      expect(workspace().isNodeBusy('1'), isFalse);
+    });
+
+    run('the reads after it throw: the wait ends all the same', () {
+      fake
+        ..ignores.add(_ip1)
+        ..pollsShutters = true;
+      send('OSH');
+      fake.throwing.add(_ip1);
+      time.elapse(_lastStep);
+      expect(shown(), isFalse);
+      expect(workspace().isNodeBusy('1'), isFalse);
+      poll();
+      expect(shown(), isTrue);
+    });
+
     run('the read before: sent all the same, shown as read', () {
       closeFirst();
       fake.unreadable.add(_ip1);
@@ -414,6 +596,29 @@ void main() {
     expect(fake.maxReadsOut, 8);
     expect(fake.sentRaw, hasLength(80));
     expect(workspace().isNodeBusy('1'), isFalse);
+  });
+
+  run('40 projectors opening late, polled every second', () {
+    fake
+      ..openDelay = _fade3
+      ..readTime = const Duration(milliseconds: 15)
+      ..pollsShutters = true;
+    final ids = [for (var i = 1; i <= 40; i++) '$i'];
+    fake.closed.addAll([for (final id in ids) '10.0.0.$id']);
+    workspace().setNodes([for (final id in ids) node(id)]);
+    unawaited(start('OSH', ids));
+    time.elapse(const Duration(milliseconds: 15));
+    fake.maxReadsOut = 0;
+    for (var second = 0; second < 14; second++) {
+      expect(
+        [for (final id in ids) shown(id)],
+        everyElement(isTrue),
+        reason: 'after $second s',
+      );
+      poll();
+      time.elapse(const Duration(seconds: 1));
+    }
+    expect(fake.maxReadsOut, lessThanOrEqualTo(8));
   });
 
   group('no read and no write any more once', () {
@@ -511,6 +716,57 @@ void main() {
       expect(fake.isOpen(_ip1), isFalse, reason: 'closed by its role');
       finish(mode().exit());
       expect((fake.isOpen(_ip1), fake.isOpen(_ip2)), (true, true));
+    });
+
+    void travelTimes() => fake
+      ..readTime = const Duration(milliseconds: 50)
+      ..replyTime = const Duration(milliseconds: 40)
+      ..arrivals.addAll({
+        for (final cmd in ['OSH', 'OSH:0', 'OSH:1'])
+          cmd: const Duration(milliseconds: 20),
+      });
+
+    run('a step on while P still reads: closed by its role, and back open '
+        'when the mode is left at once', () {
+      finish(mode().enter());
+      time.elapse(const Duration(seconds: 13));
+      travelTimes();
+      unawaited(start('OSH'));
+      time.elapse(const Duration(milliseconds: 10));
+      mode().next();
+      time.elapse(const Duration(milliseconds: 500));
+      expect(fake.isOpen(_ip1), isFalse);
+      expect(fake.isOpen(_ip2), isTrue);
+
+      unawaited(mode().exit());
+      time.elapse(const Duration(milliseconds: 500));
+      expect((fake.isOpen(_ip1), fake.isOpen(_ip2)), (true, true));
+      expect((shown('1'), shown('2')), (true, true));
+      expect(fake.maxOutPerProjector, 1);
+    });
+
+    run('left while P is under way: open as on entry', () {
+      finish(mode().enter());
+      time.elapse(const Duration(seconds: 13));
+      travelTimes();
+      unawaited(start('OSH'));
+      time.elapse(const Duration(milliseconds: 60));
+      unawaited(mode().exit());
+      time.elapse(const Duration(milliseconds: 500));
+      expect(fake.shuttersSentTo(_ip1).last, 'OSH:0');
+      expect((fake.isOpen(_ip1), shown()), (true, true));
+      expect(fake.maxOutPerProjector, 1);
+    });
+
+    run('left while a shutter may still move: told explicitly', () {
+      finish(mode().enter());
+      // Two toggles that both seem to work, only the first one does.
+      send('OSH');
+      fake.ignores.add(_ip1);
+      send('OSH');
+      fake.ignores.clear();
+      finish(mode().exit());
+      expect(fake.isOpen(_ip1), isTrue);
     });
 
     run('leaves out a shutter nobody knows the target of', () {

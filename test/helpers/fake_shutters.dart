@@ -23,6 +23,19 @@ class FakeShutters extends FakeProtocolService {
   /// `QSH` gets no answer.
   final Set<String> unreadable = {};
 
+  /// `QSH` throws, as when the worker isolate is shut down over it.
+  final Set<String> throwing = {};
+
+  /// How long a command is on its way before it moves the shutter, and its
+  /// reply on the way back. Two that are out at once arrive in the order of
+  /// their times, not of the calls.
+  final Map<String, Duration> arrivals = {};
+  Duration? replyTime;
+
+  /// Shutter commands without a reply yet, per IP, and the most there were.
+  final Map<String, int> _out = {};
+  int maxOutPerProjector = 0;
+
   /// How long a `QSH` answer takes; null for one without a timer.
   Duration? readTime;
   int _readsOut = 0;
@@ -69,18 +82,36 @@ class FakeShutters extends FakeProtocolService {
     String password,
     String cmd,
   ) async {
-    if (!ignores.contains(ip)) {
-      switch (cmd) {
-        case 'OSH:0':
-          move(ip, open: true);
-        case 'OSH:1':
-          move(ip, open: false);
-        case 'OSH':
-          move(ip, open: !isOpen(ip));
-      }
+    if (!cmd.startsWith('OSH')) {
+      return super.sendCommand(ip, port, login, password, cmd);
     }
+    final out = _out.update(ip, (n) => n + 1, ifAbsent: () => 1);
+    if (out > maxOutPerProjector) maxOutPerProjector = out;
+    final lost = loseReplies.contains(ip);
+    if (arrivals[cmd] case final time?) {
+      sentCommands.add((ip, cmd));
+      await Future<void>.delayed(time);
+      _arrive(ip, cmd);
+      if (replyTime case final time?) await Future<void>.delayed(time);
+      _out[ip] = _out[ip]! - 1;
+      return !lost;
+    }
+    _arrive(ip, cmd);
     final ok = await super.sendCommand(ip, port, login, password, cmd);
+    _out[ip] = _out[ip]! - 1;
     return ok && !loseReplies.contains(ip);
+  }
+
+  void _arrive(String ip, String cmd) {
+    if (ignores.contains(ip)) return;
+    switch (cmd) {
+      case 'OSH:0':
+        move(ip, open: true);
+      case 'OSH:1':
+        move(ip, open: false);
+      case 'OSH':
+        move(ip, open: !isOpen(ip));
+    }
   }
 
   @override
@@ -95,6 +126,7 @@ class FakeShutters extends FakeProtocolService {
       return super.sendRawCommand(ip, port, login, password, cmd);
     }
     sentRaw.add((ip, cmd));
+    if (throwing.contains(ip)) throw StateError('shut down');
     // As it was when the projector was asked, however late the answer comes.
     final reply = unreadable.contains(ip) ? null : reported(ip);
     _readsOut++;

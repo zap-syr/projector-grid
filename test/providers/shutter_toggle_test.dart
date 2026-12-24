@@ -109,7 +109,11 @@ void main() {
   });
 
   test('a Close given while a toggle still reads goes out after it', () async {
-    fake.closed.add(ip1);
+    // Out at once, the Close would arrive first.
+    fake
+      ..closed.add(ip1)
+      ..arrivals['OSH'] = const Duration(milliseconds: 20)
+      ..arrivals['OSH:1'] = Duration.zero;
     final hold = fake.holdRaw[ip1] = Completer<void>();
     final first = send('OSH');
     await pumpEventQueue();
@@ -119,6 +123,7 @@ void main() {
     hold.complete();
     await Future.wait([first, second]);
     expect(fake.shuttersSentTo(ip1), ['OSH', 'OSH:1']);
+    expect(fake.isOpen(ip1), isFalse);
     expect(shown('1'), ShutterStatus.closed);
   });
 

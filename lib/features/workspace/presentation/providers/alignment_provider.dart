@@ -6,6 +6,7 @@ import '../../../../core/services/panasonic_protocol_service.dart';
 import '../../domain/alignment.dart';
 import '../../domain/log_event.dart';
 import '../../domain/projector_node.dart';
+import '../../domain/shutter_commands.dart';
 import '../../domain/shutter_settling.dart';
 import '../../domain/test_patterns.dart';
 import 'app_settings_provider.dart';
@@ -483,37 +484,63 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     // there's nothing more to send; any later change then starts a new loop.
     // Clearing it after an await instead would leave a gap where a change
     // finds the loop still marked running, is skipped, and never gets sent.
-    void done() => _syncing.remove(id);
-    while (true) {
-      final role = state.active ? state.roles[id] : null;
-      if (role == null) return done();
-      final target = outputFor(
-        role,
-        focusedPattern: state.focusedPattern,
-        othersPattern: state.othersPattern,
-      );
-      final applied = _applied[id]!;
-      final commands = commandsFor(
-        _byHand.contains(id)
-            ? (open: target.open, pattern: applied.pattern)
-            : applied,
-        target,
-      );
-      if (commands.isEmpty) return done();
-      final cmd = commands.first;
-      final outside = _outsideChanges[id];
-      // A failure is logged by _send; stop rather than retry in a tight
-      // loop — the next change to the mode tries again.
-      if (!await _send(m, cmd)) return done();
-      final current = _applied[id]!;
-      _applied[id] = cmd.startsWith('OTS:')
-          ? (open: current.open, pattern: cmd)
-          : (
-              open: outside == _outsideChanges[id] ? cmd == 'OSH:0' : null,
-              pattern: current.pattern,
-            );
+    while (ref.mounted) {
+      final cmd = _nextCommand(id);
+      if (cmd == null) {
+        _syncing.remove(id);
+        return;
+      }
+      final more = isShutterCommand(cmd)
+          ? await _inShutterQueue(m, () => _sendNext(m))
+          : await _sendNext(m);
+      if (!more) return;
     }
   }
+
+  /// What brings the projector closer to its role, or null when it is there.
+  String? _nextCommand(String id) {
+    final role = state.active ? state.roles[id] : null;
+    if (role == null) return null;
+    final target = outputFor(
+      role,
+      focusedPattern: state.focusedPattern,
+      othersPattern: state.othersPattern,
+    );
+    final applied = _applied[id]!;
+    return commandsFor(
+      _byHand.contains(id)
+          ? (open: target.open, pattern: applied.pattern)
+          : applied,
+      target,
+    ).firstOrNull;
+  }
+
+  /// Sends [_nextCommand] as it is now: in the queue the change by hand before
+  /// it has shown where it leads. False ends the loop of [m].
+  Future<bool> _sendNext(_Managed m) async {
+    final id = m.id;
+    if (!ref.mounted) return false;
+    final cmd = _nextCommand(id);
+    if (cmd == null) return true;
+    final outside = _outsideChanges[id];
+    // A failure is logged by _send; stop rather than retry in a tight loop:
+    // the next change to the mode tries again.
+    if (!await _send(m, cmd)) {
+      _syncing.remove(id);
+      return false;
+    }
+    final current = _applied[id]!;
+    _applied[id] = cmd.startsWith('OTS:')
+        ? (open: current.open, pattern: cmd)
+        : (
+            open: outside == _outsideChanges[id] ? cmd == 'OSH:0' : null,
+            pattern: current.pattern,
+          );
+    return true;
+  }
+
+  Future<T> _inShutterQueue<T>(_Managed m, Future<T> Function() task) =>
+      ref.read(workspaceProvider.notifier).inShutterQueue(m.ip, m.port, task);
 
   Future<bool> _send(_Managed m, String cmd) async {
     final ok = await _protocol.sendCommand(
@@ -570,7 +597,8 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     Future<String?> query(String cmd) =>
         _protocol.sendRawCommand(n.ipAddress, n.port, n.login, n.password, cmd);
     final workspace = ref.read(workspaceProvider.notifier);
-    await workspace.shutterCommandsSent(n.id);
+    // Waits for the commands given before, but keeps none waiting itself.
+    await workspace.inShutterQueue(n.ipAddress, n.port, () async {});
     if (!ref.mounted) return null;
     final mark = workspace.shutterMark(n.id);
     final shutter = shutterOpenIn(await query('QSH'));
@@ -584,7 +612,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
         !(isZeroFade(fadeIn) && isZeroFade(fadeOut));
     if (!ref.mounted || project != _project()) return null;
     // A shutter on its way to open still answers that it is closed.
-    final wasOpen = workspace.shutterOpenSince(n.id, mark, read: shutter);
+    final wasOpen = workspace.shutterOpenSince(n, mark, read: shutter);
     if (wasOpen == null) return null;
     return _Managed(
       project: project,
@@ -620,17 +648,23 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   }
 
   Future<void> _restore(_Managed m) async {
-    // A toggle pressed before the exit would undo what is restored here.
-    await ref.read(workspaceProvider.notifier).shutterCommandsSent(m.id);
+    // Behind a change by hand from before the exit, which would undo it.
+    await _inShutterQueue(m, () async {
+      if (!ref.mounted) return;
+      final applied = _applied[m.id]!;
+      // Where a shutter that still moves ends up is only expected.
+      final held =
+          m.project == _project() &&
+          ref.read(workspaceProvider.notifier).isShutterHeld(m.id);
+      final commands = commandsFor(
+        held ? (open: null, pattern: applied.pattern) : applied,
+        (open: m.wasOpen, pattern: m.pattern),
+      );
+      for (final cmd in commands) {
+        if (!await _send(m, cmd)) break;
+      }
+    });
     if (!ref.mounted) return;
-    final applied = _applied[m.id]!;
-    final commands = commandsFor(applied, (
-      open: m.wasOpen,
-      pattern: m.pattern,
-    ));
-    for (final cmd in commands) {
-      if (!await _send(m, cmd)) break;
-    }
     final fade = m.fade;
     if (fade != null) await _writeFade(m, fade);
   }

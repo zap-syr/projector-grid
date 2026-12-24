@@ -74,7 +74,7 @@ class ShutterSettling {
   /// The hold after [cmd] got its reply ([ok]) or none, or null when there is
   /// nothing to hold or to read. [target] is where a toggle leads (see
   /// [toggleTarget]). [overlapped]: the command came during the hold of another
-  /// one, or while another one was out.
+  /// one.
   static ShutterSettling? after(
     String cmd, {
     required bool ok,
@@ -119,13 +119,11 @@ class ShutterSettling {
 
 /// The state a toggle leads to, or null when it is not known. The hold still
 /// [running] comes before [readBefore], the `QSH` answer from just before the
-/// toggle: during an opening that one says closed. [otherOut]: another shutter
-/// command has no reply yet, so nobody can say which comes first.
+/// toggle: during an opening that one says closed.
 bool? toggleTarget({
   required ShutterSettling? running,
   required bool? readBefore,
-  required bool otherOut,
 }) {
   final from = running == null ? readBefore : running.open;
-  return otherOut || from == null ? null : !from;
+  return from == null ? null : !from;
 }
