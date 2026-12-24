@@ -227,6 +227,10 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
       _onOtherProjector();
       return;
     }
+    // The panel was edited: the slider is gone from under the pointer.
+    if (effectiveValueShow(widget.item, _kind) != PanelShow.slider) {
+      _cancelSlide();
+    }
     if (widget.projectorId == null) {
       _onStoredNumber(old);
       return;
@@ -430,10 +434,14 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     setState(() => _sliding = true);
     if (_sliderFocus.hasFocus) return;
     _takingFocus = true;
-    _sliderFocus.requestFocus();
-    // Runs after the listeners of the two nodes, which hear of the move in a
-    // microtask of the request.
-    scheduleMicrotask(() => _takingFocus = false);
+    // After the event of the press: a text field elsewhere gives up its focus
+    // when that reaches it, and its request would replace this one.
+    scheduleMicrotask(() {
+      if (mounted) _sliderFocus.requestFocus();
+      // Runs after the listeners of the two nodes, which hear of the move in a
+      // microtask of the request.
+      scheduleMicrotask(() => _takingFocus = false);
+    });
   }
 
   void _slide(int value) {
@@ -739,6 +747,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
       final gap = small ? PanelValueRow._editGap : PanelValueRow._sliderGap;
       final thumb = PanelValueSlider(
         key: ValueKey('panel-value-slider-${widget.item.id}'),
+        projectorId: widget.projectorId,
         kind: _kind,
         value: _kind.parse(_controller.text)?.clamp(_kind.min, _kind.max),
         current: face?.state == PanelFaceState.current,

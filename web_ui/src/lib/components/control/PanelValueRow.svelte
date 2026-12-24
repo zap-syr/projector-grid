@@ -332,9 +332,15 @@
     });
   });
 
-  // Nor may a drag go on that the selection, or the app, takes the slider from.
+  // Nor may a drag go on that the selection turns off.
   $effect(() => {
-    if (disabled || !asSlider) untrack(endSlide);
+    if (disabled) untrack(endSlide);
+  });
+
+  // The panel was edited: the slider goes from under the pointer. Before it
+  // does, as losing the focus with it would take the number.
+  $effect.pre(() => {
+    if (!asSlider) untrack(cancelSlide);
   });
 
   /** A pointer takes the slider, which has the focus by now. */

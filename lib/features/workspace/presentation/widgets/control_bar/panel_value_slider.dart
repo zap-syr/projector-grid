@@ -23,6 +23,7 @@ import 'answer_guard.dart';
 class PanelValueSlider extends StatefulWidget {
   const PanelValueSlider({
     super.key,
+    required this.projectorId,
     required this.kind,
     required this.value,
     required this.current,
@@ -39,6 +40,9 @@ class PanelValueSlider extends StatefulWidget {
     required this.onCancel,
   });
 
+  /// The projector whose number shows, or null. With another one, a pointer
+  /// that is down does nothing any more.
+  final String? projectorId;
   final ValueKind kind;
 
   /// The number the thumb stands on, inside the range of [kind].
@@ -109,6 +113,15 @@ class _PanelValueSliderState extends State<PanelValueSlider> {
 
   void _slideTo(double x) => widget.onSlide(_valueAt(x - _grab));
 
+  /// The finger that is down was put down for another projector.
+  var _stale = false;
+
+  @override
+  void didUpdateWidget(PanelValueSlider old) {
+    super.didUpdateWidget(old);
+    if (widget.projectorId != old.projectorId) _stale = true;
+  }
+
   @override
   void dispose() {
     // A pointer that is down still reports here after the row is gone.
@@ -118,6 +131,7 @@ class _PanelValueSliderState extends State<PanelValueSlider> {
   }
 
   void _onDown(PointerDownEvent event) {
+    _stale = false;
     if (event.kind != PointerDeviceKind.mouse ||
         event.buttons != kPrimaryButton ||
         !widget.enabled ||
@@ -167,6 +181,7 @@ class _PanelValueSliderState extends State<PanelValueSlider> {
   }
 
   void _onFingerStart(DragStartDetails details) {
+    if (_stale) return;
     // The number runs from where it is: the way to here only told a drag from
     // a scroll.
     _grab = details.localPosition.dx - (_thumbX ?? details.localPosition.dx);
@@ -180,7 +195,9 @@ class _PanelValueSliderState extends State<PanelValueSlider> {
 
   /// A finger places a thumb that is not there, and does nothing else.
   void _onTap(TapUpDetails details) {
-    if (!widget.enabled || widget.value != null || clickGuardActive) return;
+    if (_stale || !widget.enabled || widget.value != null || clickGuardActive) {
+      return;
+    }
     widget.onStart();
     widget.onSlide(_valueAt(details.localPosition.dx));
     widget.onEnd();
@@ -335,15 +352,43 @@ class _PanelValueSliderState extends State<PanelValueSlider> {
   }
 }
 
-/// A sideways drag that starts only where [takes] says so.
+/// A sideways drag that starts only where [takes] says so. A finger that goes
+/// up or down first is no drag any more, however far it drifts: with nothing to
+/// scroll no other gesture takes it away.
 class _ThumbDrag extends HorizontalDragGestureRecognizer {
-  _ThumbDrag(this.takes, {super.supportedDevices});
+  _ThumbDrag(this.takes, {super.supportedDevices}) {
+    onlyAcceptDragOnThreshold = true;
+  }
 
   final bool Function(PointerEvent event) takes;
+
+  /// How far the finger has gone; null once it is known where to.
+  Offset? _way;
 
   @override
   bool isPointerAllowed(PointerEvent event) =>
       super.isPointerAllowed(event) && takes(event);
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    _way = Offset.zero;
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event is PointerMoveEvent && _way != null) {
+      final way = _way! + event.delta;
+      final slop = computeHitSlop(event.kind, gestureSettings);
+      final decided = way.dx.abs() > slop || way.dy.abs() > slop;
+      _way = decided ? null : way;
+      if (decided && way.dy.abs() >= way.dx.abs()) {
+        rejectGesture(event.pointer);
+        return;
+      }
+    }
+    super.handleEvent(event);
+  }
 }
 
 /// The line, drawn by the app's slider track.

@@ -712,6 +712,237 @@ void main() {
     }
   });
 
+  group('the focus of a press', () {
+    final fields = <String, Future<void> Function(WidgetTester)>{
+      'the number of another item': (tester) => h.type(tester, 'bright', '20'),
+      'the find bar': (tester) async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+        await tester.enterText(byKey('panel-find-field'), 'contrast');
+        await tester.pumpAndSettle();
+      },
+    };
+    for (final MapEntry(key: what, value: use) in fields.entries) {
+      testWidgets('comes to the slider from $what', (tester) async {
+        await open(tester);
+        // For the shortcut of the find bar.
+        await focus(tester);
+        await use(tester);
+        expect(focused(tester), isFalse);
+        final gesture = await press(tester, at(tester, 40));
+        await move(tester, gesture, 51);
+        expect(h.field('contrast'), '51');
+        expect(focused(tester), isTrue);
+        await key(tester, LogicalKeyboardKey.escape);
+        expect(h.field('contrast'), '40');
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(h.field('contrast'), '40');
+        expect(h.item('contrast').value, 32);
+
+        await use(tester);
+        await tester.tapAt(at(tester, 51), kind: PointerDeviceKind.mouse);
+        await tester.pump();
+        await key(tester, LogicalKeyboardKey.arrowRight);
+        expect(h.field('contrast'), '52');
+        expect(h.sent(), isEmpty);
+      });
+    }
+  });
+
+  group('what changes under a pointer that is down', () {
+    for (final ids in [
+      {'1', '2'},
+      <String>{},
+    ]) {
+      testWidgets('${ids.length} selected: the number goes to the panel, and '
+          'the pointer does no more', (tester) async {
+        await open(tester);
+        final gesture = await press(tester, at(tester, 40));
+        await move(tester, gesture, 51);
+        await h.select(tester, ids);
+        await h.read(tester);
+        expect(h.field('contrast'), '51');
+        await move(tester, gesture, 60);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(h.field('contrast'), '51');
+        expect(h.item('contrast').value, 51);
+        expect(h.sent(), isEmpty);
+      });
+    }
+
+    testWidgets('a finger that rests on the thumb is not for the next '
+        'projector', (tester) async {
+      h.projectors.answer('QVR', '012', ip: '10.0.0.2');
+      await open(tester);
+      final where = at(tester, 40);
+      // The same place on the line is the thumb of the next one too.
+      h.projectors.answer('QVR', '041', ip: '10.0.0.2');
+      final gesture = await press(tester, where, kind: PointerDeviceKind.touch);
+      await h.select(tester, {'2'});
+      await h.read(tester);
+      expect(h.field('contrast'), '41');
+      await gesture.moveBy(const Offset(20, 0));
+      await gesture.moveBy(const Offset(20, 0));
+      await tester.pump();
+      expect(h.field('contrast'), '41');
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(h.field('contrast'), '41');
+      expect(h.words('contrast'), 'Current');
+      expect(h.item('contrast').value, 32);
+
+      // The next press is.
+      final next = await press(
+        tester,
+        at(tester, 41),
+        kind: PointerDeviceKind.touch,
+      );
+      await next.moveBy(const Offset(20, 0));
+      await next.moveBy(const Offset(20, 0));
+      await next.up();
+      await tester.pumpAndSettle();
+      expect(h.words('contrast'), 'Not sent, now 41');
+    });
+
+    testWidgets('a tap places no thumb for the next projector', (tester) async {
+      h.projectors.answer('QVR', 'ER401', ip: '10.0.0.2');
+      await open(tester);
+      final gesture = await press(
+        tester,
+        at(tester, 10),
+        kind: PointerDeviceKind.touch,
+      );
+      await h.select(tester, {'2'});
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(thumb, findsNothing);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(thumb, findsNothing);
+      expect(h.item('contrast').value, 32);
+    });
+
+    testWidgets('the item becomes a Number: the number is what it was', (
+      tester,
+    ) async {
+      await open(tester);
+      final gesture = await press(tester, at(tester, 40));
+      await move(tester, gesture, 51);
+      h.container
+          .read(commandPanelProvider.notifier)
+          .edit((p) => setItemShow(p, 'contrast', PanelShow.number));
+      await tester.pumpAndSettle();
+      expect(slider, findsNothing);
+      expect(h.field('contrast'), '40');
+      await gesture.moveBy(const Offset(-30, 0));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(h.field('contrast'), '40');
+      expect(h.item('contrast').value, 32);
+      await h.tap(tester, byKey('panel-value-plus-contrast'));
+      expect(h.field('contrast'), '41');
+      expect(h.sent(), isEmpty);
+    });
+
+    testWidgets('the item is deleted: nothing else changes', (tester) async {
+      await open(tester);
+      final gesture = await press(tester, at(tester, 40));
+      await move(tester, gesture, 51);
+      h.container
+          .read(commandPanelProvider.notifier)
+          .edit((p) => removeItem(p, 'contrast'));
+      await tester.pumpAndSettle();
+      expect(slider, findsNothing);
+      final left = h.container.read(commandPanelProvider).toJsonString();
+      await gesture.moveBy(const Offset(-30, 0));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(h.container.read(commandPanelProvider).toJsonString(), left);
+      expect(h.item('bright').value, 32);
+      expect(h.field('bright'), '32');
+      expect(h.sent(), isEmpty);
+    });
+
+    testWidgets('another control takes the focus: the number is taken, as in '
+        'the field', (tester) async {
+      await open(tester);
+      final gesture = await press(tester, at(tester, 40));
+      await move(tester, gesture, 51);
+      tester
+          .widget<TextField>(byKey('panel-value-field-bright'))
+          .focusNode!
+          .requestFocus();
+      await tester.pump();
+      expect(h.item('contrast').value, 51);
+      await move(tester, gesture, 60);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(h.field('contrast'), '51');
+      expect(h.item('contrast').value, 51);
+      expect(h.sent(), isEmpty);
+    });
+
+    // The app takes the pointer from what a dialog covers.
+    testWidgets('a dialog opens: the number is what it was', (tester) async {
+      await open(tester);
+      final gesture = await press(tester, at(tester, 40));
+      await move(tester, gesture, 51);
+      showDialog<void>(
+        context: tester.element(slider),
+        builder: (_) => const AlertDialog(content: TextField(autofocus: true)),
+      ).ignore();
+      await tester.pumpAndSettle();
+      expect(h.field('contrast'), '40');
+      await move(tester, gesture, 60);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(h.field('contrast'), '40');
+      expect(h.item('contrast').value, 32);
+      expect(h.sent(), isEmpty);
+    });
+
+    testWidgets('the window goes back under a finger: the number too', (
+      tester,
+    ) async {
+      await open(tester);
+      final gesture = await press(
+        tester,
+        at(tester, 40),
+        kind: PointerDeviceKind.touch,
+      );
+      await gesture.moveBy(const Offset(20, 0));
+      await gesture.moveBy(const Offset(20, 0));
+      await tester.pump();
+      expect(h.field('contrast'), isNot('40'));
+      appState(tester, AppLifecycleState.inactive);
+      await tester.pump();
+      appState(tester, AppLifecycleState.resumed);
+      await tester.pump();
+      expect(bubble, findsNothing);
+      await gesture.moveBy(const Offset(-40, 0));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(h.field('contrast'), '40');
+      expect(h.item('contrast').value, 32);
+    });
+
+    testWidgets('the arrow keys do nothing', (tester) async {
+      await open(tester);
+      final gesture = await press(tester, at(tester, 40));
+      await move(tester, gesture, 51);
+      await key(tester, LogicalKeyboardKey.arrowRight);
+      await key(tester, LogicalKeyboardKey.arrowDown);
+      expect(h.field('contrast'), '51');
+      await move(tester, gesture, 45);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(h.field('contrast'), '45');
+    });
+  });
+
   group('a new reading', () {
     testWidgets('during a drag does not move the thumb', (tester) async {
       await open(tester);
@@ -789,6 +1020,66 @@ void main() {
       await tester.pumpAndSettle();
       expect(bubble, findsNothing);
       expect(h.item('contrast').value, 51);
+    });
+
+    for (final drift in [6.0, 60.0]) {
+      testWidgets('going up from the thumb changes nothing where the panel has '
+          'nothing to scroll, with a drift of $drift', (tester) async {
+        await open(tester);
+        final gesture = await finger(tester, at(tester, 40));
+        for (var i = 0; i < 6; i++) {
+          await gesture.moveBy(const Offset(1, -10));
+          await tester.pump();
+        }
+        for (var i = 0; i < 6; i++) {
+          await gesture.moveBy(Offset(drift / 6, 0));
+          await tester.pump();
+        }
+        expect(h.field('contrast'), '40');
+        expect(bubble, findsNothing);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(h.field('contrast'), '40');
+        expect(h.item('contrast').value, 32);
+      });
+    }
+
+    testWidgets('that drags may go up and down on the way', (tester) async {
+      await open(tester);
+      final gesture = await finger(tester, at(tester, 40));
+      await gesture.moveBy(const Offset(20, 5));
+      await gesture.moveBy(const Offset(0, -80));
+      await gesture.moveBy(Offset(at(tester, 51).dx - at(tester, 40).dx, 0));
+      await tester.pump();
+      expect(h.field('contrast'), '51');
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(h.item('contrast').value, 51);
+    });
+
+    testWidgets('and a stylus are the same', (tester) async {
+      await open(tester);
+      final line = await press(
+        tester,
+        at(tester, 10),
+        kind: PointerDeviceKind.stylus,
+      );
+      await line.up();
+      await tester.pumpAndSettle();
+      expect(h.field('contrast'), '40');
+      final gesture = await press(
+        tester,
+        at(tester, 40),
+        kind: PointerDeviceKind.stylus,
+      );
+      await gesture.moveBy(const Offset(20, 0));
+      await gesture.moveBy(Offset(at(tester, 51).dx - at(tester, 40).dx, 0));
+      await tester.pump();
+      expect(h.field('contrast'), '51');
+      expect(bubble, findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(h.words('contrast'), 'Not sent, now 40');
     });
 
     testWidgets('on the line does nothing while there is a thumb', (

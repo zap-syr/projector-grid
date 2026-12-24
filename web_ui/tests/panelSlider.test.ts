@@ -732,16 +732,16 @@ describe('what comes from the app during a drag', () => {
     quiet();
   });
 
-  test('the item becomes a Number: what was picked is kept', async () => {
+  test('the item becomes a Number: the number is what it was', async () => {
     await open();
     await dragTo(51);
     const el = slider();
     await edit(panelOf({ ...CONTRAST, show: null }));
     await later(el);
     expect(screen.queryByRole('slider')).toBeNull();
-    expect([field().value, words()]).toEqual(['51', 'Not sent, now 40']);
+    expect([field().value, words()]).toEqual(['40', 'Current']);
     await fireEvent.click(screen.getByRole('button', { name: 'Contrast: Increase' }));
-    expect(field().value).toBe('52');
+    expect(field().value).toBe('41');
     quiet();
   });
 
