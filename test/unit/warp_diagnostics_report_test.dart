@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/warp_diagnostics.dart';
 import 'package:projector_grid/core/services/warp_transfer.dart';
+import 'package:projector_grid/features/workspace/domain/warp_codec.dart';
 import 'package:projector_grid/features/workspace/domain/warp_diagnostics_report.dart';
 
 import '../helpers/fake_warp_projector.dart';
@@ -55,6 +56,7 @@ String _report(
   WarpDiagnosticsResult result, {
   String serial = '12345678',
   String? version = '2.0.1+13',
+  WarpWorkingTableRefusal? refusal,
 }) => buildWarpDiagnosticsReport(
   result: result,
   projectorName: 'PT-RZ34K',
@@ -63,6 +65,7 @@ String _report(
   serialNumber: serial,
   appVersion: version,
   createdAt: DateTime.utc(2026, 11, 28, 13, 32, 5),
+  refusal: refusal,
 );
 
 List<String> _lines(String text) => text.split('\n');
@@ -344,5 +347,55 @@ void main() {
     expect(lines.where((l) => l.startsWith('READ type 0x4')), hasLength(3));
     expect(text, isNot(contains('skipped')));
     expect(text.codeUnits.every((c) => c < 128), isTrue);
+  });
+
+  test('the working table of each older model', () async {
+    for (final (name, end) in [
+      ('RZ970', 'fpga table type base 0x10 (inverted)'),
+      ('RZ770', 'fpga table type base 0x10 (inverted)'),
+      ('RZ670', 'fpga table type base 0x10 (inverted)'),
+      ('RZ660', 'fpga table type base 0x10 (inverted)'),
+      ('RQ13K', 'no fpga table is sent'),
+      ('RQ32K', 'no fpga table is sent'),
+      ('RZ12K', 'fpga table type base 0x50'),
+      ('RS11K', 'fpga table type base 0x50'),
+      ('RZ31K', 'fpga table type base 0x50'),
+      ('RS30K', 'fpga table type base 0x50'),
+    ]) {
+      final lines = _lines(
+        _report(await _survey(mids: 'ER401', qid: 'PT-$name')),
+      );
+      expect(
+        lines.singleWhere((l) => l.startsWith('Model row: ')),
+        endsWith(', $end'),
+        reason: name,
+      );
+      expect(lines.where((l) => l.startsWith('Refused')), isEmpty);
+    }
+  });
+
+  test('a refusal of the working table: type, frame and raw reply', () async {
+    final result = await _survey(mids: 'ER401', qid: 'PT-RZ770');
+    for (final (hex, bytes) in [
+      ('02 00 FF 8B 03', [0x02, 0x00, 0xFF, 0x8B, 0x03]),
+      ('02 00 A9 C0 01 03', [0x02, 0x00, 0xA9, 0xC0, 0x01, 0x03]),
+    ]) {
+      final text = _report(
+        result,
+        refusal: WarpWorkingTableRefusal(
+          WarpProtocolException(
+            'refused',
+            code: 1,
+            frame: Uint8List.fromList(bytes),
+          ),
+          type: 0x12,
+          frameNumber: 3,
+        ),
+      );
+      expect(
+        _lines(text),
+        contains('Refused fpga table: type 0x12, frame 3, reply $hex'),
+      );
+    }
   });
 }

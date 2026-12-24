@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,7 @@ import 'package:projector_grid/features/workspace/domain/warp_codec.dart';
 import 'package:projector_grid/features/workspace/domain/warp_control_grid.dart';
 import 'package:projector_grid/features/workspace/domain/warp_model_caps.dart';
 import 'package:projector_grid/features/workspace/domain/warp_table.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/free_grid_edit_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
@@ -151,7 +153,9 @@ void main() {
     WarpTable? table,
     Size size = const Size(1920, 1080),
   }) async {
-    _seed(fake, WarpSlot.pc1, table ?? _gridTable());
+    if (fake.warpFor(_ip).tableBases == null) {
+      _seed(fake, WarpSlot.pc1, table ?? _gridTable());
+    }
     fake.warpFor(_ip).mode = 3;
     container = ProviderContainer(
       overrides: [
@@ -216,6 +220,15 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await settle(tester);
+  }
+
+  /// The projector is an older model, PT-[name], with empty memories.
+  void beOlderModel(String name, String id) {
+    fake.rawResponses['QID'] = 'PT-$name';
+    fake.rawResponses['QVX:MIDS1'] = null;
+    fake.warpFor(_ip)
+      ..blocks.clear()
+      ..tableBases = olderModelTableBases[id];
   }
 
   // ---------------------------------------------------------------- finders
@@ -786,6 +799,125 @@ void main() {
       );
     },
   );
+
+  final liveSwitch = find.byKey(const ValueKey('free-grid-switch-live'));
+  const noPreview = 'No live preview on this model';
+
+  void expectNoPreviewRow(WidgetTester tester) {
+    expect(find.text(noPreview), findsOneWidget);
+    expect(find.text('Live preview while dragging'), findsNothing);
+    expect(
+      tester
+          .renderObject<RenderParagraph>(find.text(noPreview))
+          .didExceedMaxLines,
+      isFalse,
+      reason: 'the text is cut',
+    );
+    final s = tester.widget<Switch>(liveSwitch);
+    expect(s.value, isFalse);
+    expect(s.onChanged, isNull);
+    // The operator's own setting is for the other projectors too.
+    expect(container.read(appSettingsProvider).freeGridLivePreview, isTrue);
+  }
+
+  for (final size in [const Size(1920, 1080), const Size(1024, 640)]) {
+    dialogTest('a model without a live preview: the same row, off, at '
+        '${size.width.toInt()} x ${size.height.toInt()}', (tester) async {
+      List<Rect> rects(String label) => [
+        tester.getRect(liveSwitch),
+        tester.getRect(find.text(label)),
+        tester.getRect(find.byKey(freeGridControlsCardKey)),
+      ];
+      await open(tester, size: size);
+      final usual = rects('Live preview while dragging');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+      container.dispose();
+
+      beOlderModel('RQ13K', '5a_00_28');
+      await open(tester, size: size);
+      expectNoPreviewRow(tester);
+      expect(rects(noPreview), usual);
+    });
+  }
+
+  dialogTest('a model without a live preview: edits stay in the app, and the '
+      'texts say so', (tester) async {
+    beOlderModel('RQ32K', '5c_00_28');
+    await open(tester);
+    expect(
+      find.text('Edits go to the projector with Store to PC-1'),
+      findsOneWidget,
+    );
+    await clickPoint(tester, 4);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    await flush(tester);
+    expect(
+      find.text(
+        'PC-1 has changes that are not stored. No live preview on this model.',
+      ),
+      findsOneWidget,
+    );
+    bool isTable(Uint8List f) => f.length > 9 && f[2] == 0xA9 && f[6] != 0x90;
+    expect(frames().where(isTable), isEmpty);
+    // The cursor and the marks do not need the live preview.
+    expect(cursorFrames(), isNotEmpty);
+    expect(markFrames(), isNotEmpty);
+
+    await tester.tap(find.text('PC-2'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('The changes to PC-1 are discarded'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('the projector goes back'), findsNothing);
+    await tester.tap(find.text('Discard and switch'));
+    await settle(tester);
+    expect(fake.warpFor(_ip).mode, 4);
+    expect(editState().unstored, isFalse);
+    expect(frames().where(isTable), isEmpty);
+  });
+
+  dialogTest('a projector that refuses the live preview: off, with a message, '
+      'and nothing holds the editor up', (tester) async {
+    beOlderModel('RZ770', '6e_00_26');
+    fake.warpFor(_ip).refusedWrite = (
+      base: 1,
+      frame: 0,
+      line: FakeWarpProjector.errorLine(0x8B),
+    );
+    await open(tester);
+    expect(find.text('Live preview while dragging'), findsOneWidget);
+    expect(tester.widget<Switch>(liveSwitch).value, isTrue);
+    final at = tester.getRect(liveSwitch);
+
+    // Without the cursor, whose success would take the line away.
+    await tester.tap(find.byKey(const ValueKey('free-grid-switch-cursor')));
+    await tester.pump();
+    await clickPoint(tester, 4);
+    await flush(tester);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    await flush(tester);
+    expect(
+      find.text(
+        'This projector does not take the live preview, Store still works',
+      ),
+      findsOneWidget,
+    );
+    expectNoPreviewRow(tester);
+    expect(tester.getRect(liveSwitch), at);
+
+    int refused() => frames().where((f) => f.length > 9 && f[6] == 0x10).length;
+    expect(refused(), 1);
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    await flush(tester);
+    expect(refused(), 1);
+
+    await tester.tap(storeButton);
+    await settle(tester);
+    expect(editState().unstored, isFalse);
+    expect(fake.warpFor(_ip).saves, [0xE1]);
+  });
 
   dialogTest('cursor follows the last clicked point and goes off', (
     tester,

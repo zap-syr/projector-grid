@@ -694,6 +694,8 @@ class _ProjectorGroup extends StatelessWidget {
     // The projector can only be told something while a memory is loaded and
     // no transfer runs.
     final usable = session.table != null && !session.busy && !locked;
+    // Without a live preview the switch is off, the setting stays what it is.
+    final hasPreview = session.livePreviewAvailable;
     return _Group(
       header: const _GroupHeader(title: 'On the projector'),
       rows: [
@@ -721,9 +723,11 @@ class _ProjectorGroup extends StatelessWidget {
         ),
         _SwitchRow(
           switchKey: const ValueKey('free-grid-switch-live'),
-          label: 'Live preview while dragging',
-          value: settings.livePreview,
-          onChanged: usable ? onLivePreview : null,
+          label: hasPreview
+              ? 'Live preview while dragging'
+              : 'No live preview on this model',
+          value: hasPreview && settings.livePreview,
+          onChanged: usable && hasPreview ? onLivePreview : null,
         ),
       ],
     );

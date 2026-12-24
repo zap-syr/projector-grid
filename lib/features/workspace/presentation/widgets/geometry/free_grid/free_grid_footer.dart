@@ -253,7 +253,10 @@ class FreeGridFooter extends ConsumerWidget {
           height: 8,
           decoration: BoxDecoration(color: warning, shape: BoxShape.circle),
         ),
-        text: edit.livePreview
+        text: !session.livePreviewAvailable
+            ? '$label has changes that are not stored. No live preview on this '
+                  'model.'
+            : edit.livePreview
             ? '$label has changes that are not stored. The projector shows '
                   'them live.'
             : '$label has changes that are not stored. Live preview is off.',
@@ -262,7 +265,9 @@ class FreeGridFooter extends ConsumerWidget {
     }
     return _Line(
       leading: Icon(FreeGridIcons.info, size: 16, color: t.secondary),
-      text: 'Edits show on the projector live, Store keeps them in $label',
+      text: session.livePreviewAvailable
+          ? 'Edits show on the projector live, Store keeps them in $label'
+          : 'Edits go to the projector with Store to $label',
     );
   }
 }

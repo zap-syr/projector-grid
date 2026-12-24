@@ -88,7 +88,21 @@ String _rowLine(WarpModelCaps c) =>
     'cursor_select ${c.cursorSelect}, '
     'display_adj_points ${c.displayAdjPoints}, '
     'full table type base ${_hex2(c.fullBase)}, '
-    'fpga table type base ${_hex2(c.fpgaBase)}';
+    '${_workingTable(c)}';
+
+String _workingTable(WarpModelCaps c) {
+  final base = c.fpgaBase;
+  if (base == null) return 'no fpga table is sent';
+  final inverted = c.workingTable == WarpWorkingTable.inverted;
+  return 'fpga table type base ${_hex2(base)}${inverted ? ' (inverted)' : ''}';
+}
+
+/// What the projector answered when it did not take the working table.
+String _refusalLine(WarpWorkingTableRefusal r) {
+  final reply = r.frame;
+  return 'type ${_hex(r.type)}, frame ${r.frameNumber}, reply '
+      '${reply == null ? 'not known' : warpDiagnosticsHex(reply, indent: 0)}';
+}
 
 String _flag(bool value) => value ? '1' : '0';
 
@@ -157,7 +171,8 @@ void _writePacket(StringBuffer out, String key, Uint8List bytes) {
 /// card), [serialNumber] what polling found (`-` or empty when it did not),
 /// [appVersion] null when it could not be read. [createdAt] is shown in local
 /// time and UTC. The app has no firmware version for a projector, so the
-/// line says so.
+/// line says so. [refusal] is the last time the projector refused the working
+/// table while the editor was open: the survey itself writes nothing.
 String buildWarpDiagnosticsReport({
   required WarpDiagnosticsResult result,
   required String projectorName,
@@ -166,6 +181,7 @@ String buildWarpDiagnosticsReport({
   required String serialNumber,
   required String? appVersion,
   required DateTime createdAt,
+  WarpWorkingTableRefusal? refusal,
 }) {
   final out = StringBuffer();
   final serial = serialNumber.isEmpty || serialNumber == '-'
@@ -192,6 +208,9 @@ String buildWarpDiagnosticsReport({
     out.writeln(
       'Model row source: the model name, the model query gave no usable reply',
     );
+  }
+  if (refusal != null) {
+    out.writeln('Refused fpga table: ${_refusalLine(refusal)}');
   }
   out.writeln('Free Grid status: ${_statusLine(caps)}');
   out.writeln('Mode (QVX:GMMI0): ${_answer(result.mode)}');

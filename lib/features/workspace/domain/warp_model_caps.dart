@@ -3,6 +3,19 @@ import 'warp_table.dart';
 
 export 'warp_model_caps_table.dart' show warpModelCapsTable;
 
+/// The table the projector works with while it shows a memory, sent next to
+/// the full one and, for the live preview, on its own.
+enum WarpWorkingTable {
+  /// The full table, continued outside the panel (`fpgaTableFromFull`).
+  plain,
+
+  /// Its inverse (`invertedWorkingTable`).
+  inverted,
+
+  /// None: only the full table is stored, and there is no live preview.
+  none,
+}
+
 /// What the free-form warp memories (PC-1 to PC-3) need to know about one
 /// projector model. The rows are in `warp_model_caps_table.dart`.
 ///
@@ -74,8 +87,25 @@ class WarpModelCaps {
   /// Type code base of the full table.
   int get fullBase => _wideTables ? 0x70 : 0x40;
 
-  /// Type code base of the FPGA (delta) table and of the live preview.
-  int get fpgaBase => _wideTables ? 0x80 : 0x50;
+  /// Which working table goes to the projector next to the full one.
+  ///
+  /// The older models without [isNoInverse] work with the inverse of the full
+  /// table. Those of them with a GCX2 keep it in unsigned numbers, and an
+  /// inverse nearly always has negative ones: what the projector makes of
+  /// them is not known, so they get none and have no live preview.
+  WarpWorkingTable get workingTable => isNoInverse || !isOlderModel
+      ? WarpWorkingTable.plain
+      : isGcx2
+      ? WarpWorkingTable.none
+      : WarpWorkingTable.inverted;
+
+  /// Type code base of the working (FPGA) table and of the live preview; null
+  /// for a model that gets none.
+  int? get fpgaBase => switch (workingTable) {
+    WarpWorkingTable.plain => _wideTables ? 0x80 : 0x50,
+    WarpWorkingTable.inverted => 0x10,
+    WarpWorkingTable.none => null,
+  };
 
   WarpGeometry get geometry => WarpGeometry(
     panelWidth: panelWidth,

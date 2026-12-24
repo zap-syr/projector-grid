@@ -342,6 +342,7 @@ void checkWriteAck(Uint8List reply) {
     throw WarpProtocolException(
       'write rejected, status 0x${status.toRadixString(16)}',
       code: status,
+      frame: reply,
     );
   }
 }
@@ -730,11 +731,12 @@ WarpEncoding fpgaEncodingFor(WarpTable fpga, {int? bits}) =>
 
 /// The range of px values a table of this bit type can hold, from [min]
 /// inclusive up to [max] exclusive. It is the intersection of what the full
-/// table and the FPGA table can carry.
+/// table and the FPGA table can carry. Bits 2 is the full table alone: the
+/// models with it get no other one.
 ({double min, double max}) warpEncodableRange(int bits) => switch (bits) {
   4 => (min: -1024, max: 3072),
   3 => (min: -2048, max: 6144),
-  _ => (min: 0, max: 16384),
+  _ => (min: -32768, max: 32767),
 };
 
 /// The outcome of [checkWarpEncodable].

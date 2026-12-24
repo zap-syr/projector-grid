@@ -172,7 +172,7 @@ void main() {
       expect((gcx2.tableColumns, gcx2.tableRows), (121, 76));
       expect(gcx2.isGcx2, isTrue);
       expect(gcx2.fullBase, 0x70);
-      expect(gcx2.fpgaBase, 0x80);
+      expect(gcx2.fpgaBase, isNull);
       expect(warpModelCapsFromBinaryModelInfo('020185FF2603'), isNull);
     });
   });
@@ -311,14 +311,43 @@ void main() {
       for (final caps in warpModelCapsTable.values) {
         final wide = caps.is4kFpga || caps.isGcx2;
         expect(caps.fullBase, wide ? 0x70 : 0x40, reason: caps.id);
-        expect(caps.fpgaBase, wide ? 0x80 : 0x50, reason: caps.id);
+        if (caps.workingTable == WarpWorkingTable.plain) {
+          expect(caps.fpgaBase, wide ? 0x80 : 0x50, reason: caps.id);
+        }
+      }
+    });
+
+    test('exactly these rows get an inverted working table, or none', () {
+      List<String> idsWith(WarpWorkingTable kind) => [
+        for (final caps in warpModelCapsTable.values)
+          if (caps.workingTable == kind) caps.id,
+      ];
+      expect(
+        idsWith(WarpWorkingTable.inverted),
+        unorderedEquals(['6d_00_26', '6e_00_26', '6a_00_26', '6f_00_26']),
+      );
+      expect(
+        idsWith(WarpWorkingTable.none),
+        unorderedEquals(['5a_00_28', '5c_00_28']),
+      );
+      for (final id in idsWith(WarpWorkingTable.inverted)) {
+        expect(lookupWarpModelCaps(id)!.fpgaBase, 0x10, reason: id);
+      }
+      for (final id in idsWith(WarpWorkingTable.none)) {
+        expect(lookupWarpModelCaps(id)!.fpgaBase, isNull, reason: id);
+      }
+      // The PT-RZ120 and the PT-RZ870 have the same flag and answer MIDS1.
+      for (final id in ['000a_00_26', '000b_00_26']) {
+        final caps = lookupWarpModelCaps(id)!;
+        expect(caps.isNoInverse, isFalse, reason: id);
+        expect(caps.fpgaBase, 0x50, reason: id);
       }
     });
 
     test('no row asks for a table base that is not in the protocol', () {
       for (final caps in warpModelCapsTable.values) {
         expect([0x40, 0x70], contains(caps.fullBase));
-        expect([0x50, 0x80], contains(caps.fpgaBase));
+        expect([0x10, 0x50, 0x80, null], contains(caps.fpgaBase));
       }
     });
 

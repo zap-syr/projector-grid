@@ -93,6 +93,8 @@ class WarpSessionState {
     this.lastStoreIncomplete = false,
     this.previewError,
     this.previewErrorDetail,
+    this.previewRefused = false,
+    this.workingTableRefusal,
     this.failureMessage,
     this.failureDetail,
     this.progressDone = 0,
@@ -175,6 +177,13 @@ class WarpSessionState {
   /// it, for a tooltip; null when there is none to give.
   final String? previewErrorDetail;
 
+  /// The projector refused a live preview: no more of them this session.
+  final bool previewRefused;
+
+  /// The last refusal of the inverted working table by the projector, in a
+  /// preview or a write, for the diagnostics file; null when there was none.
+  final WarpWorkingTableRefusal? workingTableRefusal;
+
   /// What went wrong, in words for the operator, while [phase] is
   /// [WarpSessionPhase.failed]. It ends with what to do.
   final String? failureMessage;
@@ -192,6 +201,12 @@ class WarpSessionState {
   final WarpWriteKind writeKind;
 
   bool get readOnly => readOnlyReason != null;
+
+  /// Whether edits can be shown on the projector before they are stored:
+  /// false for a model without a working table, and once the projector
+  /// refused a preview. Then nothing at all is sent to its live memory.
+  bool get livePreviewAvailable =>
+      !previewRefused && caps?.workingTable != WarpWorkingTable.none;
 
   /// True while a read or a write runs, so the editor disables its actions.
   bool get busy =>
@@ -221,6 +236,8 @@ class WarpSessionState {
     bool? lastStoreIncomplete,
     Object? previewError = _keep,
     Object? previewErrorDetail = _keep,
+    bool? previewRefused,
+    WarpWorkingTableRefusal? workingTableRefusal,
     Object? failureMessage = _keep,
     Object? failureDetail = _keep,
     int? progressDone,
@@ -266,6 +283,8 @@ class WarpSessionState {
     previewErrorDetail: identical(previewErrorDetail, _keep)
         ? this.previewErrorDetail
         : previewErrorDetail as String?,
+    previewRefused: previewRefused ?? this.previewRefused,
+    workingTableRefusal: workingTableRefusal ?? this.workingTableRefusal,
     failureMessage: identical(failureMessage, _keep)
         ? this.failureMessage
         : failureMessage as String?,

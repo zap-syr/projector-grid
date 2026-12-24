@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/warp_transfer.dart';
@@ -131,6 +133,34 @@ void main() {
       expect((table.columns, table.rows), (121, 76));
       expect(table.planes.single.x(60, 30), closeTo(1920, 5));
       expect(table.planes.single.y(60, 30), closeTo(960, 5));
+    });
+
+    test('it takes the table types it has and refuses the others', () {
+      const has = {
+        'PT-RZ970': [1, 4, 5],
+        'PT-RZ770': [1, 4, 5],
+        'PT-RZ670': [1, 4],
+        'PT-RZ660': [1, 4],
+        'PT-RZ12K': [1, 4, 5],
+        'PT-RS11K': [1, 4, 5],
+        'PT-RZ31K': [1, 4, 5],
+        'PT-RS30K': [1, 4, 5],
+        'PT-RQ13K': [1, 4, 5, 6, 7],
+        'PT-RQ32K': [1, 4, 5, 6, 7],
+      };
+      has.forEach((model, bases) {
+        final p = SimProjector(1, '127.0.0.1', model: model);
+        for (var base = 1; base <= 8; base++) {
+          final reply = p.warp!.handleBinary(
+            buildWriteFrame(base << 4, 0x10, 3, Uint8List(4)),
+          );
+          expect(
+            reply,
+            bases.contains(base) ? '010200A9C00003' : '010200FF8B03',
+            reason: '$model, type base $base',
+          );
+        }
+      });
     });
 
     test('the others stay as they are', () {

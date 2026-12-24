@@ -2,10 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/warp_transfer.dart';
 import 'package:projector_grid/features/workspace/domain/geometry_overlay.dart';
 import 'package:projector_grid/features/workspace/domain/warp_codec.dart';
+import 'package:projector_grid/features/workspace/domain/warp_control_grid.dart';
+import 'package:projector_grid/features/workspace/domain/warp_inverse.dart';
 import 'package:projector_grid/features/workspace/domain/warp_model_caps.dart';
 import 'package:projector_grid/features/workspace/domain/warp_table.dart';
 
@@ -56,6 +59,10 @@ WarpTable _shifted(
     ],
   );
 }
+
+/// A neutral table with one node moved past its neighbours: it folds.
+WarpTable _foldedTable(WarpModelCaps caps) =>
+    _shifted(_identity(caps), column: 40, row: 30, dx: 200);
 
 /// The WRITE frames of [link] (type, method, location), in order.
 List<(int, int, int)> _writes(MemoryWarpLink link) => [
@@ -732,6 +739,256 @@ void main() {
           expect(frames, hasLength(21));
         });
       }
+    });
+  });
+
+  group('the working table of the older models', () {
+    final inverted = lookupWarpModelCaps('6e_00_26')!;
+    final none = lookupWarpModelCaps('5a_00_28')!;
+
+    /// A 3 x 3 grid table with the centre point 60 px to the right.
+    WarpTable bent(WarpModelCaps caps) => tableFromControlGrid(
+      setControlPosition(
+        WarpControlGrid.identity(
+          columns: 3,
+          rows: 3,
+          panelWidth: caps.panelWidth,
+          panelHeight: caps.panelHeight,
+        ),
+        {4},
+        x: caps.panelWidth / 2 + 60,
+        rangeX: caps.movableRangeX,
+        rangeY: caps.movableRangeY,
+      ),
+      caps.geometry,
+    );
+
+    // Taken before some models got another working table: the frames of a
+    // preview and a store of the same shape.
+    for (final (id, sha) in [
+      // RZ12K, RQ25K, PT-RZ120 and PT-RZ870.
+      (
+        '59_00_26',
+        'a7e944ff2614de36293c93f9ea7f7baa5a68c6b72da339dbb928e56259889826',
+      ),
+      (
+        '001c_00_26',
+        'b1518eb4c420deebc17669a8b35271b0352462aa28a2699eaf6b8750e1a24783',
+      ),
+      (
+        '000a_00_26',
+        'a7e944ff2614de36293c93f9ea7f7baa5a68c6b72da339dbb928e56259889826',
+      ),
+      (
+        '000b_00_26',
+        'a7e944ff2614de36293c93f9ea7f7baa5a68c6b72da339dbb928e56259889826',
+      ),
+    ]) {
+      test('$id gets the frames it always got, byte for byte', () async {
+        final caps = lookupWarpModelCaps(id)!;
+        final link = MemoryWarpLink();
+        await writeWarpPreview(link, caps: caps, full: bent(caps));
+        await storeWarpMemory(
+          link,
+          slot: WarpSlot.pc2,
+          caps: caps,
+          full: bent(caps),
+          gridColumns: 3,
+          gridRows: 3,
+          now: DateTime.utc(2026, 12, 1),
+        );
+        expect(link.projector.frames, hasLength(26));
+        expect(
+          sha256.convert([
+            for (final f in link.projector.frames) ...f,
+          ]).toString(),
+          sha,
+        );
+      });
+    }
+
+    test('a store sends the inverted table first, then the full one', () async {
+      final link = MemoryWarpLink();
+      final full = bent(inverted);
+      final result = await _store(link, caps: inverted, full: full);
+      expect(result.fpgaEncoding, WarpEncoding.delta);
+      expect(result.refusal, isNull);
+      final types = [for (final (type, _, _) in _writes(link)) type];
+      expect(types.toSet().toList(), [0x12, 0x42]);
+      expect(link.projector.frames.length, result.frames);
+      final want = encodeTable(
+        invertedWorkingTable(full, inverted.geometry),
+        WarpEncoding.delta,
+        4,
+      );
+      expect(link.projector.blockOf(0x12), [...want.head, ...want.points]);
+      expect(link.projector.saves, [0xE1]);
+    });
+
+    test('a preview goes to the live memory of the inverted table', () async {
+      final link = MemoryWarpLink();
+      await writeWarpPreview(link, caps: inverted, full: bent(inverted));
+      final wide = MemoryWarpLink();
+      // A top edge pulled in: the last node on the panel comes from past its
+      // edge, the neutral one next to it lies to its left, no row deltas.
+      final far = tableFromControlGrid(
+        setControlPosition(
+          WarpControlGrid.identity(
+            columns: 3,
+            rows: 3,
+            panelWidth: 1920,
+            panelHeight: 1200,
+          ),
+          {2},
+          x: 1720,
+          rangeX: inverted.movableRangeX,
+          rangeY: inverted.movableRangeY,
+        ),
+        inverted.geometry,
+      );
+      final result = await writeWarpPreview(wide, caps: inverted, full: far);
+      expect({for (final (t, m, _) in _writes(link)) (t, m)}, {(0x10, 0)});
+      expect(result.encoding, WarpEncoding.word);
+      expect({for (final (t, m, _) in _writes(wide)) (t, m)}, {(0x10, 0x10)});
+      final want = encodeTable(
+        invertedWorkingTable(far, inverted.geometry),
+        WarpEncoding.word,
+        4,
+      );
+      expect(wide.projector.blockOf(0x10), [...want.head, ...want.points]);
+    });
+
+    test('a folded grid: the preview sends nothing', () async {
+      final link = MemoryWarpLink();
+      await expectLater(
+        writeWarpPreview(link, caps: inverted, full: _foldedTable(inverted)),
+        throwsA(isA<WarpNoInverseException>()),
+      );
+      expect(link.log, isEmpty);
+    });
+
+    test('a folded grid: the store leaves the working table out', () async {
+      final link = MemoryWarpLink();
+      final full = _foldedTable(inverted);
+      final calls = <(int, int)>[];
+      final result = await _store(
+        link,
+        caps: inverted,
+        full: full,
+        onProgress: (done, total) => calls.add((done, total)),
+      );
+      expect(result.fpgaEncoding, isNull);
+      expect(result.complete, isTrue);
+      expect({for (final (t, _, _) in _writes(link)) t}, {0x42});
+      expect(link.projector.saves, [0xE1]);
+      expect(calls.last.$1, calls.last.$2);
+      expect(calls, hasLength(calls.last.$2));
+    });
+
+    for (final (what, line, code) in [
+      ('an FF frame', FakeWarpProjector.errorLine(0x8B), 0x8B),
+      ('a status', FakeWarpProjector.writeAckLine(status: 1), 1),
+    ]) {
+      test('$what on the first frame: stored without it', () async {
+        final link = MemoryWarpLink()
+          ..projector.refusedWrite = (base: 1, frame: 0, line: line);
+        final calls = <(int, int)>[];
+        final result = await _store(
+          link,
+          caps: inverted,
+          full: bent(inverted),
+          onProgress: (done, total) => calls.add((done, total)),
+        );
+        final refusal = result.refusal!;
+        expect((refusal.type, refusal.frameNumber), (0x12, 1));
+        expect(refusal.code, code);
+        expect(refusal.frame, warpHexToBytes(line.substring(2)));
+        expect(result.fpgaEncoding, isNull);
+        expect(result.frames, link.projector.frames.length);
+        final types = [for (final (t, _, _) in _writes(link)) t];
+        expect(types.where((t) => t == 0x12), hasLength(1));
+        expect(types.last, 0x42);
+        expect(link.projector.blockOf(0x12), isNull);
+        expect(link.projector.saves, [0xE1]);
+        expect(calls.last.$1, calls.last.$2);
+      });
+    }
+
+    test('a later frame refused stops the store, no SAVE', () async {
+      final link = MemoryWarpLink()
+        ..projector.refusedWrite = (
+          base: 1,
+          frame: 2,
+          line: FakeWarpProjector.errorLine(0x84),
+        );
+      await expectLater(
+        _store(link, caps: inverted, full: bent(inverted)),
+        throwsA(
+          isA<WarpWorkingTableRefusal>()
+              .having((e) => e.frameNumber, 'frame', 3)
+              .having((e) => e.type, 'type', 0x12)
+              .having((e) => e.code, 'code', 0x84),
+        ),
+      );
+      expect({for (final (t, _, _) in _writes(link)) t}, {0x12});
+      expect(link.projector.saves, isEmpty);
+    });
+
+    test('a lost connection is no refusal', () async {
+      final link = MemoryWarpLink()..projector.dropFrame(0);
+      await expectLater(
+        _store(link, caps: inverted, full: bent(inverted)),
+        throwsA(isA<WarpTransportException>()),
+      );
+      expect(link.projector.frames, hasLength(1));
+      expect(link.projector.saves, isEmpty);
+    });
+
+    test('withWorkingTable off sends the full table only', () async {
+      final link = MemoryWarpLink();
+      await storeWarpMemory(
+        link,
+        slot: WarpSlot.pc3,
+        caps: inverted,
+        full: bent(inverted),
+        gridColumns: 3,
+        gridRows: 3,
+        now: DateTime.utc(2026),
+        withWorkingTable: false,
+      );
+      expect({for (final (t, _, _) in _writes(link)) t}, {0x46});
+      expect(link.projector.saves, [0xE3]);
+    });
+
+    test('a model without one gets the full table and SAVE only', () async {
+      final link = MemoryWarpLink();
+      // Points left of and above the panel are no problem for the full table.
+      final grid = setControlPosition(
+        WarpControlGrid.identity(
+          columns: 3,
+          rows: 3,
+          panelWidth: 3840,
+          panelHeight: 1920,
+        ),
+        {0},
+        x: -300,
+        y: -200,
+        rangeX: none.movableRangeX,
+        rangeY: none.movableRangeY,
+      );
+      final full = tableFromControlGrid(grid, none.geometry);
+      final result = await _store(link, caps: none, full: full);
+      expect(result.complete, isTrue);
+      expect(result.fpgaEncoding, isNull);
+      expect({for (final (t, _, _) in _writes(link)) t}, {0x72});
+      final back = decodeTable(
+        link.projector.blockOf(0x72)!,
+        WarpEncoding.triple,
+        2,
+      );
+      expect(back.planes.single.x(0, 0), -300);
+      expect(back.planes.single.y(0, 0), -200);
+      expect(link.projector.saves, [0xE1]);
     });
   });
 

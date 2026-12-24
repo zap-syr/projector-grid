@@ -234,6 +234,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
       projector: _projectorLabel,
       targetLabel: target == null ? null : freeGridSlotLabel(target),
       modeLabel: modeLabel,
+      livePreview: _state.livePreviewAvailable,
     );
     // The edits may have been stored or undone while the question was open.
     return confirmed && mounted;

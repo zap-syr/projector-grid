@@ -61,7 +61,8 @@
 //   older model  a projector of any number whose --models name is one the app
 //                knows by name (RZ970, RZ770, RZ670, RZ660, RZ12K, RS11K,
 //                RZ31K, RS30K, RQ13K, RQ32K): QVX:MIDS1 answers ER401, but it
-//                takes the binary frames and has the memories. PC-1 holds the
+//                takes the binary frames of the table types it really has (FF
+//                8B for the others) and has the memories. PC-1 holds the
 //                barrel table, PC-2 and PC-3 are empty. Its start-up line says
 //                so.
 //   warp <n|all>   prints each memory: stored time, control points, table.
@@ -236,7 +237,10 @@ class SimProjector {
   /// The Free Grid memories, null on a projector without the feature.
   late final FakeWarpProjector? warp = warpCaps == null
       ? null
-      : (FakeWarpProjector()..marksNeedGrid = true);
+      : (FakeWarpProjector()
+          ..marksNeedGrid = true
+          // Null for a newer model: it takes every type.
+          ..tableBases = olderModelTableBases[warpCaps!.id]);
 
   /// The row the app finds for this projector, null without the feature.
   final WarpModelCaps? warpCaps;
