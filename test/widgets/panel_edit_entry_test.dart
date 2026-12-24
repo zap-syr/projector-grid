@@ -13,7 +13,9 @@ import 'package:projector_grid/features/workspace/presentation/widgets/control_b
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_tab_row.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_edit_bar.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_tab.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/dialog_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/custom_tooltip.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/projector_card.dart';
 
 import '../helpers/app_fonts.dart';
 import '../helpers/app_harness.dart';
@@ -49,6 +51,15 @@ CommandPanel _actions(int cards) => CommandPanel(
       ],
     ),
     const PanelPage(id: 'p-2', name: 'Stage'),
+  ],
+);
+
+/// An empty page in view, the only one or beside one with cards.
+CommandPanel _emptyPage(int pages) => CommandPanel(
+  page: 'p-new',
+  pages: [
+    if (pages > 1) _actions(1).pages.first,
+    const PanelPage(id: 'p-new', name: 'Stage'),
   ],
 );
 
@@ -478,6 +489,144 @@ void main() {
         expect(c.read(workspaceProvider), hasLength(2));
       });
     }
+
+    String? focused() => FocusManager.instance.primaryFocus?.debugLabel;
+
+    /// Clicks [target] with a pointer that moves there first, as a mouse does:
+    /// a menu row takes the focus from the hover.
+    Future<void> hoverClick(
+      WidgetTester tester,
+      TestGesture mouse,
+      Finder target,
+    ) async {
+      final at = tester.getCenter(target);
+      await mouse.moveTo(at - const Offset(3, 3));
+      await tester.pump();
+      await mouse.moveTo(at);
+      await tester.pump(const Duration(milliseconds: 100));
+      await mouse.down(at);
+      await tester.pump(const Duration(milliseconds: 50));
+      await mouse.up();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+    }
+
+    /// The mouse that the clicks of [openApp] have brought in already.
+    Future<TestGesture> newMouse(WidgetTester tester) =>
+        tester.createGesture(kind: PointerDeviceKind.mouse);
+
+    testWidgets('the menu row leaves it on the panel menu also after a click '
+        'on a projector: the menu takes it there as it opens', (tester) async {
+      await openApp(tester);
+      final mouse = await newMouse(tester);
+      await hoverClick(tester, mouse, find.byType(ProjectorCard).first);
+      expect(focused(), 'canvas');
+      await hoverClick(tester, mouse, menu);
+      expect(hasFocusInside(tester, menu), isTrue);
+      await hoverClick(tester, mouse, row);
+      expect(panelIsEditing(), isFalse);
+      expect(hasFocusInside(tester, menu), isTrue);
+    });
+
+    for (final (name, target) in [
+      ('Done', panelEditDone),
+      ('the General tab', find.text('General')),
+    ]) {
+      testWidgets('$name with the mouse leaves it on the canvas after a click '
+          'on a projector', (tester) async {
+        await openApp(tester);
+        final mouse = await newMouse(tester);
+        await hoverClick(tester, mouse, find.byType(ProjectorCard).first);
+        expect(focused(), 'canvas');
+        expect(panelIsEditing(), isTrue);
+        await hoverClick(tester, mouse, target);
+        expect(panelIsEditing(), isFalse);
+        expect(focused(), 'canvas');
+
+        await press(tester, LogicalKeyboardKey.keyO);
+        expect(
+          [
+            for (final (_, cmd) in fake.sentCommands)
+              if (cmd.startsWith('OSH')) cmd,
+          ],
+          ['OSH:0'],
+        );
+        await ctrl(tester, LogicalKeyboardKey.keyA);
+        expect(appContainer(tester).read(selectionProvider), {'1', '2'});
+      });
+    }
+
+    testWidgets('Done with a key leaves it on the panel menu also when the '
+        'canvas had it before', (tester) async {
+      await openApp(tester);
+      await click(tester, find.byType(ProjectorCard).first);
+      expect(focused(), 'canvas');
+      expect(focusInside(tester, panelEditDone), isTrue);
+      await tester.pump();
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(panelIsEditing(), isFalse);
+      expect(hasFocusInside(tester, menu), isTrue);
+    });
+
+    testWidgets('Done leaves it on the panel menu when nothing had it', (
+      tester,
+    ) async {
+      await openApp(tester);
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, isA<FocusScopeNode>());
+      await click(tester, panelEditDone);
+      expect(hasFocusInside(tester, menu), isTrue);
+    });
+
+    // The drag handle takes no focus: the keyboard moves a card with its menu.
+    for (final (name, control) in [
+      ('the name field of a card', 'panel-card-title-c-1'),
+      ('the menu button of a card', 'panel-card-menu-c-1'),
+    ]) {
+      for (final byKey in [false, true]) {
+        testWidgets('the General tab ${byKey ? 'by keyboard' : 'clicked'} with '
+            'the focus on $name leaves it where the shortcuts of the app '
+            'work', (tester) async {
+          await openApp(tester);
+          expect(focusInside(tester, key(control)), isTrue);
+          await tester.pumpAndSettle();
+          expect(hasFocusInside(tester, key(control)), isTrue);
+
+          final general = find.ancestor(
+            of: find.text('General'),
+            matching: find.byType(InkWell),
+          );
+          if (byKey) {
+            await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+            for (var i = 0; i < 20 && !hasFocusInside(tester, general); i++) {
+              await press(tester, LogicalKeyboardKey.tab);
+            }
+            await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+            // Held: its repeats do not press the button the focus goes to.
+            await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+            await tester.pumpAndSettle();
+            await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+            await tester.pumpAndSettle();
+            await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+            await tester.pumpAndSettle();
+          } else {
+            await hoverClick(tester, await newMouse(tester), general);
+          }
+          expect(panelIsEditing(), isFalse);
+          // The chosen tab takes no focus itself.
+          expect(hasFocusInside(tester, menu), isTrue);
+          expect(row, findsNothing, reason: 'the menu stays closed');
+
+          final c = appContainer(tester);
+          bool monitoring() => c.read(appSettingsProvider).isMonitoringView;
+          await ctrl(tester, LogicalKeyboardKey.digit2);
+          expect(monitoring(), isTrue);
+          await ctrl(tester, LogicalKeyboardKey.digit1);
+          expect(monitoring(), isFalse);
+        });
+      }
+    }
   });
 
   testWidgets('the second click of a double click on Done presses nothing of '
@@ -667,8 +816,82 @@ void main() {
           expect(tester.takeException(), isNull);
           debugDefaultTargetPlatformOverride = null;
         });
+
+        for (final pages in [1, 2]) {
+          testWidgets('an empty page, $pages in the panel, has New card within '
+              'reach, text $scale, log $log', (tester) async {
+            debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+            addTearDown(() => debugDefaultTargetPlatformOverride = null);
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
+            await pumpApp(tester, FakeShutters());
+            final c = appContainer(tester);
+            c
+                .read(commandPanelProvider.notifier)
+                .edit((_) => _emptyPage(pages));
+            final settings = c.read(appSettingsProvider.notifier)
+              ..setShowLogs(log != 'closed');
+            if (log == 'drawn up') settings.setEventLogHeight(1000);
+            tester.view.physicalSize = const Size(784, 561);
+            await tester.pumpAndSettle();
+            await startPanelEditing(tester);
+            expect(tester.takeException(), isNull);
+
+            // Drawn up, the log leaves no room for a control of the page.
+            if (log != 'drawn up') {
+              final newCard = key('panel-new-card');
+              await tester.ensureVisible(newCard);
+              await tester.pumpAndSettle();
+              final button = tester.getRect(newCard);
+              final view = tester.getRect(list);
+              expect(view.bottom, tester.getRect(bar).top);
+              expect(button.height, 40);
+              expect(button.top, greaterThanOrEqualTo(view.top));
+              expect(button.bottom, lessThanOrEqualTo(view.bottom));
+              await click(tester, newCard);
+              expect(key('new-card-name'), findsOneWidget);
+            }
+            debugDefaultTargetPlatformOverride = null;
+          });
+        }
       }
     }
+  });
+
+  testWidgets('an empty page stands where it stood outside Edit mode, and '
+      'scrolls only when it does not fit', (tester) async {
+    await h.pump(tester, panel: _emptyPage(2));
+    final parts = [
+      find.byType(DialogIconTile),
+      find.text('This page is empty'),
+      key('panel-empty-open-library'),
+      key('panel-new-card'),
+    ];
+    List<Rect> rects() => [for (final part in parts) tester.getRect(part)];
+    final before = rects();
+    final body = tester.getRect(key('panel-empty'));
+    expect([for (final r in before) r.top - body.top], [64, 126, 209, 259]);
+    expect(
+      [for (final r in before) r.center.dx - body.center.dx],
+      [0, 0, 0, 0],
+    );
+    await h.edit(tester);
+    expect(rects(), before);
+    expect(position(tester).maxScrollExtent, 0);
+
+    tester.view.physicalSize = const Size(1280, 340);
+    await tester.pumpAndSettle();
+    expect(rects(), before);
+    expect(position(tester).maxScrollExtent, greaterThan(0));
+    // By keyboard too.
+    expect(await tabOnto(tester, key('panel-new-card')), isTrue);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(key('panel-new-card')).bottom,
+      lessThanOrEqualTo(tester.getRect(bar).top),
+    );
   });
 
   testWidgets('on a Mac: from the menu with the mouse, Escape, the focus back '

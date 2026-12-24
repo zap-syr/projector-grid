@@ -206,13 +206,25 @@ class _ControlBarState extends ConsumerState<ControlBar> {
     });
   }
 
-  /// Ends Edit mode: the focus goes to the panel menu's button, where the mode
-  /// is started, not to whatever the closing cards and Done leave it on.
+  /// Whether the focus is outside the bar: on the canvas after a click there,
+  /// which keeps its own keys working. Not when nothing has it.
+  bool get _focusElsewhere {
+    final focus = FocusManager.instance.primaryFocus;
+    if (focus == null || focus is FocusScopeNode) return false;
+    return focus.context?.findAncestorStateOfType<_ControlBarState>() != this;
+  }
+
+  /// Ends Edit mode: a focus in the bar goes to the panel menu's button, where
+  /// the mode is started, not to whatever the closing cards and Done leave it
+  /// on. A focus elsewhere stays: a click on Done does not take it.
   void _endEditing() {
     // The key that ended it may be held: it must not go on to press the menu's
     // button or leave Alignment mode.
     swallowHeldAnswerKeys();
+    // Asked now: with Done gone the focus is back on what had it before.
+    final stays = _focusElsewhere;
     setState(() => _editing = false);
+    if (stays) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _menuButton.requestFocus();
     });
@@ -220,18 +232,13 @@ class _ControlBarState extends ConsumerState<ControlBar> {
 
   void _showTab(ControlBarTab tab) {
     if (tab == ControlBarTab.general) {
-      // The find bar belongs to the Panel tab: leaving it closes it (the click
-      // or key that left already moved the focus).
+      // The find bar and Edit mode belong to the Panel tab: leaving it ends
+      // them (the click or key that left the find bar already moved the
+      // focus).
       _closeSearch(refocus: false);
-      // Done goes with Edit mode. A focus left on it would be lost, and the
-      // Controls shortcuts with it.
-      if (_doneButton.hasFocus) _menuButton.requestFocus();
+      if (_editing) _endEditing();
     }
-    setState(() {
-      _tab = tab;
-      // Edit mode belongs to the Panel tab: leaving it ends it.
-      if (tab == ControlBarTab.general) _editing = false;
-    });
+    setState(() => _tab = tab);
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
