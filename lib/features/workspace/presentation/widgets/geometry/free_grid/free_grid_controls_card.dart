@@ -697,6 +697,12 @@ class _ProjectorGroup extends StatelessWidget {
     // The projector can only be told something while a memory is loaded and
     // no transfer runs.
     final usable = session.table != null && !session.busy && !locked;
+    // A memory that no grid describes has nothing to lay over the picture
+    // before the operator agreed to edit the closest one. An overlay that
+    // could not be taken off can still be turned off.
+    final hasOverlay =
+        session.readOnlyReason != WarpReadOnlyReason.closestGrid ||
+        settings.gridOverlayOn;
     // Without a live preview the switch is off, the setting stays what it is.
     final hasPreview = session.livePreviewAvailable;
     return _Group(
@@ -716,7 +722,7 @@ class _ProjectorGroup extends StatelessWidget {
             switchKey: const ValueKey('free-grid-switch-overlay'),
             label: 'Grid overlay',
             value: settings.gridOverlayOn,
-            onChanged: usable ? onGridOverlay : null,
+            onChanged: usable && hasOverlay ? onGridOverlay : null,
           ),
         ),
         _ColorRow(

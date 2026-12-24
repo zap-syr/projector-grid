@@ -364,6 +364,168 @@ void main() {
       expect(live, findsOneWidget);
     });
 
+    dialogTest('the question names the live preview only when it is on', (
+      tester,
+    ) async {
+      final live = find.textContaining(
+        'The live preview shows this grid',
+        findRichText: true,
+      );
+      beOlder();
+      seed(older, WarpSlot.pc1, bentTable(older));
+      await open(tester);
+      editor().setLivePreview(false);
+      await settle(tester);
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      expect(find.text('Edit the closest grid of PC-1?'), findsOneWidget);
+      expect(live, findsNothing);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      editor().setLivePreview(true);
+      await settle(tester);
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      expect(live, findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    });
+
+    group('the grid overlay', () {
+      final key = find.byKey(const ValueKey('free-grid-switch-overlay'));
+
+      /// On, columns and rows of every overlay frame.
+      List<(int, int, int)> overlays() => [
+        for (final f in projector().frames)
+          if (f.length > 6 && f[2] == 0xAB && f[3] == 0x07) (f[4], f[5], f[6]),
+      ];
+
+      Switch overlay(WidgetTester tester) => tester.widget<Switch>(key);
+
+      Future<void> tapMemory(WidgetTester tester, String label) async {
+        await tester.tap(find.text(label));
+        await settle(tester);
+      }
+
+      Future<(int, int, int)> agree(WidgetTester tester) async {
+        final grid = session().controlGrid!;
+        await tester.tap(link);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit this grid'));
+        await settle(tester);
+        return (1, grid.columns, grid.rows);
+      }
+
+      dialogTest('cannot be turned on before the agreement', (tester) async {
+        beOlder();
+        seed(older, WarpSlot.pc1, bentTable(older));
+        await open(tester);
+        final at = tester.getRect(key);
+        expect(overlay(tester).value, isFalse);
+        expect(overlay(tester).onChanged, isNull);
+        await tester.tap(key, warnIfMissed: false);
+        await tester.tap(find.byKey(const ValueKey('free-grid-swatch-Red')));
+        await settle(tester);
+        expect(overlays(), isEmpty);
+        final closest = await agree(tester);
+        expect(overlays(), isEmpty, reason: 'it was never on');
+        expect(tester.getRect(key), at);
+        await tester.tap(key);
+        await settle(tester);
+        expect(overlays(), [closest]);
+      });
+
+      dialogTest('goes off with such a memory and comes back after it', (
+        tester,
+      ) async {
+        beOlder();
+        seed(older, WarpSlot.pc1, bentTable(older));
+        seed(
+          older,
+          WarpSlot.pc2,
+          tableFromControlGrid(shakenGrid(older, 5, 4), older.geometry),
+        );
+        await open(tester);
+        await tapMemory(tester, 'PC-2');
+        await tester.tap(key);
+        await settle(tester);
+        expect(overlays(), [(1, 5, 4)]);
+
+        await tapMemory(tester, 'PC-1');
+        expect(overlays(), [(1, 5, 4), (0, 5, 4)]);
+        expect(overlay(tester).value, isFalse);
+        expect(overlay(tester).onChanged, isNull);
+        // Read again: there is nothing left to take off.
+        await tester.tap(find.byKey(const ValueKey('free-grid-reload')));
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('free-grid-swatch-Red')));
+        await settle(tester);
+        expect(overlays(), hasLength(2));
+
+        // Another memory brings it back.
+        await tapMemory(tester, 'PC-2');
+        expect(overlays().length, greaterThan(2));
+        expect(overlays().skip(2).toSet(), {(1, 5, 4)});
+        expect(overlay(tester).value, isTrue);
+
+        // So does the agreement, with the grid that is edited then.
+        await tapMemory(tester, 'PC-1');
+        expect(overlays().last, (0, 5, 4));
+        final before = overlays().length;
+        final closest = await agree(tester);
+        expect(overlays().skip(before), [closest]);
+        expect(overlay(tester).value, isTrue);
+        expect(overlay(tester).onChanged, isNotNull);
+
+        // And a Reset, with the flat grid.
+        await tester.tap(find.byKey(const ValueKey('free-grid-reload')));
+        await settle(tester);
+        expect(overlays().last.$1, 0);
+        await reset(tester);
+        expect(overlays().last, (1, 3, 3));
+        expect(overlay(tester).value, isTrue);
+      });
+
+      dialogTest('stays on in the switch when it could not go off', (
+        tester,
+      ) async {
+        beOlder();
+        seed(older, WarpSlot.pc1, bentTable(older));
+        await open(tester);
+        final frames = projector().frames.length;
+        await tester.tap(find.byKey(const ValueKey('free-grid-reload')));
+        await settle(tester);
+        final read = projector().frames.length - frames;
+        await tapMemory(tester, 'PC-2');
+        await tester.tap(key);
+        await settle(tester);
+        projector().dropFrame(projector().frames.length + read);
+        await tapMemory(tester, 'PC-1');
+        expect(overlays().last.$1, 0, reason: 'the one that was dropped');
+        expect(overlay(tester).value, isTrue);
+        final before = overlays().length;
+        await tester.tap(key);
+        await settle(tester);
+        expect(overlays().skip(before), [(0, 3, 3)]);
+        expect(overlay(tester).value, isFalse);
+        expect(overlay(tester).onChanged, isNull);
+      });
+
+      dialogTest('a newer model has it with any table', (tester) async {
+        beNewer();
+        seed(newer, WarpSlot.pc1, bentTable(newer));
+        projector().keepsStoredValues = false;
+        await open(tester);
+        await tester.tap(key);
+        await settle(tester);
+        expect(overlays(), [(1, 3, 3)]);
+        await tester.tap(find.byKey(const ValueKey('free-grid-reload')));
+        await settle(tester);
+        expect(overlays(), [(1, 3, 3), (1, 3, 3)]);
+        expect(overlay(tester).value, isTrue);
+      });
+    });
+
     dialogTest('a compact window has the link in its footer', (tester) async {
       beOlder();
       seed(older, WarpSlot.pc1, bentTable(older));

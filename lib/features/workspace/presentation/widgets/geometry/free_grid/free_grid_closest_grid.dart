@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/free_grid_view.dart';
 import '../../../../domain/geometry_modes.dart';
+import '../../../providers/free_grid_edit_provider.dart';
 import '../../../providers/warp_edit_session_provider.dart';
 import '../../../providers/workspace_provider.dart';
 import '../../common/confirm_dialog.dart';
@@ -31,6 +32,7 @@ Future<void> askToEditClosestGrid(
   final backupDue = ref
       .read(warpEditSessionProvider(nodeId).notifier)
       .takesBackupOnNextWrite();
+  final livePreview = ref.read(freeGridEditProvider(nodeId)).livePreview;
   final agreed = await showDialog<bool>(
     context: context,
     builder: (_) => ConfirmDialog<bool>(
@@ -44,7 +46,7 @@ Future<void> askToEditClosestGrid(
           lead: 'The canvas shows a grid of ${closest.size} points',
           rest: ', up to ${closest.difference} off the stored shape',
         ),
-        if (session.livePreviewAvailable)
+        if (session.livePreviewAvailable && livePreview)
           const ConfirmChange(
             icon: Icons.visibility_outlined,
             lead: 'The live preview shows this grid',
@@ -69,5 +71,7 @@ Future<void> askToEditClosestGrid(
     ),
   );
   if (agreed != true || !context.mounted) return;
-  ref.read(warpEditSessionProvider(nodeId).notifier).editClosestGrid();
+  ref
+      .read(warpEditSessionProvider(nodeId).notifier)
+      .editClosestGrid(session.slot, session.controlGrid!);
 }

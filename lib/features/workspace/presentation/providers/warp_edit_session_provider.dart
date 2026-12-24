@@ -176,7 +176,9 @@ class WarpEditSession extends _$WarpEditSession
   _SessionLine? _foldLine;
   _SessionLine? _refusalLine;
 
-  WarpTable? _pendingPreview;
+  // The next preview. [storedIn] is set when it is the stored table of that
+  // memory: the edits were undone.
+  ({WarpTable table, WarpSlot? storedIn})? _pendingPreview;
   bool _previewInFlight = false;
   DateTime? _lastPreviewAt;
   Timer? _previewTimer;
@@ -805,8 +807,14 @@ class WarpEditSession extends _$WarpEditSession
   /// describes ([WarpReadOnlyReason.closestGrid]): from here on the live
   /// preview and Store take it. Nothing is sent for it, and the next read of a
   /// memory asks again.
-  void editClosestGrid() {
-    if (state.busy || state.readOnlyReason != WarpReadOnlyReason.closestGrid) {
+  ///
+  /// [slot] and [grid] are what the question was about: nothing happens when
+  /// something else is shown by now.
+  void editClosestGrid(WarpSlot slot, WarpControlGrid grid) {
+    if (state.busy ||
+        state.readOnlyReason != WarpReadOnlyReason.closestGrid ||
+        state.slot != slot ||
+        !identical(state.controlGrid, grid)) {
       return;
     }
     state = state.copyWith(readOnlyReason: null);
@@ -1349,7 +1357,10 @@ class WarpEditSession extends _$WarpEditSession
   /// to [WarpSessionState.previewError] and leaves the phase alone.
   void preview(WarpTable full) {
     if (!_liveAllowed || !state.livePreviewAvailable || state.readOnly) return;
-    _pendingPreview = full;
+    _pendingPreview = (
+      table: full,
+      storedIn: identical(full, state.table) ? state.slot : null,
+    );
     _pumpPreview();
   }
 
@@ -1375,17 +1386,22 @@ class WarpEditSession extends _$WarpEditSession
   }
 
   Future<void> _sendPreview() async {
-    final table = _pendingPreview!;
+    final pending = _pendingPreview!;
+    final table = pending.table;
     _pendingPreview = null;
     _previewInFlight = true;
     _lastPreviewAt = DateTime.now();
     try {
       if (!_liveAllowed) return;
+      // A memory that is only shown was read since. An edit from before must
+      // not go out any more; the stored table of the same memory must, or the
+      // edit before it stays on the picture.
+      if (state.readOnly && pending.storedIn != state.slot) return;
       final caps = state.caps!;
       final link = _linkFor(_node);
       // A poll holds the projector: keep the table for the next tick.
       if (!_workspace.claimNodeForExternalPoll(nodeId)) {
-        _pendingPreview ??= table;
+        _pendingPreview ??= pending;
         return;
       }
       String? error;

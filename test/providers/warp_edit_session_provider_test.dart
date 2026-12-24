@@ -924,7 +924,7 @@ void main() {
       test('after it the closest grid is edited like any other', () async {
         final c = await opened();
         final closest = stateOf(c).controlGrid!;
-        session(c).editClosestGrid();
+        session(c).editClosestGrid(WarpSlot.pc1, closest);
         var s = stateOf(c);
         expect(s.readOnly, isFalse);
         expect(s.undescribedDetail, isTrue, reason: 'the note stays');
@@ -956,8 +956,60 @@ void main() {
         beModel('RZ770', caps, _shortTable(caps));
         final c = await opened();
         expect(stateOf(c).readOnlyReason, WarpReadOnlyReason.fit);
-        session(c).editClosestGrid();
+        session(c).editClosestGrid(WarpSlot.pc1, flatGrid(caps, 3, 3));
         expect(stateOf(c).readOnlyReason, WarpReadOnlyReason.fit);
+      });
+
+      test('an answer about what is no longer shown does nothing', () async {
+        seed(WarpSlot.pc2, bentTable(caps), caps);
+        final c = await opened();
+        final asked = stateOf(c).controlGrid!;
+        // Read again meanwhile: another grid, even when it looks the same.
+        await session(c).reload();
+        expect(stateOf(c).controlGrid!.points, asked.points);
+        session(c).editClosestGrid(WarpSlot.pc1, asked);
+        expect(stateOf(c).readOnlyReason, WarpReadOnlyReason.closestGrid);
+        // Another memory.
+        await session(c).selectMemory(WarpSlot.pc2);
+        final shown = stateOf(c).controlGrid!;
+        session(c)
+          ..editClosestGrid(WarpSlot.pc1, asked)
+          ..editClosestGrid(WarpSlot.pc1, shown);
+        expect(stateOf(c).readOnlyReason, WarpReadOnlyReason.closestGrid);
+        session(c).editClosestGrid(WarpSlot.pc2, shown);
+        expect(stateOf(c).readOnly, isFalse);
+      });
+
+      test('a preview that waits does not outlive a Reload', () async {
+        final c = await opened();
+        final closest = stateOf(c).controlGrid!;
+        session(c).editClosestGrid(WarpSlot.pc1, closest);
+        await previewed(c, tableFromControlGrid(closest, caps.geometry));
+        // Still waits for its turn when the memory is there again.
+        session(c).preview(_gridTable(caps, dx: 40));
+        await session(c).reload();
+        expect(stateOf(c).readOnly, isTrue);
+        final before = writeFrames().length;
+        // Stays: proves that it does not follow.
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(writeFrames(), hasLength(before));
+      });
+
+      test('the stored table on its way back does', () async {
+        final c = await opened();
+        final closest = stateOf(c).controlGrid!;
+        session(c).editClosestGrid(WarpSlot.pc1, closest);
+        await previewed(c, _gridTable(caps, dx: 40));
+        // Undone, and read again before it went out.
+        session(c).preview(stateOf(c).table!);
+        final before = tablesWritten(0x10);
+        await session(c).reload();
+        expect(stateOf(c).readOnly, isTrue);
+        await pollUntil(
+          () => tablesWritten(0x10) > before && !isBusy(c),
+          reason: 'the stored table to be written',
+        );
+        expect(projector().blockOf(0x10), invertedStored(c));
       });
     });
 
