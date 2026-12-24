@@ -5,7 +5,7 @@ import 'shutter_commands.dart';
 /// A kind of command the operator can be asked about before it is sent.
 enum ConfirmGroup {
   power('Power', 'On, standby'),
-  shutter('Shutter', 'Open, close'),
+  shutter('Shutter', 'Open, close, toggle'),
   lensHome('Lens home and calibration', 'Home, calibration, memory'),
   lensSteps('Lens steps', 'Asks once per selection'),
   testPattern('Test pattern', 'Show a pattern'),
