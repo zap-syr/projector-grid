@@ -309,6 +309,130 @@ void main() {
     });
   });
 
+  group('an older model without a reply to MIDS1', () {
+    // An RS11K: 1408 x 1056, 0x4x tables, no inverse table.
+    final caps = lookupWarpModelCaps('59_00_22')!;
+    final original = _gridTable(caps, dx: 30);
+
+    setUp(() {
+      fake.rawResponses['QVX:MIDS1'] = null;
+      fake.rawResponses['QID'] = 'PT-RS11KLBE';
+      seed(WarpSlot.pc1, original, caps);
+      projector().storedTimes[1] = '20260101120000';
+      projector().gridCounts[1] = '3:3';
+    });
+
+    List<String> queries() => [for (final (_, cmd) in fake.sentRaw) cmd];
+
+    test('is known by its name and read', () async {
+      final c = await opened();
+      final s = stateOf(c);
+      expect(s.phase, WarpSessionPhase.ready);
+      expect(s.caps, same(caps));
+      expect(s.rawBlock, _blockOf(original, caps));
+      expect(s.controlGrid!.panelWidth, 1408);
+      expect(queries().take(3), ['QVX:MIDS1', 'QID', 'QVX:GMMI0']);
+      expect(queries().where((q) => q == 'QID'), hasLength(1));
+      expect(writeFrames(), isEmpty);
+      expect(gmmiWritesOfTest(), isEmpty);
+      expect(isBusy(c), isFalse);
+    });
+
+    test('both queries run under one claim', () async {
+      fake.holdRaw[_ip] = Completer<void>();
+      final c = newContainer();
+      keep(c);
+      final done = session(c).open();
+      await pollUntil(() => queries().isNotEmpty, reason: 'the first query');
+      expect(isBusy(c), isTrue);
+      fake.holdRaw[_ip]!.complete();
+      final second = fake.holdRaw[_ip] = Completer<void>();
+      await pollUntil(() => queries().contains('QID'), reason: 'the name');
+      expect(isBusy(c), isTrue);
+      second.complete();
+      await done;
+      expect(stateOf(c).phase, WarpSessionPhase.ready);
+      expect(isBusy(c), isFalse);
+    });
+
+    test('stores with the backup first, and restores it', () async {
+      projector().mode = 0;
+      final c = newContainer();
+      keep(c);
+      await session(c).open(switchTo: WarpSlot.pc1);
+      expect(gmmiWritesOfTest(), ['VXX:GMMI0=+00003']);
+
+      final next = _gridTable(caps, dx: -45);
+      final gate = Completer<void>();
+      fake.holdBinary[_ip] = gate;
+      final done = session(c).store(next, gridColumns: 3, gridRows: 3);
+      await pollUntil(
+        () => writeFrames().isNotEmpty,
+        reason: 'the first write frame to be sent',
+      );
+      final backup = await backups.load('$_ip|59_00_22', WarpSlot.pc1);
+      expect(backup, isNotNull, reason: 'saved while the first frame waits');
+      expect(backup!.block, _blockOf(original, caps));
+      expect(backup.type, 0x42);
+      gate.complete();
+      await done;
+
+      expect(stateOf(c).phase, WarpSessionPhase.ready);
+      expect(writeFrames().map((f) => f[6]).toSet(), {0x52, 0x42});
+      expect(projector().saves, [0xE1]);
+      expect(projector().blockOf(0x42), _blockOf(next, caps));
+
+      await session(c).restoreBackup();
+      expect(stateOf(c).phase, WarpSessionPhase.ready);
+      expect(projector().blockOf(0x42), backup.block);
+      expect(projector().storedTimes[1], '20260101120000');
+    });
+
+    test('a refused binary frame is a message, nothing is written', () async {
+      projector()
+        ..mode = 0
+        ..script(0, '00ERR1');
+      final c = newContainer();
+      keep(c);
+      var beforeSwitchCalled = false;
+      await session(c).open(
+        switchTo: WarpSlot.pc1,
+        beforeSwitch: () async => beforeSwitchCalled = true,
+      );
+      final s = stateOf(c);
+      expect(s.phase, WarpSessionPhase.failed);
+      expect(s.failureMessage, contains('did not answer the read'));
+      expect(s.failureDetail, contains('ERR1'));
+      expect(s.table, isNull);
+      expect(frames(), hasLength(1));
+      expect(frames().every(_isRead), isTrue);
+      expect(gmmiWritesOfTest(), isEmpty);
+      expect(beforeSwitchCalled, isFalse);
+      expect(fake.sentCommands, isEmpty);
+      expect(projector().mode, 0);
+      expect(isBusy(c), isFalse);
+    });
+
+    test('an RW730 is unsupported and gets no read', () async {
+      fake.rawResponses['QID'] = 'PT-RW730';
+      final c = await opened();
+      expect(stateOf(c).phase, WarpSessionPhase.unsupported);
+      expect(stateOf(c).unsupportedReason, WarpUnsupportedReason.noModel);
+      expect(frames(), isEmpty);
+      expect(queries(), ['QVX:MIDS1', 'QID']);
+    });
+
+    test('a model that answers MIDS1 is not asked for its name', () async {
+      for (final mids in [_mids, 'MIDS1=0999:00:26']) {
+        fake.sentRaw.clear();
+        fake.rawResponses['QVX:MIDS1'] = mids;
+        final c = await opened();
+        expect(queries(), isNot(contains('QID')), reason: mids);
+        expect(stateOf(c).caps?.id, mids == _mids ? '001c_00_26' : null);
+      }
+    });
+  });
+
   group('memories that are not there (rule A)', () {
     test(
       'a model with the inverse table, first read FF 8B: unsupported',

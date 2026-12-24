@@ -177,6 +177,98 @@ void main() {
     });
   });
 
+  group('the row of a projector, by both replies', () {
+    const older = {
+      'RZ970': '6d_00_26',
+      'RZ770': '6e_00_26',
+      'RZ670': '6a_00_26',
+      'RZ660': '6f_00_26',
+      'RZ12K': '59_00_26',
+      'RS11K': '59_00_22',
+      'RZ31K': '5b_00_26',
+      'RS30K': '5b_00_22',
+      'RQ13K': '5a_00_28',
+      'RQ32K': '5c_00_28',
+    };
+    // Every way a name is written: region, body colour, lens, install variant.
+    List<String> written(String name) => [
+      name,
+      for (final letters in [
+        ...['D', 'J', 'T', 'A', 'E', 'U'],
+        ...['B', 'W', 'L', 'BE', 'WU', 'LB', 'LBE', 'LWEJ'],
+      ])
+        '$name$letters',
+      for (final letters in ['C', 'CYL', 'CYR']) 'S$name$letters',
+    ];
+    String? idFor(String? mids, String? qid) =>
+        warpModelCapsFor(mids: mids, qid: qid)?.id;
+
+    test('an older model is known by its name, however it is written', () {
+      older.forEach((name, id) {
+        for (final text in written(name)) {
+          for (final qid in [
+            text,
+            'PT-$text',
+            text.toLowerCase(),
+            ' PT-$text\r',
+          ]) {
+            expect(idFor(null, qid), id, reason: '"$qid"');
+          }
+        }
+      });
+    });
+
+    test('no reply, ER401 and ERR1 to the model query are all no reply', () {
+      for (final mids in [null, '', 'ER401', 'ERR1', 'garbage']) {
+        expect(idFor(mids, 'PT-RZ770'), '6e_00_26', reason: '$mids');
+      }
+    });
+
+    test('models of the same series without the memories have no row', () {
+      for (final name in ['RW930', 'RX110', 'RW730', 'RW620', 'RW630']) {
+        for (final text in written(name)) {
+          for (final qid in [text, 'PT-$text']) {
+            expect(idFor(null, qid), isNull, reason: qid);
+            expect(idFor('ER401', qid), isNull, reason: qid);
+          }
+        }
+      }
+    });
+
+    test('a model that answers the query, or is not known, has no row by '
+        'name', () {
+      for (final name in [
+        ...['RZ870', 'RQ22K', 'RZ21K', 'RS20K', 'RQ25K', 'RZ34K', 'RZ990'],
+        ...['RZ7700', 'RZ77', 'RZ12K2', 'RQ32K2', 'RZ120', 'RZ770-2'],
+        ...['RZ770LBEJU', 'FRZ770', 'SSRZ770', 'XRZ770', 'RZ 770'],
+        ...['', 'PT-', 'ER401', 'ERR1', 'Projector'],
+      ]) {
+        expect(idFor(null, name), isNull, reason: name);
+        expect(idFor(null, 'PT-$name'), isNull, reason: 'PT-$name');
+      }
+      expect(idFor(null, null), isNull);
+    });
+
+    test('a usable reply to the model query decides alone', () {
+      expect(idFor('MIDS1=0028:00:26', 'PT-RZ770'), '001c_00_26');
+      expect(idFor('MIDS1=0028:00:26', null), '001c_00_26');
+      // Also when its id is not in the table.
+      expect(idFor('MIDS1=0999:00:26', 'PT-RZ770'), isNull);
+    });
+
+    test('the models that share an id get the panel of their name', () {
+      (int, int) panel(String qid) {
+        final caps = warpModelCapsFor(mids: null, qid: qid)!;
+        return (caps.panelWidth, caps.panelHeight);
+      }
+
+      expect(panel('PT-RZ12KLBE'), (1920, 1200));
+      expect(panel('PT-RS11KLBE'), (1408, 1056));
+      expect(panel('PT-RZ31KE'), (1920, 1200));
+      expect(panel('PT-RS30KE'), (1408, 1056));
+    });
+  });
+
   group('the generated table', () {
     test('has one row per model id', () {
       expect(warpModelCapsTable.length, 70);

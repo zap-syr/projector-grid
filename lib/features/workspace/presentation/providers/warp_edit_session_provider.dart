@@ -293,7 +293,17 @@ class WarpEditSession extends _$WarpEditSession
           node.password,
           'QVX:MIDS1',
         );
-        caps = mids == null ? null : warpModelCapsFromMids(mids);
+        // Older models do not answer it: their name tells the row then.
+        final qid = mids == null || warpModelIdFromMids(mids) == null
+            ? await _service.sendRawCommand(
+                node.ipAddress,
+                node.port,
+                node.login,
+                node.password,
+                'QID',
+              )
+            : null;
+        caps = warpModelCapsFor(mids: mids, qid: qid);
         if (caps != null && warpModelSupported(caps) && switchTo == null) {
           modeReply = await _service.sendRawCommand(
             node.ipAddress,

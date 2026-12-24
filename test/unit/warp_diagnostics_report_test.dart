@@ -11,17 +11,21 @@ import '../helpers/fake_warp_projector.dart';
 const _unsupportedMids = 'MIDS1=0024:00:30';
 
 class _Link implements WarpLink {
-  _Link(this.memory, this.mids);
+  _Link(this.memory, this.mids, this.qid);
 
   final MemoryWarpLink memory;
   final String? mids;
+  final String? qid;
 
   @override
   Future<Uint8List> binary(Uint8List frame) => memory.binary(frame);
 
   @override
-  Future<String?> ascii(String command) async =>
-      command == 'QVX:MIDS1' ? mids : memory.ascii(command);
+  Future<String?> ascii(String command) async => switch (command) {
+    'QVX:MIDS1' => mids,
+    'QID' => qid,
+    _ => memory.ascii(command),
+  };
 }
 
 Uint8List _block(int length) =>
@@ -33,7 +37,10 @@ String _damagedReadLine() => FakeWarpProjector.frameLine([
 
 // PC-1 holds a 40 byte block, PC-2 is empty, PC-3 answers with a damaged
 // reply.
-Future<WarpDiagnosticsResult> _survey({String? mids = _unsupportedMids}) {
+Future<WarpDiagnosticsResult> _survey({
+  String? mids = _unsupportedMids,
+  String? qid = 'PT-RZ34K',
+}) {
   final projector = FakeWarpProjector()
     ..mode = 3
     ..readMethod = 0x10
@@ -41,7 +48,7 @@ Future<WarpDiagnosticsResult> _survey({String? mids = _unsupportedMids}) {
     ..gridCounts[1] = '5:4'
     ..setBlock(0x72, _block(40))
     ..script(2, _damagedReadLine());
-  return runWarpDiagnostics(_Link(MemoryWarpLink(projector), mids));
+  return runWarpDiagnostics(_Link(MemoryWarpLink(projector), mids, qid));
 }
 
 String _report(
@@ -155,7 +162,9 @@ void main() {
 
     test('says which row the app picked and why it is unsupported', () {
       expect(lines, contains('Model id (QVX:MIDS1): $_unsupportedMids'));
+      expect(lines, contains('Model name (QID): PT-RZ34K'));
       expect(lines, contains('Model file id: 0018_00_30'));
+      expect(text, isNot(contains('Model row source')));
       final row = lines.firstWhere((l) => l.startsWith('Model row: '));
       expect(row, contains('0018_00_30, bits 4'));
       expect(row, contains('panel 3840 x 2176'));
@@ -295,10 +304,45 @@ void main() {
       expect(
         lines,
         contains(
-          'READ: skipped, the model query got no reply, so the table type is '
-          'not known',
+          'READ: skipped, the model query got no reply and the model name '
+          "PT-RZ34K is not in the app's table, so the table type is not known",
         ),
       );
     });
+
+    test('no reply to the model name either', () async {
+      final lines = _lines(_report(await _survey(mids: null, qid: null)));
+
+      expect(lines, contains('Model name (QID): no reply'));
+      expect(
+        lines,
+        contains(
+          'READ: skipped, the model query got no reply and the projector did '
+          'not give its model name, so the table type is not known',
+        ),
+      );
+    });
+  });
+
+  test('an older model: both raw answers, the row and where it came from, '
+      'the READs', () async {
+    final result = await _survey(mids: 'ER401', qid: 'PT-RZ12KLBE');
+    final text = _report(result);
+    final lines = _lines(text);
+
+    expect(lines, contains('Model id (QVX:MIDS1): ER401'));
+    expect(lines, contains('Model name (QID): PT-RZ12KLBE'));
+    expect(lines, contains('Model file id: not known'));
+    final row = lines.indexWhere((l) => l.startsWith('Model row: '));
+    expect(lines[row], startsWith('Model row: 59_00_26, bits 4'));
+    expect(lines[row], contains('panel 1920 x 1200'));
+    expect(
+      lines[row + 1],
+      'Model row source: the model name, the model query gave no usable reply',
+    );
+    expect(lines, contains('Free Grid status: supported'));
+    expect(lines.where((l) => l.startsWith('READ type 0x4')), hasLength(3));
+    expect(text, isNot(contains('skipped')));
+    expect(text.codeUnits.every((c) => c < 128), isTrue);
   });
 }

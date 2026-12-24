@@ -116,6 +116,48 @@ String? warpModelIdFromBinaryModelInfo(String hex) {
 /// table.
 WarpModelCaps? lookupWarpModelCaps(String id) => warpModelCapsTable[id];
 
+/// The model ids of the older models that have the memories PC-1 to PC-3 but
+/// do not answer `QVX:MIDS1`, by model name.
+///
+/// Not by series: RW930, RX110, RW730, RW620 and RW630 share a series with
+/// some of these and have no such memories, and RS11K and RS30K have another
+/// panel than RZ12K and RZ31K.
+const Map<String, String> _idsOfOlderModels = {
+  'RZ970': '6d_00_26',
+  'RZ770': '6e_00_26',
+  'RZ670': '6a_00_26',
+  'RZ660': '6f_00_26',
+  'RZ12K': '59_00_26',
+  'RS11K': '59_00_22',
+  'RZ31K': '5b_00_26',
+  'RS30K': '5b_00_22',
+  'RQ13K': '5a_00_28',
+  'RQ32K': '5c_00_28',
+};
+
+/// A name of [_idsOfOlderModels] as `QID` gives it: with or without `PT-`, the
+/// `S` of an install variant in front and up to four letters behind (region,
+/// body colour, lens). A digit behind it is another model.
+final RegExp _olderModelName = RegExp(
+  '^(?:PT-)?S?(${_idsOfOlderModels.keys.join('|')})[A-Z]{0,4}\$',
+  caseSensitive: false,
+);
+
+/// The row of the projector that gave these replies to `QVX:MIDS1` and `QID`
+/// (as they came, null for no reply), or null when there is none. The one
+/// rule for the Geometry dialog, the edit session and the diagnostics.
+///
+/// A usable [mids] decides alone, also when its id is not in the table. Only
+/// without one does the model name in [qid] count.
+WarpModelCaps? warpModelCapsFor({required String? mids, required String? qid}) {
+  final id = mids == null ? null : warpModelIdFromMids(mids);
+  if (id != null) return lookupWarpModelCaps(id);
+  final name = _olderModelName.firstMatch(qid?.trim() ?? '')?.group(1);
+  return name == null
+      ? null
+      : lookupWarpModelCaps(_idsOfOlderModels[name.toUpperCase()]!);
+}
+
 WarpModelCaps? warpModelCapsFromMids(String reply) {
   final id = warpModelIdFromMids(reply);
   return id == null ? null : lookupWarpModelCaps(id);

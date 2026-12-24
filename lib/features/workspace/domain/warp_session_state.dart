@@ -37,7 +37,7 @@ enum WarpWriteKind { store, restore, reset }
 
 /// Why a session is [WarpSessionPhase.unsupported].
 enum WarpUnsupportedReason {
-  /// No reply to the model query, or the model is not in the table.
+  /// Neither the model query nor the model name leads to a row of the table.
   noModel,
 
   /// The model has no stored free grid memories: its first read answered

@@ -253,7 +253,10 @@ void main() {
         expect(fake.warpFor(_ip).saves, isEmpty);
         expect(fake.sentCommands, isEmpty);
         expect(fake.sentRaw, isNotEmpty);
-        expect(fake.sentRaw.map((e) => e.$2), everyElement(startsWith('QVX:')));
+        expect(
+          fake.sentRaw.map((e) => e.$2),
+          everyElement(anyOf(startsWith('QVX:'), 'QID')),
+        );
       },
     );
 

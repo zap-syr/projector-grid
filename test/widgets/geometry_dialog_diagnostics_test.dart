@@ -130,6 +130,26 @@ void main() {
       expect(tileLabels(tester), isNot(contains('Free Grid')));
     });
 
+    dialogTest('an older model without a MIDS1 reply: the Free Grid tile', (
+      tester,
+    ) async {
+      fake.rawResponses['QID'] = 'PT-RZ770';
+      await open(tester, mids: null);
+      expect(strip, findsNothing);
+      expect(tileLabels(tester), contains('Free Grid'));
+      expect(fake.sentBinary, isEmpty);
+      expect(fake.sentCommands, isEmpty);
+    });
+
+    dialogTest('an RW730 without a MIDS1 reply: no tile, no strip', (
+      tester,
+    ) async {
+      fake.rawResponses['QID'] = 'PT-RW730';
+      await open(tester, mids: null);
+      expect(strip, findsNothing);
+      expect(tileLabels(tester), isNot(contains('Free Grid')));
+    });
+
     dialogTest('a model with no memories (FF 8B): no strip', (tester) async {
       // 0010 has a supported format; its first read answers "not available".
       fake.warpFor(_ip);

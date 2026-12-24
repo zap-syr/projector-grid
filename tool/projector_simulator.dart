@@ -27,7 +27,7 @@
 // with the nth name (the last one repeats when there are fewer names than
 // projectors), and the project file names its card the same. Without it every
 // projector is a PT-RQ35K2. Only the name changes, not the rest of what a
-// projector does.
+// projector does, except for the older models of the Free Grid (below).
 //
 // Edge Blending / Black Level (the Edge Blending dialog): every register in
 // its wire family, with the app's limits answered by ER402. Projector 1
@@ -58,6 +58,12 @@
 //                unsupported-format notice. All memories are empty.
 //   projector 4+ QVX:MIDS1 answers ER401 and a binary frame ERR1, like a
 //                projector without the feature: no Free Grid tile.
+//   older model  a projector of any number whose --models name is one the app
+//                knows by name (RZ970, RZ770, RZ670, RZ660, RZ12K, RS11K,
+//                RZ31K, RS30K, RQ13K, RQ32K): QVX:MIDS1 answers ER401, but it
+//                takes the binary frames and has the memories. PC-1 holds the
+//                barrel table (not on RQ13K and RQ32K, all empty there), PC-2
+//                and PC-3 are empty. Its start-up line says so.
 //   warp <n|all>   prints each memory: stored time, control points, table.
 //
 // Self-diagnosis codes (QVX:ERRS2, see the panasonic-ntcontrol skill's
@@ -204,20 +210,47 @@ int _inFlight = 0;
 int _peak = 0;
 
 class SimProjector {
-  SimProjector(this.index, this.ip, {this.model = defaultModel})
+  SimProjector(int index, String ip, {String model = defaultModel})
+    : this._(
+        index,
+        ip,
+        model,
+        // An older model does not answer the query, whatever its number.
+        warpModelCapsFor(mids: null, qid: model) == null
+            ? _midsById[index]
+            : null,
+      );
+
+  SimProjector._(this.index, this.ip, this.model, this.mids)
     : fadeIn = index == 2 ? '2.0' : '0.0',
       serial = 'SIM${index.toString().padLeft(5, '0')}',
-      mids = _midsById[index],
-      warp = _midsById.containsKey(index)
-          ? (FakeWarpProjector()..marksNeedGrid = true)
-          : null;
+      warpCaps = warpModelCapsFor(
+        mids: mids == null ? null : 'MIDS1=$mids',
+        qid: model,
+      );
 
-  /// The `QVX:MIDS1` value by projector number; the others have no Free Grid.
+  /// The `QVX:MIDS1` value by projector number; the others have no Free Grid,
+  /// unless they are an older model.
   static const _midsById = {1: '0028:00:26', 2: '0022:00:26', 3: '0024:00:30'};
 
   /// The Free Grid memories, null on a projector without the feature.
-  final FakeWarpProjector? warp;
+  late final FakeWarpProjector? warp = warpCaps == null
+      ? null
+      : (FakeWarpProjector()..marksNeedGrid = true);
+
+  /// The row the app finds for this projector, null without the feature.
+  final WarpModelCaps? warpCaps;
+
+  /// The `QVX:MIDS1` value; null when the query answers ER401.
   final String? mids;
+
+  /// One of the older models with the Free Grid that the app knows by name.
+  bool get isOlderFreeGridModel => warpCaps != null && mids == null;
+
+  /// The start-up line of this projector.
+  String get startLine =>
+      '$ip  $model'
+      '${isOlderFreeGridModel ? '  older model: no MIDS1, Free Grid by name' : ''}';
 
   final int index;
   final String serial;
@@ -968,7 +1001,9 @@ Future<void> main(List<String> args) async {
   replyLatency = Duration(milliseconds: latencyMs);
   logBrightness = args.contains('--log-brightness');
 
-  await _seedWarp(projectors.first);
+  for (final p in projectors) {
+    if (p.index == 1 || p.isOlderFreeGridModel) await seedWarp(p);
+  }
 
   for (final p in projectors) {
     try {
@@ -998,7 +1033,7 @@ Future<void> main(List<String> args) async {
   );
   if (modelsArg != null) {
     for (final p in projectors) {
-      stdout.writeln('  ${p.ip}  ${p.model}');
+      stdout.writeln('  ${p.startLine}');
     }
   }
   stdout
@@ -1020,13 +1055,14 @@ Future<void> main(List<String> args) async {
       .listen((line) => _command(line.trim(), projectors));
 }
 
-/// Puts a gentle barrel into PC-1 of projector 1 the way the app stores one:
-/// the same sequence, so the blocks, the stored time and the 9 x 7 control
-/// point count are what a real store leaves.
-Future<void> _seedWarp(SimProjector p) async {
+/// Puts a gentle barrel into PC-1 of [p] the way the app stores one: the same
+/// sequence, so the blocks, the stored time and the 9 x 7 control point count
+/// are what a real store leaves. A model of 2 bits stays empty: the app has
+/// no full table for it.
+Future<void> seedWarp(SimProjector p) async {
   final fake = p.warp;
-  final caps = lookupWarpModelCaps('001c_00_26');
-  if (fake == null || caps == null) return;
+  final caps = p.warpCaps;
+  if (fake == null || caps == null || caps.bits == 2) return;
   const columns = 9;
   const rows = 7;
   final nominal = WarpControlGrid.identity(
@@ -1073,10 +1109,11 @@ void _listWarp(SimProjector p) {
     stdout.writeln('${p.ip}  no Free Grid (MIDS1 answers ER401).');
     return;
   }
-  stdout.writeln('${p.ip}  MIDS1=${p.mids}  mode ${p.geometry.ints['GMMI0']}');
-  final caps = lookupWarpModelCaps(
-    warpModelIdFromMids('MIDS1=${p.mids}') ?? '',
+  stdout.writeln(
+    '${p.ip}  MIDS1 ${p.mids ?? 'answers ER401'}  '
+    'mode ${p.geometry.ints['GMMI0']}',
   );
+  final caps = p.warpCaps;
   for (final slot in [WarpSlot.pc1, WarpSlot.pc2, WarpSlot.pc3]) {
     final n = slot.offset ~/ 2;
     final block = caps == null

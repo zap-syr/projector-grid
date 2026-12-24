@@ -183,10 +183,16 @@ String buildWarpDiagnosticsReport({
   out.writeln('Serial number: $serial');
   out.writeln('Firmware: not read by this app');
   out.writeln('Model id (QVX:MIDS1): ${_answer(result.mids)}');
+  out.writeln('Model name (QID): ${_answer(result.qid)}');
   out.writeln('Model file id: ${result.modelId ?? 'not known'}');
   out.writeln(
     'Model row: ${caps == null ? "not in the app's table" : _rowLine(caps)}',
   );
+  if (result.capsFromName) {
+    out.writeln(
+      'Model row source: the model name, the model query gave no usable reply',
+    );
+  }
   out.writeln('Free Grid status: ${_statusLine(caps)}');
   out.writeln('Mode (QVX:GMMI0): ${_answer(result.mode)}');
 
