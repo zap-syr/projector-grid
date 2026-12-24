@@ -18,29 +18,42 @@ void main() {
   Finder key(String k) => find.byKey(ValueKey(k));
 
   group('entering and leaving Edit mode', () {
-    testWidgets('the pencil becomes a filled Done check and back', (
-      tester,
-    ) async {
+    testWidgets('Edit Panel starts it, and the same row, Done Editing, ends '
+        'it', (tester) async {
       await h.pump(tester);
-      var pencil = tester.widget<PanelRoundButton>(key('panel-edit'));
-      expect(pencil.icon, Icons.edit_outlined);
-      expect(pencil.filled, isFalse);
-      expect(pencil.tooltip, 'Edit panel');
+      (String?, IconData?) row() {
+        final inRow = key('panel-menu-edit');
+        return (
+          tester
+              .widget<Text>(
+                find.descendant(of: inRow, matching: find.byType(Text)),
+              )
+              .data,
+          tester
+              .widget<Icon>(
+                find.descendant(of: inRow, matching: find.byType(Icon)),
+              )
+              .icon,
+        );
+      }
+
+      await h.menu(tester, 'panel-menu');
+      expect(row(), ('Edit Panel', Icons.edit_note));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
 
       await h.edit(tester);
-      pencil = tester.widget<PanelRoundButton>(key('panel-edit'));
-      expect(pencil.icon, Icons.check);
-      expect(pencil.filled, isTrue);
-      expect(pencil.tooltip, 'Done');
       expect(key('panel-card-handle-c-1'), findsOneWidget);
+      await h.menu(tester, 'panel-menu');
+      expect(row(), ('Done Editing', Icons.check));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
 
-      await h.edit(tester);
-      pencil = tester.widget<PanelRoundButton>(key('panel-edit'));
-      expect(pencil.icon, Icons.edit_outlined);
+      await h.endEdit(tester);
       expect(key('panel-card-handle-c-1'), findsNothing);
     });
 
-    testWidgets('the pencil on General opens the Panel in Edit mode', (
+    testWidgets('Edit Panel on General opens the Panel in Edit mode', (
       tester,
     ) async {
       await h.pump(tester, openPanelTab: false);
@@ -64,25 +77,40 @@ void main() {
     testWidgets('the tab row keeps its place and size in Edit mode', (
       tester,
     ) async {
-      await h.pump(tester);
-      final keys = [
-        key('control-bar-tabs'),
-        key('panel-edit'),
-        key('panel-menu'),
-      ];
-      List<(Offset, Size)> places() => [
-        for (final k in keys) (tester.getTopLeft(k), tester.getSize(k)),
+      await h.pump(tester, openPanelTab: false);
+      final row = find.byType(ControlBarTabRow);
+      List<Rect> places() => [
+        for (final f in [row, key('control-bar-tabs'), key('panel-menu')])
+          tester.getRect(f),
+        // The label of the shown tab is bolder, so only its middle stays.
+        for (final tab in ['General', 'Panel'])
+          Rect.fromCircle(
+            center: Offset(
+              tester
+                  .getCenter(find.descendant(of: row, matching: find.text(tab)))
+                  .dx
+                  .roundToDouble(),
+              0,
+            ),
+            radius: 1,
+          ),
       ];
       final normal = places();
+      // The gutters and the 1 px border of the 344 px bar, 8 px between.
+      expect(normal[1].size, const Size(279, 40));
+      expect(normal[2].size, const Size.square(32));
+      expect(normal[2].left - normal[1].right, 8);
+
+      await h.tap(tester, find.text('Panel'));
+      expect(places(), normal, reason: 'Panel');
       await h.edit(tester);
       expect(places(), normal, reason: 'Panel, Edit mode');
       await h.tap(tester, find.text('General'));
-      expect(places(), normal, reason: 'General, Edit mode');
-      await h.tap(tester, find.text('Panel'));
+      expect(places(), normal, reason: 'General, which ended Edit mode');
       await h.edit(tester);
+      expect(places(), normal, reason: 'Edit mode, started from General');
+      await h.endEdit(tester);
       expect(places(), normal, reason: 'Panel, Edit mode left');
-      await h.tap(tester, find.text('General'));
-      expect(places(), normal, reason: 'General, Edit mode left');
     });
 
     testWidgets('Done, Escape and the General tab each end Edit mode', (
@@ -95,8 +123,9 @@ void main() {
       }
 
       await inEdit();
-      await h.edit(tester);
+      await h.tap(tester, panelEditDone);
       expect(key('panel-card-handle-c-1'), findsNothing, reason: 'Done');
+      expect(panelEditDone, findsNothing);
 
       await inEdit();
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -212,7 +241,7 @@ void main() {
         );
       }
 
-      await h.edit(tester);
+      await h.endEdit(tester);
       await h.tap(tester, key('panel-action-i-4'));
       expect(h.sent(), isNotEmpty);
     });

@@ -406,9 +406,9 @@ void main() {
                 greaterThan(35),
                 reason: 'every bar stop, once',
               );
-              // The tab strip leads straight into the panel menu button (the
-              // pencil is disabled) and the first card, and the bar is one
-              // unbroken run: build order, not geometry.
+              // The tab strip leads straight into the panel menu button and
+              // the first card, and the bar is one unbroken run: build order,
+              // not geometry.
               final tabsAt = cycleRegions.indexOf('tabs');
               final barAt = cycleRegions.indexOf('bar');
               expect(barAt, tabsAt + 1);

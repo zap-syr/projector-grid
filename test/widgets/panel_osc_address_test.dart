@@ -1020,7 +1020,7 @@ void main() {
 
       await open(tester, 'toggle');
       await tester.enterText(field('toggle'), 'frozen');
-      await tester.tap(key('panel-edit'), kind: PointerDeviceKind.mouse);
+      await tester.tap(panelEditDone, kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
       expect(editing(), isFalse);
       expect(osc('toggle'), 'frozen');
@@ -1245,7 +1245,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await click(key('panel-edit'));
+      await startPanelEditing(tester);
       await click(more('toggle'));
       await click(row('toggle', 'osc'));
       expect(isOpen(), isTrue);

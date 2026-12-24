@@ -214,7 +214,7 @@ void main() {
     );
     expectRows();
 
-    await h.edit(tester);
+    await h.endEdit(tester);
     expect(tester.getSize(marker).width, width);
     expectRows();
   });

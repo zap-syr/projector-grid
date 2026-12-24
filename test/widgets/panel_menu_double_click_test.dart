@@ -225,13 +225,15 @@ void main() {
   testWidgets('OSC Address... of a low item, whose menu opens above the button '
       'and past the top of the popover', (tester) async {
     var outside = 0;
-    // The item comes last, nearer to the bottom of the window each time.
+    // The item comes last, nearer each time to the lower edge of the list,
+    // which is not scrolled: the bar of Edit mode is under it.
     final last = moveItem(_panel(_toggle, 5), 'first', 'c-1', 6);
     for (var height = 760.0; height > 460; height -= 20) {
       await start(tester, last);
       tester.view.physicalSize = Size(1280, height);
       await tester.pumpAndSettle();
-      await h.menu(tester, 'panel-item-menu-first');
+      await click(tester, tester.getCenter(key('panel-item-menu-first')));
+      await tester.pumpAndSettle();
       final at = tester.getCenter(row('osc'));
       await doubleClick(tester, at);
       final reason = 'window $height';

@@ -196,7 +196,6 @@ void main() {
       await pumpBar(tester);
       final keys = [
         const ValueKey('control-bar-tabs'),
-        const ValueKey('panel-edit'),
         const ValueKey('panel-menu'),
       ];
       Map<Key, (Offset, Size)> places() => {
@@ -217,8 +216,8 @@ void main() {
       expect(places(), onPanel, reason: 'Panel, two pages');
 
       expect(
-        tester.getSize(find.byKey(const ValueKey('panel-edit'))),
-        const Size(32, 32),
+        tester.getSize(find.byKey(const ValueKey('control-bar-tabs'))),
+        const Size(279, 40),
       );
       expect(
         tester.getSize(find.byKey(const ValueKey('panel-menu'))),
@@ -239,13 +238,12 @@ void main() {
       expect(find.text('System'), findsNothing);
     });
 
-    testWidgets('the pencil is there and works on both tabs', (tester) async {
+    testWidgets('has one round button, and no pencil', (tester) async {
       await pumpBar(tester);
       for (final tab in ['Panel', 'General']) {
         await openTab(tester, tab);
-        final pencil = find.byKey(const ValueKey('panel-edit'));
-        expect(pencil, findsOneWidget, reason: tab);
-        expect(tester.widget<PanelRoundButton>(pencil).onPressed, isNotNull);
+        expect(find.byType(PanelRoundButton), findsOneWidget, reason: tab);
+        expect(find.byIcon(Icons.edit_outlined), findsNothing, reason: tab);
       }
     });
   });
@@ -335,6 +333,7 @@ void main() {
       await openPanelMenu(tester);
 
       final order = [
+        ('panel-menu-edit', 'Edit Panel'),
         ('panel-menu-search', 'Search Panel'),
         ('panel-menu-collapse', 'Collapse All'),
         ('panel-menu-expand', 'Expand All'),
@@ -1184,6 +1183,8 @@ void main() {
 
   group('the panel menu by keyboard', () {
     final menuKey = find.byKey(const ValueKey('panel-menu'));
+    final edit = find.byKey(const ValueKey('panel-menu-edit'));
+    final search = find.byKey(const ValueKey('panel-menu-search'));
     final collapse = find.byKey(const ValueKey('panel-menu-collapse'));
     final expand = find.byKey(const ValueKey('panel-menu-expand'));
     final anyRow = find.byWidgetPredicate(
@@ -1199,12 +1200,9 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.text('Collapse All'), findsOneWidget);
-      expect(
-        focusedIn(find.byKey(const ValueKey('panel-menu-search'))),
-        isTrue,
-      );
+      expect(focusedIn(edit), isTrue);
       // The key that opened it did not press the row it landed on.
-      expect(find.byKey(const ValueKey('panel-find-field')), findsNothing);
+      expect(find.byKey(const ValueKey('panel-edit-done')), findsNothing);
     });
 
     testWidgets('the arrows move inside the menu and Tab stays in it', (
@@ -1214,6 +1212,9 @@ void main() {
       await tabOnto(tester, menuKey);
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(focusedIn(search), isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
       expect(focusedIn(collapse), isTrue);
@@ -1258,7 +1259,9 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
+      expect(focusedIn(collapse), isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.text('Collapse All'), findsNothing);
@@ -1275,8 +1278,8 @@ void main() {
       expect(focusedIn(anyRow), isFalse);
     });
 
-    testWidgets('an empty page opens it with nothing to focus and Escape '
-        'still closes it', (tester) async {
+    testWidgets('a panel without a card opens it on Edit Panel, which works, '
+        'and Escape closes it', (tester) async {
       await pumpBar(
         tester,
         panel: const CommandPanel(
@@ -1288,6 +1291,11 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.text('Search Panel'), findsOneWidget);
+      expect(focusedIn(edit), isTrue);
+      expect(
+        tester.widget<MenuItemButton>(menuButton('panel-menu-edit')).onPressed,
+        isNotNull,
+      );
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.text('Search Panel'), findsNothing);
@@ -1328,11 +1336,10 @@ void main() {
       ],
     );
 
-    // The tab strip, the edit and menu buttons, the page switcher, then card
-    // by card from the top, a card's controls left to right and down.
+    // The tab strip, the menu button, the page switcher, then card by card
+    // from the top, a card's controls left to right and down.
     const expected = [
       'control-bar-tabs',
-      'panel-edit',
       'panel-menu',
       'panel-page-switcher',
       'panel-chevron-c-1',
@@ -1424,6 +1431,7 @@ void main() {
           await pumpBar(tester, theme: theme);
           await openPanelMenu(tester);
           for (final key in const [
+            'panel-menu-edit',
             'panel-menu-search',
             'panel-menu-collapse',
             'panel-menu-expand',

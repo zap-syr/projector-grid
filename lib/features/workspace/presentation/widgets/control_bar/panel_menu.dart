@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -134,8 +136,9 @@ class _PanelMenuState extends State<PanelMenu> {
   final Map<String, FocusNode> _rows = {};
   var _open = false;
 
-  /// Whether the menu opens above its button, decided as it opens.
-  var _above = false;
+  /// Where the menu's top left goes from the button's bottom left, decided as
+  /// it opens.
+  var _offset = Offset.zero;
 
   /// The key that opened the menu: the focus goes into it then, and comes
   /// back to the button when it closes.
@@ -204,28 +207,38 @@ class _PanelMenuState extends State<PanelMenu> {
     _openedByKey = _activationDown;
     _activationDown = false;
     if (_openedByKey) _guard.record();
-    final above = _fitsAbove();
-    if (above != _above) setState(() => _above = above);
+    final offset = _place();
+    if (offset != _offset) setState(() => _offset = offset);
     _menu.open();
   }
 
   /// The air between the button and the menu.
   static const double _gap = 4;
 
-  /// Whether the menu opens above its button: it does not fit below within the
-  /// window margin the popovers keep, and it does above. The framework only
-  /// flips a menu that would run past the window's last pixel, so one on a
-  /// low item would touch the edge.
-  bool _fitsAbove() {
+  double get _width =>
+      widget.contentWidth + 2 * AppTheme.menuInset + 2 * _rowPadding;
+
+  /// Right-aligned under the button, as the mockup draws it. Above it when the
+  /// menu does not fit below within the window margin the popovers keep: the
+  /// framework only moves a menu that would run past the window's last pixel,
+  /// so one on a low item would touch the edge. When it fits neither below nor
+  /// above (the panel menu in the smallest window) it opens left of the
+  /// button: the framework would move it over the button, and the second click
+  /// of a double click there would press a row.
+  Offset _place() {
+    final x = widget.buttonSize - _width;
     final box = context.findRenderObject();
-    if (box is! RenderBox || !box.hasSize) return false;
+    if (box is! RenderBox || !box.hasSize) return Offset(x, _gap);
     const margin = PanelPopover.edgeMargin;
     final window = MediaQuery.sizeOf(context).height;
     final top = box.localToGlobal(Offset.zero).dy;
     final bottom = top + box.size.height;
-    final fitsBelow = bottom + _gap + _height + margin <= window;
-    final fitsAbove = top - _gap - _height >= margin;
-    return !fitsBelow && fitsAbove;
+    if (bottom + _gap + _height + margin <= window) return Offset(x, _gap);
+    if (top - _gap - _height >= margin) {
+      return Offset(x, -(widget.buttonSize + _gap + _height));
+    }
+    final besideTop = math.max(margin, window - margin - _height);
+    return Offset(-_gap - _width, besideTop - bottom);
   }
 
   /// The height of the menu: its rows and dividers inside the theme's inset.
@@ -380,7 +393,6 @@ class _PanelMenuState extends State<PanelMenu> {
 
   @override
   Widget build(BuildContext context) {
-    final menuWidth = widget.contentWidth + 2 * 6 + 2 * 10;
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
@@ -390,12 +402,7 @@ class _PanelMenuState extends State<PanelMenu> {
         childFocusNode: _button,
         onOpen: _onOpen,
         onClose: _onClose,
-        // Right-aligned under the button, as the mockup draws it, or above it
-        // when there is no room below.
-        alignmentOffset: Offset(
-          widget.buttonSize - menuWidth,
-          _above ? -(widget.buttonSize + _gap + _height) : _gap,
-        ),
+        alignmentOffset: _offset,
         menuChildren: _children(widget.entries),
         builder: (context, controller, _) => widget.buttonBuilder(
           context,
@@ -414,12 +421,15 @@ class _PanelMenuState extends State<PanelMenu> {
 /// What a submenu button's own arrow takes at the end of its row.
 const double _submenuArrowWidth = 32;
 
+/// Each side of a row's content.
+const double _rowPadding = 10;
+
 /// The style of a row: the theme's compact density and the padded tap target
 /// would each change the 36 px row.
 final ButtonStyle _rowStyle = MenuItemButton.styleFrom(
   visualDensity: VisualDensity.standard,
   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-  padding: const EdgeInsets.symmetric(horizontal: 10),
+  padding: const EdgeInsets.symmetric(horizontal: _rowPadding),
   minimumSize: const Size(0, PanelMenu.rowHeight),
   maximumSize: const Size(double.infinity, PanelMenu.rowHeight),
 );

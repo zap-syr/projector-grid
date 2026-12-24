@@ -24,6 +24,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/control_b
 import '../helpers/app_fonts.dart';
 import '../helpers/app_harness.dart';
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/panel_edit_harness.dart';
 import '../helpers/panel_values_harness.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -1052,11 +1053,7 @@ void main() {
         await tester.pump();
       },
       'another page': (tester) async => showPage('p-2'),
-      'Edit mode': (tester) => tester.tap(
-        byKey('panel-edit'),
-        pointer: 77,
-        kind: PointerDeviceKind.touch,
-      ),
+      'Edit mode': (tester) => pickPanelEditRow(tester, pointer: 77),
       'the item sends with Set now': (tester) async {
         for (final id in ['contrast', 'bright']) {
           h.container
@@ -1145,7 +1142,7 @@ void main() {
           appState(tester, AppLifecycleState.resumed);
           tester.view.physicalSize = const Size(1280, 1400);
           if (what case 'another page') showPage('p-1');
-          if (what case 'Edit mode') await h.edit(tester);
+          if (what case 'Edit mode') await h.endEdit(tester);
           await h.select(tester, {'1'});
           await h.read(tester);
           if (what

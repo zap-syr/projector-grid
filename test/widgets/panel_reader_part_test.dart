@@ -84,14 +84,14 @@ void main() {
 
   testWidgets('Edit mode', (tester) async {
     await h.open(tester);
-    await h.tap(tester, byKey('panel-edit'));
+    await h.edit(tester);
     expect(await askedNow(tester), isEmpty);
     // The controls show what the panel remembers and no marks.
     expect(h.option('mode'), 'standard');
     expect(h.field('contrast'), '32');
     expect(h.mark('panel-on-qpd'), PanelButtonMark.none);
     expect(h.words('mode'), '');
-    await h.tap(tester, byKey('panel-edit'));
+    await h.endEdit(tester);
     await h.read(tester);
     expect(h.option('mode'), 'cinema');
     expect(await askedNow(tester), _shown);

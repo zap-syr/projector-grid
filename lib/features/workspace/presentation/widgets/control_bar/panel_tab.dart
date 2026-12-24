@@ -48,6 +48,9 @@ class PanelTab extends ConsumerStatefulWidget {
   /// Asks the control bar to close the bar.
   final VoidCallback? onCloseSearch;
 
+  /// The height of the page row, which stands over the cards in Edit mode.
+  static const double pageRowHeight = _PageSwitcher.height;
+
   @override
   ConsumerState<PanelTab> createState() => _PanelTabState();
 }

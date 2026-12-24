@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +15,7 @@ import 'control_bar/answer_guard.dart'
 import 'control_bar/control_bar_parts.dart';
 import 'control_bar/control_bar_tab_row.dart';
 import 'control_bar/general_tab.dart';
+import 'control_bar/panel_edit_bar.dart';
 import 'control_bar/panel_edit_scope.dart';
 import 'control_bar/panel_tab.dart';
 
@@ -45,12 +48,12 @@ class _ControlBarState extends ConsumerState<ControlBar> {
   /// closes, if it can still take it.
   FocusNode? _searchOpener;
 
-  /// The Edit panel / Done button. Starting Edit mode puts the focus on it, so
+  /// Done, there only in Edit mode. Starting the mode puts the focus on it, so
   /// a click that started it leaves Escape a key to end it with.
-  final _editButton = FocusNode(debugLabel: 'edit panel button');
+  final _doneButton = FocusNode(debugLabel: 'panel edit done button');
 
-  /// The panel menu's button: where the find bar's focus goes back to when
-  /// nothing better is left.
+  /// The panel menu's button: where the focus goes when Edit mode ends, and
+  /// when the find bar closes with nothing better left.
   final _menuButton = FocusNode(debugLabel: 'panel menu button');
 
   /// Whether the newest Escape event is a repeat of one held down: an action
@@ -74,7 +77,7 @@ class _ControlBarState extends ConsumerState<ControlBar> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_noteEscape);
-    _editButton.dispose();
+    _doneButton.dispose();
     _menuButton.dispose();
     super.dispose();
   }
@@ -186,12 +189,48 @@ class _ControlBarState extends ConsumerState<ControlBar> {
     }
   }
 
-  /// Ends Edit mode as Done does: the focus goes to the Edit panel button,
-  /// not to whatever the closing cards leave it on.
+  /// Starts Edit mode, on the Panel tab: that is what there is to edit. Search
+  /// and Edit mode exclude each other, so the find bar closes first.
+  void _startEditing() {
+    // The Enter or Space that picked the menu row may be held: it must not
+    // press Done, which takes the focus.
+    swallowHeldAnswerKeys();
+    _closeSearch(refocus: false);
+    setState(() {
+      _editing = true;
+      _tab = ControlBarTab.panel;
+    });
+    // Once Done is there and the menu has given the focus back to its button.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _editing) _doneButton.requestFocus();
+    });
+  }
+
+  /// Ends Edit mode: the focus goes to the panel menu's button, where the mode
+  /// is started, not to whatever the closing cards and Done leave it on.
   void _endEditing() {
+    // The key that ended it may be held: it must not go on to press the menu's
+    // button or leave Alignment mode.
+    swallowHeldAnswerKeys();
     setState(() => _editing = false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _editButton.requestFocus();
+      if (mounted) _menuButton.requestFocus();
+    });
+  }
+
+  void _showTab(ControlBarTab tab) {
+    if (tab == ControlBarTab.general) {
+      // The find bar belongs to the Panel tab: leaving it closes it (the click
+      // or key that left already moved the focus).
+      _closeSearch(refocus: false);
+      // Done goes with Edit mode. A focus left on it would be lost, and the
+      // Controls shortcuts with it.
+      if (_doneButton.hasFocus) _menuButton.requestFocus();
+    }
+    setState(() {
+      _tab = tab;
+      // Edit mode belongs to the Panel tab: leaving it ends it.
+      if (tab == ControlBarTab.general) _editing = false;
     });
   }
 
@@ -229,33 +268,13 @@ class _ControlBarState extends ConsumerState<ControlBar> {
             ),
             child: ControlBarTabRow(
               selected: _tab,
-              onChanged: (tab) {
-                // The find bar belongs to the Panel tab: leaving it closes it
-                // (the click or key that left already moved the focus).
-                if (tab == ControlBarTab.general) _closeSearch(refocus: false);
-                setState(() {
-                  _tab = tab;
-                  // Edit mode belongs to the Panel tab: leaving it ends it.
-                  if (tab == ControlBarTab.general) _editing = false;
-                });
-              },
+              onChanged: _showTab,
               editing: _editing,
-              editFocusNode: _editButton,
               menuFocusNode: _menuButton,
               onSearch: () => _openSearch(opener: _menuButton),
               onImported: _showImported,
-              onEditingChanged: (editing) {
-                // Search and Edit mode exclude each other: the bar closes
-                // first, and the focus goes to the Done button below.
-                if (editing) _closeSearch(refocus: false);
-                setState(() {
-                  _editing = editing;
-                  // The pencil on General opens the Panel: that is what there
-                  // is to edit.
-                  if (editing) _tab = ControlBarTab.panel;
-                });
-                if (editing) _editButton.requestFocus();
-              },
+              onEditingChanged: (editing) =>
+                  editing ? _startEditing() : _endEditing(),
             ),
           ),
           // Every tab stays built, so picks in its dropdowns, the open Lens
@@ -267,19 +286,46 @@ class _ControlBarState extends ConsumerState<ControlBar> {
                 index: _tab.index,
                 children: [
                   const GeneralTab(),
-                  PanelTab(
-                    searching: _searching,
-                    searchRequest: _searchRequest,
-                    onCloseSearch: _closeSearch,
+                  // With the event log drawn all the way up there is less left
+                  // over the bar of Edit mode than the page row takes.
+                  ClipRect(
+                    child: CustomSingleChildLayout(
+                      delegate: const _AtLeast(PanelTab.pageRowHeight),
+                      child: PanelTab(
+                        searching: _searching,
+                        searchRequest: _searchRequest,
+                        onCloseSearch: _closeSearch,
+                      ),
+                    ),
                   ),
                 ],
               ),
             ),
           ),
+          if (_editing)
+            PanelEditBar(doneFocusNode: _doneButton, onDone: _endEditing),
         ],
       ),
     );
   }
+}
+
+/// Fills the space with the child, which gets [height] when there is less: its
+/// lower end is then cut off instead of overflowing.
+class _AtLeast extends SingleChildLayoutDelegate {
+  const _AtLeast(this.height);
+
+  final double height;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.tightFor(
+        width: constraints.maxWidth,
+        height: math.max(constraints.maxHeight, height),
+      );
+
+  @override
+  bool shouldRelayout(_AtLeast old) => height != old.height;
 }
 
 /// Dismiss, for the page switcher's Escape: it ends Edit mode or closes the

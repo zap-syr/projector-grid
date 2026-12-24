@@ -120,12 +120,6 @@ void main() {
     for (final e in h.container.read(eventLogProvider)) e.message,
   ];
 
-  /// Whether the pencil is a check now, `Done`.
-  bool editing() => find
-      .descendant(of: key('panel-edit'), matching: find.byIcon(Icons.check))
-      .evaluate()
-      .isNotEmpty;
-
   /// What the text widgets on screen say, rich text included.
   bool says(String text) =>
       find.textContaining(text, findRichText: true).evaluate().isNotEmpty;
@@ -243,10 +237,27 @@ void main() {
         await tester.pumpAndSettle();
         await click(tester, key('panel-menu'));
         final button = tester.getRect(key('panel-menu'));
-        final first = tester.getRect(key('panel-menu-search'));
+        final first = tester.getRect(key('panel-menu-edit'));
         final last = tester.getRect(key('panel-menu-delete-page'));
-        expect(first.top, greaterThan(button.bottom), reason: 'under it');
-        expect(last.bottom, lessThan(561 - 6));
+        // Too tall to go under the button: it opens beside it, as the second
+        // click of a double click on the button must not press a row.
+        expect(first.right, lessThan(button.left));
+        expect(first.top, greaterThan(0));
+        expect(last.bottom, 561 - 12 - 6, reason: 'the margin of the window');
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        // Under it as soon as it fits.
+        final fits = button.bottom + 4 + 424 + 12;
+        for (final (height, under) in [(fits, true), (fits - 1, false)]) {
+          tester.view.physicalSize = Size(784, height);
+          await tester.pumpAndSettle();
+          await click(tester, key('panel-menu'));
+          final row = tester.getRect(key('panel-menu-edit'));
+          expect(row.top == button.bottom + 4 + 6, under, reason: '$height');
+          expect(row.right < button.left, !under, reason: '$height');
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+        }
         debugDefaultTargetPlatformOverride = null;
       });
     }
@@ -667,7 +678,7 @@ void main() {
         await passPressGuard(tester);
         await press(tester, LogicalKeyboardKey.escape);
         expect(find.byType(MenuItemButton), findsNothing);
-        expect(editing(), isTrue);
+        expect(panelIsEditing(), isTrue);
       }
     });
 
@@ -726,7 +737,7 @@ void main() {
         // By key: the focus is on the menu's button then.
         expect(await tabOnto(tester, key('panel-menu')), isTrue);
         await press(tester, LogicalKeyboardKey.enter);
-        for (var i = 0; i < 6; i++) {
+        for (var i = 0; i < 7; i++) {
           await press(tester, LogicalKeyboardKey.arrowDown);
         }
         expect(hasFocusInside(tester, key('panel-menu-import')), isTrue);
@@ -755,7 +766,7 @@ void main() {
         await tester.pumpAndSettle();
       }
       await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
-      expect(editing(), isTrue);
+      expect(panelIsEditing(), isTrue);
     });
   });
 
@@ -1023,7 +1034,7 @@ void main() {
         await h.edit(tester);
         await h.menu(tester, 'panel-menu', 'import');
         await finish(tester, way);
-        expect(editing(), isTrue);
+        expect(panelIsEditing(), isTrue);
         final card = h.panel.currentPage.cards.single.id;
         expect(key('panel-card-handle-$card'), findsOneWidget);
       });
