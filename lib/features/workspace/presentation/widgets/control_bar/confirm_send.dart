@@ -5,9 +5,10 @@ import '../../../domain/command_source.dart';
 import '../../../domain/confirm_wording.dart';
 import '../../../domain/confirmation_policy.dart';
 import '../../../domain/lens_commands.dart';
+import '../../../domain/selection_approval.dart';
 import '../../providers/app_settings_provider.dart';
 import '../../providers/confirm_open_provider.dart';
-import '../../providers/lens_step_arming_provider.dart';
+import '../../providers/selection_approval_provider.dart';
 import '../../providers/selection_provider.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/confirm_dialog.dart';
@@ -40,6 +41,52 @@ Future<void> sendWithConfirmation(
   String? customName,
   ConfirmWording? panelWording,
   bool Function(String model)? takes,
+}) => sendOnceConfirmed(
+  context,
+  ref,
+  cmd,
+  source: source,
+  customName: customName,
+  panelWording: panelWording,
+  takes: takes,
+  send: (command) => command.send(command.projectors.keys),
+);
+
+/// A command nobody has anything against any more.
+class ConfirmedCommand {
+  const ConfirmedCommand({
+    required this.project,
+    required this.projectors,
+    required this.send,
+  });
+
+  /// The [WorkspaceNotifier.projectGeneration] from before the question.
+  final int project;
+
+  /// The [projectorKey] of every projector it is for, by id.
+  final Map<String, String> projectors;
+
+  /// Sends it to those with the given ids.
+  final Future<void> Function(Iterable<String> ids) send;
+}
+
+/// [sendWithConfirmation] for a caller that sends by itself: [send] is called
+/// at once when nothing has to be asked, else after a yes. Returns whether it
+/// was, once it is done; false means that nothing is sent.
+///
+/// With [oncePerSelection] a yes counts from then on for all commands of the
+/// group sent this way to the same projectors (`selectionApprovalProvider`),
+/// as it always does for a lens step.
+Future<bool> sendOnceConfirmed(
+  BuildContext context,
+  WidgetRef ref,
+  String cmd, {
+  required CommandSource source,
+  String? customName,
+  ConfirmWording? panelWording,
+  bool Function(String model)? takes,
+  bool oncePerSelection = false,
+  required Future<void> Function(ConfirmedCommand command) send,
 }) async {
   final workspace = ref.read(workspaceProvider.notifier);
   final selected = ref.read(selectionProvider);
@@ -47,30 +94,41 @@ Future<void> sendWithConfirmation(
     for (final n in ref.read(workspaceProvider))
       if (selected.contains(n.id)) n,
   ];
-  if (all.isEmpty) return;
-  final ids = [for (final n in all) n.id];
-  Future<void> send({Set<String>? named}) => workspace.sendCommandToNodes(
-    ids,
-    cmd,
-    source: source,
-    takes: takes,
-    named: named,
-  );
+  if (all.isEmpty) return false;
+  final project = workspace.projectGeneration();
+  final projectors = {for (final n in all) n.id: projectorKey(n)};
+  Future<bool> go({Set<String>? named}) async {
+    await send(
+      ConfirmedCommand(
+        project: project,
+        projectors: projectors,
+        send: (ids) => workspace.sendCommandToNodes(
+          ids,
+          cmd,
+          source: source,
+          takes: takes,
+          named: named,
+        ),
+      ),
+    );
+    return true;
+  }
+
   final nodes = takes == null
       ? all
       : [
           for (final n in all)
             if (takes(n.name)) n,
         ];
-  if (nodes.isEmpty) return send();
+  if (nodes.isEmpty) return go();
 
   final wording =
       panelWording ?? confirmWordingFor(cmd, customName: customName);
-  if (wording == null) return send();
+  if (wording == null) return go();
 
   // A question is open: a held key repeats into it, and those repeats are
   // neither a second question nor a command behind the first.
-  if (ref.read(confirmOpenProvider)) return;
+  if (ref.read(confirmOpenProvider)) return false;
 
   final group = wording.group;
   // What Lens lock holds back: the lens groups, and lens throw type, which
@@ -81,7 +139,7 @@ Future<void> sendWithConfirmation(
       isLensThrowType(cmd);
   // With every target locked the command is skipped for all of them, and the
   // log says so, so there is nothing to ask about.
-  if (held && nodes.every((n) => n.lensLocked)) return send();
+  if (held && nodes.every((n) => n.lensLocked)) return go();
 
   final policy = ref.read(appSettingsProvider).confirmations;
   // The desktop has no search or filter that hides a selected projector.
@@ -93,24 +151,23 @@ Future<void> sendWithConfirmation(
         hidden: 0,
         askWhenHidden: policy.askWhenHidden,
       );
-  // A lens step asks once per set of targets, then runs freely until the
-  // set changes.
-  // The address is part of the key: the same id at a new address is another
-  // projector to the operator.
-  final targetKeys = {
-    for (final n in nodes) '${n.id}@${n.ipAddress}:${n.port}',
-  };
-  if (ask && group == ConfirmGroup.lensSteps) {
-    ask = ref.read(lensStepArmingProvider).needsAsk(targetKeys);
+  // What is pressed many times in a row asks once per set of targets, then
+  // runs freely until the set changes.
+  final once =
+      !wording.alwaysAsks &&
+      (oncePerSelection || group == ConfirmGroup.lensSteps);
+  final targetKeys = {for (final n in nodes) projectorKey(n)};
+  if (ask && once) {
+    ask = ref.read(selectionApprovalProvider).needsAsk(group, targetKeys);
   }
-  if (!ask) return send();
+  if (!ask) return go();
 
   final one = nodes.length == 1;
   // Of the projectors named only: a locked one that is skipped anyway must
   // not tag the one the question is about.
   final idSet = {for (final n in nodes) n.id};
   final open = ref.read(confirmOpenProvider.notifier);
-  final arming = ref.read(lensStepArmingProvider.notifier);
+  final approval = ref.read(selectionApprovalProvider.notifier);
   open.set(open: true);
   final input = AnswerInput();
   var byPointer = false;
@@ -183,10 +240,10 @@ Future<void> sendWithConfirmation(
   // second click to guard against.
   swallowHeldAnswerKeys();
   if (byPointer && context.mounted) absorbClicksAfterAnswer(context);
-  if (ok != true) return;
-  // The step that opened the question runs once, and the set is armed.
-  if (group == ConfirmGroup.lensSteps) arming.arm(targetKeys);
-  return send(named: idSet);
+  if (ok != true) return false;
+  // The press that opened the question runs once, and the set is approved.
+  if (once) approval.approve(group, targetKeys);
+  return go(named: idSet);
 }
 
 IconData _icon(ConfirmKind kind) => switch (kind) {

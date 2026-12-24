@@ -155,6 +155,64 @@ void main() {
       expect(h.sent(), isEmpty);
     });
 
+    testWidgets('hold With Set and At once, saved at once and undone', (
+      tester,
+    ) async {
+      await startNumbers(tester);
+      final row = tester.getRect(key('panel-item-v'));
+      await openOptions(tester, 'v');
+      final show = tester.getRect(key('panel-options-show-v'));
+      final send = tester.getRect(key('panel-options-send-v'));
+      expect(send.size, show.size);
+      expect(find.text('Send'), findsOneWidget);
+      final form = tester.getRect(find.byType(PanelOptionsForm));
+      // The window margin reckons with a label 2 px taller than it is.
+      expect(
+        PanelOptionsForm.heightFor(libraryEntryById('contrast')),
+        form.height + 4,
+      );
+      expect(key('panel-options-send-hint-v'), findsNothing);
+      expect(key('panel-value-set-v'), findsOneWidget);
+
+      await h.tap(tester, find.text('At once'));
+      expect(item('v').send, PanelSend.atOnce);
+      expect(item('v').value, 40);
+      expect(key('panel-value-set-v'), findsNothing);
+      final hint = key('panel-options-send-hint-v');
+      expect(
+        tester.widget<Text>(hint).data,
+        'Confirmations, if on, ask once per selection.',
+      );
+      // One line in its reserved place, and nothing moved.
+      expect(tester.getSize(hint).height, PanelOptionsForm.hintHeight);
+      expect(tester.getRect(hint).top, send.bottom + 6);
+      expect(tester.getRect(find.byType(PanelOptionsForm)), form);
+      expect(tester.getRect(key('panel-options-send-v')), send);
+      expect(tester.getRect(key('panel-item-v')), row);
+      expect('${h.saved()}', contains('send: atOnce'));
+
+      await h.tap(tester, find.text('Slider'));
+      expect(item('v').send, PanelSend.atOnce);
+
+      await h.tap(tester, find.text('With Set'));
+      expect(item('v').send, PanelSend.withSet);
+      expect('${h.saved()}', isNot(contains('send:')));
+      expect(h.sent(), isEmpty);
+    });
+
+    testWidgets('of a long range hold both hints', (tester) async {
+      await startNumbers(tester);
+      await openOptions(tester, 'z');
+      expect(
+        PanelOptionsForm.heightFor(libraryEntryById('digital-zoom')),
+        tester.getSize(find.byType(PanelOptionsForm)).height + 4,
+      );
+      await h.tap(tester, find.text('At once'));
+      expect(item('z').send, PanelSend.atOnce);
+      expect(hint(tester, 'z'), 'Range too long for a slider.');
+      expect(key('panel-options-send-hint-z'), findsOneWidget);
+    });
+
     testWidgets('have Slider off for a long range, and say why', (
       tester,
     ) async {

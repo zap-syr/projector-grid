@@ -232,6 +232,32 @@ void main() {
       expect(warnings, isEmpty);
     });
 
+    test('writes send for a number only when it is sent at once', () {
+      final panel = _withItems([
+        _item(entry: 'contrast', more: {'send': 'atOnce', 'value': 40}),
+        _item(id: 'i-2', entry: 'contrast', more: {'send': 'withSet'}),
+        _item(id: 'i-3', entry: 'contrast'),
+        // A word of a newer version, and one that is none.
+        _item(id: 'i-4', entry: 'contrast', more: {'send': 'twice'}),
+        _item(id: 'i-5', entry: 'contrast', more: {'send': 7}),
+        // Not a number.
+        _item(id: 'i-6', more: {'send': 'atOnce'}),
+      ]);
+      expect(
+        [for (final i in panel.pages.single.cards.single.items) i.send],
+        [PanelSend.atOnce, for (var i = 0; i < 5; i++) PanelSend.withSet],
+      );
+      final items = _itemsOf(panel);
+      expect(items[0]['send'], 'atOnce');
+      expect(items.skip(1).any((i) => i.containsKey('send')), isFalse);
+      expect(panel.toJson()['version'], 1);
+      expect(
+        _read(jsonDecode(panel.toJsonString())).toJsonString(),
+        panel.toJsonString(),
+      );
+      expect(errors, isEmpty);
+    });
+
     test('a panel of before sliders is written back as it was', () {
       final text = jsonEncode({
         'version': 1,

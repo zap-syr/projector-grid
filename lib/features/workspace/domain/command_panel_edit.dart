@@ -248,6 +248,7 @@ CommandPanel addEntryItem(
   String cardId,
   LibraryEntry entry, {
   PanelShow show = PanelShow.dropdown,
+  PanelSend send = PanelSend.withSet,
   String? label,
   int? index,
   String? id,
@@ -257,6 +258,7 @@ CommandPanel addEntryItem(
     entry: entry.id,
     label: label,
     show: show,
+    send: send,
   );
   return _insertItem(
     panel,
@@ -317,6 +319,13 @@ CommandPanel setItemShow(CommandPanel panel, String itemId, PanelShow show) =>
       panel,
       itemId,
       (i) => i.isUnknownEntry ? i : i.copyWith(show: show),
+    );
+
+CommandPanel setItemSend(CommandPanel panel, String itemId, PanelSend send) =>
+    _mapItem(
+      panel,
+      itemId,
+      (i) => i.isUnknownEntry ? i : i.copyWith(send: send),
     );
 
 /// Sets the options that get a button; null shows all of them.

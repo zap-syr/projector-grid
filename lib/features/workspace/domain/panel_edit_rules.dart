@@ -89,6 +89,9 @@ List<String>? tickButtonOption(
 /// Why Slider is not offered for a number, in the Options and in the Library.
 const String kSliderRangeHint = 'Range too long for a slider.';
 
+/// What a number that sends at once does with the questions, in both places.
+const String kAtOnceHint = 'Confirmations, if on, ask once per selection.';
+
 // ---- OSC addresses ----
 
 /// The OSC address a raw command answers on for every projector.

@@ -19,8 +19,8 @@ import 'control_bar_parts.dart';
 import 'panel_choice_buttons.dart';
 
 /// The Options of a Choice or a Value item, in a popover: how it shows (a
-/// dropdown or buttons, a number or a slider) and for a Choice which options get
-/// a button. Every change is saved at once.
+/// dropdown or buttons, a number or a slider), for a Choice which options get
+/// a button and for a Value whether it has a Set. Every change is saved at once.
 ///
 /// Buttons are offered only while the ticked options make a short block at
 /// the card's width; otherwise that segment is off and a line under the form
@@ -43,24 +43,33 @@ class PanelOptionsForm extends ConsumerWidget {
   static const double rowHeight = 32;
   static const double listMaxHeight = 216;
 
-  /// `Show as` and its strip.
-  static const double _showAsHeight = 20 + 6 + 32;
+  /// `Show as` or `Send`, and its strip.
+  static const double _choiceHeight = 20 + 6 + 32;
   static const double _hintGap = 8;
+  static const double _sendHintGap = 6;
 
-  /// The form's height for an item of [kind], for the popover's window margin:
-  /// the strip, the list and the hint, which is reserved for a Choice only.
-  static double heightFor(LibraryKind? kind) => switch (kind) {
+  /// Between two parts of the form.
+  static const double _partGap = 12;
+
+  /// The form's height for an item of [entry], for the popover's window margin:
+  /// the strips, the list and the hints. The hint of `Show as` is reserved for
+  /// a Choice only, that of `Send` always.
+  static double heightFor(LibraryEntry? entry) => switch (entry?.kind) {
     ChoiceKind(:final options) =>
-      _showAsHeight +
-          12 +
+      _choiceHeight +
+          _partGap +
           20 +
           4 +
           math.min(listMaxHeight, options.length * rowHeight) +
           _hintGap +
           hintHeight,
-    final ValueKind kind when !panelSliderOffered(kind) =>
-      _showAsHeight + _hintGap + hintHeight,
-    _ => _showAsHeight,
+    final ValueKind kind =>
+      _choiceHeight +
+          (panelSliderOffered(kind) ? 0 : _hintGap + hintHeight) +
+          (panelAtOnceOffered(entry!)
+              ? _partGap + _choiceHeight + _sendHintGap + hintHeight
+              : 0),
+    _ => _choiceHeight,
   };
 
   @override
@@ -120,6 +129,34 @@ class PanelOptionsForm extends ConsumerWidget {
             const SizedBox(height: _hintGap),
             hintLine(kSliderRangeHint),
           ],
+          if (panelAtOnceOffered(item.libraryEntry!)) ...[
+            const SizedBox(height: _partGap),
+            Text('Send', style: t.label),
+            const SizedBox(height: 6),
+            SegmentedTabs<PanelSend>(
+              key: ValueKey('panel-options-send-$itemId'),
+              dense: true,
+              selected: item.send,
+              onChanged: (send) => ref
+                  .read(commandPanelProvider.notifier)
+                  .edit((p) => setItemSend(p, itemId, send)),
+              tabs: const [
+                SegmentedTab(value: PanelSend.withSet, label: 'With Set'),
+                SegmentedTab(value: PanelSend.atOnce, label: 'At once'),
+              ],
+            ),
+            const SizedBox(height: _sendHintGap),
+            SizedBox(
+              height: hintHeight,
+              child: item.send == PanelSend.atOnce
+                  ? Text(
+                      key: ValueKey('panel-options-send-hint-$itemId'),
+                      kAtOnceHint,
+                      style: t.caption,
+                    )
+                  : null,
+            ),
+          ],
         ],
       );
     }
@@ -171,7 +208,7 @@ class PanelOptionsForm extends ConsumerWidget {
           (PanelShow.buttons, 'Buttons'),
           offered: offered,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: _partGap),
         Text('Options with a button', style: t.label),
         const SizedBox(height: 4),
         _TickList(

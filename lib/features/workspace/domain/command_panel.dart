@@ -26,6 +26,16 @@ enum PanelShow {
   };
 }
 
+/// When a Value sends: [withSet] on a press of Set, [atOnce] when a press on
+/// its controls is let go.
+enum PanelSend {
+  withSet,
+  atOnce;
+
+  /// This way on an item of [kind]: only a Value has a choice.
+  PanelSend on(LibraryKind kind) => kind is ValueKind ? this : withSet;
+}
+
 /// The title of the card that holds the raw commands.
 const String kCustomCardTitle = 'Custom';
 
@@ -46,6 +56,9 @@ class PanelItem {
   /// For a Choice or a Value entry; read it through `effectivePanelShow` or
   /// `effectiveValueShow`.
   final PanelShow show;
+
+  /// For a Value entry; read it through `effectivePanelSend`.
+  final PanelSend send;
 
   /// For a Choice shown as buttons: the option ids that get a button; null
   /// means every option.
@@ -76,6 +89,7 @@ class PanelItem {
     this.raw,
     this.label,
     this.show = PanelShow.dropdown,
+    this.send = PanelSend.withSet,
     this.options,
     this.pick,
     this.value,
@@ -94,6 +108,7 @@ class PanelItem {
   PanelItem copyWith({
     Object? label = _keep,
     PanelShow? show,
+    PanelSend? send,
     Object? options = _keep,
     Object? pick = _keep,
     Object? value = _keep,
@@ -105,6 +120,7 @@ class PanelItem {
     raw: raw ?? this.raw,
     label: identical(label, _keep) ? this.label : label as String?,
     show: show ?? this.show,
+    send: send ?? this.send,
     options: identical(options, _keep)
         ? this.options
         : options as List<String>?,
@@ -124,6 +140,7 @@ class PanelItem {
         raw: raw ?? this.raw,
         label: label,
         show: show,
+        send: send,
         options: options,
         pick: pick,
         value: value,
@@ -159,6 +176,8 @@ class PanelItem {
       // Only the slider: a file without one stays as it was.
       if (libraryEntry?.kind is ValueKind && show == PanelShow.slider)
         'show': show.name,
+      if (libraryEntry?.kind is ValueKind && send == PanelSend.atOnce)
+        'send': send.name,
       if (options != null) 'options': options,
       if (pick != null) 'pick': pick,
       if (libraryEntry?.kind case final ValueKind kind when value != null)
@@ -447,6 +466,9 @@ class CommandPanel {
       label: reader.readStringOrNull('label'),
       show: reader
           .readEnum(PanelShow.values, 'show', PanelShow.dropdown)
+          .on(kind),
+      send: reader
+          .readEnum(PanelSend.values, 'send', PanelSend.withSet)
           .on(kind),
       options: optionIds,
       pick: reader.readStringOrNull('pick'),

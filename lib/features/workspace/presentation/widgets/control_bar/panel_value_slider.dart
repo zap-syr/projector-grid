@@ -20,10 +20,13 @@ import 'answer_guard.dart';
 /// only the thumb, and only sideways, so scrolling the panel never changes a
 /// number. The wheel and a trackpad scroll go to the panel. That is why it is
 /// no [Slider], which jumps to any press and always has a thumb.
+///
+/// With [onEmptyLine] a mouse moves only the thumb too: a press beside it would
+/// otherwise send a number that was never looked for.
 class PanelValueSlider extends StatefulWidget {
   const PanelValueSlider({
     super.key,
-    required this.projectorId,
+    required this.shownFor,
     required this.kind,
     required this.value,
     required this.current,
@@ -34,15 +37,16 @@ class PanelValueSlider extends StatefulWidget {
     required this.focusNode,
     required this.onKeyEvent,
     required this.onStep,
+    this.onEmptyLine,
     required this.onStart,
     required this.onSlide,
     required this.onEnd,
     required this.onCancel,
   });
 
-  /// The projector whose number shows, or null. With another one, a pointer
-  /// that is down does nothing any more.
-  final String? projectorId;
+  /// The projector whose number shows, or null, or what stands for the
+  /// selection. With another one, a pointer that is down does nothing any more.
+  final Object? shownFor;
   final ValueKind kind;
 
   /// The number the thumb stands on, inside the range of [kind].
@@ -62,6 +66,10 @@ class PanelValueSlider extends StatefulWidget {
 
   /// One step down (-1) or up (1), for a screen reader.
   final ValueChanged<int> onStep;
+
+  /// Called for a click or a tap on a line without a thumb, in place of a
+  /// slide to where it was.
+  final VoidCallback? onEmptyLine;
 
   /// Around one press: [onStart], [onSlide] for every number, then [onEnd], or
   /// [onCancel] when the press was taken away. They go on until the pointer is
@@ -119,7 +127,12 @@ class _PanelValueSliderState extends State<PanelValueSlider> {
   @override
   void didUpdateWidget(PanelValueSlider old) {
     super.didUpdateWidget(old);
-    if (widget.projectorId != old.projectorId) _stale = true;
+    if (widget.shownFor != old.shownFor) _stale = true;
+    if (old.sliding && !widget.sliding) {
+      // The pointer may still be down: it must not move the next slide.
+      _mouse = null;
+      _finger = null;
+    }
   }
 
   @override
@@ -139,11 +152,12 @@ class _PanelValueSliderState extends State<PanelValueSlider> {
         clickGuardActive) {
       return;
     }
-    _mouse = event.pointer;
     final x = event.localPosition.dx;
     final thumb = _thumbX;
     final onThumb =
         thumb != null && (x - thumb).abs() <= PanelValueSlider.thumbRadius;
+    if (!onThumb && widget.onEmptyLine != null) return;
+    _mouse = event.pointer;
     _grab = onThumb ? x - thumb : 0;
     widget.onStart();
     if (!onThumb) widget.onSlide(_valueAt(x));
@@ -188,7 +202,12 @@ class _PanelValueSliderState extends State<PanelValueSlider> {
     widget.onStart();
   }
 
+  void _onFingerMove(DragUpdateDetails details) {
+    if (_finger != null) _slideTo(details.localPosition.dx);
+  }
+
   void _onFingerEnd(DragEndDetails _) {
+    if (_finger == null) return;
     _finger = null;
     widget.onEnd();
   }
@@ -198,6 +217,7 @@ class _PanelValueSliderState extends State<PanelValueSlider> {
     if (_stale || !widget.enabled || widget.value != null || clickGuardActive) {
       return;
     }
+    if (widget.onEmptyLine case final show?) return show();
     widget.onStart();
     widget.onSlide(_valueAt(details.localPosition.dx));
     widget.onEnd();
@@ -245,14 +265,19 @@ class _PanelValueSliderState extends State<PanelValueSlider> {
                   () => _ThumbDrag(_takesFinger, supportedDevices: _fingers),
                   (drag) => drag
                     ..onStart = _onFingerStart
-                    ..onUpdate = ((d) => _slideTo(d.localPosition.dx))
+                    ..onUpdate = _onFingerMove
                     ..onEnd = _onFingerEnd
                     ..onCancel = (() => _finger = null),
                 ),
                 TapGestureRecognizer:
                     GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
-                      () => TapGestureRecognizer(supportedDevices: _fingers),
-                      (tap) => tap.onTapUp = _onTap,
+                      TapGestureRecognizer.new,
+                      (tap) => tap
+                        // With Set a mouse press on the line slides.
+                        ..supportedDevices = widget.onEmptyLine == null
+                            ? _fingers
+                            : null
+                        ..onTapUp = _onTap,
                     ),
               },
               child: _look(context),

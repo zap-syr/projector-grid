@@ -99,7 +99,8 @@ class ConfirmationsSection extends StatelessWidget {
                     '2 or more asks only when a command goes to more than one '
                         'projector.',
                     'OSC messages and scheduled tasks never ask.',
-                    'Lens steps ask once per selection, not on every press.',
+                    'Lens steps and numbers sent at once ask once per '
+                        'selection, not on every press.',
                   ])
                     Text(line, style: t.description.copyWith(height: 1.44)),
                 ],

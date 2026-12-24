@@ -13,6 +13,7 @@ import '../../../domain/panel_send.dart';
 import '../../../domain/panel_support.dart';
 import '../../../domain/panel_values.dart';
 import '../../providers/command_panel_provider.dart';
+import '../../providers/panel_at_once_provider.dart';
 import '../../providers/panel_picks_provider.dart';
 import '../../providers/panel_reader_provider.dart';
 import '../../providers/panel_targets_provider.dart';
@@ -33,9 +34,9 @@ import 'panel_value_row.dart';
 /// One item of a card as it looks outside Edit mode: an Action is a tonal
 /// button, a Toggle an On / Off pair, a Choice a dropdown with its send
 /// button or a group of buttons, a Value a number, with - and + or with a
-/// slider, and its send button, a
+/// slider, and its send button unless it is sent at once, a
 /// Step a - and + pair, a raw command its name, its command and Run. Every
-/// send goes through [sendWithConfirmation].
+/// send goes through [sendOnceConfirmed].
 ///
 /// While a selected projector does not take a Library item, a line under the
 /// control says so, and a control none of them takes is disabled. Edit mode
@@ -255,6 +256,9 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
         projectorId: id,
         value: value,
         pick: pick,
+        atOnce: checked && effectivePanelSend(item) == PanelSend.atOnce
+            ? ref.watch(panelAtOnceProvider.select((s) => s.of(item.id)))
+            : null,
         onSend: (number) => _send(
           entry,
           kind.command(number),
@@ -262,6 +266,7 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
           button: kind.sendLabel,
           shown: NumberReading(number),
         ),
+        onSendAtOnce: (number) => _sendAtOnce(entry, kind, name, number),
       ),
       StepKind(:final minus, :final plus) => _StepRow(
         key: ValueKey('panel-step-${item.id}'),
@@ -367,6 +372,69 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
       );
     } finally {
       if (hold != null) picks!.release(hold);
+    }
+  }
+
+  /// Sends [number] of an item without Set, behind the one of it that is on its
+  /// way. The number stays on the control meanwhile, as in [_send]. False when
+  /// nothing is sent (Cancel): the control then has what it had before.
+  Future<bool> _sendAtOnce(
+    LibraryEntry entry,
+    ValueKind kind,
+    String name,
+    int number,
+  ) async {
+    final item = this.item;
+    final id = _seen?.id;
+    final picks = ref.read(panelPicksProvider.notifier);
+    final sends = ref.read(panelAtOnceProvider.notifier);
+    final selection = sends.currentSelection();
+    final before = ref.read(panelAtOnceProvider).numbers[item.id];
+    void show(AtOnceNumber? number) =>
+        sends.show(item.id, number, selection: selection);
+    if (id == null) {
+      show((value: number, sent: false));
+    } else {
+      picks.beginEdit(id, item);
+    }
+    final hold = id == null
+        ? null
+        : picks.hold(id, item, NumberReading(number));
+    var sent = false;
+    try {
+      return await sendOnceConfirmed(
+        context,
+        ref,
+        kind.command(number),
+        source: CommandSource.controlBar,
+        takes: (model) => projectorTakes(entry, model, null),
+        panelWording: panelEntryWording(
+          entry: entry,
+          what: '$name: ${kind.text(number)}',
+          button: kind.sendLabel,
+          option: null,
+        ),
+        oncePerSelection: true,
+        send: (command) {
+          sent = true;
+          if (id == null) {
+            show((value: number, sent: true));
+          } else {
+            picks.endEdit(item);
+          }
+          return sends.send(
+            item,
+            number,
+            selection: selection,
+            project: command.project,
+            projectors: command.projectors,
+            send: command.send,
+          );
+        },
+      );
+    } finally {
+      if (hold != null) picks.release(hold);
+      if (!sent) id == null ? show(before) : picks.giveUpEdit(id, item);
     }
   }
 
