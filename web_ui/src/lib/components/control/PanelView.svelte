@@ -24,6 +24,7 @@
     type PanelItemSupport,
     type PanelPress,
     type PanelSupportNote,
+    sendsAtOnce,
     showsAsButtons,
     stepWord,
     TOGGLE_OFF,
@@ -45,6 +46,7 @@
   import { selection } from '../../state/selection.svelte';
   import { passPressed } from '../../state/shortcuts.svelte';
   import Icon from '../Icon.svelte';
+  import PanelAtOnceRow from './PanelAtOnceRow.svelte';
   import PanelButtons from './PanelButtons.svelte';
   import PanelDropdown from './PanelDropdown.svelte';
   import PanelIcon from './PanelIcon.svelte';
@@ -314,6 +316,10 @@
     {@render toggle(item, support.disabled, projector)}
   {:else if item.kind === 'choice'}
     {@render choice(item, support, projector)}
+  {:else if item.kind === 'value' && sendsAtOnce(item)}
+    <PanelAtOnceRow {item} {projector} {touch} disabled={support.disabled}>
+      {#snippet caption()}{@render marked(item.label)}{/snippet}
+    </PanelAtOnceRow>
   {:else if item.kind === 'value'}
     <PanelValueRow
       {item}

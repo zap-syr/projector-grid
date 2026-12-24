@@ -36,6 +36,9 @@ class _Projectors extends FakeProtocolService {
   /// From a command's arrival, when it takes effect, to its reply.
   Duration commandLatency = Duration.zero;
 
+  /// Queries fail as when the worker isolate ended.
+  bool dies = false;
+
   /// Every quick query with the time it was sent at.
   final List<({String ip, String cmd, Duration at})> log = [];
   final Map<String, int> _out = {};
@@ -57,6 +60,7 @@ class _Projectors extends FakeProtocolService {
     String cmd,
   ) async {
     log.add((ip: ip, cmd: cmd, at: _time.elapsed));
+    if (dies) throw StateError('Protocol worker exited');
     final out = _out[ip] = (_out[ip] ?? 0) + (cmd == 'QVX:NSGS1' ? 0 : 1);
     mostAtOnce = max(mostAtOnce, out);
     try {
@@ -1244,7 +1248,12 @@ void main() {
         async.flushMicrotasks();
         expect(state(), const PanelReadings(projectorId: '1'));
         async.elapse(const Duration(seconds: 15));
-        expect(contrasts(), {null, const NumberReading(40)});
+        // Its turn comes after more than the longest wait.
+        expect(contrasts(), {
+          null,
+          const NotReadable(),
+          const NumberReading(40),
+        });
         expect(told.last, state());
         expect(state().lens, 'ET-D75LE20');
       });
@@ -1452,6 +1461,146 @@ void main() {
       expect(c.read(eventLogProvider), hasLength(logged));
       expect(c.read(alertsProvider), isEmpty);
     }, nodes: [for (final (i, s) in series.indexed) _on('${i + 1}', model: s)]);
+  });
+
+  group('an item waits 5 s at most for a word of its value', () {
+    const longest = PanelReaderNotifier.longestWait;
+
+    /// Shows the page of projector 1 while [hold] keeps the reader from it:
+    /// nothing is said for [longest], then that it is not readable. Once
+    /// [free] lets the reader go on, the values come.
+    void check(
+      void Function(FakeAsync async) hold, {
+      required void Function(FakeAsync async) free,
+      void Function(FakeAsync async, Duration time)? wait,
+    }) => run((async) {
+      final pass = wait == null
+          ? async.elapse
+          : (Duration time) => wait(async, time);
+      reader.show(bar, items: _page);
+      select('1');
+      async.flushMicrotasks();
+      hold(async);
+      pass(longest - const Duration(milliseconds: 100));
+      expect(state().projectorId, '1');
+      expect(reading('contrast'), isNull);
+      pass(const Duration(milliseconds: 200));
+      expect(reading('contrast'), const NotReadable());
+      expect(state().values, hasLength(3));
+      free(async);
+      async.elapse(const Duration(seconds: 7));
+      expect(reading('contrast'), const NumberReading(40));
+    });
+
+    test('while something else has the projector', () {
+      check(
+        (_) => c.read(workspaceProvider.notifier).claimNodeForExternalPoll('1'),
+        free: (_) =>
+            c.read(workspaceProvider.notifier).releaseNodeFromExternalPoll('1'),
+      );
+    });
+
+    test('while commands keep coming', () {
+      check(
+        (_) {},
+        wait: (async, time) {
+          for (var i = 0; i < time.inMilliseconds; i += 50) {
+            send('VCO:0${30 + i % 20}');
+            async.elapse(const Duration(milliseconds: 50));
+          }
+        },
+        free: (_) {},
+      );
+    });
+
+    test('while a query does not come back', () {
+      check(
+        (_) => fake.latency = const Duration(seconds: 6),
+        free: (_) => fake.latency = const Duration(milliseconds: 14),
+      );
+    });
+
+    test('while the pages read other projectors', () {
+      run((async) {
+        // The first answers never come, and there is no fourth place.
+        fake.latency = const Duration(seconds: 30);
+        PanelReadings? last;
+        for (final id in ['1', '2', '3', '4']) {
+          reader.watch(
+            id,
+            projectorId: id,
+            items: _page,
+            lens: false,
+            onChange: (r) => id == '4' ? last = r : null,
+            onEnd: () {},
+          );
+        }
+        async.elapse(longest - _ms);
+        expect(fake.sentTo(_ip('4')), isEmpty);
+        expect(last, isNull);
+        async.elapse(_ms);
+        expect(last!.values['contrast']!.reading, const NotReadable());
+        async.elapse(const Duration(seconds: 60));
+      }, nodes: [_on('1'), _on('2'), _on('3'), _on('4')]);
+    });
+
+    test('again after an input switch without a signal', () {
+      run((async) {
+        readPage(async);
+        send('IIS:HD2');
+        async.elapse(const Duration(seconds: 1));
+        expect(reading('contrast'), isNull);
+        async.elapse(longest);
+        expect(reading('contrast'), isNotNull);
+      });
+    });
+
+    test('and no time at all once the worker that asks has died', () {
+      run((async) {
+        fake.dies = true;
+        reader.show(bar, items: _page);
+        select('1');
+        async.elapse(PanelReaderNotifier.settle);
+        expect(reading('contrast'), const NotReadable());
+        // The next one is asked again.
+        fake.dies = false;
+        c.read(workspaceProvider.notifier).refreshAll();
+        async.elapse(const Duration(seconds: 1));
+        expect(reading('contrast'), const NumberReading(40));
+      });
+    });
+
+    test('each from when it is shown, and an old value stays longer', () {
+      run((async) {
+        readPage(async);
+        fake.rawResponses['QVB'] = '032';
+        c.read(workspaceProvider.notifier).claimNodeForExternalPoll('1');
+        async.elapse(const Duration(seconds: 3));
+        reader.show(bar, items: [..._page, _item('brightness')]);
+        async.elapse(const Duration(seconds: 4));
+        expect(reading('brightness'), isNull);
+        async.elapse(const Duration(seconds: 1));
+        expect(reading('brightness'), const NotReadable());
+        expect(reading('contrast'), const NumberReading(40));
+      });
+    });
+
+    test('anew after it was hidden', () {
+      run((async) {
+        c.read(workspaceProvider.notifier).claimNodeForExternalPoll('1');
+        reader.show(bar, items: _page);
+        select('1');
+        async.elapse(const Duration(seconds: 3));
+        reader.hide(bar);
+        async.elapse(const Duration(seconds: 3));
+        expect(state(), const PanelReadings());
+        reader.show(bar, items: _page);
+        async.elapse(longest - _ms);
+        expect(state().values, isEmpty);
+        async.elapse(_ms);
+        expect(state().values, hasLength(3));
+      });
+    });
   });
 
   test('a reading ends with the app', () {

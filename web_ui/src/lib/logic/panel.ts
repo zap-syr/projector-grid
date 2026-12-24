@@ -51,6 +51,19 @@ export const showsAsButtons = (item: PanelItem): boolean =>
 export const showsAsSlider = (item: PanelItem): boolean => item.show === 'slider';
 
 /**
+ * Whether a value item has no send button and sends with every finished press.
+ * The app decides it; no word, or one this page does not know, has the button.
+ */
+export const sendsAtOnce = (item: PanelItem): boolean => item.send === 'atOnce';
+
+/**
+ * [item] without what the app only remembers for it. Two that differ in this
+ * are not the same control: the app has edited the item, or replaced it.
+ */
+export const itemMake = (item: PanelItem): string =>
+  JSON.stringify({ ...item, pick: null, range: item.range && { ...item.range, value: null } });
+
+/**
  * What a button reads: the number alone for `Memory 3`, so the ten lens
  * memories fit in two rows of five; the option's own label otherwise.
  */

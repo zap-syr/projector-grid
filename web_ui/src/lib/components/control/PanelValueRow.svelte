@@ -20,17 +20,16 @@
   import {
     clampNumber,
     formatNumber,
-    numberInputMode,
     parseNumber,
-    rangeText,
     stepped,
     typingAllowed,
   } from '../../logic/panelValue';
   import { commandPanel } from '../../state/commandPanel.svelte';
   import { panelPicks } from '../../state/panelPicks.svelte';
   import { panelValues } from '../../state/panelValues.svelte';
-  import Icon from '../Icon.svelte';
   import PanelLabel from './PanelLabel.svelte';
+  import PanelNumberField from './PanelNumberField.svelte';
+  import PanelStepButton from './PanelStepButton.svelte';
   import PanelValueSlider from './PanelValueSlider.svelte';
 
   let {
@@ -97,8 +96,6 @@
   let holding = false;
   /** The key that is down may have stepped for the projector before: its repeats do nothing. */
   let dropRepeats = false;
-  /** The press that focused the field must not undo the selection. */
-  let fresh = false;
 
   const focused = () => field !== undefined && document.activeElement === field;
 
@@ -432,12 +429,10 @@
 <svelte:window onblur={stop} onpointerup={onrelease} onpointercancel={onrelease} />
 
 {#snippet stepButton(delta: 1 | -1)}
-  {@const word = delta < 0 ? 'Decrease' : 'Increase'}
-  <button
-    type="button"
-    class="st"
-    aria-label="{item.label}: {word}"
-    title={word}
+  <PanelStepButton
+    name={item.label}
+    {delta}
+    {touch}
     disabled={disabled || atLimit(delta)}
     onpointerdown={(e) => hold(e, delta)}
     onpointerup={stop}
@@ -449,9 +444,7 @@
     onkeyup={stop}
     onblur={stop}
     onclick={(e) => keyPress(e, delta)}
-  >
-    <Icon name={delta < 0 ? 'minus' : 'plus'} size={18} />
-  </button>
+  />
 {/snippet}
 
 <div class="vr" class:touch>
@@ -485,31 +478,19 @@
     {:else}
       {@render stepButton(-1)}
     {/if}
-    <input
-      bind:this={field}
-      type="text"
-      inputmode={numberInputMode(range)}
-      value={text}
-      placeholder={rangeText(range)}
-      aria-label={spoken(item.label, face?.words ?? '')}
+    <PanelNumberField
+      bind:el={field}
+      {range}
+      {text}
+      label={spoken(item.label, face?.words ?? '')}
+      {touch}
+      tight={asSlider}
       {disabled}
-      autocomplete="off"
-      spellcheck="false"
-      data-own-escape
       {oninput}
       {onkeydown}
       {onkeyup}
-      onfocus={(e) => {
-        endEdit();
-        fresh = true;
-        e.currentTarget.select();
-      }}
-      onmouseup={(e) => {
-        if (fresh) e.preventDefault();
-        fresh = false;
-      }}
+      onfocus={endEdit}
       onblur={() => {
-        fresh = false;
         holding = false;
         commit();
         endEdit();
@@ -543,30 +524,11 @@
     gap: 6px;
   }
 
-  .st,
   .set {
     height: 36px;
     padding: 0;
     border-radius: 999px;
     cursor: pointer;
-  }
-
-  .st {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--field-line);
-    background: none;
-    color: var(--text);
-    user-select: none;
-    touch-action: none;
-  }
-
-  .st:hover:not(:disabled) {
-    background: var(--hover);
-  }
-
-  .set {
     margin-left: 2px;
     border: 0;
     background: var(--pc);
@@ -579,54 +541,18 @@
     background: color-mix(in srgb, var(--on-pc) 10%, var(--pc));
   }
 
-  .st:disabled,
-  .set:disabled,
-  input:disabled {
+  .set:disabled {
     opacity: 0.45;
     cursor: default;
-  }
-
-  input {
-    width: 100%;
-    min-width: 0;
-    height: 36px;
-    padding: 0 8px;
-    border: 1px solid var(--field-line);
-    border-radius: 999px;
-    background: var(--field);
-    color: var(--text);
-    font-family: var(--mono);
-    font-size: 13.5px;
-    text-align: center;
-  }
-
-  input::placeholder {
-    color: var(--faint);
-  }
-
-  input:focus-visible,
-  input:focus {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: inset 0 0 0 1px var(--accent);
   }
 
   .touch .row {
     grid-template-columns: 44px minmax(0, 1fr) 44px 66px;
   }
 
-  .touch .st,
-  .touch .set,
-  .touch input {
-    height: 44px;
-  }
-
   .touch .set {
+    height: 44px;
     font-size: 14px;
-  }
-
-  .touch input {
-    font-size: 15px;
   }
 
   /* The slider takes what the field and the send button leave. The field is as
@@ -651,9 +577,5 @@
 
   .slid .set {
     margin-left: 0;
-  }
-
-  .slid input {
-    padding: 0;
   }
 </style>

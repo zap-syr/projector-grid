@@ -107,6 +107,9 @@ function face(state: PanelFaceState, shown: PanelReading | null, now = ''): Pane
   };
 }
 
+/** [shown] without a word: it is on its way to the projector, or about to be. */
+export const quietFace = (shown: PanelReading | null): PanelFace => face('sent', shown);
+
 /** What [item] shows of the projector's [value] and this tab's [pick] for it. */
 export function panelItemFace(
   item: PanelItem,

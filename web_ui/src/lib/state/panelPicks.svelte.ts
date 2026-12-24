@@ -10,6 +10,8 @@ interface Pick {
   value: PanelReading;
   /** The projector got it; what came of it is not known yet, or it was not taken. */
   sent: boolean;
+  /** It was only shown while the projector's number was not known, and gives way to it. */
+  filler?: boolean;
 }
 
 /**
@@ -60,6 +62,11 @@ class PanelPicksState {
     this.#put(projector, id, { value, sent: false });
   }
 
+  /** Item [id] shows [value] until [projector] says which number it has. */
+  fill(projector: string, id: string, value: number): void {
+    this.#put(projector, id, { value, sent: false, filler: true });
+  }
+
   #put(projector: string, id: string, pick: Pick | null): void {
     if (projector !== panelValues.projector) return;
     if (projector !== this.#projector) this.#start(projector);
@@ -101,10 +108,17 @@ class PanelPicksState {
     if (projector === null || projector !== panelValues.projector) return () => {};
     if (projector !== this.#projector) this.#start(projector);
     this.#holds.set(token, id);
-    if (this.#picks[id]?.value !== value) this.set(projector, id, value);
+    const pick = this.#picks[id];
+    if (pick?.value !== value || pick.filler) this.set(projector, id, value);
     return () => {
       if (this.#holds.delete(token)) this.#settle(this.#picks);
     };
+  }
+
+  /** Drops the picks of the items [ids], and those from before their edits. */
+  drop(ids: ReadonlySet<string>): void {
+    for (const id of ids) this.#before.delete(id);
+    this.#settle(Object.fromEntries(Object.entries(this.#picks).filter(([id]) => !ids.has(id))));
   }
 
   /** Drops the picks that mean nothing on [panel]: it was edited, or is another project's. */
@@ -117,6 +131,7 @@ class PanelPicksState {
   /** What [pick] of item [id] is by now; null when it is done. */
   #now(id: string, pick: Pick): Pick | null {
     const value = panelValues.value(id);
+    if (pick.filler) return value?.state === 'known' ? null : pick;
     const sent = sentOutcome(value, pick.value) !== undefined;
     const held = [...this.#holds.values()].includes(id);
     if (!held && (isCurrent(value, pick.value) || (pick.sent && !sent))) return null;

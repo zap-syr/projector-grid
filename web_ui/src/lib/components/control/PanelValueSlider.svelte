@@ -10,6 +10,9 @@
   the thumb, and only sideways, so scrolling the panel never changes a number.
   That is why it is no `<input type="range">`, which jumps to any press and
   always has a thumb.
+
+  Of a number that is sent at once ([onempty]) a mouse takes only the thumb too,
+  and a click or a tap on a line without one tells the row, which shows a number.
 -->
 <script lang="ts">
   import type { PanelRange } from '../../api/types';
@@ -28,6 +31,7 @@
     onslide,
     onend,
     oncancel,
+    onempty,
     onkeydown,
     onkeyup,
     onfocus,
@@ -54,6 +58,8 @@
     onslide: (n: number) => void;
     onend: () => void;
     oncancel: () => void;
+    /** A click or a tap on the line while there is no thumb, in place of one being put there. */
+    onempty?: () => void;
     onkeydown: (e: KeyboardEvent) => void;
     onkeyup: (e: KeyboardEvent) => void;
     onfocus: () => void;
@@ -80,7 +86,8 @@
 
   /**
    * The pointer that is down. A finger is `waiting` until it has moved
-   * sideways, or is lifted: a tap places a thumb that is not there.
+   * sideways, or is lifted: a tap places a thumb that is not there. So is a
+   * mouse that can only click the line.
    */
   let press: {
     id: number;
@@ -118,17 +125,18 @@
     const mouse = e.pointerType === 'mouse';
     const onThumb = off !== null && Math.abs(off) <= (mouse ? radius : FINGER_REACH);
     // A finger on the line beside the thumb is a scroll, or nothing.
-    if (!mouse && off !== null && !onThumb) return;
+    if ((!mouse || onempty) && off !== null && !onThumb) return;
+    const waiting = !mouse || (onempty !== undefined && off === null);
     press = {
       id: e.pointerId,
       x: e.clientX,
       y: e.clientY,
-      waiting: !mouse,
+      waiting,
       onThumb,
       grab: mouse && onThumb ? (off ?? 0) : 0,
     };
     box?.setPointerCapture?.(e.pointerId);
-    if (!mouse) return;
+    if (waiting) return;
     start();
     if (!onThumb) slideTo(e.clientX);
   }
@@ -169,6 +177,12 @@
       return;
     }
     if (!press.onThumb && value === null && !disabled) {
+      if (onempty) {
+        box?.focus({ preventScroll: true });
+        onempty();
+        letGo();
+        return;
+      }
       start();
       slideTo(e.clientX);
       onend();
@@ -191,6 +205,8 @@
 
   /** The pointer that is down does nothing any more: it was put down for something else. */
   export const drop = letGo;
+  /** Whether a pointer is down on it, that may be about to take the focus here. */
+  export const pressed = (): boolean => press !== null;
 
   const oncancelled = (e: PointerEvent) => {
     if (press?.id === e.pointerId) cancel();

@@ -961,6 +961,17 @@ components:
             for a raw or unknown item. A projector whose series is null takes everything.
           items:
             type: string
+        send:
+          type: string
+          enum: [atOnce]
+          description: |
+            Only on a value that has no send button: every finished press sends its number.
+            Without it, or with a word the page does not know, the value has its button.
+        entry:
+          type: string
+          description: |
+            What a value with `send` is a number of. Two items with the same one send the same
+            command, so the page sends one number for both of them at a time.
 
     PanelCard:
       type: object

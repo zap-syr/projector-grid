@@ -112,6 +112,12 @@ Json _itemJson(
     'confirm': (entry?.confirm ?? ConfirmGroup.customCommands).name,
     'dangerous': entry?.dangerous ?? false,
     'notOn': notOn(entry),
+    // Only for a number without Set. The page sends one number of an entry at
+    // a time, also when two items have it.
+    if (effectivePanelSend(item) == PanelSend.atOnce) ...{
+      'send': PanelSend.atOnce.name,
+      'entry': item.entry,
+    },
   };
 }
 
