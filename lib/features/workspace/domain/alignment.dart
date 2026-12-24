@@ -135,9 +135,13 @@ ProjectorOutput outputFor(
   AlignmentRole.closed => (open: false, pattern: null),
 };
 
+/// What a projector is known to show. [open] null = the shutter is not known,
+/// so it is told what to do whatever it shows.
+typedef KnownOutput = ({bool? open, String? pattern});
+
 /// Commands that take a projector from [current] to [target], pattern first
 /// so an opening shutter never flashes the old pattern.
-List<String> commandsFor(ProjectorOutput current, ProjectorOutput target) => [
+List<String> commandsFor(KnownOutput current, ProjectorOutput target) => [
   if (target.pattern != null && target.pattern != current.pattern)
     target.pattern!,
   if (target.open != current.open) target.open ? 'OSH:0' : 'OSH:1',

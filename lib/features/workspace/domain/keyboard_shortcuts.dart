@@ -22,14 +22,13 @@ class ShortcutEntry {
 
 enum ShortcutSectionId {
   project,
-  canvasNavigation,
-  edit,
-  view,
   selection,
-  projectorControl,
+  canvasNavigation,
   alignment,
-  lensShift,
+  view,
   edgeBlending,
+  projectorControl,
+  lensShift,
 }
 
 class ShortcutSection {
@@ -48,35 +47,23 @@ ShortcutInput _m(String label) => ShortcutInput.mouse(label);
 
 /// Every shortcut the app binds. [macOS] picks Redo's binding: macOS uses
 /// the platform's Cmd+Shift+Z (native Edit menu), Windows Ctrl+Y.
+///
+/// The dialog shows the sections two in a row, in this order: the two of a row
+/// are of about the same length.
 List<ShortcutSection> shortcutSections({required bool macOS}) {
   final ctrl = _k('Ctrl');
   final shift = _k('Shift');
   final arrows = [_k('↑'), _k('↓'), _k('←'), _k('→')];
   return [
-    ShortcutSection(ShortcutSectionId.project, 'Project', [
+    ShortcutSection(ShortcutSectionId.project, 'Project and edit', [
       ShortcutEntry([ctrl, _k('N')], 'New project'),
       ShortcutEntry([ctrl, _k('O')], 'Open project'),
       ShortcutEntry([ctrl, _k('S')], 'Save project'),
       ShortcutEntry([ctrl, shift, _k('S')], 'Save project as'),
       ShortcutEntry([_k('F5')], 'Refresh all projectors'),
       ShortcutEntry([ctrl, _k('Q')], 'Exit the app'),
-    ]),
-    ShortcutSection(ShortcutSectionId.canvasNavigation, 'Canvas navigation', [
-      ShortcutEntry([_m('Middle drag')], 'Pan the canvas'),
-      ShortcutEntry([ctrl, _m('Scroll')], 'Zoom in or out (50 to 200%)'),
-      ShortcutEntry([_k('F')], 'Focus the selected projectors, or all if none'),
-      ShortcutEntry([shift, _k('F')], 'Focus all projectors'),
-      ShortcutEntry([_m('Click empty space')], 'Deselect all'),
-    ]),
-    ShortcutSection(ShortcutSectionId.edit, 'Edit', [
       ShortcutEntry([ctrl, _k('Z')], 'Undo'),
       ShortcutEntry(macOS ? [ctrl, shift, _k('Z')] : [ctrl, _k('Y')], 'Redo'),
-    ]),
-    ShortcutSection(ShortcutSectionId.view, 'View', [
-      ShortcutEntry([ctrl, _k('1')], 'Switch to Controls view'),
-      ShortcutEntry([ctrl, _k('2')], 'Switch to Monitoring view'),
-      ShortcutEntry([ctrl, _k('F')], 'Search projectors in Monitoring'),
-      ShortcutEntry([_k('Esc')], 'Close the projector panel in Monitoring'),
     ]),
     ShortcutSection(ShortcutSectionId.selection, 'Selection', [
       ShortcutEntry([_m('Click')], 'Select a projector, deselect the others'),
@@ -92,11 +79,13 @@ List<ShortcutSection> shortcutSections({required bool macOS}) {
         _k('Space'),
       ], 'Quick status of the selected projector, open or close'),
     ]),
-    ShortcutSection(ShortcutSectionId.projectorControl, 'Projector control', [
-      ShortcutEntry([_k('I')], 'Open the shutter'),
-      ShortcutEntry([_k('O')], 'Close the shutter'),
-      ShortcutEntry([_k('Delete')], 'Delete from the project'),
-    ], note: 'selected projectors'),
+    ShortcutSection(ShortcutSectionId.canvasNavigation, 'Canvas navigation', [
+      ShortcutEntry([_m('Middle drag')], 'Pan the canvas'),
+      ShortcutEntry([ctrl, _m('Scroll')], 'Zoom in or out (50 to 200%)'),
+      ShortcutEntry([_k('F')], 'Focus the selected projectors, or all if none'),
+      ShortcutEntry([shift, _k('F')], 'Focus all projectors'),
+      ShortcutEntry([_m('Click empty space')], 'Deselect all'),
+    ]),
     ShortcutSection(ShortcutSectionId.alignment, 'Alignment', [
       ShortcutEntry([ctrl, _k('L')], 'Enter or exit Alignment mode'),
       ShortcutEntry([_k('<'), _k('>')], 'Previous or next projector'),
@@ -105,10 +94,11 @@ List<ShortcutSection> shortcutSections({required bool macOS}) {
       ShortcutEntry([ctrl, _m('Click')], 'Add or remove a neighbour'),
       ShortcutEntry([_k('Esc')], 'Exit Alignment mode'),
     ]),
-    ShortcutSection(ShortcutSectionId.lensShift, 'Lens shift', [
-      ShortcutEntry(arrows, 'Lens shift, normal speed'),
-      ShortcutEntry([shift, ...arrows], 'Lens shift, fast speed'),
-      ShortcutEntry([ctrl, ...arrows], 'Lens shift, slow speed'),
+    ShortcutSection(ShortcutSectionId.view, 'View', [
+      ShortcutEntry([ctrl, _k('1')], 'Switch to Controls view'),
+      ShortcutEntry([ctrl, _k('2')], 'Switch to Monitoring view'),
+      ShortcutEntry([ctrl, _k('F')], 'Search projectors or the command panel'),
+      ShortcutEntry([_k('Esc')], 'Close the projector panel in Monitoring'),
     ]),
     // The canvas card's note keeps to one line, so the details live here.
     ShortcutSection(ShortcutSectionId.edgeBlending, 'Edge Blending', [
@@ -117,6 +107,17 @@ List<ShortcutSection> shortcutSections({required bool macOS}) {
       ShortcutEntry([_m('Double click')], 'Reset an edge'),
       ShortcutEntry([_k('Esc')], 'Clear the selection'),
     ], note: 'on the canvas'),
+    ShortcutSection(ShortcutSectionId.projectorControl, 'Projector control', [
+      ShortcutEntry([_k('O')], 'Open the shutter'),
+      ShortcutEntry([_k('I')], 'Close the shutter'),
+      ShortcutEntry([_k('P')], 'Toggle the shutter'),
+      ShortcutEntry([_k('Delete')], 'Delete from the project'),
+    ], note: 'selected projectors'),
+    ShortcutSection(ShortcutSectionId.lensShift, 'Lens shift', [
+      ShortcutEntry(arrows, 'Lens shift, normal speed'),
+      ShortcutEntry([shift, ...arrows], 'Lens shift, fast speed'),
+      ShortcutEntry([ctrl, ...arrows], 'Lens shift, slow speed'),
+    ]),
   ];
 }
 

@@ -36,7 +36,7 @@ export interface KeyContext {
   map: boolean;
   /**
    * The keyboard focus (not one a mouse press left) is on a control of the control panel: the
-   * arrows are not the lens's there, nor `I` / `O` the shutter's, as on the app's control bar.
+   * arrows are not the lens's there, nor `O` / `I` / `P` the shutter's, as on the app's control bar.
    */
   panelFocus: boolean;
 }
@@ -45,6 +45,7 @@ export type KeyCommand =
   /** A bound key that does nothing now (a held key, a busy mode): the browser still must not see it. */
   | { kind: 'ignore' }
   | { kind: 'shutter'; open: boolean }
+  | { kind: 'shutterToggle' }
   | { kind: 'lens'; axis: LensAxis; plus: boolean; speed: LensSpeed }
   | { kind: 'selectAll' }
   | { kind: 'deselectAll' }
@@ -182,9 +183,10 @@ function plainKey(e: KeyInput, c: KeyContext): KeyCommand | null {
     return e.repeat ? IGNORE : { kind: 'details' };
   }
   const letter = letterOf(e);
-  if (letter === 'i' || letter === 'o') {
+  if (letter === 'o' || letter === 'i' || letter === 'p') {
     if (e.shiftKey || c.selected === 0 || c.panelFocus) return null;
-    return e.repeat ? IGNORE : { kind: 'shutter', open: letter === 'i' };
+    if (e.repeat) return IGNORE;
+    return letter === 'p' ? { kind: 'shutterToggle' } : { kind: 'shutter', open: letter === 'o' };
   }
   if (letter === 'f' && c.map) {
     return e.repeat ? IGNORE : { kind: 'mapFocus', all: e.shiftKey || c.selected === 0 };
@@ -207,6 +209,7 @@ function alignmentKey(e: KeyInput): KeyCommand | null {
 /** The action a shutter or lens key sends (through the same confirmations as the buttons). */
 export function keyAction(cmd: KeyCommand): ControlAction | null {
   if (cmd.kind === 'shutter') return act.shutter(cmd.open);
+  if (cmd.kind === 'shutterToggle') return act.shutterToggle();
   if (cmd.kind === 'lens') return act.lensStep(cmd.axis, cmd.plus, cmd.speed);
   return null;
 }
@@ -248,8 +251,9 @@ export function shortcutSections(mac: boolean): ShortcutSection[] {
       title: 'Projector control',
       note: 'selected projectors',
       rows: [
-        { keys: ['I'], text: 'Open the shutter' },
-        { keys: ['O'], text: 'Close the shutter' },
+        { keys: ['O'], text: 'Open the shutter' },
+        { keys: ['I'], text: 'Close the shutter' },
+        { keys: ['P'], text: 'Toggle the shutter' },
       ],
     },
     {

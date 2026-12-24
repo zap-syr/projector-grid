@@ -83,6 +83,17 @@ void main() {
     expect(p.reply('QVR'), '032');
   });
 
+  test('OSH flips the shutter and answers the new state', () {
+    final p = _projector();
+    expect(p.reply('QSH'), '0');
+    expect(p.reply('OSH'), '1');
+    expect(p.reply('QSH'), '1');
+    expect(p.reply('OSH'), '0');
+    expect(p.reply('QSH'), '0');
+    p.reply('OSH:1');
+    expect(p.reply('OSH'), '0');
+  });
+
   test('Toggle changes the backup input over', () {
     final p = _projector();
     expect(p.reply('QVX:BACI1'), 'BACI1=+00001');

@@ -70,6 +70,7 @@ describe('fixtures match openapi.yaml', () => {
       act.power(false),
       act.shutter(true),
       act.shutter(false),
+      act.shutterToggle(),
       act.testPattern('OTS:07'),
       act.lensHome(),
       act.osd(true),

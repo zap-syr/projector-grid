@@ -1545,8 +1545,11 @@ export interface components {
             /** @enum {string} */
             power: "on" | "off";
         } | {
-            /** @enum {string} */
-            shutter: "open" | "close";
+            /**
+             * @description `toggle`: each projector flips its own shutter, never one common state.
+             * @enum {string}
+             */
+            shutter: "open" | "close" | "toggle";
         } | {
             /** @description An `OTS:xx` code from `Config.testPatterns`, or `OTS:00` for off. */
             testPattern: string;

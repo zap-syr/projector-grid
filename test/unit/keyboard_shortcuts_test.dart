@@ -9,19 +9,47 @@ void main() {
       for (final h in s.hits) h.entry.description,
   ];
 
-  test('the list has 40 shortcuts in 9 sections', () {
-    expect(sections, hasLength(9));
-    expect(shortcutCount(sections), 40);
+  test('the list has 41 shortcuts in 8 sections', () {
+    // In the order the dialog pairs them, left and right.
+    expect(sections.map((s) => s.title), [
+      'Project and edit', 'Selection', //
+      'Canvas navigation', 'Alignment',
+      'View', 'Edge Blending',
+      'Projector control', 'Lens shift',
+    ]);
+    expect(sections.map((s) => s.id), ShortcutSectionId.values);
+    expect(shortcutCount(sections), 41);
+  });
+
+  test('Undo and Redo are in the joined section, after the project', () {
+    for (final query in ['undo', 'redo']) {
+      final hits = filterShortcuts(sections, query).single;
+      expect(hits.section.title, 'Project and edit');
+    }
+    expect(sections.first.entries.map((e) => e.description), [
+      'New project',
+      'Open project',
+      'Save project',
+      'Save project as',
+      'Refresh all projectors',
+      'Exit the app',
+      'Undo',
+      'Redo',
+    ]);
   });
 
   test('an empty query keeps every section', () {
     final hits = filterShortcuts(sections, '  ');
-    expect(hits, hasLength(9));
+    expect(hits, hasLength(8));
     expect(hits.every((s) => s.hits.every((h) => h.highlights.isEmpty)), true);
   });
 
   test('matches descriptions, case-insensitive, with every occurrence', () {
-    expect(descriptions('SHUTTER'), ['Open the shutter', 'Close the shutter']);
+    expect(descriptions('SHUTTER'), [
+      'Open the shutter',
+      'Close the shutter',
+      'Toggle the shutter',
+    ]);
     final hit = filterShortcuts(sections, 'sel')
         .expand((s) => s.hits)
         .firstWhere(
@@ -39,8 +67,8 @@ void main() {
       'Select the whole group of the selected projector',
     ]);
     expect(descriptions('esc'), [
-      'Close the projector panel in Monitoring',
       'Exit Alignment mode',
+      'Close the projector panel in Monitoring',
       'Clear the selection',
     ]);
     expect(descriptions('middle drag'), ['Pan the canvas']);

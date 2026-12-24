@@ -1,5 +1,6 @@
 import 'command_library/library_label.dart';
 import 'command_source.dart';
+import 'shutter_commands.dart';
 
 export 'command_source.dart';
 
@@ -130,6 +131,7 @@ String commandLabel(String cmd) {
     'POF': 'Power Standby',
     'OSH:0': 'Shutter Open',
     'OSH:1': 'Shutter Close',
+    kShutterToggleCommand: 'Shutter Toggle',
     'OOS:1': 'OSD On',
     'OOS:0': 'OSD Off',
     'IIS:HD1': 'Input HDMI 1',

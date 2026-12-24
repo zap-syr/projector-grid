@@ -86,18 +86,51 @@ afterEach(() => {
 });
 
 describe('keys on the page', () => {
-  test('I and O send the shutter to the selection and are kept from the browser', () => {
+  test('O and I send the shutter to the selection and are kept from the browser', () => {
     selection.set(new Set(['1', '2']));
-    expect(press({ key: 'i' }).defaultPrevented).toBe(true);
+    expect(press({ key: 'o' }).defaultPrevented).toBe(true);
     expect(act).toHaveBeenLastCalledWith({
       targets: ['1', '2'],
       action: { shutter: 'open' },
     });
-    press({ key: 'o' });
+    press({ key: 'i' });
     expect(act).toHaveBeenLastCalledWith({
       targets: ['1', '2'],
       action: { shutter: 'close' },
     });
+  });
+
+  test('P sends one toggle for the selection, open and closed alike, however long it is held', () => {
+    live.projectors = [
+      { ...pj('1', null), shutter: 'open' },
+      { ...pj('2', null), shutter: 'closed' },
+    ];
+    selection.set(new Set(['1', '2']));
+    expect(press({ key: 'p' }).defaultPrevented).toBe(true);
+    expect(press({ key: 'p', repeat: true }).defaultPrevented).toBe(true);
+    press({ key: 'p', repeat: true });
+    expect(act.mock.calls).toEqual([[{ targets: ['1', '2'], action: { shutter: 'toggle' } }]]);
+  });
+
+  test('P asks by the choice for the shutter, and the question says what happens', () => {
+    confirmations.fromStream({ ...policy, shutter: 'twoOrMore' });
+    render(ConfirmDialog);
+    selection.set(new Set(['1', '2']));
+    press({ key: 'p' });
+    flushSync();
+    expect(act).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog.querySelector('h4')?.textContent).toBe('Toggle the shutter on 2 projectors?');
+    expect(screen.getByText('Open shutters close, closed ones open.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Toggle shutter' }).className).toContain('danger');
+    control.confirm();
+    expect(act.mock.calls).toEqual([[{ targets: ['1', '2'], action: { shutter: 'toggle' } }]]);
+
+    // One projector does not ask.
+    flushSync();
+    selection.set(new Set(['1']));
+    press({ key: 'p' });
+    expect(act).toHaveBeenLastCalledWith({ targets: ['1'], action: { shutter: 'toggle' } });
   });
 
   test('the arrows send the lens step at the speed of the modifier', () => {
@@ -126,13 +159,13 @@ describe('keys on the page', () => {
     confirmations.fromStream({ ...policy, shutter: 'always' });
     render(ConfirmDialog);
     selection.set(new Set(['1']));
-    press({ key: 'o' });
+    press({ key: 'i' });
     flushSync();
     expect(act).not.toHaveBeenCalled();
     expect(control.pending?.confirmation.question).toBe('Close the shutter?');
     // The question is a modal dialog: a held key does not reach behind it.
-    press({ key: 'o', repeat: true });
-    press({ key: 'i' });
+    press({ key: 'i', repeat: true });
+    press({ key: 'o' });
     expect(control.pending?.confirmation.question).toBe('Close the shutter?');
     expect(act).not.toHaveBeenCalled();
   });
@@ -350,20 +383,20 @@ describe('the arrows and the focus on the control panel', () => {
     expect(pressArrows(row)).toEqual(ALL);
   });
 
-  /** I, O and a held I; the shutter actions sent and the keys kept from the browser. */
+  /** O, I, P and a held I; the shutter actions sent and the keys kept from the browser. */
   function pressShutter(target: EventTarget) {
     act.mockClear();
     let prevented = 0;
-    for (const init of [{ key: 'i' }, { key: 'o' }, { key: 'i', repeat: true }]) {
+    for (const init of [{ key: 'o' }, { key: 'i' }, { key: 'p' }, { key: 'i', repeat: true }]) {
       if (press(init, target).defaultPrevented) prevented++;
     }
     return { sent: act.mock.calls.length, prevented };
   }
   /** The held key is kept from the browser but sends nothing. */
-  const SHUTTER = { sent: 2, prevented: 3 };
+  const SHUTTER = { sent: 3, prevented: 4 };
 
   test.each(['Open', 'Control', 'Panel'])(
-    'keyboard focus on %s: I and O send nothing and are left to the browser',
+    'keyboard focus on %s: O, I and P send nothing and are left to the browser',
     (name) => {
       panel();
       const el = button(name);
@@ -372,7 +405,7 @@ describe('the arrows and the focus on the control panel', () => {
     },
   );
 
-  test.each(['Open', 'Control', 'Panel'])('after a mouse click on %s: I and O send', (name) => {
+  test.each(['Open', 'Control', 'Panel'])('after a mouse click on %s: O, I and P send', (name) => {
     panel();
     const el = button(name);
     mousePress(el);
@@ -499,11 +532,11 @@ describe('a click on the list hands the keys back from the search field', () => 
     onPagePointerdown(e);
   };
 
-  test('a press on a row blurs the search, and the next I sends the shutter', () => {
+  test('a press on a row blurs the search, and the next O sends the shutter', () => {
     expect(document.activeElement).toBe(search);
     down(row);
     expect(document.activeElement).not.toBe(search);
-    press({ key: 'i' }, document.body);
+    press({ key: 'o' }, document.body);
     expect(act).toHaveBeenLastCalledWith({ targets: ['1'], action: { shutter: 'open' } });
   });
 

@@ -772,7 +772,8 @@ components:
           properties:
             shutter:
               type: string
-              enum: [open, close]
+              description: '`toggle`: each projector flips its own shutter, never one common state.'
+              enum: [open, close, toggle]
         - type: object
           additionalProperties: false
           required: [testPattern]

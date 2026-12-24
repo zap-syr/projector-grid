@@ -3,6 +3,7 @@ import 'command_library/library_entry.dart';
 import 'control_options.dart';
 import 'confirmation_policy.dart';
 import 'lens_commands.dart';
+import 'shutter_commands.dart';
 import 'test_patterns.dart';
 
 /// What a confirmation is about, for its icon and colour.
@@ -11,6 +12,7 @@ enum ConfirmKind {
   standby,
   shutterOpen,
   shutterClose,
+  shutterToggle,
   lensHome,
   calibration,
   lensStep,
@@ -61,17 +63,18 @@ class ConfirmWording {
   final String? warning;
 
   /// A line that says "the projector" or "every projector below" by the
-  /// number of targets; wins over [warning].
-  final String Function(int count)? warningFor;
+  /// number of targets, or is there for several only; wins over [warning].
+  final String? Function(int count)? warningFor;
 
   /// The line under the title for [count] targets, or null.
   String? warningAt(int count) => warningFor?.call(count) ?? warning;
 
-  /// Only standby and closing the shutter are red: they take the picture
-  /// away.
+  /// Only standby and what closes the shutter, or may, are red: they take the
+  /// picture away.
   bool get destructive =>
       kind == ConfirmKind.standby ||
       kind == ConfirmKind.shutterClose ||
+      kind == ConfirmKind.shutterToggle ||
       alwaysAsks;
 
   /// A command that changes the installation asks whatever the Preferences
@@ -84,7 +87,8 @@ class ConfirmWording {
       switch (kind) {
         ConfirmKind.powerOn || ConfirmKind.standby => ConfirmGroup.power,
         ConfirmKind.shutterOpen ||
-        ConfirmKind.shutterClose => ConfirmGroup.shutter,
+        ConfirmKind.shutterClose ||
+        ConfirmKind.shutterToggle => ConfirmGroup.shutter,
         ConfirmKind.lensHome ||
         ConfirmKind.calibration => ConfirmGroup.lensHome,
         ConfirmKind.lensStep => ConfirmGroup.lensSteps,
@@ -183,6 +187,16 @@ ConfirmWording? confirmWordingFor(String cmd, {String? customName}) {
               button: 'Standby',
             );
     case ConfirmGroup.shutter:
+      if (isShutterToggle(c)) {
+        return ConfirmWording(
+          kind: ConfirmKind.shutterToggle,
+          single: 'Toggle the shutter?',
+          many: (n) => 'Toggle the shutter on $n projectors?',
+          button: 'Toggle shutter',
+          warningFor: (n) =>
+              n == 1 ? null : 'Open shutters close, closed ones open.',
+        );
+      }
       return c == 'OSH:0'
           ? ConfirmWording(
               kind: ConfirmKind.shutterOpen,

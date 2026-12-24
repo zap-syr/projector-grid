@@ -2,6 +2,7 @@ import 'command_log.dart';
 import 'event_log_fold.dart';
 import 'ip_sort.dart';
 import 'log_event.dart';
+import 'shutter_commands.dart';
 
 /// One row of the event log: a single event, a command sent to several
 /// projectors with its projector lines folded under it, or
@@ -69,6 +70,12 @@ class BatchLogRow extends LogRow {
     for (final l in lines)
       if (l.outcome == CommandOutcome.failed && l.nodeId != null) l.nodeId!,
   ];
+
+  /// Whether the row offers *Retry failed*. Only once every reply is in:
+  /// retrying mid-flight would send twice to a projector whose answer is still
+  /// on its way. Never for a shutter toggle: its reply can get lost after the
+  /// shutter has moved, and a second one would move it back.
+  bool get canRetry => done && failed > 0 && !isShutterToggle(batch.command);
 
   /// Info when every projector got it, warning when some failed or were
   /// skipped, so the row shows under *Alerts*.

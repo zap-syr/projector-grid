@@ -91,7 +91,7 @@ class _KeyboardShortcutsDialogState extends State<KeyboardShortcutsDialog> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               if (twoColumns)
-                                _BalancedColumns(children: cards)
+                                _CardPairs(children: cards)
                               else
                                 _CardColumn(cards),
                               if (searching) ...[
@@ -129,52 +129,65 @@ class _KeyboardShortcutsDialogState extends State<KeyboardShortcutsDialog> {
 const _cardGap = 10.0;
 const _columnGap = 14.0;
 
-/// Two columns of cards whose bottoms end as close as the cards allow: in
-/// list order, each card goes under the column that is shorter so far. The
-/// cards are measured at the column width, so wrapped rows count, and a
-/// search that hides sections rebalances what is left.
-class _BalancedColumns extends MultiChildRenderObjectWidget {
-  const _BalancedColumns({required super.children});
+/// Rows of two cards in list order, both as high as the taller one, so all
+/// edges line up; an odd last card takes the left half at its own height. The
+/// cards are measured at the column width, so wrapped rows count, and a search
+/// that hides sections pairs what is left. Not an `IntrinsicHeight`: the header
+/// of a card has a `LayoutBuilder`.
+class _CardPairs extends MultiChildRenderObjectWidget {
+  const _CardPairs({required super.children});
 
   @override
-  RenderObject createRenderObject(BuildContext context) =>
-      _RenderBalancedColumns();
+  RenderObject createRenderObject(BuildContext context) => _RenderCardPairs();
 }
 
-class _ColumnParentData extends ContainerBoxParentData<RenderBox> {}
+class _PairParentData extends ContainerBoxParentData<RenderBox> {}
 
-class _RenderBalancedColumns extends RenderBox
+class _RenderCardPairs extends RenderBox
     with
-        ContainerRenderObjectMixin<RenderBox, _ColumnParentData>,
-        RenderBoxContainerDefaultsMixin<RenderBox, _ColumnParentData> {
+        ContainerRenderObjectMixin<RenderBox, _PairParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _PairParentData> {
   @override
   void setupParentData(RenderBox child) {
-    if (child.parentData is! _ColumnParentData) {
-      child.parentData = _ColumnParentData();
+    if (child.parentData is! _PairParentData) {
+      child.parentData = _PairParentData();
     }
   }
 
   @override
   void performLayout() {
     final width = constraints.maxWidth;
-    final columnWidth = (width - _columnGap) / 2;
-    final heights = [0.0, 0.0];
-    var child = firstChild;
-    while (child != null) {
-      child.layout(
-        BoxConstraints.tightFor(width: columnWidth),
-        parentUsesSize: true,
-      );
-      final column = heights[1] < heights[0] ? 1 : 0;
-      final top = heights[column] == 0 ? 0.0 : heights[column] + _cardGap;
-      final data = child.parentData! as _ColumnParentData;
-      data.offset = Offset(column * (columnWidth + _columnGap), top);
-      heights[column] = top + child.size.height;
-      child = data.nextSibling;
+    final cardWidth = (width - _columnGap) / 2;
+    final natural = BoxConstraints.tightFor(width: cardWidth);
+    var top = 0.0;
+    var left = firstChild;
+    while (left != null) {
+      if (top > 0) top += _cardGap;
+      left.layout(natural, parentUsesSize: true);
+      var height = left.size.height;
+      (left.parentData! as _PairParentData).offset = Offset(0, top);
+
+      final right = childAfter(left);
+      if (right != null) {
+        right.layout(natural, parentUsesSize: true);
+        height = math.max(height, right.size.height);
+        for (final card in [left, right]) {
+          if (card.size.height < height) {
+            card.layout(
+              BoxConstraints.tightFor(width: cardWidth, height: height),
+              parentUsesSize: true,
+            );
+          }
+        }
+        (right.parentData! as _PairParentData).offset = Offset(
+          cardWidth + _columnGap,
+          top,
+        );
+      }
+      top += height;
+      left = right == null ? null : childAfter(right);
     }
-    size = constraints.constrain(
-      Size(width, heights[0] > heights[1] ? heights[0] : heights[1]),
-    );
+    size = constraints.constrain(Size(width, top));
   }
 
   @override
@@ -269,7 +282,6 @@ class _SectionCard extends StatelessWidget {
   static IconData _icon(ShortcutSectionId id) => switch (id) {
     ShortcutSectionId.project => Icons.folder_outlined,
     ShortcutSectionId.canvasNavigation => Icons.pan_tool_outlined,
-    ShortcutSectionId.edit => Icons.edit_outlined,
     ShortcutSectionId.view => Icons.visibility_outlined,
     ShortcutSectionId.selection => Icons.select_all,
     ShortcutSectionId.projectorControl => Icons.videocam_outlined,

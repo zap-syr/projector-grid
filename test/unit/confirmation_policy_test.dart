@@ -282,6 +282,8 @@ void main() {
     test('shutter', () {
       expect(confirmGroupOf('OSH:0'), ConfirmGroup.shutter);
       expect(confirmGroupOf('OSH:1'), ConfirmGroup.shutter);
+      expect(confirmGroupOf('OSH'), ConfirmGroup.shutter);
+      expect(confirmGroupOf('OSHX'), isNull);
     });
 
     test('lens home, calibration and lens memory load', () {
