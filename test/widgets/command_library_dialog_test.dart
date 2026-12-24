@@ -801,16 +801,102 @@ void main() {
       );
     });
 
-    testWidgets('a number entry is previewed empty, a step entry with its '
-        'two buttons, neither with Show as', (tester) async {
+    testWidgets('a number starts as Number, and Slider changes only the look '
+        'of the preview', (tester) async {
+      await open(tester, cardId: 'c-2');
+      await pickEntry(tester, 'contrast', 'contrast');
+      PanelShow shown() => tester
+          .widget<SegmentedTabs<PanelShow>>(byKey('library-show-as'))
+          .selected;
+      String number() => tester
+          .widget<TextField>(byKey('panel-value-field-library-preview'))
+          .controller!
+          .text;
+      final preview = tester.getRect(byKey('library-preview'));
+      expect(shown(), PanelShow.number);
+      expect(byKey('panel-value-minus-library-preview'), findsOneWidget);
+      expect(number(), '32');
+
+      await click(tester, find.text('Slider'));
+      expect(shown(), PanelShow.slider);
+      expect(byKey('panel-value-slider-library-preview'), findsOneWidget);
+      expect(byKey('panel-value-minus-library-preview'), findsNothing);
+      expect(number(), '32');
+      expect(tester.getRect(byKey('library-preview')), preview);
+      expect(byKey('library-show-as-hint'), findsNothing);
+      // The preview does not answer.
+      await tester.tap(
+        byKey('panel-value-slider-library-preview'),
+        kind: PointerDeviceKind.mouse,
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+
+      await add(tester);
+      await pickEntry(tester, 'brightness', 'brightness');
+      expect(shown(), PanelShow.number);
+      await add(tester);
+      final [contrast, brightness] = panelNow().pages.first.cards[1].items;
+      expect((contrast.show, contrast.value), (PanelShow.slider, null));
+      expect(brightness.toJson().containsKey('show'), isFalse);
+      expect(fake.sentCommands, isEmpty);
+    });
+
+    testWidgets('Slider is off for a long range, with the reserved hint', (
+      tester,
+    ) async {
+      await open(tester);
+      await pickEntry(tester, 'contrast', 'contrast');
+      double gap() =>
+          tester.getTopLeft(byKey('library-preview')).dy -
+          tester.getTopLeft(byKey('library-show-as')).dy;
+      final without = gap();
+      await click(tester, find.text('Slider'));
+      await pickEntry(tester, 'digital-zoom', 'digital zoom');
+      expect(buttonsEnabled(tester), isFalse);
+      expect(
+        textIn(byKey('library-show-as-hint')),
+        'Range too long for a slider.',
+      );
+      expect(gap(), without);
+      await tester.tap(
+        find.text('Slider'),
+        kind: PointerDeviceKind.mouse,
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(byKey('panel-value-minus-library-preview'), findsOneWidget);
+    });
+
+    testWidgets('a slider fits the narrow preview at 800 x 600', (
+      tester,
+    ) async {
+      await open(tester, size: const Size(800, 600));
+      for (final (id, query, track) in [
+        ('contrast', 'contrast', 78.0),
+        ('hlg-system-gamma', 'hlg system', 46.0),
+      ]) {
+        await pickEntry(tester, id, query);
+        await tester.ensureVisible(find.text('Slider'));
+        await click(tester, find.text('Slider'));
+        expect(
+          tester.getSize(byKey('panel-value-slider-library-preview')).width -
+              12,
+          moreOrLessEquals(track, epsilon: 1),
+          reason: id,
+        );
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a number entry is previewed with its start number, a step '
+        'entry with its two buttons, and neither answers', (tester) async {
       await open(tester);
       await pickEntry(tester, 'contrast', 'contrast');
       final field = tester.widget<TextField>(
         byKey('panel-value-field-library-preview'),
       );
-      expect(field.controller!.text, '');
-      expect(field.decoration!.hintText, '1 to 63');
-      expect(byKey('library-show-as'), findsNothing);
+      expect(field.controller!.text, '32');
       for (final key in ['minus', 'plus', 'set']) {
         await tester.tap(
           byKey('panel-value-$key-library-preview'),
@@ -819,7 +905,7 @@ void main() {
         );
         await tester.pumpAndSettle();
       }
-      expect(field.controller!.text, '');
+      expect(field.controller!.text, '32');
 
       await pickEntry(tester, 'periphery-focus', 'periphery focus');
       expect(byKey('library-show-as'), findsNothing);

@@ -247,6 +247,31 @@ void main() {
     });
   });
 
+  group('a number as a slider', () {
+    ValueKind kindOf(int values) =>
+        ValueKind.padded('X:', width: 4, min: 1, max: values, start: 1);
+    const slider = PanelItem(id: 'i', show: PanelShow.slider);
+
+    test('is offered up to 256 values and shows as a Number past them', () {
+      expect(panelSliderOffered(kindOf(256)), isTrue);
+      expect(panelSliderOffered(kindOf(257)), isFalse);
+      expect(effectiveValueShow(slider, kindOf(256)), PanelShow.slider);
+      expect(effectiveValueShow(slider, kindOf(257)), PanelShow.number);
+      expect(
+        effectiveValueShow(const PanelItem(id: 'i'), kindOf(256)),
+        PanelShow.number,
+      );
+    });
+
+    test('is left out only for the two long ranges of the Library', () {
+      expect([
+        for (final e in kLibraryCatalog)
+          if (e.kind case final ValueKind kind)
+            if (!panelSliderOffered(kind)) e.id,
+      ], unorderedEquals(['digital-zoom', 'waveform-line']));
+    });
+  });
+
   test('shownOptions: buttons list the stored subset, a dropdown all', () {
     final buttons = samplePanel.pages.first.cards[1].items.first;
     final kind = buttons.libraryEntry!.kind as ChoiceKind;

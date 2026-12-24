@@ -9,8 +9,22 @@ import 'custom_command.dart';
 import 'panel_icons.dart';
 import 'panel_unread_part.dart';
 
-/// How a Choice item is laid out on the panel.
-enum PanelShow { dropdown, buttons }
+/// How an item is laid out on the panel: a Choice as a [dropdown] or as
+/// [buttons], a Value as a [number] between - and + or as a [slider].
+enum PanelShow {
+  dropdown,
+  buttons,
+  number,
+  slider;
+
+  /// This look on an item of [kind]: one that belongs to another kind is the
+  /// kind's first.
+  PanelShow on(LibraryKind kind) => switch (kind) {
+    ValueKind() => this == slider ? slider : number,
+    ChoiceKind() => this == buttons ? buttons : dropdown,
+    _ => dropdown,
+  };
+}
 
 /// The title of the card that holds the raw commands.
 const String kCustomCardTitle = 'Custom';
@@ -29,7 +43,8 @@ class PanelItem {
   /// Replaces the entry's name on the card.
   final String? label;
 
-  /// For a Choice entry: dropdown or buttons.
+  /// For a Choice or a Value entry; read it through `effectivePanelShow` or
+  /// `effectiveValueShow`.
   final PanelShow show;
 
   /// For a Choice shown as buttons: the option ids that get a button; null
@@ -139,7 +154,11 @@ class PanelItem {
       if (osc != null) 'osc': osc,
       if (raw != null) 'raw': raw!.toJson(),
       if (label != null) 'label': label,
-      if (libraryEntry?.kind is ChoiceKind) 'show': show.name,
+      if (libraryEntry?.kind case final ChoiceKind kind)
+        'show': show.on(kind).name,
+      // Only the slider: a file without one stays as it was.
+      if (libraryEntry?.kind is ValueKind && show == PanelShow.slider)
+        'show': show.name,
       if (options != null) 'options': options,
       if (pick != null) 'pick': pick,
       if (libraryEntry?.kind case final ValueKind kind when value != null)
@@ -426,7 +445,9 @@ class CommandPanel {
       id: id,
       entry: entryId,
       label: reader.readStringOrNull('label'),
-      show: reader.readEnum(PanelShow.values, 'show', PanelShow.dropdown),
+      show: reader
+          .readEnum(PanelShow.values, 'show', PanelShow.dropdown)
+          .on(kind),
       options: optionIds,
       pick: reader.readStringOrNull('pick'),
       value: value,

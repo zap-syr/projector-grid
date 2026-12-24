@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,7 @@ import '../../../domain/command_library/library_entry.dart';
 import '../../../domain/command_panel.dart';
 import '../../../domain/command_panel_edit.dart';
 import '../../../domain/panel_item_face.dart';
+import '../../../domain/panel_send.dart';
 import '../../../domain/panel_values.dart';
 import '../../providers/command_panel_provider.dart';
 import '../../providers/panel_picks_provider.dart';
@@ -20,16 +22,19 @@ import '../network_setup/activation_key_guard.dart';
 import 'answer_guard.dart';
 import 'control_bar_parts.dart';
 import 'panel_label_row.dart';
+import 'panel_value_slider.dart';
 
-/// A Value item: its name, then -, the number field, + and Set.
+/// A Value item: its name, then -, the number field, + and Set, or shown as a
+/// slider: the slider, the field and Set.
 ///
-/// Only Set sends. -, +, the Up and Down keys and typing change the number,
-/// which the panel remembers. An item that never had a number shows an empty
-/// field with the range as its hint, and Set waits for one.
+/// Only Set sends. -, +, the slider, the Up and Down keys and typing change the
+/// number, which the panel remembers. An item that never had a number shows an
+/// empty field with the range as its hint, and Set waits for one.
 ///
 /// The panel is told once per edit, not once per step: every change to it
 /// rebuilds the bar and sends each web page back to read it. So a held button
-/// or key changes the field alone and the number is stored when the hold ends.
+/// or key, or a drag, changes the field alone and the number is stored when it
+/// ends.
 ///
 /// For one selected projector ([projectorId]) the field shows the number that
 /// projector has, until the user changes it. The panel is told only what the
@@ -85,6 +90,34 @@ class PanelValueRow extends ConsumerStatefulWidget {
   static const double editGlyphSize = 14;
   static const double _editGap = 4;
 
+  /// Between the slider and the field.
+  static const double _sliderGap = 8;
+
+  /// The field beside a slider: as wide as the range in its hint needs, which
+  /// one with decimals has more of.
+  static const double _sliderField = 80;
+  static const double _sliderFieldDecimals = 112;
+
+  /// What the slider keeps when a bigger text makes the field wider, and at
+  /// the very least.
+  static const double _sliderRoom = 78;
+  static const double _sliderMinRoom = 36;
+
+  /// The width of the field when it shares [room] with a slider, [gap] apart.
+  static double _sliderFieldWidth(
+    ValueKind kind,
+    TextScaler scaler, {
+    required double room,
+    required double gap,
+  }) {
+    final own = kind.decimals == 0 ? _sliderField : _sliderFieldDecimals;
+    final wanted = math.max(
+      own,
+      math.min(scaler.scale(own), room - gap - _sliderRoom),
+    );
+    return math.min(wanted, room - gap - _sliderMinRoom);
+  }
+
   @override
   ConsumerState<PanelValueRow> createState() => _PanelValueRowState();
 }
@@ -107,14 +140,25 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     text: _textOf(_baseOf(widget)),
   );
   final _focus = FocusNode(debugLabel: 'panel value');
+  final _sliderFocus = FocusNode(debugLabel: 'panel value slider');
 
-  /// Where the focus stays after Escape left the field: inside the bar, so
-  /// the next Escape still reaches it.
+  /// Where the focus stays after Escape left the field or the slider: inside
+  /// the bar, so the next Escape still reaches it.
   final _left = FocusNode(debugLabel: 'panel value row', skipTraversal: true);
 
-  /// What Escape gives up: the user's changes of the number since the field
-  /// got the focus, Enter or Set. Null without any.
+  /// What Escape gives up: the user's changes of the number since the field or
+  /// the slider got the focus, Enter or Set. Null without any.
   _Edit? _edit;
+
+  /// The number follows a pointer on the slider.
+  var _sliding = false;
+
+  /// There was an [_edit] before the slide.
+  var _slideInEdit = false;
+
+  /// A press on the slider moves the focus there; what that ends has been
+  /// ended already.
+  var _takingFocus = false;
 
   /// The user changed the number in the field and it is not stored yet.
   var _touched = false;
@@ -166,8 +210,14 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     super.initState();
     _panel = ref.read(commandPanelProvider.notifier);
     _picks = ref.read(panelPicksProvider.notifier);
-    _lifecycle = AppLifecycleListener(onInactive: _endHold);
+    _lifecycle = AppLifecycleListener(
+      onInactive: () {
+        _endHold();
+        _cancelSlide();
+      },
+    );
     _focus.addListener(_onFocus);
+    _sliderFocus.addListener(_onSliderFocus);
   }
 
   @override
@@ -182,8 +232,9 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
       return;
     }
     final base = _baseOf(widget);
-    // A number being typed or stepped stays: it is what Set sends.
-    if (!_touched && base != _baseOf(old)) {
+    // A number being typed or stepped stays: it is what Set sends. So does the
+    // one under a pointer that has taken the thumb.
+    if (!_touched && !_sliding && base != _baseOf(old)) {
       _show(base);
       // Typing still replaces the number.
       if (_focus.hasFocus) _selectAll();
@@ -199,6 +250,8 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
         ? _kind.parse(_controller.text)?.clamp(_kind.min, _kind.max)
         : null;
     _touched = false;
+    // The pointer may be down still: it changes nothing until its next press.
+    _sliding = false;
     // Still set from the change before, if the key is down since then.
     _dropHeldKey = _dropHeldKey || _held;
     _held = false;
@@ -225,13 +278,16 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   /// The panel's number shows, and it may have changed elsewhere.
   void _onStoredNumber(PanelValueRow old) {
     final value = widget.item.value;
-    if (old.item.value == value || _kind.parse(_controller.text) == value) {
+    if (_sliding ||
+        old.item.value == value ||
+        _kind.parse(_controller.text) == value) {
       return;
     }
     // The number changed elsewhere. Text being typed stays, since it is what
     // Set sends, and Escape then shows the new number.
     final typing =
-        _focus.hasFocus && _controller.text != _textOf(old.item.value);
+        (_focus.hasFocus || _sliderFocus.hasFocus) &&
+        _controller.text != _textOf(old.item.value);
     if (!typing) _show(value);
   }
 
@@ -245,6 +301,8 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     _lifecycle.dispose();
     _focus.removeListener(_onFocus);
     _focus.dispose();
+    _sliderFocus.removeListener(_onSliderFocus);
+    _sliderFocus.dispose();
     _left.dispose();
     _controller.dispose();
     super.dispose();
@@ -351,12 +409,57 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
       _panel.setValue(widget.item.id, edit.found);
     }
     final projectorId = widget.projectorId;
-    if (projectorId == null) {
-      _show(_remembered);
-      return;
+    if (projectorId != null) _picks.giveUpEdit(projectorId, widget.item);
+    _show(_shownNow);
+  }
+
+  /// The number the field shows on its own, like [_baseOf], which can be a
+  /// frame behind it.
+  int? get _shownNow =>
+      widget.projectorId == null ? _remembered : _shownFor(widget, _pickNow);
+
+  /// A pointer takes the slider, which gets the focus: Escape and the arrow
+  /// keys are then its own.
+  void _startSlide() {
+    _endHold();
+    if (_focus.hasFocus) {
+      _commit();
+      _endEdit();
     }
-    _picks.giveUpEdit(projectorId, widget.item);
-    _show(_shownFor(widget, _pickNow));
+    _slideInEdit = _edit != null;
+    setState(() => _sliding = true);
+    if (_sliderFocus.hasFocus) return;
+    _takingFocus = true;
+    _sliderFocus.requestFocus();
+    // Runs after the listeners of the two nodes, which hear of the move in a
+    // microtask of the request.
+    scheduleMicrotask(() => _takingFocus = false);
+  }
+
+  void _slide(int value) {
+    if (!_sliding || !widget.enabled) return;
+    if (_controller.text != _textOf(value)) _change();
+    _show(value);
+  }
+
+  void _endSlide() {
+    if (!_sliding) return;
+    setState(() => _sliding = false);
+    if (_touched) {
+      _commit();
+    } else {
+      // Another number may have come under the pointer meanwhile.
+      _show(_shownNow);
+    }
+  }
+
+  /// The number is what it was before the slide.
+  void _cancelSlide() {
+    if (!_sliding) return;
+    setState(() => _sliding = false);
+    _touched = false;
+    if (!_slideInEdit) _endEdit();
+    _show(_shownNow);
   }
 
   void _endHold() {
@@ -367,9 +470,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
 
   void _onFocus() {
     if (!_focus.hasFocus) {
-      _held = false;
-      _commit();
-      _endEdit();
+      if (!_takingFocus) _leave();
       return;
     }
     _endEdit();
@@ -378,6 +479,26 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _focus.hasFocus) _selectAll();
     });
+  }
+
+  void _onSliderFocus() {
+    if (!_sliderFocus.hasFocus) {
+      // The window can lose its focus with the pointer down, and this hears of
+      // it first. Any other loss takes the number, as in the field.
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state != null && state != AppLifecycleState.resumed) _cancelSlide();
+      _endSlide();
+      _leave();
+    } else if (!_takingFocus) {
+      _endEdit();
+    }
+  }
+
+  /// The field or the slider loses the focus.
+  void _leave() {
+    _held = false;
+    _commit();
+    _endEdit();
   }
 
   /// Takes what is typed: a number held to the range, or for text that is no
@@ -437,19 +558,22 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     widget.onSend(value);
   }
 
+  /// An arrow key that steps by [delta], down, repeated or let go.
+  KeyEventResult _onStepKey(KeyEvent event, int delta) {
+    if (_dropsRepeat(event)) return KeyEventResult.handled;
+    if (event is KeyUpEvent) {
+      _endHold();
+    } else {
+      _held = true;
+      _step(delta);
+    }
+    return KeyEventResult.handled;
+  }
+
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.arrowUp ||
-        key == LogicalKeyboardKey.arrowDown) {
-      if (_dropsRepeat(event)) return KeyEventResult.handled;
-      if (event is KeyUpEvent) {
-        _endHold();
-      } else {
-        _held = true;
-        _step(key == LogicalKeyboardKey.arrowUp ? 1 : -1);
-      }
-      return KeyEventResult.handled;
-    }
+    if (key == LogicalKeyboardKey.arrowUp) return _onStepKey(event, 1);
+    if (key == LogicalKeyboardKey.arrowDown) return _onStepKey(event, -1);
     if (key == LogicalKeyboardKey.escape && event is KeyDownEvent) {
       _held = false;
       // A - or + the pointer still holds must not step on from here.
@@ -463,6 +587,30 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
+  }
+
+  /// The slider's keys: those of the field, and Left and Right step too.
+  /// Enter and Space do nothing, and nothing above hears of them.
+  KeyEventResult _onSliderKey(FocusNode node, KeyEvent event) {
+    final key = event.logicalKey;
+    if (ActivationKeyGuard.activationKeys.contains(key)) {
+      return KeyEventResult.handled;
+    }
+    final delta = switch (key) {
+      LogicalKeyboardKey.arrowUp || LogicalKeyboardKey.arrowRight => 1,
+      LogicalKeyboardKey.arrowDown || LogicalKeyboardKey.arrowLeft => -1,
+      _ => null,
+    };
+    if (_sliding) {
+      if (key == LogicalKeyboardKey.escape && event is KeyDownEvent) {
+        _cancelSlide();
+        swallowHeldAnswerKeys();
+        return KeyEventResult.handled;
+      }
+      // The pointer has the number.
+      return delta == null ? KeyEventResult.ignored : KeyEventResult.handled;
+    }
+    return delta == null ? _onKey(node, event) : _onStepKey(event, delta);
   }
 
   /// A held Enter or Space on - or + steps with every repeat. The button does
@@ -485,7 +633,8 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
         : ControlBarMetrics.commandButtonHeight;
     final gap = small ? PanelValueRow._editGap : PanelValueRow._gap;
     final sendGap = small ? PanelValueRow._editGap : PanelValueRow._sendGap;
-    final padding = small ? 0.0 : PanelValueRow._fieldPadding;
+    final asSlider = effectiveValueShow(widget.item, _kind) == PanelShow.slider;
+    final padding = small || asSlider ? 0.0 : PanelValueRow._fieldPadding;
 
     final enabled = widget.enabled;
     final off = AppText.of(context).disabled;
@@ -585,6 +734,48 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
       ),
     );
 
+    /// The slider and [field] in the room beside Set.
+    Widget slider(PanelItemFace? face, Widget field) {
+      final gap = small ? PanelValueRow._editGap : PanelValueRow._sliderGap;
+      final thumb = PanelValueSlider(
+        key: ValueKey('panel-value-slider-${widget.item.id}'),
+        kind: _kind,
+        value: _kind.parse(_controller.text)?.clamp(_kind.min, _kind.max),
+        current: face?.state == PanelFaceState.current,
+        now: switch (widget.value?.reading) {
+          NumberReading(:final steps) when face?.now != null => steps,
+          _ => null,
+        },
+        label: panelControlLabel(widget.name, face) ?? widget.name,
+        enabled: enabled,
+        sliding: _sliding,
+        focusNode: _sliderFocus,
+        onKeyEvent: _onSliderKey,
+        onStep: _step,
+        onStart: _startSlide,
+        onSlide: _slide,
+        onEnd: _endSlide,
+        onCancel: _cancelSlide,
+      );
+      return LayoutBuilder(
+        builder: (context, box) => Row(
+          children: [
+            Expanded(child: own(inert ? IgnorePointer(child: thumb) : thumb)),
+            SizedBox(width: gap),
+            SizedBox(
+              width: PanelValueRow._sliderFieldWidth(
+                _kind,
+                MediaQuery.textScalerOf(context),
+                room: box.maxWidth,
+                gap: gap,
+              ),
+              child: field,
+            ),
+          ],
+        ),
+      );
+    }
+
     return LabeledField(
       label: widget.name,
       disabled: !enabled,
@@ -598,23 +789,31 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
           valueListenable: _controller,
           builder: (context, text, _) {
             final current = _current;
+            final face = _face();
             final spoken = Semantics(
-              label: panelControlLabel(widget.name, _face()),
+              label: panelControlLabel(widget.name, face),
               child: field,
             );
+            final input = inert ? IgnorePointer(child: spoken) : spoken;
             final row = Row(
               children: [
-                step(
-                  -1,
-                  enabled: enabled && (current == null || current > _kind.min),
-                ),
-                SizedBox(width: gap),
-                Expanded(child: inert ? IgnorePointer(child: spoken) : spoken),
-                SizedBox(width: gap),
-                step(
-                  1,
-                  enabled: enabled && (current == null || current < _kind.max),
-                ),
+                if (asSlider)
+                  Expanded(child: slider(face, input))
+                else ...[
+                  step(
+                    -1,
+                    enabled:
+                        enabled && (current == null || current > _kind.min),
+                  ),
+                  SizedBox(width: gap),
+                  Expanded(child: input),
+                  SizedBox(width: gap),
+                  step(
+                    1,
+                    enabled:
+                        enabled && (current == null || current < _kind.max),
+                  ),
+                ],
                 SizedBox(width: sendGap),
                 own(
                   OncePerPress(
@@ -628,7 +827,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
                           enabled &&
                               (_kind.parse(text.text) != null ||
                                   text.text.isEmpty &&
-                                      _face()?.state == PanelFaceState.awaited)
+                                      face?.state == PanelFaceState.awaited)
                           ? _send
                           : null,
                     ),

@@ -34,6 +34,19 @@ PanelShow effectivePanelShow(PanelItem item, ChoiceKind kind) =>
     ? PanelShow.buttons
     : PanelShow.dropdown;
 
+/// The most numbers a range may have to be shown as a slider: on a longer one
+/// a pixel is too many steps to pick a number.
+const int kMaxSliderValues = 256;
+
+/// Whether a number of [kind] may be shown as a slider.
+bool panelSliderOffered(ValueKind kind) =>
+    kind.max - kind.min + 1 <= kMaxSliderValues;
+
+/// How a Value item is drawn: as the stored Slider only while its range allows
+/// one, otherwise as a Number.
+PanelShow effectiveValueShow(PanelItem item, ValueKind kind) =>
+    panelSliderOffered(kind) ? item.show.on(kind) : PanelShow.number;
+
 /// The options of a Choice item that the panel shows: every option for what
 /// is drawn as a dropdown, the [buttonOptionsOf] for what is drawn as
 /// buttons.

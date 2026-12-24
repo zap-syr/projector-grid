@@ -213,6 +213,84 @@ void main() {
       expect(items[2].containsKey('show'), isFalse);
     });
 
+    test('writes show for a number only when it is a slider', () {
+      final panel = _withItems([
+        _item(entry: 'contrast', more: {'show': 'slider', 'value': 40}),
+        _item(id: 'i-2', entry: 'contrast', more: {'value': 40}),
+      ]);
+      expect(
+        [for (final i in panel.pages.single.cards.single.items) i.show],
+        [PanelShow.slider, PanelShow.number],
+      );
+      final items = _itemsOf(panel);
+      expect(items[0]['show'], 'slider');
+      expect(items[1].containsKey('show'), isFalse);
+      expect(panel.toJson()['version'], 1);
+      final again = _read(jsonDecode(panel.toJsonString()));
+      expect(again.toJsonString(), panel.toJsonString());
+      expect(errors, isEmpty);
+      expect(warnings, isEmpty);
+    });
+
+    test('a panel of before sliders is written back as it was', () {
+      final text = jsonEncode({
+        'version': 1,
+        'page': 'p-1',
+        'pages': [
+          {
+            'id': 'p-1',
+            'name': 'Show',
+            'cards': [
+              {
+                'id': 'c-1',
+                'title': 'Picture',
+                'icon': 'image',
+                'collapsed': false,
+                'items': [
+                  {
+                    'id': 'i-1',
+                    'entry': 'picture-mode',
+                    'osc': 'picture-mode',
+                    'show': 'dropdown',
+                  },
+                  {
+                    'id': 'i-2',
+                    'entry': 'contrast',
+                    'osc': 'contrast',
+                    'value': 40,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+      expect(_read(jsonDecode(text)).toJsonString(), text);
+    });
+
+    test('a look of another kind of item is the first of its own', () {
+      final panel = _withItems([
+        _item(more: {'show': 'slider'}),
+        _item(id: 'i-2', more: {'show': 'number'}),
+        _item(id: 'i-3', entry: 'contrast', more: {'show': 'buttons'}),
+        _item(id: 'i-4', entry: 'contrast', more: {'show': 'dropdown'}),
+        _item(id: 'i-5', entry: 'contrast', more: {'show': 'dial'}),
+        _item(id: 'i-6', entry: 'contrast', more: {'show': 7}),
+      ]);
+      expect(
+        [for (final i in panel.pages.single.cards.single.items) i.show],
+        [
+          PanelShow.dropdown,
+          PanelShow.dropdown,
+          for (var i = 0; i < 4; i++) PanelShow.number,
+        ],
+      );
+      expect(
+        [for (final i in _itemsOf(panel)) i['show']],
+        ['dropdown', 'dropdown', null, null, null, null],
+      );
+    });
+
     test('keeps the number of a Value item as a person reads it', () {
       final panel = _withItems([
         _item(entry: 'contrast', more: {'value': 40}),
