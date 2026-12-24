@@ -344,6 +344,26 @@ void main() {
       await settle(tester);
     });
 
+    dialogTest('the footer says the shape is only shown, until agreed to', (
+      tester,
+    ) async {
+      final shown = find.text('PC-1 is shown as it is stored');
+      final live = find.text(
+        'Edits show on the projector live, Store keeps them in PC-1',
+      );
+      beOlder();
+      seed(older, WarpSlot.pc1, bentTable(older));
+      await open(tester);
+      expect(shown, findsOneWidget);
+      expect(live, findsNothing);
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit this grid'));
+      await settle(tester);
+      expect(shown, findsNothing);
+      expect(live, findsOneWidget);
+    });
+
     dialogTest('a compact window has the link in its footer', (tester) async {
       beOlder();
       seed(older, WarpSlot.pc1, bentTable(older));
