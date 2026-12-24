@@ -162,6 +162,53 @@ function valuesPage(panel: Panel): PanelPage {
   };
 }
 
+/** A page of numbers shown as sliders: one around zero, one in hundredths, one that is skipped. */
+function slidersPage(panel: Panel): PanelPage {
+  const items = panel.pages.flatMap((p) => p.cards).flatMap((c) => c.items);
+  const [contrast, gamma, brightness] = ['i-10', 'i-11', 'i-15'].map((id) =>
+    items.find((i) => i.id === id),
+  ) as [PanelItem, PanelItem, PanelItem];
+  const slider = (item: PanelItem, id: string): PanelItem => ({ ...item, id, show: 'slider' });
+  const range = { step: 1, decimals: 0 };
+  return {
+    id: 'p-4',
+    name: 'Sliders',
+    cards: [
+      {
+        id: 'c-30',
+        title: 'Picture',
+        icon: 'image',
+        collapsed: false,
+        items: [
+          slider(contrast, 'i-30'),
+          slider(brightness, 'i-31'),
+          slider({ ...gamma, notOn: [] }, 'i-32'),
+          { ...contrast, id: 'i-33', label: 'Sharpness' },
+        ],
+      },
+      {
+        id: 'c-31',
+        title: 'Audio',
+        icon: 'audio',
+        collapsed: false,
+        items: [
+          {
+            ...slider(contrast, 'i-34'),
+            label: 'Audio balance',
+            range: { ...range, min: -16, max: 16, start: 0, value: 0 },
+          },
+          {
+            ...slider(contrast, 'i-35'),
+            label: 'Volume',
+            range: { ...range, min: 0, max: 63, start: 0, value: 20 },
+            notOn: ['RQ35K'],
+          },
+        ],
+      },
+    ],
+  };
+}
+
 const ERROR_F011: ErrorItem = { code: 'F011', name: 'Shutter error', severity: 'critical' };
 const ERROR_F204: ErrorItem = { code: 'F204', name: 'Fan warning', severity: 'warning' };
 const ERROR_H001: ErrorItem = {
@@ -439,13 +486,13 @@ export function mockApi(): Plugin {
   let confirmations = load<Config>('config').confirmations;
   /**
    * The app's command panel: the golden fixture's two pages with the lens
-   * type items on its Lens card, and a page of values; `POST /api/mock/panel`
-   * edits it.
+   * type items on its Lens card, a page of values and one of sliders;
+   * `POST /api/mock/panel` edits it.
    */
   const pagesOf = withLensItems(load<Panel>('panel'));
   let commandPanel: Panel = {
     ...pagesOf,
-    pages: [...pagesOf.pages, valuesPage(pagesOf)],
+    pages: [...pagesOf.pages, valuesPage(pagesOf), slidersPage(pagesOf)],
     // A mixed project, by row of the wall: Balcony is a series that skips some
     // items (the panel's lines), and the ungrouped row's model is not known.
     series: Object.fromEntries(

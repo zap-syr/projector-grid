@@ -44,6 +44,19 @@ export function stepped(range: PanelRange, current: number | null, delta: 1 | -1
   return clampNumber(range, steps / scale);
 }
 
+/** Where [n] stands on a slider of the range, from 0 to 1. */
+export const fractionOf = (range: PanelRange, n: number): number =>
+  (clampNumber(range, n) - range.min) / (range.max - range.min);
+
+/** The number nearest to [fraction] of a slider, which may be past its ends. */
+export function numberAt(range: PanelRange, fraction: number): number {
+  const scale = scaleOf(range);
+  const steps = Math.round(clampFraction(fraction) * (range.max - range.min) * scale);
+  return (Math.round(range.min * scale) + steps) / scale;
+}
+
+const clampFraction = (f: number): number => Math.min(1, Math.max(0, f));
+
 /**
  * Whether [text] is on the way to a number of this range: digits, a minus sign
  * only for a range that goes below zero, a point or a comma only for decimals.

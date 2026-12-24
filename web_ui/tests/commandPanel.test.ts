@@ -312,7 +312,7 @@ describe('pages', () => {
       within(list)
         .getAllByRole('option')
         .map((o) => o.textContent?.replace(/\s+/g, ' ').trim()),
-    ).toEqual(['Show 6 items', 'Setup 6 items']);
+    ).toEqual(['Show 6 items', 'Setup 7 items']);
     await fireEvent.click(within(list).getByRole('button', { name: /Show/ }));
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(screen.getByText('Picture')).toBeTruthy();
