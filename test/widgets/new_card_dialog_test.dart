@@ -191,12 +191,46 @@ void main() {
       expect(createButton(), findsOneWidget);
     });
 
-    testWidgets('fits the 800 x 600 window and scrolls', (tester) async {
+    testWidgets('from Edit mode the 800 x 600 window holds it without '
+        'scrolling', (tester) async {
       await pumpOpener(tester, result: [], size: const Size(800, 600));
       expect(tester.takeException(), isNull);
       expect(find.text('Create card'), findsOneWidget);
-      expect(find.byType(DialogScrollBody), findsOneWidget);
+      final body = tester.state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byType(DialogScrollBody),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(body.position.maxScrollExtent, 0);
     });
+
+    for (final suggestedFor in [null, 'Picture']) {
+      testWidgets('has a help line only for a suggested icon, and no gap '
+          'without one: $suggestedFor', (tester) async {
+        await pumpOpener(tester, result: [], suggestedFor: suggestedFor);
+        final name = tester.getRect(
+          find.byKey(const ValueKey('new-card-name')),
+        );
+        final label = tester.getRect(find.text('Icon'));
+        final body = tester.getRect(find.byType(DialogScrollBody));
+        final lastRow = cellRects(tester).last;
+        final help = find.byType(FieldHelp);
+
+        expect(label.top - name.bottom, moreOrLessEquals(16));
+        if (suggestedFor == null) {
+          expect(help, findsNothing);
+          expect(body.bottom - lastRow.bottom, moreOrLessEquals(20));
+        } else {
+          final line = tester.getRect(help);
+          expect(find.text('Suggested for Picture commands'), findsOneWidget);
+          expect(line.top - lastRow.bottom, moreOrLessEquals(6));
+          expect(body.bottom - line.bottom, moreOrLessEquals(20));
+        }
+      });
+    }
 
     testWidgets('spreads the icons over the width of the name field in six '
         'full rows of eight', (tester) async {
@@ -230,34 +264,35 @@ void main() {
     });
 
     for (final textScale in [1.0, 1.5, 2.0]) {
-      testWidgets('in the 800 x 600 window at text scale $textScale nothing '
-          'overflows and the thumb covers no icon', (tester) async {
-        await pumpOpener(
+      for (final suggestedFor in [null, 'Installation and system']) {
+        testWidgets('in the 800 x 600 window at text scale $textScale nothing '
+            'overflows and the thumb covers no icon: $suggestedFor', (
           tester,
-          result: [],
-          suggestedFor: 'Installation and system',
-          size: const Size(800, 600),
-          textScale: textScale,
-        );
-        expect(tester.takeException(), isNull);
-        final body = tester.getRect(find.byType(DialogScrollBody));
-        for (final r in cellRects(tester)) {
-          expect(r.left, greaterThanOrEqualTo(body.left + 24));
-          // The thumb takes the outer 10 px: 8 wide, 2 from the edge.
-          expect(r.right, lessThanOrEqualTo(body.right - 24));
-        }
-        // The last row can be scrolled fully into the body.
-        final last = find.byKey(ValueKey('panel-icon-${kPanelIcons.last.key}'));
-        await tester.ensureVisible(last);
-        await tester.pumpAndSettle();
-        expect(
-          tester.getRect(last).bottom,
-          lessThanOrEqualTo(
-            tester.getRect(find.byType(DialogScrollBody)).bottom,
-          ),
-        );
-        expect(tester.takeException(), isNull);
-      });
+        ) async {
+          await pumpOpener(
+            tester,
+            result: [],
+            suggestedFor: suggestedFor,
+            size: const Size(800, 600),
+            textScale: textScale,
+          );
+          expect(tester.takeException(), isNull);
+          final body = tester.getRect(find.byType(DialogScrollBody));
+          for (final r in cellRects(tester)) {
+            expect(r.left, greaterThanOrEqualTo(body.left + 24));
+            // The thumb takes the outer 10 px: 8 wide, 2 from the edge.
+            expect(r.right, lessThanOrEqualTo(body.right - 24));
+          }
+          // The last row can be scrolled fully into the body.
+          final last = find.byKey(
+            ValueKey('panel-icon-${kPanelIcons.last.key}'),
+          );
+          await tester.ensureVisible(last);
+          await tester.pumpAndSettle();
+          expect(tester.getRect(last).bottom, lessThanOrEqualTo(body.bottom));
+          expect(tester.takeException(), isNull);
+        });
+      }
 
       testWidgets('the tooltips of the last column stay in the 800 px window '
           'and off their own icon at text scale $textScale', (tester) async {
