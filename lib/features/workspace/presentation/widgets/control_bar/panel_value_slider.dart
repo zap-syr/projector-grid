@@ -44,8 +44,8 @@ class PanelValueSlider extends StatefulWidget {
     required this.onCancel,
   });
 
-  /// The projector whose number shows, or null, or what stands for the
-  /// selection. With another one, a pointer that is down does nothing any more.
+  /// The projector whose number shows, or null, or what else the pointer went
+  /// down for. With another one, a pointer that is down does nothing any more.
   final Object? shownFor;
   final ValueKind kind;
 

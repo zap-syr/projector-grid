@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../domain/command_source.dart';
 import '../../../domain/confirm_wording.dart';
 import '../../../domain/confirmation_policy.dart';
+import '../../../domain/dispatch_result.dart';
 import '../../../domain/lens_commands.dart';
 import '../../../domain/selection_approval.dart';
 import '../../providers/app_settings_provider.dart';
@@ -67,7 +68,7 @@ class ConfirmedCommand {
   final Map<String, String> projectors;
 
   /// Sends it to those with the given ids.
-  final Future<void> Function(Iterable<String> ids) send;
+  final Future<DispatchResult> Function(Iterable<String> ids) send;
 }
 
 /// [sendWithConfirmation] for a caller that sends by itself: [send] is called

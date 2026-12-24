@@ -9,7 +9,7 @@ import 'panel_values.dart';
 /// What the user picked or typed for the selected projector. It lives with the
 /// selection: not the pick the panel stores, which stands for no projector.
 final class PanelPick {
-  const PanelPick(this.value, {this.sent = false});
+  const PanelPick(this.value, {this.sent = false, this.filler = false});
 
   final PanelReading value;
 
@@ -17,12 +17,19 @@ final class PanelPick {
   /// taken.
   final bool sent;
 
-  @override
-  bool operator ==(Object other) =>
-      other is PanelPick && other.value == value && other.sent == sent;
+  /// It was only shown while the projector's number was not known, and gives
+  /// way to it.
+  final bool filler;
 
   @override
-  int get hashCode => Object.hash(value, sent);
+  bool operator ==(Object other) =>
+      other is PanelPick &&
+      other.value == value &&
+      other.sent == sent &&
+      other.filler == filler;
+
+  @override
+  int get hashCode => Object.hash(value, sent, filler);
 }
 
 /// How what is shown stands with the projector.

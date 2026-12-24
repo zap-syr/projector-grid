@@ -4,15 +4,19 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../domain/command_panel.dart';
 import '../../domain/command_panel_edit.dart';
 import '../../domain/latest_queue.dart';
+import '../../domain/panel_send.dart';
+import '../../domain/panel_values.dart';
 import '../../domain/selection_approval.dart';
 import 'command_panel_provider.dart';
+import 'panel_picks_provider.dart';
 import 'selection_provider.dart';
 import 'workspace_provider.dart';
 
 part 'panel_at_once_provider.g.dart';
 
 /// The number a row shows while no single projector's value stands behind it,
-/// in the steps of its kind. Not [sent], it was only shown.
+/// in the steps of its kind. Not [sent], it was only shown, or no projector got
+/// it.
 typedef AtOnceNumber = ({int value, bool sent});
 
 /// What the row of one number that sends at once goes by.
@@ -49,6 +53,26 @@ class PanelAtOnce {
   );
 }
 
+/// The selected projectors (their [projectorKey]s) and their project.
+typedef _Selected = ({int project, Set<String> keys});
+
+/// A number on its way, or waiting for the one before it.
+class _Underway {
+  _Underway(this.item, this.number, this.selected, this.projectorId);
+
+  final PanelItem item;
+  final int number;
+
+  /// What it was pressed for.
+  final _Selected selected;
+
+  /// The projector whose value the row showed, or null.
+  final String? projectorId;
+
+  /// Keeps the number on the row once its projector is selected again.
+  Object? hold;
+}
+
 /// The numbers of the panel that are sent at once, without Set: what they show
 /// while several projectors are selected or the value cannot be asked, and
 /// their commands on the way.
@@ -59,11 +83,14 @@ class PanelAtOnce {
 /// Set.
 @Riverpod(keepAlive: true)
 class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
-  /// By item id, while a command is on its way.
+  /// By library entry, while a command is on its way: two items of one entry
+  /// send the same command.
   final Map<String, LatestQueue<String>> _queues = {};
 
-  /// The selected projectors as [state] knows them, and their project.
-  ({int project, Set<String> keys})? _selected;
+  final List<_Underway> _underway = [];
+
+  /// The selected projectors as [state] knows them.
+  _Selected? _selected;
 
   @override
   PanelAtOnce build() {
@@ -75,7 +102,7 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
     return const PanelAtOnce();
   }
 
-  ({int project, Set<String> keys}) _read() {
+  _Selected _read() {
     final selected = ref.read(selectionProvider);
     return (
       project: ref.read(workspaceProvider.notifier).projectGeneration(),
@@ -87,14 +114,43 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
     );
   }
 
+  bool _isSelected(_Selected s) =>
+      s.project == _selected!.project && setEquals(s.keys, _selected!.keys);
+
   void _follow() {
     final now = _read();
-    final before = _selected!;
-    if (now.project == before.project && setEquals(now.keys, before.keys)) {
-      return;
-    }
+    if (_isSelected(now)) return;
     _selected = now;
-    state = PanelAtOnce(selection: state.selection + 1);
+    // What is still on its way for these projectors shows again.
+    final back = [
+      for (final u in _underway)
+        if (_isSelected(u.selected)) u,
+    ];
+    state = PanelAtOnce(
+      selection: state.selection + 1,
+      numbers: _numbersOf(back),
+      sending: {for (final u in back) u.item.id},
+    );
+    // The one projector may be the same card at another address.
+    ref.read(panelPicksProvider.notifier).drop({
+      for (final item in ref.read(commandPanelProvider).items)
+        if (effectivePanelSend(item) == PanelSend.atOnce) item.id,
+    });
+    back.forEach(_hold);
+  }
+
+  static Map<String, AtOnceNumber> _numbersOf(Iterable<_Underway> underway) => {
+    for (final u in underway)
+      if (u.projectorId == null) u.item.id: (value: u.number, sent: true),
+  };
+
+  /// The number stays on the row of its one projector until it is through.
+  void _hold(_Underway u) {
+    final picks = ref.read(panelPicksProvider.notifier);
+    if (u.hold case final hold?) picks.release(hold);
+    if (u.projectorId case final id?) {
+      u.hold = picks.hold(id, u.item, NumberReading(u.number));
+    }
   }
 
   /// The selection right now. The row on screen can be a frame behind it: a
@@ -113,22 +169,30 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
   /// present one.
   void show(String itemId, AtOnceNumber? number, {required int selection}) {
     if (!ref.mounted || selection != currentSelection()) return;
-    state = PanelAtOnce(
-      selection: state.selection,
-      numbers: {
-        for (final MapEntry(:key, :value) in state.numbers.entries)
-          if (key != itemId) key: value,
-        itemId: ?number,
-      },
-      sending: state.sending,
-    );
+    _set({
+      for (final MapEntry(:key, :value) in state.numbers.entries)
+        if (key != itemId) key: value,
+      itemId: ?number,
+    });
   }
 
+  void _set(Map<String, AtOnceNumber> numbers) => state = PanelAtOnce(
+    selection: state.selection,
+    numbers: numbers,
+    sending: {
+      for (final u in _underway)
+        if (_isSelected(u.selected)) u.item.id,
+    },
+  );
+
   /// Sends [number] of [item] to [projectors] (their [projectorKey]s by id),
-  /// the [selection] at the press, of the [project] that was open then, with
-  /// [send], which gets the ids.
+  /// the ones selected at the press, of the [project] that was open then, with
+  /// [send], which gets the ids and says whether any of them got it.
+  /// [projectorId] is the one whose value the row shows, or null.
   ///
-  /// One command of an item is on its way at a time; of those that wait only
+  /// The row shows it as sent from now on, and as not sent if none got it.
+  ///
+  /// One command of an entry is on its way at a time; of those that wait only
   /// the last for the same projectors follows.
   ///
   /// It goes to the projectors it was pressed for, whatever is selected by
@@ -137,21 +201,36 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
   Future<void> send(
     PanelItem item,
     int number, {
-    required int selection,
     required int project,
     required Map<String, String> projectors,
-    required Future<void> Function(Iterable<String> ids) send,
+    required String? projectorId,
+    required Future<bool> Function(Iterable<String> ids) send,
   }) async {
     final workspace = ref.read(workspaceProvider.notifier);
     final panel = ref.read(commandPanelProvider.notifier);
-    final queue = _queues.putIfAbsent(item.id, LatestQueue.new);
-    if (selection == currentSelection()) _setSending(item.id, on: true);
+    final entry = item.entry!;
+    final queue = _queues.putIfAbsent(entry, LatestQueue.new);
+    final pressed = _Underway(item, number, (
+      project: project,
+      keys: projectors.values.toSet(),
+    ), projectorId);
+    _follow();
+    _underway.add(pressed);
+    // Else others were selected while it was asked about.
+    if (_isSelected(pressed.selected)) {
+      _set({
+        ...state.numbers,
+        ..._numbersOf([pressed]),
+      });
+      _hold(pressed);
+    }
+    var got = false;
     try {
       await queue.add((projectors.values.toList()..sort()).join(' '), () async {
         if (!ref.mounted ||
             workspace.projectGeneration() != project ||
             findPanelItem(ref.read(commandPanelProvider), item.id)?.entry !=
-                item.entry) {
+                entry) {
           return;
         }
         final ids = [
@@ -161,26 +240,29 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
         if (ids.isEmpty) return;
         // It is the panel's own number from now on.
         panel.setValue(item.id, number);
-        await send(ids);
+        got = await send(ids);
       });
     } finally {
-      if (!queue.isBusy && ref.mounted) {
-        _queues.remove(item.id);
-        _setSending(item.id, on: false);
-      }
+      _underway.remove(pressed);
+      if (!queue.isBusy) _queues.remove(entry);
+      if (ref.mounted) _end(pressed, got: got);
     }
   }
 
-  void _setSending(String itemId, {required bool on}) {
-    if (state.sending.contains(itemId) == on) return;
-    state = PanelAtOnce(
-      selection: state.selection,
-      numbers: state.numbers,
-      sending: {
-        for (final id in state.sending)
-          if (id != itemId) id,
-        if (on) itemId,
-      },
-    );
+  void _end(_Underway pressed, {required bool got}) {
+    final id = pressed.item.id;
+    _follow();
+    _set({
+      ...state.numbers,
+      // A later number of the item says for itself what comes of it.
+      if (!got &&
+          _isSelected(pressed.selected) &&
+          (state.numbers[id]?.sent ?? false) &&
+          !_underway.any((u) => u.item.id == id && _isSelected(u.selected)))
+        id: (value: pressed.number, sent: false),
+    });
+    if (pressed.hold case final hold?) {
+      ref.read(panelPicksProvider.notifier).release(hold);
+    }
   }
 }

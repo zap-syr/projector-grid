@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
+import 'package:projector_grid/features/workspace/domain/panel_values.dart';
 import 'package:projector_grid/features/workspace/domain/selection_approval.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/panel_at_once_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/panel_picks_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
@@ -16,6 +18,8 @@ import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
 
 const _item = PanelItem(id: 'i', entry: 'contrast', send: PanelSend.atOnce);
+const _twin = PanelItem(id: 't', entry: 'contrast', send: PanelSend.atOnce);
+const _other = PanelItem(id: 'o', entry: 'brightness', send: PanelSend.atOnce);
 
 void main() {
   useTempConfigDir();
@@ -26,8 +30,9 @@ void main() {
   /// What was sent, with the projectors it went to.
   late List<(int, String)> sent;
 
-  /// The commands that wait for their answer, the first one first.
-  late List<Completer<void>> open;
+  /// The commands that wait for their answer, the first one first: whether a
+  /// projector got it.
+  late List<Completer<bool>> open;
 
   void select(Set<String> ids) =>
       container.read(selectionProvider.notifier).set(ids);
@@ -53,7 +58,11 @@ void main() {
                 id: 'p-1',
                 name: 'Show',
                 cards: [
-                  PanelCard(id: 'c-1', title: 'Picture', items: [_item]),
+                  PanelCard(
+                    id: 'c-1',
+                    title: 'Picture',
+                    items: [_item, _twin, _other],
+                  ),
                 ],
               ),
             ],
@@ -65,10 +74,14 @@ void main() {
   });
 
   /// A press of [number] for the projectors that are selected now.
-  Future<void> press(int number) => sends.send(
-    _item,
+  Future<void> press(
+    int number, {
+    PanelItem item = _item,
+    String? projectorId,
+  }) => sends.send(
+    item,
     number,
-    selection: sends.currentSelection(),
+    projectorId: projectorId,
     project: workspace.projectGeneration(),
     projectors: {
       for (final n in container.read(workspaceProvider))
@@ -82,8 +95,8 @@ void main() {
     },
   );
 
-  Future<void> answer() async {
-    open.removeAt(0).complete();
+  Future<void> answer({bool got = true}) async {
+    open.removeAt(0).complete(got);
     await pumpEventQueue();
   }
 
@@ -175,6 +188,130 @@ void main() {
     expect(now().of('i').number, isNull);
     select({});
     expect(sends.hasProjectors(), isFalse);
+  });
+
+  test('two items of one command wait for each other, others do not', () async {
+    unawaited(press(41));
+    unawaited(press(42));
+    unawaited(press(39, item: _twin));
+    unawaited(press(50, item: _other));
+    await pumpEventQueue();
+    expect(sent, [(41, '1,2'), (50, '1,2')]);
+    expect(now().sending, {'i', 't', 'o'});
+    await answer();
+    await answer();
+    expect(sent, [(41, '1,2'), (50, '1,2'), (39, '1,2')]);
+    // The place of 42 was taken: nothing of its item is on the way.
+    expect(now().sending, {'t'});
+    await answer();
+    expect(now().sending, isEmpty);
+  });
+
+  group('a number on its way', () {
+    void show(int value, {bool sent = true}) => sends.show('i', (
+      value: value,
+      sent: sent,
+    ), selection: sends.currentSelection());
+
+    test('shows again with its selection, the last one alone', () async {
+      show(42);
+      unawaited(press(41));
+      unawaited(press(42));
+      await pumpEventQueue();
+      select({'3'});
+      expect(now().of('i').number, isNull);
+      expect(now().sending, isEmpty);
+      select({'1', '2'});
+      expect(now().of('i').number, (value: 42, sent: true));
+      expect(now().sending, {'i'});
+      await answer();
+      await answer();
+      expect(now().of('i').number, (value: 42, sent: true));
+      expect(now().sending, isEmpty);
+    });
+
+    test('not for the same projector at another address', () async {
+      unawaited(press(41));
+      await pumpEventQueue();
+      workspace.updateNode('2', '10.9.9.9', 1024, '', '');
+      expect(now().of('i').number, isNull);
+      expect(now().sending, isEmpty);
+      await answer();
+    });
+
+    test(
+      'of one projector it is its pick, as long as it is on its way',
+      () async {
+        PanelReading? pick() => container.read(panelPicksProvider)['i']?.value;
+        select({'1'});
+        unawaited(press(41, projectorId: '1'));
+        await pumpEventQueue();
+        select({'2'});
+        expect(pick(), isNull);
+        select({'1'});
+        expect(pick(), const NumberReading(41));
+        expect(now().of('i').number, isNull);
+        expect(now().sending, {'i'});
+        await answer();
+        expect(now().sending, isEmpty);
+      },
+    );
+
+    test('counts as not sent when no projector got it', () async {
+      show(41);
+      unawaited(press(41));
+      await pumpEventQueue();
+      await answer(got: false);
+      expect(now().of('i').number, (value: 41, sent: false));
+    });
+
+    test('says so alone when a later one follows it', () async {
+      show(42);
+      unawaited(press(41));
+      unawaited(press(42));
+      await pumpEventQueue();
+      await answer(got: false);
+      expect(now().of('i').number, (value: 42, sent: true));
+      await answer();
+      expect(now().of('i').number, (value: 42, sent: true));
+    });
+
+    test('that did not get there says nothing to another selection', () async {
+      show(41);
+      unawaited(press(41));
+      await pumpEventQueue();
+      select({'3'});
+      show(20);
+      await answer(got: false);
+      expect(now().of('i').number, (value: 20, sent: true));
+    });
+  });
+
+  test('the pick of an item that sends at once goes with the address, one '
+      'with Set stays', () {
+    const set = PanelItem(id: 's', entry: 'sharpness');
+    container
+        .read(commandPanelProvider.notifier)
+        .edit(
+          (p) => p.copyWith(
+            pages: [
+              p.pages.single.copyWith(
+                cards: [
+                  p.pages.single.cards.single.copyWith(items: [_item, set]),
+                ],
+              ),
+            ],
+          ),
+        );
+    select({'1'});
+    // Someone looks at it, as a row does.
+    container.listen(panelAtOnceProvider, (_, _) {});
+    container.read(panelPicksProvider.notifier)
+      ..set('1', _item, const NumberReading(41))
+      ..set('1', set, const NumberReading(5));
+    expect(container.read(panelPicksProvider).keys, {'i', 's'});
+    workspace.updateNode('1', '10.9.9.9', 1024, '', '');
+    expect(container.read(panelPicksProvider).keys, {'s'});
   });
 
   test('a poll is no other selection', () {

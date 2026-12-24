@@ -48,7 +48,8 @@ import 'panel_value_slider.dart';
 /// number when it is let go, as Enter does with a typed one. Whatever else ends
 /// a press or the typing (the focus, the window, the selection, a scroll) gives
 /// the earlier number back and sends nothing. While the row shows no number, a
-/// press only shows one. Only what is sent is stored.
+/// press only shows one, and while the projector's own is about to come it does
+/// nothing at all. Only what is sent is stored.
 class PanelValueRow extends ConsumerStatefulWidget {
   const PanelValueRow({
     super.key,
@@ -229,8 +230,18 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
       };
 
   /// The number on the field: what is typed, else the one it shows on its own.
-  /// Not yet held to the range.
-  int? get _current => _kind.parse(_controller.text) ?? _baseOf(widget);
+  /// Not yet held to the range. At once an emptied field has none: a press must
+  /// not send a number that nobody sees.
+  int? get _current =>
+      _kind.parse(_controller.text) ?? (_atOnce ? null : _baseOf(widget));
+
+  /// At once: the first answer after the selection is still to come, and only
+  /// a typed number can be sent. The reader ends this by itself: it calls a
+  /// value that it cannot get not readable.
+  bool get _awaiting =>
+      widget.atOnce != null &&
+      widget.projectorId != null &&
+      widget.value?.reading == null;
 
   String _textOf(int? value) => value == null ? '' : _kind.text(value);
 
@@ -461,7 +472,10 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
       // A short press, and a number on its way, say nothing: the words would
       // flash at every step.
       final short =
-          press != null && press.stepped && !press.runs && press.from != null;
+          press != null &&
+          press.number != null &&
+          !press.runs &&
+          press.from != null;
       final shown = _current;
       final reading = shown == null ? null : NumberReading(shown);
       if (widget.projectorId == null) {
@@ -535,7 +549,10 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     bool pointer = false,
   }) {
     // The second click of a double click on a question's button is no press.
-    if (_press != null || pointer && clickGuardActive || !_maySend) {
+    if (_press != null ||
+        _awaiting ||
+        pointer && clickGuardActive ||
+        !_maySend) {
       return false;
     }
     _press = AtOncePress(
@@ -559,25 +576,53 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     final from = press.from;
     if (from == null) {
       // It shows the number, however long it is held.
-      if (!press.stepped) {
-        _touched = true;
-        _show(widget.item.value ?? _kind.start);
-      }
+      if (press.number != null) return;
+      _touched = true;
+      press.number = _firstNumber;
     } else {
-      final next = ((_current ?? from).clamp(_kind.min, _kind.max) + delta)
-          .clamp(_kind.min, _kind.max);
-      if (_controller.text != _textOf(next)) _touched = true;
-      press.runs = press.stepped;
-      _show(next);
+      press
+        ..runs = press.number != null
+        ..number = ((press.number ?? from) + delta).clamp(_kind.min, _kind.max);
+      if (_controller.text != _textOf(press.number)) _touched = true;
     }
-    press.stepped = true;
+    _show(press.number);
     if (_focus.hasFocus) _selectAll();
   }
 
-  /// A press without a down and an up of its own: a screen reader's step, or a
-  /// click on the empty line.
-  void _pressOnce(int delta, {bool pointer = false}) {
-    if (!_startPress(pointer: pointer)) return;
+  /// The number that a row without one shows first: only the text can be gone.
+  int get _firstNumber => _shownNow ?? widget.item.value ?? _kind.start;
+
+  /// The row without a number shows one, and sends nothing.
+  void _showFirst() {
+    if (_shownNow == null) {
+      final number = _firstNumber;
+      if (widget.projectorId case final id?) {
+        _picks.fill(id, widget.item, NumberReading(number));
+      } else {
+        ref.read(panelAtOnceProvider.notifier).show(widget.item.id, (
+          value: number,
+          sent: false,
+        ), selection: widget.atOnce!.selection);
+      }
+    }
+    _giveUp();
+  }
+
+  /// A click or a tap on the line while there is no thumb. A second one can
+  /// come before the frame that draws it.
+  void _onEmptyLine() {
+    if (_press == null &&
+        !_awaiting &&
+        !clickGuardActive &&
+        _current == null &&
+        _maySend) {
+      _showFirst();
+    }
+  }
+
+  /// A press without a down and an up of its own: a screen reader's step.
+  void _pressOnce(int delta) {
+    if (!_startPress()) return;
     _stepPress(delta);
     _finishPress();
   }
@@ -586,12 +631,10 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
   void _finishPress() {
     final press = _press;
     if (press == null) return;
-    final number = _kind.parse(_controller.text);
+    final number = press.number;
     final button = press.button;
     setState(_endPress);
-    if (!press.stepped ||
-        number == null ||
-        !_kind.holds(number) ||
+    if (number == null ||
         !_maySend ||
         press.selection != widget.atOnce!.selection) {
       _giveUp();
@@ -610,19 +653,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
         number == (button < 0 ? _kind.min : _kind.max)) {
       _focus.requestFocus();
     }
-    if (press.from != null) {
-      _sendAtOnce(number);
-      return;
-    }
-    setState(() => _touched = false);
-    if (widget.projectorId case final id?) {
-      _picks.set(id, widget.item, NumberReading(number));
-    } else {
-      ref.read(panelAtOnceProvider.notifier).show(widget.item.id, (
-        value: number,
-        sent: false,
-      ), selection: press.selection);
-    }
+    press.from == null ? _showFirst() : _sendAtOnce(number);
   }
 
   Future<void> _sendAtOnce(int number) async {
@@ -720,7 +751,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     if (_controller.text != _textOf(value)) {
       _change();
       _press
-        ?..stepped = true
+        ?..number = value
         ..runs = true;
     }
     _show(value);
@@ -1021,7 +1052,11 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
           _commit();
           _endEdit();
         },
-        onChanged: (_) => _change(),
+        onChanged: (_) {
+          // Typed text waits for Enter, also under a held key or button.
+          if (_press != null) setState(_endPress);
+          _change();
+        },
       ),
     );
 
@@ -1078,7 +1113,11 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
       final gap = small ? PanelValueRow._editGap : PanelValueRow._sliderGap;
       final thumb = PanelValueSlider(
         key: ValueKey('panel-value-slider-${widget.item.id}'),
-        shownFor: widget.atOnce?.selection ?? widget.projectorId,
+        // At once a finger that went down before the first answer is for
+        // nothing either.
+        shownFor: widget.atOnce == null
+            ? widget.projectorId
+            : (widget.atOnce!.selection, _awaiting),
         kind: _kind,
         value: _kind.parse(_controller.text)?.clamp(_kind.min, _kind.max),
         current: face?.state == PanelFaceState.current,
@@ -1092,8 +1131,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
         focusNode: _sliderFocus,
         onKeyEvent: _onSliderKey,
         onStep: _activate,
-        // The first press shows the number at its own place.
-        onEmptyLine: _atOnce ? () => _pressOnce(1, pointer: true) : null,
+        onEmptyLine: _atOnce ? _onEmptyLine : null,
         onStart: _startSlide,
         onSlide: _slide,
         onEnd: _endSlide,

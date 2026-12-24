@@ -21,7 +21,8 @@ part 'panel_picks_provider.g.dart';
 ///
 /// A pick goes when the projector has it, when another projector is selected,
 /// and, once it was sent, when the reader lets go of what was sent: the item
-/// left the screen, or the signal, the input or the power changed.
+/// left the screen, or the signal, the input or the power changed. One that was
+/// only shown in place of an unknown number ([fill]) goes when that is known.
 @Riverpod(keepAlive: true)
 class PanelPicksNotifier extends _$PanelPicksNotifier {
   String? _projectorId;
@@ -83,6 +84,20 @@ class PanelPicksNotifier extends _$PanelPicksNotifier {
   void set(String projectorId, PanelItem item, PanelReading value) =>
       _put(projectorId, item, PanelPick(value));
 
+  /// [item] shows [value] until the projector [projectorId] says which number
+  /// it has.
+  void fill(String projectorId, PanelItem item, PanelReading value) =>
+      _put(projectorId, item, PanelPick(value, filler: true));
+
+  /// Drops the picks of the items [ids], and those from before their edits.
+  void drop(Set<String> ids) {
+    _before.removeWhere((id, _) => ids.contains(id));
+    _reconcile({
+      for (final MapEntry(key: id, value: pick) in state.entries)
+        if (!ids.contains(id)) id: pick,
+    });
+  }
+
   void _put(String projectorId, PanelItem item, PanelPick? pick) {
     // A row that goes away reports its number after the frame, also when it
     // goes with its item.
@@ -124,9 +139,12 @@ class PanelPicksNotifier extends _$PanelPicksNotifier {
   /// token.
   Object hold(String projectorId, PanelItem item, PanelReading value) {
     final token = Object();
+    // The selection can have changed right before this.
+    _onSelection();
     if (projectorId != _projectorId) return token;
     _holds[token] = item.id;
-    if (state[item.id]?.value != value) set(projectorId, item, value);
+    final pick = state[item.id];
+    if (pick?.value != value || pick!.filler) set(projectorId, item, value);
     return token;
   }
 
@@ -141,6 +159,7 @@ class PanelPicksNotifier extends _$PanelPicksNotifier {
     final value = readings.projectorId == _projectorId
         ? readings.values[_entries[id]]
         : null;
+    if (pick.filler) return value?.reading is NumberReading ? null : pick;
     final sent = value?.sent?.value == pick.value;
     if (!_holds.containsValue(id) &&
         (panelPickIsCurrent(value, pick) || pick.sent && !sent)) {

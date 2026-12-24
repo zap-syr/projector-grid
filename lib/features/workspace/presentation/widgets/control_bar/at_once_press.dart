@@ -49,8 +49,8 @@ class AtOncePress {
   final VoidCallback onBreak;
   final ScrollPosition? _scroll;
 
-  /// It changed the number, or tried to.
-  bool stepped = false;
+  /// The number it has reached; null before its first step.
+  int? number;
 
   /// The number runs under a held button or key, or follows the thumb.
   bool runs = false;

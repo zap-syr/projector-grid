@@ -31,8 +31,9 @@ class PanelHoldButton extends StatefulWidget {
   final bool Function() onHoldStart;
   final VoidCallback onHoldEnd;
 
-  /// The press was taken away: the pointer is cancelled, or the window lost
-  /// the focus and may never see the release.
+  /// The press was taken away: the pointer is cancelled, a mouse was let go
+  /// outside the button, or the window lost the focus and may never see the
+  /// release.
   final VoidCallback onHoldCancel;
 
   /// A finger that holds the button went further than a press does: it means
@@ -48,6 +49,10 @@ class PanelHoldButtonState extends State<PanelHoldButton> {
   Timer? _delay;
   Timer? _repeat;
 
+  /// The pointer that is down, as it went down. Another one on the same button
+  /// does nothing: its release would end the press of this one.
+  PointerDownEvent? _down;
+
   // The pointer stepped on press; the button's own tap on release must not
   // step again.
   var _pointerDown = false;
@@ -56,8 +61,6 @@ class PanelHoldButtonState extends State<PanelHoldButton> {
   // at a limit.
   var _holding = false;
 
-  Offset _downAt = Offset.zero;
-
   /// The release may never come to a window that lost focus.
   late final AppLifecycleListener _lifecycle;
 
@@ -65,7 +68,11 @@ class PanelHoldButtonState extends State<PanelHoldButton> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(
-      onInactive: () => _end(() => widget.onHoldCancel()),
+      onInactive: () {
+        // Else a release that never comes would leave the button dead.
+        _down = null;
+        _end(() => widget.onHoldCancel());
+      },
     );
   }
 
@@ -83,12 +90,12 @@ class PanelHoldButtonState extends State<PanelHoldButton> {
     super.dispose();
   }
 
-  void _press(Offset at) {
+  void _press(PointerDownEvent event) {
     final onStep = widget.onStep;
-    if (onStep == null) return;
+    if (onStep == null || _down != null) return;
+    _down = event;
     _pointerDown = true;
     if (!widget.onHoldStart()) return;
-    _downAt = at;
     _holding = true;
     onStep();
     _delay = Timer(StepButton.holdDelay, () {
@@ -122,23 +129,40 @@ class PanelHoldButtonState extends State<PanelHoldButton> {
   Widget build(BuildContext context) {
     return Listener(
       onPointerDown: (e) {
-        if (e.buttons == kPrimaryButton) _press(e.position);
+        if (e.buttons == kPrimaryButton) _press(e);
       },
       onPointerMove: (e) {
+        final down = _down;
         if (_holding &&
+            e.pointer == down?.pointer &&
             e.kind != PointerDeviceKind.mouse &&
-            (e.position - _downAt).distance > kTouchSlop) {
+            (e.position - down!.position).distance > kTouchSlop) {
           widget.onFingerMoved?.call();
         }
       },
-      onPointerUp: (_) {
-        _end(widget.onHoldEnd);
+      onPointerUp: (e) {
+        // A button that is gone by now still hears of the release.
+        if (!mounted) return;
+        if (e.pointer == _down?.pointer) {
+          _down = null;
+          // A mouse that is let go somewhere else takes its press back, as on
+          // any button.
+          _end(
+            e.kind != PointerDeviceKind.mouse ||
+                    context.size!.contains(e.localPosition)
+                ? widget.onHoldEnd
+                : widget.onHoldCancel,
+          );
+        }
         // This sees the release before the button's tap fires.
-        scheduleMicrotask(() => _pointerDown = false);
+        scheduleMicrotask(() => _pointerDown = _down != null);
       },
-      onPointerCancel: (_) {
-        _end(widget.onHoldCancel);
-        _pointerDown = false;
+      onPointerCancel: (e) {
+        if (e.pointer == _down?.pointer) {
+          _down = null;
+          _end(widget.onHoldCancel);
+        }
+        _pointerDown = _down != null;
       },
       child: widget.builder(
         widget.onStep == null

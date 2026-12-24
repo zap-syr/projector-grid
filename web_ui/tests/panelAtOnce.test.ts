@@ -248,6 +248,9 @@ const at = (x = 110, y = 210, pointerType: Kind = 'mouse', pointerId = 1) => ({
 });
 const down = (el: Element, more = at()) => fireEvent.pointerDown(el, more);
 const up = (el: Element, more = at()) => fireEvent.pointerUp(el, more);
+/** An event of the pointer without the drawing that [fireEvent] does around it. */
+const atOnce = (el: Element, name: 'pointerdown' | 'pointerup') =>
+  el.dispatchEvent(new PointerEvent(name, { bubbles: true, ...at() }));
 /** A short press of a pointer, with the click that a browser makes of it. */
 async function press(el: Element, more = at()) {
   await down(el, more);
@@ -891,8 +894,21 @@ describe('another selection', () => {
       if (from.length > 1) await press(plus());
       const el = plus();
       selection.set(new Set(to));
-      down(el);
-      up(el);
+      atOnce(el, 'pointerdown');
+      atOnce(el, 'pointerup');
+      await settle();
+      expect(requests()).toEqual([]);
+      // Nor does it bring a number for the new ones.
+      expect(words()).not.toBe('Not sent');
+    });
+
+    test(`${name}: nor is one that is let go before that`, async () => {
+      await open({ ids: from });
+      if (from.length > 1) await press(plus());
+      const el = plus();
+      atOnce(el, 'pointerdown');
+      selection.set(new Set(to));
+      atOnce(el, 'pointerup');
       await settle();
       expect(requests()).toEqual([]);
     });
@@ -1177,8 +1193,32 @@ describe('a row without a number', () => {
     await open({ ids: MANY });
     await press(minus());
     expect([shown(), words()]).toEqual(['32', 'Not sent']);
+    expect(commandPanel.ownNumber({ ...CONTRAST, range })).toBeNull();
     await press(minus());
     expect(sent()).toEqual([[31, '1 2']]);
+  });
+
+  test('a number that was sent and only left the field is not called unsent', async () => {
+    await open({ ids: MANY });
+    await press(plus());
+    await press(plus());
+    expect([shown(), words()]).toEqual(['41', '']);
+    await type('');
+    await press(plus());
+    expect([shown(), words()]).toEqual(['41', '']);
+    expect(requests()).toHaveLength(1);
+  });
+
+  test('a press held on an emptied field shows the number of the projector, not of the panel', async () => {
+    await open({ ids: ['2'] });
+    expect(shown()).toBe('20');
+    await type('');
+    await hold(plus(), 2);
+    expect(shown()).toBe('20');
+    await up(plus());
+    await settle();
+    expect([shown(), words()]).toEqual(['20', 'Current']);
+    expect(requests()).toEqual([]);
   });
 
   test('a value that is not known is one too', async () => {
@@ -1312,7 +1352,8 @@ describe('a row without a number', () => {
     await open({ ids: MANY });
     await down(slider(), at(150));
     await fireEvent.pointerMove(slider(), at(170));
-    await up(slider(), at(170));
+    await fireEvent.pointerMove(slider(), at(190));
+    await up(slider(), at(190));
     expect(shown()).toBe('1 to 63');
     await down(slider(), at(150));
     await select('1', '3');

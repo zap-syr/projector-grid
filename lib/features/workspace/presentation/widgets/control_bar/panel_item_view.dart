@@ -417,18 +417,14 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
         oncePerSelection: true,
         send: (command) {
           sent = true;
-          if (id == null) {
-            show((value: number, sent: true));
-          } else {
-            picks.endEdit(item);
-          }
+          if (id != null) picks.endEdit(item);
           return sends.send(
             item,
             number,
-            selection: selection,
             project: command.project,
             projectors: command.projectors,
-            send: command.send,
+            projectorId: id,
+            send: (ids) async => (await command.send(ids)).ok > 0,
           );
         },
       );

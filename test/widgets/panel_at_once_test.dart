@@ -6,11 +6,13 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
 import 'package:projector_grid/features/workspace/domain/confirmation_policy.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/panel_reader_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
@@ -19,6 +21,8 @@ import 'package:projector_grid/features/workspace/presentation/widgets/control_b
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_value_slider.dart';
 
 import '../helpers/app_fonts.dart';
+import '../helpers/app_harness.dart';
+import '../helpers/fake_protocol_service.dart';
 import '../helpers/panel_values_harness.dart';
 import '../helpers/test_config_dir.dart';
 
@@ -173,6 +177,14 @@ void main() {
     var n = 0;
     h.container.listen(commandPanelProvider, (_, _) => n++);
     return () => n;
+  }
+
+  /// The next poll reaches nobody.
+  Future<void> offline() {
+    for (final ip in [_ip1, _ip2, _ip3]) {
+      h.fake.pollResults[ip] = (ProbeResult.offline, null);
+    }
+    return h.container.read(workspaceProvider.notifier).refreshAll();
   }
 
   void appState(WidgetTester tester, AppLifecycleState state) =>
@@ -875,6 +887,39 @@ void main() {
       expect(h.sent(), isEmpty);
     });
 
+    for (final select in [
+      {'1'},
+      {'1', '2'},
+    ]) {
+      testWidgets('a yes counts for the row also when others were selected '
+          'meanwhile: ${select.length} of them', (tester) async {
+        await open(tester, select: select);
+        askAlways();
+        if (select.length > 1) await click(tester, plus);
+        await click(tester, plus);
+        await tester.pumpAndSettle();
+        final number = h.field('contrast');
+        await h.select(tester, {'3'});
+        await h.read(tester);
+        await h.select(tester, select);
+        await h.read(tester);
+        expect(h.field('contrast'), isNot(number));
+        final answers = [
+          for (final ip in [_ip1, _ip2])
+            h.fake.holdCommands[ip] = Completer<void>(),
+        ];
+        await yes(tester);
+        expect(sentTo(), hasLength(select.length));
+        expect(h.field('contrast'), number);
+        h.fake.holdCommands.clear();
+        for (final answer in answers) {
+          answer.complete();
+        }
+        await h.read(tester);
+        expect(h.field('contrast'), number);
+      });
+    }
+
     testWidgets('Cancel with several selected goes back to the shown number', (
       tester,
     ) async {
@@ -1051,6 +1096,23 @@ void main() {
         await tester.pump();
         expect(position.pixels, greaterThan(0));
       },
+      'the card is folded': (tester) async {
+        h.container
+            .read(commandPanelProvider.notifier)
+            .edit((p) => setCardCollapsed(p, 'c-1', true));
+      },
+      'the find bar opens': (tester) async {
+        for (final key in ['panel-menu', 'panel-menu-search']) {
+          await tester.tap(
+            byKey(key),
+            pointer: 77,
+            kind: PointerDeviceKind.touch,
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+        }
+        expect(byKey('panel-find-field'), findsOneWidget);
+      },
       'nothing is selected': (tester) => h.select(tester, {}),
       'another projector is selected': (tester) => h.select(tester, {'2'}),
       'one more is selected': (tester) => h.select(tester, {'1', '2'}),
@@ -1086,7 +1148,9 @@ void main() {
           await h.select(tester, {'1'});
           await h.read(tester);
           if (what
-              case 'the item is removed' ||
+              case 'the card is folded' ||
+                  'the find bar opens' ||
+                  'the item is removed' ||
                   'the item sends with Set now' ||
                   'the item looks different now' ||
                   'the projector gets another address') {
@@ -1289,17 +1353,689 @@ void main() {
       }
     });
 
-    testWidgets('the selection changes in the moment before the release', (
+    for (final press in _Press.values) {
+      testWidgets('the selection changes in the moment before the release: '
+          '${press.name}', (tester) async {
+        await open(tester);
+        final release = await begin(tester, press);
+        // No frame between the two.
+        h.container.read(selectionProvider.notifier).set({'2'});
+        await release();
+        await h.read(tester);
+        expect(sentTo(), isEmpty);
+      });
+    }
+
+    testWidgets('the selection changes in the moment before Enter', (
       tester,
     ) async {
       await open(tester);
-      final gesture = await down(tester, tester.getCenter(plus));
-      // No frame between the two.
+      await h.type(tester, 'contrast', '50');
       h.container.read(selectionProvider.notifier).set({'2'});
-      await gesture.up();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await h.read(tester);
       expect(sentTo(), isEmpty);
     });
+
+    testWidgets('a finger that rests on the thumb is not for other several', (
+      tester,
+    ) async {
+      await open(tester, select: {'1', '2'});
+      await tester.tapAt(at(tester, 40), kind: PointerDeviceKind.mouse);
+      await h.read(tester);
+      expect(h.field('bright'), '20');
+      final gesture = await down(
+        tester,
+        at(tester, 20),
+        kind: PointerDeviceKind.touch,
+      );
+      await h.select(tester, {'1', '3'});
+      await focusSlider(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await h.read(tester);
+      expect(h.field('bright'), '20');
+      await gesture.moveBy(const Offset(20, 0));
+      await gesture.moveBy(const Offset(20, 0));
+      await gesture.up();
+      await h.read(tester);
+      expect(h.field('bright'), '20');
+      expect(sentTo(), isEmpty);
+    });
+
+    testWidgets('a mouse is let go beside the button', (tester) async {
+      await open(tester);
+      final gesture = await down(tester, tester.getCenter(plus));
+      await gesture.moveBy(const Offset(0, 40));
+      expect(h.field('contrast'), '41');
+      await gesture.up();
+      await h.read(tester);
+      expect(h.field('contrast'), '40');
+      expect(h.words('contrast'), 'Current');
+      expect(h.sent(), isEmpty);
+    });
+
+    testWidgets('the Monitoring view comes over the row', (tester) async {
+      h.fake.pollResults[_ip1] = (
+        ProbeResult.online,
+        telemetry(modelName: 'PT-RQ35K'),
+      );
+      await pumpApp(tester, h.fake);
+      h.container = appContainer(tester);
+      h.container.read(commandPanelProvider.notifier).edit((_) => _panel);
+      h.container.read(workspaceProvider.notifier).setNodes([valuesNode('1')]);
+      await tester.pumpAndSettle();
+      Future<void> touch(String text) async {
+        await tester.tap(
+          find.text(text).first,
+          pointer: 77,
+          kind: PointerDeviceKind.touch,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+
+      await touch('Panel');
+      h.container.read(selectionProvider.notifier).set({'1'});
+      await h.read(tester);
+      for (final press in [_Press.button, _Press.fieldKey, _Press.thumb]) {
+        final release = await begin(tester, press);
+        expect(h.field(itemOf(press)), isNot(earlier(press)));
+        await touch('Monitoring');
+        await release();
+        await touch('Controls');
+        await h.read(tester);
+        expect(h.field(itemOf(press)), earlier(press));
+      }
+      expect(h.sent(), isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 1));
+    });
+  });
+
+  testWidgets('another pointer on the same button does not end the press', (
+    tester,
+  ) async {
+    await open(tester);
+    final first = await down(
+      tester,
+      tester.getCenter(plus),
+      kind: PointerDeviceKind.touch,
+    );
+    final second = await tester.createGesture(
+      pointer: 77,
+      kind: PointerDeviceKind.touch,
+    );
+    await second.down(tester.getCenter(plus));
+    await tester.pump();
+    await second.up();
+    await tester.pump();
+    expect(h.sent(), isEmpty);
+    expect(h.field('contrast'), '41');
+    await second.down(tester.getCenter(plus));
+    await second.cancel();
+    await tester.pump();
+    expect(h.field('contrast'), '41');
+    await first.up();
+    await h.read(tester);
+    expect(h.sent(), ['VCN:041']);
+  });
+
+  testWidgets('a button whose release never came works again', (tester) async {
+    await open(tester);
+    final lost = await down(tester, tester.getCenter(plus));
+    appState(tester, AppLifecycleState.inactive);
+    appState(tester, AppLifecycleState.resumed);
+    await tester.pump();
+    expect(h.field('contrast'), '40');
+    final next = await tester.startGesture(
+      tester.getCenter(plus),
+      pointer: 77,
+      kind: PointerDeviceKind.touch,
+    );
+    // The release that comes late is not the one of this press.
+    await lost.up();
+    await tester.pump();
+    expect(h.sent(), isEmpty);
+    expect(h.field('contrast'), '41');
+    await next.up();
+    await h.read(tester);
+    expect(h.sent(), ['VCN:041']);
+  });
+
+  group('typing', () {
+    testWidgets('ends a held button, whose release sends nothing', (
+      tester,
+    ) async {
+      await open(tester);
+      await focusField(tester);
+      final gesture = await down(tester, tester.getCenter(plus));
+      await tester.enterText(field, '5');
+      await tester.pump(StepButton.holdDelay);
+      await tester.pump(StepButton.repeatInterval);
+      expect(h.field('contrast'), '5');
+      await gesture.up();
+      await h.read(tester);
+      expect(h.sent(), isEmpty);
+      expect(h.field('contrast'), '5');
+      expect(h.words('contrast'), 'Not sent, now 40');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await h.read(tester);
+      expect(h.sent(), ['VCN:005']);
+    });
+
+    testWidgets('ends a held key the same way', (tester) async {
+      await open(tester);
+      await focusField(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
+      await tester.enterText(field, '7');
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowUp);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
+      await h.read(tester);
+      expect(h.sent(), isEmpty);
+      expect(h.field('contrast'), '7');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await h.read(tester);
+      expect(h.sent(), ['VCN:007']);
+    });
+  });
+
+  group('without a number in the field a press only brings it back', () {
+    for (final several in [false, true]) {
+      final who = several ? 'several' : 'one';
+      final select = several ? {'1', '2'} : {'1'};
+      final numbers = several ? ('32', '20') : ('40', '32');
+
+      Future<void> start(WidgetTester tester) async {
+        await open(tester, select: select);
+        if (!several) return;
+        await click(tester, plus);
+        await tester.tapAt(at(tester, 40), kind: PointerDeviceKind.mouse);
+        await h.read(tester);
+      }
+
+      for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
+        testWidgets('a ${kind.name} press on the line, $who', (tester) async {
+          await start(tester);
+          for (var i = 0; i < 2; i++) {
+            await h.type(tester, 'bright', '');
+            expect(thumb, findsNothing);
+            await tester.tapAt(at(tester, 50), kind: kind);
+            // Again, before the frame that shows the number.
+            if (i > 0) await tester.tapAt(at(tester, 50), kind: kind);
+            await h.read(tester);
+            expect(h.field('bright'), numbers.$2);
+            expect(h.words('bright'), several ? 'Not sent' : 'Current');
+          }
+          expect(sentTo(), isEmpty);
+        });
+      }
+
+      testWidgets('-, + and an arrow key, $who', (tester) async {
+        await start(tester);
+        for (final button in [plus, minus]) {
+          await h.type(tester, 'contrast', '');
+          await click(tester, button);
+          await h.read(tester);
+          expect(h.field('contrast'), numbers.$1);
+          expect(h.words('contrast'), several ? 'Not sent' : 'Current');
+        }
+        await h.type(tester, 'contrast', '');
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await h.read(tester);
+        expect(h.field('contrast'), numbers.$1);
+        expect(sentTo(), isEmpty);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await h.read(tester);
+        expect(sentTo(), hasLength(select.length));
+      });
+    }
+
+    testWidgets('also with an unfinished number', (tester) async {
+      h.projectors.answer('QBL', '005');
+      await h.open(
+        tester,
+        nodes: [valuesNode('1', model: 'PT-FRQ60')],
+        panel: const CommandPanel(
+          page: 'p-1',
+          pages: [
+            PanelPage(
+              id: 'p-1',
+              name: 'Show',
+              cards: [
+                PanelCard(
+                  id: 'c-1',
+                  title: 'Audio',
+                  icon: 'audio',
+                  items: [
+                    PanelItem(
+                      id: 'bright',
+                      entry: 'balance',
+                      show: PanelShow.slider,
+                      send: PanelSend.atOnce,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      expect(h.field('bright'), '5');
+      await h.type(tester, 'bright', '-');
+      expect(h.field('bright'), '-');
+      await tester.tapAt(at(tester, 10), kind: PointerDeviceKind.mouse);
+      await h.read(tester);
+      expect(h.field('bright'), '5');
+      expect(h.sent(), isEmpty);
+    });
+
+    testWidgets('and two clicks on the empty line before a frame show one', (
+      tester,
+    ) async {
+      await open(tester, select: {'1', '2'});
+      await tester.tapAt(at(tester, 50), kind: PointerDeviceKind.mouse);
+      await tester.tapAt(at(tester, 50), kind: PointerDeviceKind.mouse);
+      await h.read(tester);
+      expect(h.field('bright'), '20');
+      expect(sentTo(), isEmpty);
+    });
+  });
+
+  group('while the first answer after a selection is awaited', () {
+    /// Both sliders and buttons, before the first query goes out.
+    Future<void> wait(WidgetTester tester) =>
+        h.open(tester, panel: _panel, read: false);
+
+    testWidgets('a press does nothing, shows no number, and the buttons look '
+        'as ever', (tester) async {
+      await wait(tester);
+      expect((h.isOn(plus), h.isOn(minus)), (true, true));
+      await click(tester, plus);
+      await click(tester, minus);
+      await focusField(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await focusButton(tester, plus);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await focusSlider(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
+        await tester.tapAt(at(tester, 20), kind: kind);
+      }
+      await tester.pump();
+      expect((h.field('contrast'), h.field('bright')), ('', ''));
+      expect((h.words('contrast'), h.words('bright')), ('', ''));
+      expect(h.isOn(plus), isTrue);
+      await h.read(tester);
+      expect((h.field('contrast'), h.field('bright')), ('40', '32'));
+      expect(h.sent(), isEmpty);
+    });
+
+    for (final readable in [true, false]) {
+      testWidgets('nor when the answer comes under it: '
+          '${readable ? 'the number' : 'not readable'}', (tester) async {
+        final shown = readable ? ('40', '32') : ('', '');
+        if (!readable) {
+          h.projectors
+            ..answer('QVR', 'ER401')
+            ..answer('QVB', 'ER401');
+        }
+        await wait(tester);
+
+        /// Presses, lets the answer come, and lets go.
+        Future<void> through(
+          Future<Future<void> Function()> Function() press,
+        ) async {
+          await h.select(tester, {'2'});
+          // Until nothing is remembered of the first one.
+          await tester.pump(PanelReaderNotifier.keepFor);
+          await tester.pump(const Duration(seconds: 1));
+          await h.select(tester, {'1'});
+          expect((h.field('contrast'), h.field('bright')), ('', ''));
+          final release = await press();
+          expect((h.field('contrast'), h.field('bright')), ('', ''));
+          await h.read(tester);
+          expect((h.field('contrast'), h.field('bright')), shown);
+          await tester.pump(const Duration(seconds: 1));
+          await release();
+          await h.read(tester);
+          expect((h.field('contrast'), h.field('bright')), shown);
+          expect(h.sent(), isEmpty);
+        }
+
+        await through(() => begin(tester, _Press.button));
+        for (final press in [
+          _Press.fieldKey,
+          _Press.buttonKey,
+          _Press.thumbKey,
+        ]) {
+          await through(() async {
+            final release = await begin(tester, press);
+            final key = HardwareKeyboard.instance.logicalKeysPressed.single;
+            return () async {
+              await tester.sendKeyRepeatEvent(key);
+              await release();
+            };
+          });
+        }
+        for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
+          await through(() async {
+            final gesture = await down(tester, at(tester, 32), kind: kind);
+            return gesture.up;
+          });
+          await through(() async {
+            final gesture = await down(tester, at(tester, 32), kind: kind);
+            return () async {
+              await gesture.moveBy(const Offset(20, 0));
+              await gesture.moveBy(const Offset(20, 0));
+              await gesture.up();
+            };
+          });
+        }
+        // Pressed anew it counts.
+        await click(tester, plus);
+        await h.read(tester);
+        expect(h.field('contrast'), readable ? '41' : '32');
+      });
+    }
+
+    testWidgets('a typed number is sent by Enter', (tester) async {
+      await wait(tester);
+      final answer = h.fake.holdCommands[_ip1] = Completer<void>();
+      await h.type(tester, 'contrast', '55');
+      expect(h.words('contrast'), 'Not sent');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(h.sent(), ['VCN:055']);
+      expect(h.field('contrast'), '55');
+      h.fake.holdCommands.clear();
+      answer.complete();
+      await h.read(tester);
+      expect(h.field('contrast'), '55');
+      expect(h.words('contrast'), 'Current');
+    });
+
+    testWidgets('typed text stays when the answer comes', (tester) async {
+      await wait(tester);
+      await h.type(tester, 'contrast', '55');
+      await h.read(tester);
+      expect(h.field('contrast'), '55');
+      expect(h.words('contrast'), 'Not sent, now 40');
+      expect(h.sent(), isEmpty);
+    });
+
+    testWidgets('it ends when something else keeps the projector busy', (
+      tester,
+    ) async {
+      await wait(tester);
+      final workspace = h.container.read(workspaceProvider.notifier)
+        ..claimNodeForExternalPoll('1');
+      await tester.pump(const Duration(milliseconds: 4900));
+      await click(tester, plus);
+      expect(h.field('contrast'), '');
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(h.words('contrast'), 'Not readable now');
+      await click(tester, plus);
+      await tester.pump();
+      expect(h.field('contrast'), '32');
+      workspace.releaseNodeFromExternalPoll('1');
+      await h.read(tester);
+      expect(h.field('contrast'), '40');
+      expect(h.words('contrast'), 'Current');
+      expect(h.sent(), isEmpty);
+    });
+
+    testWidgets('it ends with a request without an answer', (tester) async {
+      h.projectors.answer('QPM', null);
+      await wait(tester);
+      await h.read(tester);
+      expect(h.words('contrast'), 'Not readable now');
+      await click(tester, plus);
+      await tester.pump();
+      expect(h.field('contrast'), '32');
+      await click(tester, plus);
+      await h.read(tester);
+      expect(h.sent(), ['VCN:033']);
+    });
+
+    testWidgets('it ends when the projector goes offline', (tester) async {
+      await wait(tester);
+      await offline();
+      await tester.pump();
+      expect(h.words('contrast'), 'Not readable now');
+      await click(tester, plus);
+      await tester.pump();
+      expect(h.field('contrast'), '32');
+      expect(h.words('contrast'), 'Not sent');
+    });
+  });
+
+  group('a number that was only shown', () {
+    setUp(() => h.projectors.answer('QVR', 'ER401'));
+
+    testWidgets('gives way to the projector\'s, whenever that comes', (
+      tester,
+    ) async {
+      await open(tester);
+      await click(tester, plus);
+      await h.read(tester);
+      expect(h.field('contrast'), '32');
+      await h.changed(tester, {'QVR': '012'});
+      await h.read(tester);
+      expect(h.field('contrast'), '12');
+      expect(h.words('contrast'), 'Current');
+      await click(tester, plus);
+      await h.read(tester);
+      expect(h.sent(), ['VCN:013']);
+    });
+
+    testWidgets('does so too after a question that was cancelled', (
+      tester,
+    ) async {
+      await open(tester);
+      askAlways();
+      await click(tester, plus);
+      await h.read(tester);
+      await click(tester, plus);
+      await tester.pumpAndSettle();
+      await h.changed(tester, {'QVR': '012'});
+      await h.read(tester);
+      expect(h.field('contrast'), '33');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text('Cancel'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(h.field('contrast'), '12');
+      expect(h.words('contrast'), 'Current');
+      expect(h.sent(), isEmpty);
+    });
+
+    testWidgets('stays under a press, and once it is sent', (tester) async {
+      await open(tester);
+      await click(tester, plus);
+      await h.read(tester);
+      final gesture = await down(tester, tester.getCenter(plus));
+      await h.changed(tester, {'QVR': '012'});
+      final last = h.field('contrast');
+      expect(int.parse(last), greaterThan(32));
+      h.fake.commandSucceeds[_ip1] = false;
+      await gesture.up();
+      await h.read(tester);
+      expect(h.sent(), ['VCN:0$last']);
+      expect(h.field('contrast'), last);
+      expect(h.words('contrast'), 'Not sent, now 12');
+    });
+
+    testWidgets('sent as it is, it stays', (tester) async {
+      await open(tester);
+      await click(tester, plus);
+      await h.read(tester);
+      h.fake.commandSucceeds[_ip1] = false;
+      await focusField(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await h.read(tester);
+      await h.changed(tester, {'QVR': '012'});
+      await h.read(tester);
+      expect(h.sent(), ['VCN:032']);
+      expect(h.field('contrast'), '32');
+      expect(h.words('contrast'), 'Not sent, now 12');
+    });
+  });
+
+  group('a number on its way', () {
+    for (final several in [false, true]) {
+      testWidgets('shows again when its selection is back, '
+          '${several ? 'several' : 'one'}', (tester) async {
+        final select = several ? {'1', '2'} : {'1'};
+        await open(tester, select: select);
+        if (several) {
+          await click(tester, plus);
+          await h.read(tester);
+        }
+        final from = several ? 32 : 40;
+        final answers = [
+          for (final ip in [_ip1, _ip2])
+            h.fake.holdCommands[ip] = Completer<void>(),
+        ];
+        await click(tester, plus);
+        await click(tester, plus);
+        await h.select(tester, {'3'});
+        await h.read(tester);
+        await h.select(tester, select);
+        await h.read(tester);
+        expect(h.field('contrast'), '${from + 2}');
+        expect(h.words('contrast'), '');
+        await click(tester, plus);
+        h.fake.holdCommands.clear();
+        for (final answer in answers) {
+          answer.complete();
+        }
+        await h.read(tester);
+        expect(h.sent().toSet(), {'VCN:0${from + 1}', 'VCN:0${from + 3}'});
+        expect(h.field('contrast'), '${from + 3}');
+      });
+    }
+
+    testWidgets('waits behind the one of another item of the same command, '
+        'and the last press counts for both', (tester) async {
+      final page = _panel.pages.first;
+      const twin = PanelItem(
+        id: 'twin',
+        entry: 'contrast',
+        send: PanelSend.atOnce,
+        osc: 'twin',
+      );
+      await open(
+        tester,
+        panel: _panel.copyWith(
+          pages: [
+            page.copyWith(
+              cards: [
+                page.cards.single.copyWith(
+                  items: [...page.cards.single.items, twin],
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      final answer = h.fake.holdCommands[_ip1] = Completer<void>();
+      await click(tester, plus);
+      await click(tester, plus);
+      await click(tester, byKey('panel-value-minus-twin'));
+      expect(h.sent(), ['VCN:041']);
+      h.fake.holdCommands.clear();
+      answer.complete();
+      await h.read(tester);
+      expect(h.sent(), ['VCN:041', 'VCN:039']);
+      expect((h.field('twin'), h.words('twin')), ('39', 'Current'));
+      // The replaced one says that it did not go.
+      expect(h.field('contrast'), '42');
+      expect(h.words('contrast'), 'Not sent, now 39');
+    });
+  });
+
+  group('a send that reaches no projector', () {
+    for (final several in [false, true]) {
+      for (final (name, spoil) in <(String, Future<void> Function())>[
+        (
+          'fails',
+          () async => h.fake.commandSucceeds.addAll({_ip1: false, _ip2: false}),
+        ),
+        ('is skipped', offline),
+      ]) {
+        testWidgets('$name: the number stays as not sent, and the next press '
+            'counts from it, ${several ? 'several' : 'one'}', (tester) async {
+          // One that went offline has no number to count from either.
+          final shows = several || name == 'is skipped';
+          final from = shows ? 32 : 40;
+          await open(tester, select: several ? {'1', '2'} : {'1'});
+          await spoil();
+          await tester.pump();
+          if (shows) {
+            await click(tester, plus);
+            await h.read(tester);
+            expect(h.field('contrast'), '32');
+          }
+          await click(tester, plus);
+          await h.read(tester);
+          expect(h.field('contrast'), '${from + 1}');
+          expect(h.words('contrast'), startsWith('Not sent'));
+          await click(tester, plus);
+          await tester.pump();
+          expect(h.field('contrast'), '${from + 2}');
+          await h.read(tester);
+        });
+      }
+    }
+
+    testWidgets('throws: the row still works', (tester) async {
+      await open(tester);
+      final errors = <Object>[];
+      await runZonedGuarded(() {
+        // An error does not cross into another zone: made in here.
+        h.fake.holdCommands[_ip1] = Completer<void>();
+        return click(tester, plus);
+      }, (error, _) => errors.add(error));
+      final answer = h.fake.holdCommands[_ip1]!;
+      await click(tester, plus);
+      h.fake.holdCommands.clear();
+      answer.completeError(StateError('Protocol worker exited'));
+      await h.read(tester);
+      expect(errors, [isStateError]);
+      // The one that waited went out behind it.
+      expect(h.sent(), ['VCN:041', 'VCN:042']);
+      expect(h.field('contrast'), '42');
+      await click(tester, plus);
+      await h.read(tester);
+      expect(h.sent().last, 'VCN:043');
+    });
+  });
+
+  testWidgets('a number that was not sent goes with the address of its '
+      'projector', (tester) async {
+    await open(tester);
+    h.fake.commandSucceeds[_ip1] = false;
+    await click(tester, plus);
+    await h.read(tester);
+    expect(h.words('contrast'), 'Not sent, now 40');
+    h.projectors
+      ..answer('QVR', '010', ip: _ip3)
+      ..commandSucceeds.clear()
+      ..reachable[_ip3] = true;
+    h.container
+        .read(workspaceProvider.notifier)
+        .updateNode('1', _ip3, 1024, '', '');
+    await tester.pump();
+    expect(h.field('contrast'), isNot('41'));
+    await click(tester, plus);
+    // Found, then polled.
+    await h.changed(tester, {});
+    await h.changed(tester, {});
+    await h.read(tester);
+    expect(sentTo().where((s) => s.$1 == _ip3), isEmpty);
+    expect((h.field('contrast'), h.words('contrast')), ('10', 'Current'));
+    await click(tester, plus);
+    await h.read(tester);
+    expect(sentTo().last, (_ip3, 'VCN:011'));
   });
 
   testWidgets('an answer does not replace the number under a press', (
