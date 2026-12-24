@@ -1,9 +1,14 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:projector_grid/core/services/desktop_process.dart';
 import 'package:projector_grid/core/services/native_file_dialog.dart';
 
 import '../helpers/desktop_start_guard.dart';
+import '../helpers/fake_file_window.dart';
 
 void main() {
   group('windowsOpenDialogScript', () {
@@ -26,10 +31,6 @@ void main() {
         contains(r'New-Object System.Windows.Forms.OpenFileDialog'),
       );
       expect(script, contains(r'$owner.TopMost = $true'));
-      expect(
-        script,
-        contains(r"if ($r -eq 'OK') { Write-Output $dialog.FileName }"),
-      );
       expect(script, isNot(contains('InitialDirectory')));
     });
 
@@ -68,18 +69,254 @@ void main() {
         // "Proverka" (a test) in Cyrillic, as a folder name.
         const folder = '\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430';
         final path = 'C:\\$folder\\\u043F\u0440\u043E\u0435\u043A\u0442.pgrid';
-        // The real PowerShell is the point here; the script only prints.
+        // The real PowerShell is the point here, with an object that only
+        // answers in the place of the dialog: no window opens.
         allowRealRun(
           (exe, args) =>
-              exe == 'powershell' && !args.last.contains('ShowDialog'),
+              exe == 'powershell' &&
+              !args.last.contains('System.Windows.Forms'),
         );
-        final printed = await runWindowsDialogScript(
-          "$windowsUtf8OutputPrelude\nWrite-Output '$path'",
+        final whole = windowsOpenDialogScript(
+          title: 'a',
+          filterLabel: 'b',
+          extension: 'c',
         );
-        expect(printed, path);
+        Future<String?> answer(String result) => runWindowsDialogScript(
+          [
+            windowsUtf8OutputPrelude,
+            "\$owner = New-Object IO.MemoryStream",
+            "\$dialog = [pscustomobject]@{ FileName = '$path' }",
+            '\$dialog | Add-Member ScriptMethod ShowDialog { \'$result\' }',
+            whole.substring(whole.indexOf(r'$r = ')),
+          ].join('\n'),
+        );
+        expect(await answer('OK'), path);
+        expect(await answer('Cancel'), isNull);
       },
       skip: !Platform.isWindows,
     );
+  });
+
+  group('the answer of a Windows dialog', () {
+    late FakeFileWindows windows;
+    late int closed;
+
+    setUp(() {
+      windows = FakeFileWindows();
+      closed = 0;
+      void count() => closed++;
+      fileDialogClosed.addListener(count);
+      addTearDown(() => fileDialogClosed.removeListener(count));
+    });
+
+    /// Opens a window and keeps what comes of it: a path, null, or an error.
+    (FakeFileWindow, List<Object?>) open() {
+      final got = <Object?>[];
+      runWindowsDialogScript(r'$dialog.ShowDialog($owner)')
+          .then(got.add, onError: (Object e) => got.add(e))
+          .ignore();
+      return (windows.opened.last, got);
+    }
+
+    test(
+      'the script prints it at once, with its end, before anything else',
+      () {
+        const answer = r'''
+$r = $dialog.ShowDialog($owner)
+$path = if ($r -eq 'OK') { $dialog.FileName } else { '' }
+[Console]::Out.Write($path + [char]10 + '<end of answer>' + [char]10)
+[Console]::Out.Flush()
+$owner.Dispose()
+''';
+        expect(
+          windowsOpenDialogScript(title: 'a', filterLabel: 'b', extension: 'c'),
+          endsWith(answer),
+        );
+        expect(
+          windowsSaveDialogScript(
+            title: 'a',
+            defaultName: 'a.c',
+            filterLabel: 'b',
+            extension: 'c',
+          ),
+          endsWith(answer),
+        );
+      },
+    );
+
+    test('is taken while the process goes on', () async {
+      final (window, got) = open();
+      window.answer(r'C:\a.pgrid');
+      expect(closed, 1, reason: 'told before anything waits');
+      await pumpEventQueue();
+      expect(got, [r'C:\a.pgrid']);
+    });
+
+    test('of a cancelled one is null, while the process goes on', () async {
+      final (window, got) = open();
+      window.answer(null);
+      expect(closed, 1);
+      await pumpEventQueue();
+      expect(got, [null]);
+    });
+
+    test('is exact when it arrives byte by byte', () async {
+      // Cyrillic, a character of four bytes, a space that trim() would take.
+      const path = 'C:\\\u041F\u0440 \u{1F3A5}\\it\'s\u00A0.pgrid\u00A0';
+      final (window, got) = open();
+      final all = utf8.encode('$path\n<end of answer>');
+      for (final (i, byte) in all.indexed) {
+        await pumpEventQueue();
+        expect(got, isEmpty, reason: 'after $i bytes');
+        expect(closed, 0);
+        window.prints([byte]);
+      }
+      await pumpEventQueue();
+      expect(got, [path]);
+    });
+
+    test(
+      'is given once: a late output, end or error changes nothing',
+      () async {
+        final (first, got) = open();
+        first.answer(r'C:\a.pgrid');
+        final (second, gotSecond) = open();
+        first.prints(utf8.encode('C:\\b.pgrid$windowsAnswerEnd\n'));
+        await pumpEventQueue();
+        first.end();
+        await pumpEventQueue();
+        expect(got, [r'C:\a.pgrid']);
+        expect(gotSecond, isEmpty);
+        expect(closed, 1);
+
+        second.answer(null);
+        second.fail(StateError('late'));
+        await pumpEventQueue();
+        expect(gotSecond, [null]);
+        expect(closed, 2);
+      },
+    );
+
+    test('is none when the process ends without the end of it', () async {
+      final (silent, got) = open();
+      silent.end();
+      await pumpEventQueue();
+      expect(got, [null]);
+
+      final (torn, gotTorn) = open();
+      torn.prints(utf8.encode('C:\\a.pgr'));
+      torn.end();
+      await pumpEventQueue();
+      expect(gotTorn, [null], reason: 'half a path is no path');
+      expect(closed, 2);
+    });
+
+    test('is the error when the process cannot be started', () async {
+      final (window, got) = open();
+      window.fail(const ProcessException('powershell', []));
+      await pumpEventQueue();
+      expect(got.single, isA<ProcessException>());
+      expect(closed, 0, reason: 'there was no window');
+    });
+
+    test('a process that ends within a minute of it is not stopped', () {
+      fakeAsync((async) {
+        final (window, _) = open();
+        window.answer(null);
+        async.elapse(const Duration(seconds: 10));
+        window.end();
+        async.elapse(const Duration(hours: 1));
+        expect(window.stops, 0);
+        expect(async.pendingTimers, isEmpty);
+      });
+    });
+
+    test('one that stays is stopped once, each a minute after its answer', () {
+      fakeAsync((async) {
+        final (first, _) = open();
+        first.answer(null);
+        async.elapse(const Duration(seconds: 30));
+        final (second, _) = open();
+        second.answer(r'C:\a.pgrid');
+        async.elapse(const Duration(milliseconds: 29999));
+        expect([first.stops, second.stops], [0, 0]);
+        async.elapse(const Duration(milliseconds: 1));
+        expect([first.stops, second.stops], [1, 0]);
+        async.elapse(const Duration(seconds: 30));
+        expect([first.stops, second.stops], [1, 1]);
+        async.elapse(const Duration(hours: 1));
+        expect([first.stops, second.stops], [1, 1]);
+      });
+    });
+
+    test('one whose window is still open is never stopped', () {
+      fakeAsync((async) {
+        final (window, got) = open();
+        window.prints(utf8.encode('C:\\a'));
+        async.elapse(const Duration(days: 1));
+        expect(window.stops, 0);
+        expect(got, isEmpty);
+      });
+    });
+  });
+
+  test(
+    'without an end the answer is the whole output, less the line end',
+    () async {
+      final windows = FakeFileWindows();
+      Future<String?> ask(String? printed) {
+        final answer = runNativeDialog('osascript', ['-e', 'x']);
+        if (printed != null) windows.opened.last.prints(utf8.encode(printed));
+        windows.opened.last.end();
+        return answer;
+      }
+
+      expect(await ask('/Users/me/a .pgrid \n'), '/Users/me/a .pgrid ');
+      expect(await ask(null), isNull);
+    },
+  );
+
+  group('the real run', () {
+    /// PowerShell or a shell that opens nothing.
+    Future<void> run(
+      String script, {
+      required void Function(List<int>) onOutput,
+      required Future<void> stop,
+    }) {
+      allowRealRun((_, args) => args.last == script);
+      return Platform.isWindows
+          ? runProcess(
+              'powershell',
+              ['-NoProfile', '-NonInteractive', '-Command', script],
+              onOutput: onOutput,
+              stop: stop,
+            )
+          : runProcess(
+              '/bin/sh',
+              ['-c', script],
+              onOutput: onOutput,
+              stop: stop,
+            );
+    }
+
+    test('gives the output while it runs, and stops it when told', () async {
+      final printed = Completer<void>();
+      final stop = Completer<void>();
+      final clock = Stopwatch()..start();
+      final ended = run(
+        Platform.isWindows
+            ? "[Console]::Out.Write('here'); Start-Sleep -Seconds 60"
+            : 'printf here; exec sleep 60',
+        onOutput: (bytes) {
+          if (!printed.isCompleted) printed.complete();
+        },
+        stop: stop.future,
+      );
+      await printed.future;
+      stop.complete();
+      await ended;
+      expect(clock.elapsed, lessThan(const Duration(seconds: 50)));
+    });
   });
 
   group('windowsSaveDialogScript', () {
@@ -111,10 +348,6 @@ void main() {
       expect(script, contains(r"$dialog.Title = 'Save Project'"));
       expect(script, isNot(contains('InitialDirectory')));
       expect(script, contains(r'$owner.TopMost = $true'));
-      expect(
-        script,
-        contains(r"if ($r -eq 'OK') { Write-Output $dialog.FileName }"),
-      );
     });
 
     test('sets the initial folder and escapes single quotes', () {

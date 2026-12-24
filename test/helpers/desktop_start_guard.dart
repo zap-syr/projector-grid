@@ -51,9 +51,9 @@ void guardDesktopStartsOfThisTest() {
 void allowRealRun(
   bool Function(String executable, List<String> arguments) only,
 ) {
-  debugRunProcess = (executable, arguments, {stdoutEncoding}) =>
+  debugRunProcess = (executable, arguments, {onOutput, stop}) =>
       only(executable, arguments)
-      ? Process.run(executable, arguments, stdoutEncoding: stdoutEncoding)
+      ? runRealProcess(executable, arguments, onOutput: onOutput, stop: stop)
       : _refuse(executable, arguments);
   addTearDown(_refuseStarts);
 }
@@ -113,7 +113,7 @@ void _failOutsideTests() {
 }
 
 void _refuseStarts() {
-  debugRunProcess = (executable, arguments, {stdoutEncoding}) =>
+  debugRunProcess = (executable, arguments, {onOutput, stop}) =>
       _refuse(executable, arguments);
   debugStartProcess = (
     executable,

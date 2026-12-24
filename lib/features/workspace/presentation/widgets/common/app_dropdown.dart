@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../core/theme/app_theme.dart';
 
 import 'dialog_parts.dart';
+import 'file_window_guard.dart';
 import 'focus_ring.dart';
 
 /// The height of a row in the app's dropdown lists.
@@ -319,7 +320,8 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
   /// so the key reaches the workspace's own handlers. A repeat of the Escape that closed
   /// the list does nothing.
   KeyEventResult _onEarlyKey(KeyEvent event) {
-    if (event.logicalKey != LogicalKeyboardKey.escape) {
+    if (event.logicalKey != LogicalKeyboardKey.escape ||
+        FileWindowGuard.holds(event)) {
       return KeyEventResult.ignored;
     }
     if (_menuController.isOpen) {

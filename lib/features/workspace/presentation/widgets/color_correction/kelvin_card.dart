@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/color_correction.dart';
+import '../common/release_slider.dart';
 import '../common/ring_focus.dart';
 import '../common/step_buttons.dart';
 import 'card_heading.dart';
@@ -99,13 +100,15 @@ class KelvinCard extends StatelessWidget {
                       overlayColor: cs.onSurface.withValues(alpha: 0.12),
                       tickMarkShape: SliderTickMarkShape.noTickMark,
                     ),
-                    child: Slider(
-                      min: kelvinMin.toDouble(),
-                      max: kelvinMax.toDouble(),
-                      divisions: (kelvinMax - kelvinMin) ~/ kelvinStep,
-                      value: kelvin.toDouble(),
-                      onChanged: (v) => onChanged(_snap(v)),
-                      onChangeEnd: (v) => onCommit(_snap(v)),
+                    child: ReleaseSlider(
+                      Slider(
+                        min: kelvinMin.toDouble(),
+                        max: kelvinMax.toDouble(),
+                        divisions: (kelvinMax - kelvinMin) ~/ kelvinStep,
+                        value: kelvin.toDouble(),
+                        onChanged: (v) => onChanged(_snap(v)),
+                        onChangeEnd: (v) => onCommit(_snap(v)),
+                      ),
                     ),
                   ),
                 ),

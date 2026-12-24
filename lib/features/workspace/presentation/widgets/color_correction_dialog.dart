@@ -14,6 +14,7 @@ import 'color_correction/white_balance_card.dart';
 import 'command_failure_notice.dart';
 import 'common/debouncer.dart';
 import 'common/dialog_parts.dart';
+import 'common/file_window_guard.dart';
 import 'common/focus_clear_of_fade.dart';
 import 'common/projector_settings_client.dart';
 import 'common/segmented_tabs.dart';
@@ -297,8 +298,12 @@ class _ColorCorrectionDialogState extends ConsumerState<ColorCorrectionDialog> {
     }
   });
 
-  void _dragWb(bool isHigh, int channel, int v) =>
-      _setWb(isHigh, channel, isHigh ? v : snapWhiteBalanceLow(v));
+  // The guard takes a drag back to its start, which may be a typed value.
+  void _dragWb(bool isHigh, int channel, int v) => _setWb(
+    isHigh,
+    channel,
+    isHigh || FileWindowGuard.active ? v : snapWhiteBalanceLow(v),
+  );
 
   void _commitWb(bool isHigh, int channel, int v) {
     _dragWb(isHigh, channel, v);

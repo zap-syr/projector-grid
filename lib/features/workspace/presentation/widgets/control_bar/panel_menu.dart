@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
+import '../common/file_window_guard.dart';
 import '../common/focus_clear_of_fade.dart';
 import '../common/focus_ring.dart';
 import '../network_setup/activation_key_guard.dart';
@@ -253,7 +254,7 @@ class _PanelMenuState extends State<PanelMenu> {
   /// the menu's own handling stays. Under a dialog the keys are the dialog's.
   bool _onMenuKey(KeyEvent event) {
     if (event is! KeyDownEvent || !_menu.isOpen || _focusInRows) return false;
-    if (_covered) return false;
+    if (_covered || FileWindowGuard.holds(event)) return false;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape) {
       _openedByKey = true; // the focus goes back to the button on close

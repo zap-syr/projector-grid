@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../common/file_window_guard.dart';
 import '../common/focus_clear_of_fade.dart';
 import 'answer_guard.dart';
 
@@ -135,6 +136,7 @@ class _PanelPopoverState extends State<PanelPopover> {
   bool _onKey(KeyEvent event) {
     if (event is! KeyDownEvent ||
         event.logicalKey != LogicalKeyboardKey.escape ||
+        FileWindowGuard.holds(event) ||
         ModalRoute.isCurrentOf(context) == false) {
       return false;
     }

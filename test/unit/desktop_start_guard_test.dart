@@ -71,7 +71,7 @@ void main() {
 
     group('after a test that put the real starters back', () {
       test('(the test)', () {
-        debugRunProcess = Process.run;
+        debugRunProcess = runRealProcess;
         debugStartProcess = Process.start;
       });
 

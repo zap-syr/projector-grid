@@ -1,5 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
 
 import 'desktop_process.dart';
 
@@ -28,23 +32,87 @@ typedef NativeOpenDialog = Future<String?> Function({
 const String windowsUtf8OutputPrelude =
     r'[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false';
 
+/// What a Windows dialog script prints after the path, or after nothing when
+/// the dialog was cancelled. No Windows path can hold it.
+const String windowsAnswerEnd = '\n<end of answer>';
+
+/// How long a dialog process that has given its answer may take to end.
+const Duration dialogProcessLimit = Duration(seconds: 60);
+
+/// Tells its listeners at once that a file dialog has closed, with or without
+/// a file, before whoever opened it hears of it.
+final fileDialogClosed = FileDialogClosed._();
+
+class FileDialogClosed extends ChangeNotifier {
+  FileDialogClosed._();
+
+  void _tell() => notifyListeners();
+}
+
 /// Runs the process of a native dialog and returns the path it printed, or
-/// null when it printed nothing (the dialog was cancelled). The output is
-/// read as UTF-8, whatever the system code page is.
+/// null when it printed none (the dialog was cancelled). The output is read as
+/// UTF-8, whatever the system code page is.
+///
+/// With [answerEnd] the answer is what comes before that text, and it is taken
+/// as soon as it is there. The process is left to end by itself, whatever it
+/// does then, and stopped only when it is still there after
+/// [dialogProcessLimit]. If it ends without [answerEnd] there was no answer.
+/// Without [answerEnd] the answer is the whole output, less the line end.
 Future<String?> runNativeDialog(
   String executable,
-  List<String> arguments,
-) async {
-  final result = await runProcess(executable, arguments, stdoutEncoding: utf8);
-  final path = result.stdout.toString().trim();
-  return path.isEmpty ? null : path;
+  List<String> arguments, {
+  String? answerEnd,
+}) {
+  final answer = Completer<String?>();
+  final output = BytesBuilder();
+  final stop = Completer<void>();
+  Timer? limit;
+
+  void give(List<int> bytes) {
+    final path = utf8.decode(bytes, allowMalformed: true);
+    fileDialogClosed._tell();
+    answer.complete(path.isEmpty ? null : path);
+  }
+
+  void read(List<int> bytes) {
+    if (answer.isCompleted) return;
+    output.add(bytes);
+    if (answerEnd == null) return;
+    final all = output.toBytes();
+    // One character for each byte, so it finds the place of a byte.
+    final end = latin1.decode(all).indexOf(answerEnd);
+    if (end < 0) return;
+    limit = Timer(dialogProcessLimit, stop.complete);
+    give(all.sublist(0, end));
+  }
+
+  runProcess(
+    executable,
+    arguments,
+    onOutput: read,
+    stop: stop.future,
+  ).then<void>(
+    (_) {
+      limit?.cancel();
+      if (answer.isCompleted) return;
+      final all = output.takeBytes();
+      final lineEnd = all.isNotEmpty && all.last == 10 ? 1 : 0;
+      give(answerEnd == null ? all.sublist(0, all.length - lineEnd) : const []);
+    },
+    onError: (Object error, StackTrace stack) {
+      limit?.cancel();
+      if (!answer.isCompleted) answer.completeError(error, stack);
+    },
+  );
+  return answer.future;
 }
 
 /// Runs a PowerShell dialog script, which starts with
-/// [windowsUtf8OutputPrelude].
+/// [windowsUtf8OutputPrelude] and prints [windowsAnswerEnd] after its answer.
 Future<String?> runWindowsDialogScript(String script) => runNativeDialog(
   'powershell',
   ['-NoProfile', '-NonInteractive', '-Command', script],
+  answerEnd: windowsAnswerEnd,
 );
 
 /// Asks for a file to save to with the operating system's own dialog (a
@@ -127,6 +195,16 @@ String _psQuoted(String value) => "'${value.replaceAll("'", "''")}'";
 String _windowsFolderLine(String? folder) =>
     folder == null ? '' : '\$dialog.InitialDirectory = ${_psQuoted(folder)}\n';
 
+/// The end of every Windows dialog script. The answer goes out first, whole and
+/// with [windowsAnswerEnd]: the window is gone by then, and PowerShell can take
+/// many seconds to end.
+const String _windowsShowAndAnswer = r'''
+$r = $dialog.ShowDialog($owner)
+$path = if ($r -eq 'OK') { $dialog.FileName } else { '' }
+[Console]::Out.Write($path + [char]10 + '<end of answer>' + [char]10)
+[Console]::Out.Flush()
+$owner.Dispose()''';
+
 /// The PowerShell script of the Windows save dialog; it prints the chosen
 /// path, or nothing when the dialog is cancelled. Shown on top of every other
 /// window through a topmost owner form.
@@ -148,9 +226,7 @@ Add-Type -AssemblyName System.Windows.Forms
 \$dialog.DefaultExt = ${_psQuoted(extension)}
 \$dialog.FileName = ${_psQuoted(defaultName)}
 ${_windowsFolderLine(initialDirectory)}\$dialog.Title = ${_psQuoted(title)}
-\$r = \$dialog.ShowDialog(\$owner)
-\$owner.Dispose()
-if (\$r -eq 'OK') { Write-Output \$dialog.FileName }
+$_windowsShowAndAnswer
 ''';
 }
 
@@ -171,9 +247,7 @@ Add-Type -AssemblyName System.Windows.Forms
 \$dialog = New-Object System.Windows.Forms.OpenFileDialog
 \$dialog.Filter = ${_psQuoted(filter)}
 ${_windowsFolderLine(initialDirectory)}\$dialog.Title = ${_psQuoted(title)}
-\$r = \$dialog.ShowDialog(\$owner)
-\$owner.Dispose()
-if (\$r -eq 'OK') { Write-Output \$dialog.FileName }
+$_windowsShowAndAnswer
 ''';
 }
 

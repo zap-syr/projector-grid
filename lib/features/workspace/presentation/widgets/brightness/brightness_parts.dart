@@ -9,6 +9,7 @@ import '../common/focus_clear_of_fade.dart';
 import '../common/focus_ring.dart';
 import '../common/lock_pill.dart';
 import '../common/mode_tile.dart';
+import '../common/release_slider.dart';
 import '../common/skeleton.dart';
 import '../common/slider_tracks.dart';
 import '../common/step_buttons.dart';
@@ -499,27 +500,33 @@ class _PercentSliderState extends State<PercentSlider> {
                       // Full 8 to 100 range even under a cap, so the hatched
                       // part shows where the ceiling sits; onChanged holds the
                       // thumb at the cap.
-                      child: Slider(
-                        focusNode: _focus,
-                        min: lightMinPercent,
-                        max: lightMaxPercent,
-                        divisions:
-                            ((lightMaxPercent - lightMinPercent) /
-                                    lightStepPercent)
-                                .round(),
-                        value: value,
-                        onChanged: enabled
-                            ? (v) {
-                                _dragging = true;
-                                setState(() => _value = _clamp(v));
-                              }
-                            : null,
-                        onChangeEnd: enabled
-                            ? (v) {
-                                _dragging = false;
-                                widget.onCommit(_clamp(v));
-                              }
-                            : null,
+                      child: ReleaseSlider(
+                        Slider(
+                          focusNode: _focus,
+                          min: lightMinPercent,
+                          max: lightMaxPercent,
+                          divisions:
+                              ((lightMaxPercent - lightMinPercent) /
+                                      lightStepPercent)
+                                  .round(),
+                          value: value,
+                          onChanged: enabled
+                              ? (v) {
+                                  _dragging = true;
+                                  setState(() => _value = _clamp(v));
+                                }
+                              : null,
+                          onChangeEnd: enabled
+                              ? (v) {
+                                  _dragging = false;
+                                  widget.onCommit(_clamp(v));
+                                }
+                              : null,
+                        ),
+                        onCancel: (_) => setState(() {
+                          _dragging = false;
+                          _value = _clamp(widget.value);
+                        }),
                       ),
                     ),
                   ),
