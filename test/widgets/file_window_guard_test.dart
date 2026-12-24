@@ -260,6 +260,49 @@ void main() {
     });
   }
 
+  /// Busy for 100 ms at a time, so that every step comes late, with a click
+  /// after each. Returns when the first one was taken, null for none in 5 s.
+  Future<int?> firstClickTaken(WidgetTester tester) async {
+    for (var time = 100; time <= 5000; time += 100) {
+      (tester.binding as AutomatedTestWidgetsFlutterBinding).elapseBlocking(
+        const Duration(milliseconds: 100),
+      );
+      await tester.pump(Duration.zero);
+      await tester.tap(region, warnIfMissed: false);
+      if (heard.isNotEmpty) return time;
+    }
+    return null;
+  }
+
+  testWidgets('an app that stays busy takes a click again after 800 ms', (
+    tester,
+  ) async {
+    await pump(tester);
+    open();
+    windows.opened.last.answer(null);
+    expect(await firstClickTaken(tester), 800);
+    await end(tester);
+  });
+
+  testWidgets('an app that stays busy takes a click again 800 ms after a '
+      'second file window, closed as the time of the first one was nearly '
+      'over', (tester) async {
+    await pump(tester);
+    open();
+    windows.opened.last.answer(null);
+    for (var i = 0; i < 7; i++) {
+      (tester.binding as AutomatedTestWidgetsFlutterBinding).elapseBlocking(
+        const Duration(milliseconds: 100),
+      );
+      await tester.pump(Duration.zero);
+    }
+    open();
+    windows.opened.last.answer(null);
+    expect(await firstClickTaken(tester), 800);
+    windows.opened.first.end();
+    await end(tester);
+  });
+
   testWidgets('Escape leaves a popover and a panel menu open', (tester) async {
     await pump(tester);
     popover.open();

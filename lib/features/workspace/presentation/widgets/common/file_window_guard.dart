@@ -47,6 +47,11 @@ class _FileWindowGuardState extends State<FileWindowGuard> {
   static const _step = Duration(milliseconds: 50);
   static const _late = Duration(milliseconds: 16);
 
+  /// How many late steps get another one once the interval is over. In an app
+  /// that stays busy every step is late, and without an end no click would ever
+  /// be taken again.
+  static const _lateSteps = 3;
+
   final _filter = GlobalKey();
   bool _active = false;
   Timer? _timer;
@@ -86,15 +91,17 @@ class _FileWindowGuardState extends State<FileWindowGuard> {
     _wait(clock.stopwatch()..start(), _step);
   }
 
-  /// Ends the interval at the first step from its length on that comes on time.
-  void _wait(Stopwatch since, Duration due) {
+  /// Ends the interval at the first step from its length on that comes on time,
+  /// or at a late one after [left] others.
+  void _wait(Stopwatch since, Duration due, [int left = _lateSteps]) {
     _timer = Timer(due - since.elapsed, () {
       final now = since.elapsed;
       final late = now - due >= _late;
-      if (!late && due >= kDesktopDoubleClickInterval) {
+      final over = (late ? now : due) >= kDesktopDoubleClickInterval;
+      if (over && (!late || left == 0)) {
         _active = false;
       } else {
-        _wait(since, (late ? now : due) + _step);
+        _wait(since, (late ? now : due) + _step, over ? left - 1 : left);
       }
     });
   }
