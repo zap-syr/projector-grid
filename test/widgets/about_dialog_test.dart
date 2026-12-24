@@ -15,6 +15,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/common/ap
 import 'package:projector_grid/features/workspace/presentation/widgets/common/scroll_fade.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/update_dialog.dart';
 
+import '../helpers/app_fonts.dart';
 import '../helpers/fake_easynt_service.dart';
 import '../helpers/scrollbar_probe.dart';
 import '../helpers/test_config_dir.dart';
@@ -22,6 +23,8 @@ import '../helpers/update_fakes.dart';
 
 void main() {
   useTempConfigDir();
+  // The rows are checked for their real width.
+  setUpAll(loadAppFonts);
   final opened = <String>[];
   var updateService = FakeUpdateService();
 
@@ -46,10 +49,13 @@ void main() {
     bool setupAccount = true,
     Size window = const Size(800, 600),
     ThemeData? theme,
+    double textScale = 1,
   }) async {
     tester.view.physicalSize = window;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -128,6 +134,7 @@ void main() {
     await pumpAbout(tester);
     for (final hint in [
       'Release notes',
+      'projectorgrid.com',
       'github.com/zap-syr',
       'GitHub issues',
       'gumroad.com',
@@ -140,11 +147,37 @@ void main() {
     }
     expect(opened, [
       'https://github.com/zap-syr/projector-grid/releases/tag/v1.4.2',
+      'https://projectorgrid.com/docs/',
       'https://github.com/zap-syr/projector-grid',
       'https://github.com/zap-syr/projector-grid/issues/new',
       'https://projectorhub.gumroad.com/l/projectorgrid',
     ]);
   });
+
+  for (final textScale in [1.0, 1.5]) {
+    testWidgets('Documentation sits next to Project page at 800 x 600, text '
+        'scale $textScale', (tester) async {
+      await pumpAbout(tester, textScale: textScale);
+      expect(tester.takeException(), isNull);
+      final hint = find.text('projectorgrid.com');
+      await tester.ensureVisible(hint);
+      await tester.pump();
+      expect(
+        tester.getCenter(find.text('Documentation')).dy,
+        tester.getCenter(hint).dy,
+      );
+      // One row of 44 and its divider.
+      expect(
+        tester.getCenter(find.text('Project page')).dy -
+            tester.getCenter(hint).dy,
+        45,
+      );
+      await tester.tap(hint, kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      expect(opened, ['https://projectorgrid.com/docs/']);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('row labels are not links', (tester) async {
     await pumpAbout(tester);
@@ -172,6 +205,7 @@ void main() {
     final check = tester.getTopLeft(find.text('Check for Updates'));
     for (final label in [
       "What's new in 1.4.2",
+      'Documentation',
       'Project page',
       'Report a bug',
       'Third-party licenses',
@@ -249,7 +283,11 @@ void main() {
 
   testWidgets('the chevron opens the license page', (tester) async {
     await pumpAbout(tester);
-    await tester.tap(find.byIcon(Icons.chevron_right).last);
+    // Under the fold of the 800 x 600 window.
+    final chevron = find.byIcon(Icons.chevron_right).last;
+    await tester.ensureVisible(chevron);
+    await tester.pump();
+    await tester.tap(chevron);
     await tester.pumpAndSettle();
     expect(find.byType(LicensePage), findsOneWidget);
     expect(find.byType(AppAboutDialog), findsNothing);

@@ -19,6 +19,7 @@ class AppAboutDialog extends ConsumerStatefulWidget {
   static const repoUrl = 'https://github.com/zap-syr/projector-grid';
   static const newIssueUrl = '$repoUrl/issues/new';
   static const supportUrl = 'https://projectorhub.gumroad.com/l/projectorgrid';
+  static const docsUrl = 'https://projectorgrid.com/docs/';
   static String releaseNotesUrl(String version) =>
       '$repoUrl/releases/tag/v$version';
 
@@ -69,9 +70,9 @@ class _AppAboutDialogState extends ConsumerState<AppAboutDialog> {
     return Dialog(
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        // Tall enough for the header, the six link rows and the footer at
+        // Tall enough for the header, the seven link rows and the footer at
         // the default text scale; smaller windows scroll the body.
-        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 640),
+        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 685),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -148,6 +149,12 @@ class _AppAboutDialogState extends ConsumerState<AppAboutDialog> {
                               : () => openInBrowser(
                                   AppAboutDialog.releaseNotesUrl(info.version),
                                 ),
+                        ),
+                        _LinkRow(
+                          icon: Icons.menu_book_outlined,
+                          label: 'Documentation',
+                          hint: 'projectorgrid.com',
+                          onTap: () => openInBrowser(AppAboutDialog.docsUrl),
                         ),
                         _LinkRow(
                           icon: Icons.public,

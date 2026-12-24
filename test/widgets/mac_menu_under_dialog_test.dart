@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:projector_grid/core/services/external_links.dart';
 import 'package:projector_grid/features/workspace/domain/arrange_rules.dart';
 import 'package:projector_grid/features/workspace/domain/update_check.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/alignment_provider.dart';
@@ -51,6 +52,7 @@ void main() {
     'Monitoring',
     'Show Logs',
     'Show all columns',
+    'Documentation',
     'OSC Reference',
     'Open Logs Folder',
   ];
@@ -257,6 +259,34 @@ void main() {
     expect(find.text('Checking for updates'), findsOneWidget);
     // Under the update dialog the item is off like the others.
     expect(lastMenu()['Check for Updates…'], isFalse);
+  });
+
+  testWidgets('Documentation is the first entry of Help and opens the page, '
+      'also under a dialog', (tester) async {
+    final opened = <String>[];
+    debugOpenInBrowserOverride = opened.add;
+    addTearDown(() => debugOpenInBrowserOverride = null);
+    await pumpMac(tester);
+    final help = (menuCalls.last['0'] as List<Object?>).last as Map;
+    expect(help['label'], 'Help');
+    expect(
+      [for (final item in help['children'] as List) (item as Map)['label']],
+      [
+        'Documentation',
+        'Keyboard Shortcuts',
+        'OSC Reference',
+        'Open Logs Folder',
+      ],
+    );
+
+    await selectMenuItem(tester, 'Documentation');
+    expect(opened, ['https://projectorgrid.com/docs/']);
+
+    opened.clear();
+    await openDialog(tester);
+    await selectMenuItem(tester, 'Documentation');
+    expect(opened, ['https://projectorgrid.com/docs/']);
+    expect(find.text(title), findsOneWidget, reason: 'the dialog stays');
   });
 
   testWidgets('menu items come back when the dialog closes', (tester) async {

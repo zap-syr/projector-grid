@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:projector_grid/core/services/external_links.dart';
 import 'package:projector_grid/features/workspace/domain/update_check.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/update_dialog.dart';
 
@@ -37,6 +40,38 @@ void main() {
     // No ellipsis, like the other items.
     expect(find.text('Check for Updates…'), findsNothing);
   });
+
+  testWidgets('Documentation is the first entry of Help and opens the page', (
+    tester,
+  ) async {
+    final opened = <String>[];
+    debugOpenInBrowserOverride = opened.add;
+    addTearDown(() => debugOpenInBrowserOverride = null);
+    await pumpApp(
+      tester,
+      FakeProtocolService(),
+      overrides: updateBaseOverrides(FakeUpdateService()),
+    );
+    await openHelp(tester);
+    final tops = [
+      for (final label in [
+        'Documentation',
+        'Keyboard Shortcuts',
+        'OSC Reference',
+        'Open Logs Folder',
+        'Check for Updates',
+        'About',
+      ])
+        tester.getTopLeft(find.text(label)).dy,
+    ];
+    expect(tops, [...tops]..sort());
+    expect(find.byType(MenuItemButton), findsNWidgets(tops.length));
+
+    await tester.tap(find.text('Documentation'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(opened, ['https://projectorgrid.com/docs/']);
+    expect(find.text('Documentation'), findsNothing, reason: 'the menu closed');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('the menu bar is out of reach while a dialog is open', (
     tester,
