@@ -268,6 +268,7 @@ void main() {
       final grid = tester.getRect(find.byType(PanelIconGrid));
       final tile = tester.getRect(key('panel-card-icon-c-1'));
       expect(grid.right, lessThan(tile.left), reason: 'left of the tile');
+      expect(grid.size, const Size(260, 8 * 40 + 7 * 4), reason: '6 x 8');
 
       await h.tap(tester, key('panel-icon-lens'));
       expect(h.panel.currentPage.cards.first.icon, 'lens');
@@ -282,6 +283,11 @@ void main() {
     ) async {
       await editing(tester);
       await h.tap(tester, key('panel-new-card'));
+      expect(
+        tester.getSize(find.byType(PanelIconGrid)),
+        Size(tester.getSize(key('new-card-name')).width, 6 * 40 + 5 * 4),
+        reason: '8 x 6 over the form',
+      );
       await tester.enterText(key('new-card-name'), 'Fresh');
       await h.tap(tester, key('panel-icon-lens'));
       await h.tap(tester, key('dialog-footer-action'));

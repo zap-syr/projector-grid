@@ -115,12 +115,10 @@ class _NewCardDialogState extends State<_NewCardDialog> {
                             ? ''
                             : 'Suggested for ${widget.suggestedFor} commands',
                       ),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: PanelIconGrid(
-                          selected: _icon,
-                          onPick: (key) => setState(() => _icon = key),
-                        ),
+                      child: PanelIconGrid(
+                        wide: true,
+                        selected: _icon,
+                        onPick: (key) => setState(() => _icon = key),
                       ),
                     ),
                   ],
