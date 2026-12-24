@@ -27,6 +27,7 @@ import '../helpers/poll.dart';
 import '../helpers/fake_warp_projector.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
+import '../helpers/warp_tables.dart';
 
 const _id = '1';
 const _ip = '10.0.0.1';
@@ -766,6 +767,218 @@ void main() {
           await backups.delete('$_ip|${caps.id}', WarpSlot.pc1);
         }
       });
+    });
+
+    group('the grid size found from the table', () {
+      final caps = lookupWarpModelCaps('6e_00_26')!;
+
+      WarpTable shaken(int columns, int rows, {int seed = 1}) =>
+          tableFromControlGrid(
+            shakenGrid(caps, columns, rows, seed: seed),
+            caps.geometry,
+          );
+
+      test('is the one the memory was stored with', () async {
+        for (final (columns, rows) in [(5, 5), (9, 7), (33, 21), (2, 6)]) {
+          final table = shaken(columns, rows);
+          beModel('RZ770', caps, table);
+          final c = await opened();
+          final s = stateOf(c);
+          expect(s.phase, WarpSessionPhase.ready);
+          expect(s.gridCounts, (columns: columns, rows: rows));
+          expect(s.gridCountsDefaulted, isTrue);
+          expect(s.controlGrid!.columns, columns);
+          expect(s.controlGrid!.rows, rows);
+          expect(s.undescribedDetail, isFalse);
+          expect(s.readOnly, isFalse);
+          final points = shakenGrid(caps, columns, rows).points;
+          for (var i = 0; i < points.length; i++) {
+            expect(s.controlGrid!.points[i], closeTo(points[i], 0.01));
+          }
+          expect(writeFrames(), isEmpty);
+        }
+      });
+
+      test('Store, Reload, Store again keeps the shape', () async {
+        beModel('RZ770', caps, _gridTable(caps));
+        final c = await opened();
+        await session(c).store(shaken(9, 7), gridColumns: 9, gridRows: 7);
+        expect(stateOf(c).gridCounts, (columns: 9, rows: 7));
+        final first = projector().blockOf(0x42)!;
+        await session(c).reload();
+        final read = stateOf(c);
+        expect(read.gridCounts, (columns: 9, rows: 7));
+        // What an edit that is taken back leaves on the projector: the stored
+        // table itself.
+        expect(blockOfTable(read.table!, caps), first);
+        await session(c).store(
+          tableFromControlGrid(
+            read.controlGrid!,
+            caps.geometry,
+            header: read.readHeader,
+          ),
+          gridColumns: 9,
+          gridRows: 7,
+        );
+        final again = decodeTable(
+          projector().blockOf(0x42)!,
+          WarpEncoding.triple,
+          caps.bits,
+        ).planes.single.points;
+        final before = read.table!.planes.single.points;
+        for (var i = 0; i < before.length; i++) {
+          // One step of the format at most.
+          expect((again[i] - before[i]).abs(), lessThanOrEqualTo(1 / 4096));
+        }
+      });
+
+      test('a neutral table stays 3 x 3', () async {
+        beModel('RZ770', caps, identityWarpTable(caps.geometry));
+        final c = await opened();
+        final s = stateOf(c);
+        expect(s.gridCounts, (columns: 3, rows: 3));
+        expect(s.controlGrid!.columns, 3);
+        expect(s.undescribedDetail, isFalse);
+        expect(s.readOnly, isFalse);
+      });
+
+      test('a backup says nothing about it, Restore finds it again', () async {
+        final original = shaken(5, 4);
+        beModel('RZ770', caps, original);
+        final c = await opened();
+        await session(c)
+            .store(_gridTable(caps, dx: 10), gridColumns: 3, gridRows: 3);
+        final saved = await backups.load('$_ip|${caps.id}', WarpSlot.pc1);
+        expect(saved!.gridColumns, isNull);
+        expect(saved.gridRows, isNull);
+        await session(c).restoreBackup();
+        expect(projector().blockOf(0x42), _blockOf(original, caps));
+        expect(stateOf(c).gridCounts, (columns: 5, rows: 4));
+        expect(stateOf(c).readOnly, isFalse);
+      });
+    });
+
+    group('a shape that no grid size describes', () {
+      final caps = lookupWarpModelCaps('6e_00_26')!;
+      setUp(() => beModel('RZ770', caps, bentTable(caps)));
+
+      test('is shown with its closest grid, for reading only', () async {
+        final c = await opened();
+        final s = stateOf(c);
+        expect(s.phase, WarpSessionPhase.ready);
+        expect(s.readOnlyReason, WarpReadOnlyReason.closestGrid);
+        expect(s.undescribedDetail, isTrue);
+        final flat = controlFromDense(
+          s.table!.planes.single,
+          caps.geometry,
+          columns: 3,
+          rows: 3,
+        );
+        expect(s.residual, lessThan(flat.residual / 4));
+        expect(s.residual, greaterThan(warpPureGridResidualPx));
+        expect(s.controlGrid!.columns, greaterThan(5));
+        expect(s.rawBlock, _blockOf(bentTable(caps), caps));
+      });
+
+      test('nothing of a grid is sent before the operator agreed', () async {
+        final c = await opened();
+        final closest = tableFromControlGrid(
+          stateOf(c).controlGrid!,
+          caps.geometry,
+        );
+        for (final table in [closest, _gridTable(caps, dx: 40)]) {
+          session(c).preview(table);
+          await expectLater(
+            session(c).store(table, gridColumns: 3, gridRows: 3),
+            throwsStateError,
+          );
+        }
+        // Stays: proves that no preview follows.
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(writeFrames(), isEmpty);
+        expect(projector().saves, isEmpty);
+
+        // Looking at another memory and back, and reading it again.
+        await session(c).selectMemory(WarpSlot.pc2);
+        expect(stateOf(c).readOnly, isFalse);
+        await session(c).selectMemory(WarpSlot.pc1);
+        expect(stateOf(c).readOnly, isTrue);
+        await session(c).reload();
+        expect(stateOf(c).readOnly, isTrue);
+        expect(writeFrames(), isEmpty);
+        expect(projector().blockOf(0x42), _blockOf(bentTable(caps), caps));
+      });
+
+      test('Reset and Restore backup work without it', () async {
+        final c = await opened();
+        await session(c).resetToNeutral(gridColumns: 3, gridRows: 3);
+        expect(stateOf(c).phase, WarpSessionPhase.ready);
+        expect(stateOf(c).readOnly, isFalse);
+        expect(stateOf(c).undescribedDetail, isFalse);
+        await session(c).restoreBackup();
+        expect(projector().blockOf(0x42), _blockOf(bentTable(caps), caps));
+        // It asks again: the shape is back.
+        expect(stateOf(c).readOnlyReason, WarpReadOnlyReason.closestGrid);
+      });
+
+      test('after it the closest grid is edited like any other', () async {
+        final c = await opened();
+        final closest = stateOf(c).controlGrid!;
+        session(c).editClosestGrid();
+        var s = stateOf(c);
+        expect(s.readOnly, isFalse);
+        expect(s.undescribedDetail, isTrue, reason: 'the note stays');
+        expect(s.controlGrid, same(closest));
+        expect(writeFrames(), isEmpty, reason: 'nothing is sent for it');
+
+        final edited = tableFromControlGrid(closest, caps.geometry);
+        await previewed(c, edited);
+        expect(writtenTypes(), {0x10});
+        await session(c).store(
+          edited,
+          gridColumns: closest.columns,
+          gridRows: closest.rows,
+          grid: closest,
+        );
+        s = stateOf(c);
+        expect(projector().blockOf(0x42), _blockOf(edited, caps));
+        expect(s.undescribedDetail, isFalse);
+        expect(s.gridCounts, (columns: closest.columns, rows: closest.rows));
+        final saved = await backups.load('$_ip|${caps.id}', WarpSlot.pc1);
+        expect(saved!.block, _blockOf(bentTable(caps), caps));
+        // Now a grid describes it.
+        await session(c).reload();
+        expect(stateOf(c).readOnly, isFalse);
+        expect(stateOf(c).undescribedDetail, isFalse);
+      });
+
+      test('there is nothing to agree to elsewhere', () async {
+        beModel('RZ770', caps, _shortTable(caps));
+        final c = await opened();
+        expect(stateOf(c).readOnlyReason, WarpReadOnlyReason.fit);
+        session(c).editClosestGrid();
+        expect(stateOf(c).readOnlyReason, WarpReadOnlyReason.fit);
+      });
+    });
+
+    test('a newer model without a grid size opens 3 x 3, as ever', () async {
+      projector().keepsStoredValues = false;
+      for (final table in [
+        tableFromControlGrid(shakenGrid(_caps, 5, 5), _caps.geometry),
+        bentTable(_caps),
+      ]) {
+        seed(WarpSlot.pc1, table, _caps);
+        final c = await opened();
+        final s = stateOf(c);
+        expect(s.gridCounts, (columns: 3, rows: 3));
+        expect(s.controlGrid!.columns, 3);
+        expect(s.undescribedDetail, isTrue);
+        expect(s.readOnly, isFalse);
+        // And the size of a Store that did not get in is not taken over.
+        await session(c)
+            .store(_gridTable(_caps, dx: 10), gridColumns: 5, gridRows: 4);
+        expect(stateOf(c).gridCounts, (columns: 3, rows: 3));
+      }
     });
 
     test('a PT-RZ870 keeps the plain table, a refusal is an error', () async {

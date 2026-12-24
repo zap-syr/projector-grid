@@ -66,6 +66,12 @@ enum WarpReadOnlyReason {
 
   /// The memory holds one table per colour; the editor shows one plane.
   colourPlanes,
+
+  /// No grid size describes the stored table, on a model that does not say
+  /// which one it was stored from. [WarpSessionState.controlGrid] is the
+  /// closest one: it differs from what is stored, so the operator has to
+  /// agree before it can be edited.
+  closestGrid,
 }
 
 /// The state of one projector's free grid edit session. Immutable; the
@@ -118,10 +124,12 @@ class WarpSessionState {
   /// When the memory was stored (UTC); null when the projector has no time.
   final DateTime? storedAt;
 
-  /// The control points the memory was stored with.
+  /// The control points the memory was stored with. A model that does not keep
+  /// them ([WarpModelCaps.keepsStoredValues]) has the size found from the
+  /// table here, or the one this session stored.
   final WarpGridCounts gridCounts;
 
-  /// True when the projector gave no value and [gridCounts] is the default.
+  /// True when the projector gave no value for [gridCounts].
   final bool gridCountsDefaulted;
 
   /// The full table last read or stored. For an empty memory it is the
@@ -142,8 +150,8 @@ class WarpSessionState {
   /// Whether the memory holds a table: one was read from it or stored to it.
   final bool holdsTable;
 
-  /// The control points recovered from [table]; null when [readOnly] and
-  /// while nothing is loaded.
+  /// The control points recovered from [table]; null when [readOnly] (but for
+  /// [WarpReadOnlyReason.closestGrid]) and while nothing is loaded.
   final WarpControlGrid? controlGrid;
 
   /// The curved edges of [controlGrid]: the handles the project holds for

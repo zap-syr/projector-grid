@@ -8,6 +8,7 @@ import '../../../../core/services/panasonic_protocol_service.dart';
 import '../../../../core/services/warp_backup_store.dart';
 import '../../../../core/services/warp_transfer.dart';
 import '../../domain/free_grid_curves.dart';
+import '../../domain/free_grid_fit.dart';
 import '../../domain/free_grid_view.dart';
 import '../../domain/geometry_modes.dart';
 import '../../domain/log_event.dart';
@@ -699,7 +700,7 @@ class WarpEditSession extends _$WarpEditSession
     }
     _firstReadDone = true;
 
-    final counts = result.gridCounts;
+    var counts = result.gridCounts;
     WarpControlGrid? grid;
     WarpCurves? curves;
     double? residual;
@@ -748,6 +749,25 @@ class WarpEditSession extends _$WarpEditSession
             residual = read.residual;
           }
         }
+        // The table was stored from another size, and this model does not say
+        // which: it is found from the table.
+        if (!caps.keepsStoredValues && hasUndescribedDetail(residual)) {
+          final size = closestFreeGridSize(table.planes.first, caps.geometry)!;
+          final closest = controlFromDense(
+            table.planes.first,
+            caps.geometry,
+            columns: size.columns,
+            rows: size.rows,
+          );
+          grid = closest.grid;
+          curves = null;
+          residual = closest.residual;
+          if (hasUndescribedDetail(residual)) {
+            readOnlyReason = WarpReadOnlyReason.closestGrid;
+          } else {
+            counts = size;
+          }
+        }
       } on StateError {
         readOnlyReason = WarpReadOnlyReason.fit;
       }
@@ -779,6 +799,17 @@ class WarpEditSession extends _$WarpEditSession
       undescribedDetail: residual != null && hasUndescribedDetail(residual),
       backupTakenAt: backup?.takenAt,
     );
+  }
+
+  /// The operator agreed to edit the closest grid of a memory that no grid
+  /// describes ([WarpReadOnlyReason.closestGrid]): from here on the live
+  /// preview and Store take it. Nothing is sent for it, and the next read of a
+  /// memory asks again.
+  void editClosestGrid() {
+    if (state.busy || state.readOnlyReason != WarpReadOnlyReason.closestGrid) {
+      return;
+    }
+    state = state.copyWith(readOnlyReason: null);
   }
 
   // ---------------------------------------------------------------- write
@@ -1229,7 +1260,8 @@ class WarpEditSession extends _$WarpEditSession
       undescribedDetail: writtenGrid != null ? false : state.undescribedDetail,
       readOnlyReason: writtenGrid != null ? null : state.readOnlyReason,
       storedAt: warpResult.dateSaved ? now : state.storedAt,
-      gridCounts: warpResult.gridCountsSaved
+      // A model that does not keep them has nothing else to go by.
+      gridCounts: warpResult.gridCountsSaved || !caps.keepsStoredValues
           ? (columns: gridColumns, rows: gridRows)
           : state.gridCounts,
       gridCountsDefaulted: warpResult.gridCountsSaved
@@ -1316,7 +1348,7 @@ class WarpEditSession extends _$WarpEditSession
   /// no live preview ([WarpSessionState.livePreviewAvailable]). A failure goes
   /// to [WarpSessionState.previewError] and leaves the phase alone.
   void preview(WarpTable full) {
-    if (!_liveAllowed || !state.livePreviewAvailable) return;
+    if (!_liveAllowed || !state.livePreviewAvailable || state.readOnly) return;
     _pendingPreview = full;
     _pumpPreview();
   }

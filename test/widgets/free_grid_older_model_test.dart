@@ -1,20 +1,26 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/services/warp_backup_store.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
+import 'package:projector_grid/features/workspace/domain/free_grid_edit_state.dart';
+import 'package:projector_grid/features/workspace/domain/free_grid_view.dart';
 import 'package:projector_grid/features/workspace/domain/log_event.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/domain/warp_codec.dart';
 import 'package:projector_grid/features/workspace/domain/warp_control_grid.dart';
 import 'package:projector_grid/features/workspace/domain/warp_model_caps.dart';
+import 'package:projector_grid/features/workspace/domain/warp_session_state.dart';
 import 'package:projector_grid/features/workspace/domain/warp_table.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/free_grid_edit_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/warp_backup_store_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/warp_edit_session_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
 
@@ -22,6 +28,7 @@ import '../helpers/app_fonts.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/fake_warp_projector.dart';
 import '../helpers/test_config_dir.dart';
+import '../helpers/warp_tables.dart';
 
 const _id = '1';
 const _ip = '10.0.0.1';
@@ -220,6 +227,168 @@ void main() {
         find.text(
           'PC-1 is stored, but the projector did not keep its stored time or '
           'grid size. Reload to check.',
+        ),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('the grid size it does not keep', () {
+    final link = find.byKey(const ValueKey('free-grid-edit-closest'));
+
+    WarpSessionState session() => container.read(warpEditSessionProvider(_id));
+    FreeGridEditState edit() => container.read(freeGridEditProvider(_id));
+    FreeGridEdit editor() => container.read(freeGridEditProvider(_id).notifier);
+
+    List<Uint8List> writes() => [
+      for (final f in projector().frames)
+        if (f.length > 9 && f[2] == 0xA9 && f[3] == 0xC0) f,
+    ];
+
+    dialogTest('the editor opens with the size the table has', (tester) async {
+      beOlder();
+      seed(
+        older,
+        WarpSlot.pc1,
+        tableFromControlGrid(shakenGrid(older, 9, 7), older.geometry),
+      );
+      await open(tester);
+      expect(edit().current!.columns, 9);
+      expect(edit().current!.rows, 7);
+      expect(session().readOnly, isFalse);
+      expect(link, findsNothing);
+    });
+
+    dialogTest('no size fits: the closest grid is edited only when agreed to', (
+      tester,
+    ) async {
+      beOlder();
+      seed(older, WarpSlot.pc1, bentTable(older));
+      await open(tester);
+      final stored = projector().blockOf(0x42);
+
+      // The stored shape is shown, there is nothing to edit.
+      expect(
+        find.textContaining(
+          'No grid size fits the stored shape.',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      expect(edit().hasGrid, isFalse);
+      editor()
+        ..resize(columns: 5, rows: 5)
+        ..selectAll()
+        ..nudge(10, 0);
+      await settle(tester);
+      expect(edit().hasGrid, isFalse);
+
+      // Cancel changes nothing.
+      final closest = freeGridClosest(session());
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      expect(find.text('Edit the closest grid of PC-1?'), findsOneWidget);
+      expect(
+        find.textContaining(
+          'The canvas shows a grid of ${closest.size} points, up to '
+          '${closest.difference} off the stored shape',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          'The live preview shows this grid',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          'Store replaces the shape in PC-1',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(session().readOnlyReason, WarpReadOnlyReason.closestGrid);
+
+      // Agreed: the grid is there, still nothing is sent.
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit this grid'));
+      await settle(tester);
+      expect(edit().hasGrid, isTrue);
+      expect(edit().unstored, isFalse);
+      expect(link, findsNothing);
+      expect(
+        find.textContaining(
+          'Closest grid, up to ${closest.difference} off. Store replaces the '
+          'shape.',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      expect(writes(), isEmpty);
+
+      // The first edit goes to the live preview, the memory stays.
+      editor()
+        ..clickPoint(0, add: false)
+        ..nudge(5, 5);
+      await settle(tester);
+      expect(writes(), isNotEmpty);
+      expect(projector().saves, isEmpty);
+      expect(projector().blockOf(0x42), stored);
+      editor().discardChanges();
+      await settle(tester);
+    });
+
+    dialogTest('a compact window has the link in its footer', (tester) async {
+      beOlder();
+      seed(older, WarpSlot.pc1, bentTable(older));
+      await open(tester, size: const Size(800, 590));
+      final warning = find.byKey(const ValueKey('free-grid-footer-warning'));
+      final text = find.descendant(of: warning, matching: find.byType(Text));
+      expect(
+        tester.widget<Text>(text.first).data,
+        'No grid size fits the stored shape.',
+      );
+      expect(
+        tester.renderObject<RenderParagraph>(text.first).didExceedMaxLines,
+        isFalse,
+      );
+      final footer = tester.getRect(warning);
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Edit this grid'));
+      await settle(tester);
+      expect(edit().hasGrid, isTrue);
+      expect(
+        tester.widget<Text>(text.first).data,
+        startsWith('Closest grid, up to '),
+      );
+      expect(
+        tester.renderObject<RenderParagraph>(text.first).didExceedMaxLines,
+        isFalse,
+      );
+      expect(tester.getRect(warning).height, footer.height);
+    });
+
+    dialogTest('a newer model keeps its note and its 3 x 3 grid', (
+      tester,
+    ) async {
+      beNewer();
+      seed(newer, WarpSlot.pc1, bentTable(newer));
+      projector().keepsStoredValues = false;
+      await open(tester);
+      expect(edit().current!.columns, 3);
+      expect(link, findsNothing);
+      expect(
+        find.textContaining(
+          'A 3 x 3 grid cannot hold this detail, editing replaces it.',
+          findRichText: true,
         ),
         findsOneWidget,
       );

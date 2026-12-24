@@ -312,6 +312,56 @@ void main() {
       );
     });
 
+    test('a shape no grid describes: the closest one, on older models', () {
+      final older = lookupWarpModelCaps('6e_00_26')!;
+      WarpSessionState closest(WarpModelCaps caps, {bool agreed = false}) =>
+          WarpSessionState(
+            caps: caps,
+            table: identityWarpTable(caps.geometry),
+            controlGrid: WarpControlGrid.identity(
+              columns: 33,
+              rows: 20,
+              panelWidth: caps.panelWidth,
+              panelHeight: caps.panelHeight,
+            ),
+            residual: 4.21,
+            undescribedDetail: true,
+            readOnlyReason: agreed ? null : WarpReadOnlyReason.closestGrid,
+          );
+      final asks = closest(older);
+      final note = freeGridNote(asks);
+      expect(note.kind, FreeGridNoteKind.closestGrid);
+      expect(note.isWarning, isTrue);
+      expect(
+        freeGridWarningShortText(note, asks),
+        'No grid size fits the stored shape.',
+      );
+      expect(
+        freeGridWarningText(note, asks),
+        'No grid size describes the shape stored in this memory, for example '
+        'because it has curved edges. The canvas shows the stored shape. The '
+        'closest grid, 33 x 20 points, is up to 4.3 px off. Nothing changes '
+        'until you choose to edit it.',
+      );
+      final agreed = closest(older, agreed: true);
+      expect(freeGridNote(agreed).kind, FreeGridNoteKind.undescribed);
+      expect(
+        freeGridWarningShortText(freeGridNote(agreed), agreed),
+        'Closest grid, up to 4.3 px off. Store replaces the shape.',
+      );
+      expect(
+        freeGridWarningText(freeGridNote(agreed), agreed),
+        'This is the closest grid, it started up to 4.3 px off the shape '
+        'stored in this memory. Store replaces that shape with the grid.',
+      );
+      // Newer models keep their words.
+      final newer = closest(caps, agreed: true);
+      expect(
+        freeGridWarningShortText(freeGridNote(newer), newer),
+        contains('grid cannot hold this detail, editing replaces it.'),
+      );
+    });
+
     WarpSessionState ready({
       WarpModelCaps? useCaps,
       WarpControlGrid? grid,

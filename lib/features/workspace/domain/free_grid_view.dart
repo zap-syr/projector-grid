@@ -264,6 +264,10 @@ enum FreeGridNoteKind {
   /// The memory holds one table per colour.
   readOnlyPlanes,
 
+  /// No grid describes the memory, and the operator has not agreed to edit
+  /// the closest one.
+  closestGrid,
+
   /// The table has detail the grid cannot describe.
   undescribed,
 
@@ -296,6 +300,7 @@ class FreeGridNote {
   bool get isWarning => switch (kind) {
     FreeGridNoteKind.readOnlyFit ||
     FreeGridNoteKind.readOnlyPlanes ||
+    FreeGridNoteKind.closestGrid ||
     FreeGridNoteKind.undescribed ||
     FreeGridNoteKind.belowLegacyLimit ||
     FreeGridNoteKind.folded => true,
@@ -311,7 +316,19 @@ class FreeGridNote {
 bool _foldsAreLost(WarpSessionState s) =>
     s.caps?.workingTable == WarpWorkingTable.inverted;
 
-/// The text of a warning note (the five kinds with [FreeGridNote.isWarning]);
+/// The closest grid of a memory that no grid describes, for the texts that ask
+/// the operator to edit it: `33 x 20` and how far it is from what is stored,
+/// rounded up, `4.3 px`.
+({String size, String difference}) freeGridClosest(WarpSessionState s) {
+  final grid = s.controlGrid!;
+  final difference = (s.residual! * 10).ceil() / 10;
+  return (
+    size: '${grid.columns} x ${grid.rows}',
+    difference: '${difference.toStringAsFixed(1)} px',
+  );
+}
+
+/// The text of a warning note (the six kinds with [FreeGridNote.isWarning]);
 /// the empty string for the others. It is the canvas card's note line, and the
 /// footer's message in a compact window.
 String freeGridWarningText(FreeGridNote note, WarpSessionState s) {
@@ -321,6 +338,16 @@ String freeGridWarningText(FreeGridNote note, WarpSessionState s) {
       'This memory cannot be shown as a grid. Reset it to neutral to edit it.',
     FreeGridNoteKind.readOnlyPlanes =>
       'This memory holds one table per color, the editor cannot change it.',
+    FreeGridNoteKind.closestGrid =>
+      'No grid size describes the shape stored in this memory, for example '
+          'because it has curved edges. The canvas shows the stored shape. '
+          'The closest grid, ${freeGridClosest(s).size} points, is up to '
+          '${freeGridClosest(s).difference} off. Nothing changes until you '
+          'choose to edit it.',
+    FreeGridNoteKind.undescribed when !s.caps!.keepsStoredValues =>
+      'This is the closest grid, it started up to '
+          '${freeGridClosest(s).difference} off the shape stored in this '
+          'memory. Store replaces that shape with the grid.',
     FreeGridNoteKind.undescribed =>
       'This table has detail a ${counts.columns} x ${counts.rows} grid '
           'cannot describe. Editing will replace it with the grid shape. '
@@ -382,6 +409,10 @@ String freeGridWarningShortText(FreeGridNote note, WarpSessionState s) {
       'This memory is not a grid. Reset it to neutral to edit it.',
     FreeGridNoteKind.readOnlyPlanes =>
       'One table per color: the editor cannot change it.',
+    FreeGridNoteKind.closestGrid => 'No grid size fits the stored shape.',
+    FreeGridNoteKind.undescribed when !s.caps!.keepsStoredValues =>
+      'Closest grid, up to ${freeGridClosest(s).difference} off. Store '
+          'replaces the shape.',
     FreeGridNoteKind.undescribed =>
       'A ${counts.columns} x ${counts.rows} grid cannot hold this detail, '
           'editing replaces it.',
@@ -435,6 +466,8 @@ FreeGridNote freeGridNote(
       return const FreeGridNote(FreeGridNoteKind.readOnlyFit);
     case WarpReadOnlyReason.colourPlanes:
       return const FreeGridNote(FreeGridNoteKind.readOnlyPlanes);
+    case WarpReadOnlyReason.closestGrid:
+      return const FreeGridNote(FreeGridNoteKind.closestGrid);
     case null:
       break;
   }

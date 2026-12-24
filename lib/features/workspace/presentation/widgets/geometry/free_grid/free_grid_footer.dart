@@ -12,6 +12,7 @@ import '../../common/dialog_parts.dart';
 import '../../common/ring_focus.dart';
 import '../../custom_tooltip.dart';
 import 'free_grid_canvas_card.dart';
+import 'free_grid_closest_grid.dart';
 import 'free_grid_parts.dart';
 
 /// The footer of the dialog in the Free grid: what is going on, and the one
@@ -252,7 +253,22 @@ class FreeGridFooter extends ConsumerWidget {
                     .read(freeGridEditProvider(nodeId).notifier)
                     .showPoint(corner),
               )
+            : note.kind == FreeGridNoteKind.closestGrid &&
+                  !session.busy &&
+                  !locked
+            ? FreeGridLink(
+                key: const ValueKey('free-grid-edit-closest'),
+                label: freeGridEditClosestLabel,
+                style: style,
+                onTap: () => askToEditClosestGrid(context, ref, nodeId),
+              )
             : null,
+      );
+    }
+    if (note.kind == FreeGridNoteKind.closestGrid) {
+      return _Line(
+        leading: Icon(FreeGridIcons.info, size: 16, color: t.secondary),
+        text: '$label is shown as it is stored',
       );
     }
     // Edits that exist only on the projector's live picture: said where the
