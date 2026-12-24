@@ -934,6 +934,14 @@ void main() {
       tester.renderObject<RenderParagraph>(find.text(said)).didExceedMaxLines,
       isFalse,
     );
+    // The next edit is newer than that.
+    await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+    await flush(tester);
+    expect(gap, findsNothing);
+    expect(
+      find.textContaining('PC-1 has changes that are not stored.'),
+      findsOneWidget,
+    );
   });
 
   dialogTest('a grid that folds on a model with the inverted table: said, not '

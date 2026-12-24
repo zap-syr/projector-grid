@@ -163,9 +163,58 @@ List<bool?> _held(WarpTable full) {
   return held;
 }
 
+/// How far ([x], [y]) is outside the bent grid of [full]; 0 inside.
+double _outside(WarpTable full, double x, double y) {
+  final p = full.planes.single;
+  final outline = [
+    for (var i = 0; i < 120; i++) (p.x(i, 0), p.y(i, 0)),
+    for (var j = 0; j < 75; j++) (p.x(120, j), p.y(120, j)),
+    for (var i = 120; i > 0; i--) (p.x(i, 75), p.y(i, 75)),
+    for (var j = 75; j > 0; j--) (p.x(0, j), p.y(0, j)),
+  ];
+  var nearest = double.infinity;
+  var inside = false;
+  for (final (k, (ax, ay)) in outline.indexed) {
+    final (bx, by) = outline[(k + 1) % outline.length];
+    final (dx, dy) = (bx - ax, by - ay);
+    final s = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)).clamp(
+      0.0,
+      1.0,
+    );
+    final (ox, oy) = (x - ax - s * dx, y - ay - s * dy);
+    nearest = math.min(nearest, math.sqrt(ox * ox + oy * oy));
+    if ((ay > y) != (by > y) && x < ax + (y - ay) * dx / dy) inside = !inside;
+  }
+  return inside ? 0 : nearest;
+}
+
+/// Points between the nodes, more than a step outside the picture, that show
+/// picture from more than a step inside the panel. The projector goes from
+/// node to node in a straight line.
+int _ghostsBetween(WarpTable full, WarpTable inverse, List<bool?> held) {
+  final p = inverse.planes.single;
+  var ghosts = 0;
+  for (var r = 0; r < 75; r++) {
+    for (var c = 0; c < 120; c++) {
+      final n = r * 121 + c;
+      if ([n, n + 1, n + 121, n + 122].every((k) => held[k] ?? false)) continue;
+      for (final (u, v) in [(.5, .5), (.5, .0), (.0, .5), (.25, .75)]) {
+        double at(double Function(int, int) f) =>
+            (1 - v) * ((1 - u) * f(c, r) + u * f(c + 1, r)) +
+            v * ((1 - u) * f(c, r + 1) + u * f(c + 1, r + 1));
+        final (x, y) = (at(p.x), at(p.y));
+        if ([x, y, 1920 - x, 1200 - y].reduce(math.min) <= 16) continue;
+        if (_outside(full, (c + u) * 16, (r + v) * 16) > 16) ghosts++;
+      }
+    }
+  }
+  return ghosts;
+}
+
 /// Holds [inverse] against [full] over the whole panel. `worst`: the largest
 /// [_forwardError] of a node that a cell holds. `ghosts`: nodes that no cell
-/// holds and that show a piece of the picture all the same.
+/// holds and that show a piece of the picture all the same, and the
+/// [_ghostsBetween] them.
 ({double worst, int ghosts}) _judge(WarpTable full, WarpTable inverse) {
   final held = _held(full);
   final p = inverse.planes.single;
@@ -185,7 +234,32 @@ List<bool?> _held(WarpTable full) {
       }
     }
   }
-  return (worst: worst, ghosts: ghosts);
+  return (worst: worst, ghosts: ghosts + _ghostsBetween(full, inverse, held));
+}
+
+/// How many cells of [full] on the panel are not convex.
+int _concaveCells(WarpTable full) {
+  final p = full.planes.single;
+  var count = 0;
+  for (var j = 0; j < 75; j++) {
+    for (var i = 0; i < 120; i++) {
+      final q = [
+        for (final (c, r) in [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)])
+          (p.x(c, r), p.y(c, r)),
+      ];
+      final convex = [
+        for (var k = 0; k < 4; k++)
+          () {
+            final (a, b, c) = (q[k], q[(k + 1) % 4], q[(k + 2) % 4]);
+            return (b.$1 - a.$1) * (c.$2 - b.$2) -
+                    (b.$2 - a.$2) * (c.$1 - b.$1) >
+                0;
+          }(),
+      ];
+      if (convex.contains(false)) count++;
+    }
+  }
+  return count;
 }
 
 /// Encodes [inverse] as a Store does: throws when a value does not fit.
@@ -356,6 +430,51 @@ void main() {
       expect(judged.ghosts, 0);
     });
 
+    test('a cell that is not convex goes by its two triangles', () {
+      // Column 2, row 17 of a 33 x 21 grid, moved until the cell above it is
+      // no longer convex.
+      final points = _points(33, 21);
+      final (x, y) = points[16 * 33 + 1];
+      points[16 * 33 + 1] = (x + 30, y + 38);
+      final full = _table(points, columns: 33, rows: 21);
+      expect(warpTableFolds(full, _g), isFalse);
+      expect(_concaveCells(full), greaterThan(0));
+      final inverse = _inverse(full);
+      _encode(inverse);
+      final judged = _judge(full, inverse);
+      expect(judged.worst, lessThan(9));
+      expect(judged.ghosts, 0);
+
+      // One cell of the table by hand: the top left corner goes out and the
+      // bottom right one in, past the line between the other two. The node at
+      // (960, 480) then lies in the one or in the other triangle.
+      for (final (topLeft, bottomRight, u, v) in [
+        ((-4, -6), (-12, -8), 104 / 232, 96 / 232),
+        ((-6, -4), (-8, -12), 96 / 232, 104 / 232),
+      ]) {
+        final bent = identityWarpTable(_g);
+        final values = bent.planes.single.points;
+        for (final (c, r, by) in [(60, 30, topLeft), (61, 31, bottomRight)]) {
+          values[(r * _g.columns + c) * 2] += by.$1;
+          values[(r * _g.columns + c) * 2 + 1] += by.$2;
+        }
+        expect(_concaveCells(bent), greaterThan(0));
+        final plane = _inverse(bent).planes.single;
+        expect(plane.x(60, 30), closeTo(960 + 16 * u, 1e-9));
+        expect(plane.y(60, 30), closeTo(480 + 16 * v, 1e-9));
+      }
+    });
+
+    test('a picture with a corner pulled in stays black around it', () {
+      // The map of the last cell of the walk has its vanishing line there.
+      for (final by in [150.0, 250.0, 350.0, 450.0]) {
+        final full = _table(_moved({8: (-by, -by)}));
+        if (warpTableFolds(full, _g)) continue;
+        final judged = _judge(full, _inverse(full));
+        expect(judged.ghosts, 0, reason: '$by');
+      }
+    });
+
     test('every grid that does not fold has a right one', () {
       final random = math.Random(20261224);
       (double, double) by((double, double) p, double most) => (
@@ -365,12 +484,23 @@ void main() {
       List<(double, double)> all(int columns, int rows, double most) => [
         for (final p in _points(columns, rows)) by(p, most),
       ];
+      List<(double, double)> few(int columns, int rows, int n, double most) {
+        final points = _points(columns, rows);
+        for (var i = 0; i < n; i++) {
+          final k = random.nextInt(points.length);
+          points[k] = by(points[k], most);
+        }
+        return points;
+      }
+
       List<(double, double)> one(double degrees, double most) {
         final points = _points(3, 3, degrees: degrees);
         final k = random.nextInt(9);
         return points..[k] = by(points[k], most);
       }
 
+      // Grids with a cell that is not convex.
+      var concave = 0;
       for (final (name, columns, rows, make, tolerance) in [
         // The tolerance is in px of the panel; a cell of the table is 16 px.
         ('3 x 3, one point', 3, 3, () => one(0, 600), 1.0),
@@ -379,6 +509,13 @@ void main() {
         ('9 x 7, all points', 9, 7, () => all(9, 7, 60), 2.0),
         ('17 x 11, all points', 17, 11, () => all(17, 11, 25), 2.0),
         ('33 x 21, all points', 33, 21, () => all(33, 21, 14), 3.0),
+        // So far that most of them fold.
+        ('2 x 2, near to folding', 2, 2, () => all(2, 2, 600), 1.0),
+        ('3 x 3, near to folding', 3, 3, () => all(3, 3, 450), 2.0),
+        ('5 x 5, near to folding', 5, 5, () => all(5, 5, 170), 7.0),
+        ('9 x 7, near to folding', 9, 7, () => all(9, 7, 90), 5.0),
+        ('17 x 11, near to folding', 17, 11, () => few(17, 11, 12, 70), 6.0),
+        ('33 x 21, near to folding', 33, 21, () => few(33, 21, 24, 42), 10.0),
       ]) {
         var worst = 0.0;
         for (var grids = 0; grids < 50;) {
@@ -390,9 +527,11 @@ void main() {
           final judged = _judge(full, inverse);
           worst = math.max(worst, judged.worst);
           expect(judged.ghosts, 0, reason: '$name, grid $grids');
+          if (_concaveCells(full) > 0) concave++;
         }
         expect(worst, lessThan(tolerance), reason: name);
       }
+      expect(concave, greaterThan(20));
     });
 
     test('nodes outside the panel stay neutral', () {
@@ -484,6 +623,21 @@ void main() {
       final full = _table(_neutralPoints);
       full.planes.single.points[4000] = double.nan;
       expect(() => _inverse(full), throwsA(isA<WarpNoInverseException>()));
+    });
+
+    test('a value that does not fit the format after all has none', () {
+      // A panel wider than the format: even the neutral nodes are past it.
+      final wide = lookupWarpModelCaps('001c_00_26')!.geometry;
+      expect(
+        () => invertedWorkingTable(identityWarpTable(wide), wide, 4),
+        throwsA(
+          isA<WarpNoInverseException>().having(
+            (e) => e.folded,
+            'folded',
+            isFalse,
+          ),
+        ),
+      );
     });
 
     test('a table that ends short of the panel has none', () {

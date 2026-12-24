@@ -84,6 +84,7 @@ class FreeGridProjectorSync {
     _handled = grid;
     // A memory that was just read or stored is what the projector has.
     if (loaded) return;
+    session.gridEdited();
     if (settings().livePreview && readSession().livePreviewAvailable) {
       _sendPreview(next);
     } else if (readSession().table != null) {

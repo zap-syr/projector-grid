@@ -149,13 +149,18 @@ class WarpEditSession extends _$WarpEditSession
   // a write after a Reload, must not replace it.
   final Set<WarpSlot> _backedUp = {};
 
-  // The projector refused the first frame of the inverted working table in a
-  // write: this session's writes leave it out from then on.
+  // The projector refused the inverted working table: the first frame in a
+  // write, or a later one anywhere, where a write would stop half way too.
+  // This session's writes leave it out until a whole one was saved.
   bool _withoutWorkingTable = false;
 
-  // Memories in which a write of this session may have left a working table
-  // that was cut off half way, until a whole one is saved there.
-  final Set<WarpSlot> _unfinished = {};
+  // What the writes of this session left of the inverted working table in the
+  // memories where it is not whole.
+  final Map<WarpSlot, WarpWorkingTableState> _workingTables = {};
+
+  // The projector took a frame of an inverted live preview in this session: it
+  // may show one. Before that there is nothing to put back.
+  bool _previewTaken = false;
 
   // A live preview may be on the projector, or a part of one: it was sent
   // since the memory was read or stored, and the stored table did not take its
@@ -1014,12 +1019,12 @@ class WarpEditSession extends _$WarpEditSession
     String? reason;
     var nothingSent = true;
 
-    // An earlier write may have left half a working table in this memory.
-    final unfinished = _unfinished.contains(slot);
-    // The projector took nothing in place of that half, so there was no SAVE.
+    // An earlier write may have left a part of a working table in this memory.
+    final workingTable = _workingTables[slot] ?? WarpWorkingTableState.whole;
+    // The projector stopped taking the working table, so there was no SAVE.
     var stopped = false;
-    // A folding backup cannot take the place of that half either.
-    var needsReset = false;
+    // A backup without a working table cannot take the place of that part.
+    WarpNoInverseException? needsReset;
 
     if (!await _claim(_claimTimeout)) {
       if (!ref.mounted) return (ok: false, incomplete: false, gap: null);
@@ -1045,11 +1050,14 @@ class WarpEditSession extends _$WarpEditSession
           gridColumns: gridColumns,
           gridRows: gridRows,
           now: now,
-          // Half a table must not be saved: the projector is asked again.
-          withWorkingTable: !_withoutWorkingTable || unfinished,
-          workingTableUnfinished: unfinished,
-          onWorkingTable: ({required unfinished}) =>
-              unfinished ? _unfinished.add(slot) : _unfinished.remove(slot),
+          // A part of a table must not be saved: the projector is asked again.
+          withWorkingTable:
+              !_withoutWorkingTable ||
+              workingTable != WarpWorkingTableState.whole,
+          workingTable: workingTable,
+          onWorkingTable: (now) => now == WarpWorkingTableState.whole
+              ? _workingTables.remove(slot)
+              : _workingTables[slot] = now,
           onProgress: (d, t) {
             done = d;
             total = t;
@@ -1060,14 +1068,16 @@ class WarpEditSession extends _$WarpEditSession
         );
         refusal = result.refusal;
         if (refusal != null) _withoutWorkingTable = true;
+        if (result.fpgaEncoding != null) _withoutWorkingTable = false;
         _previewShown = false;
       } on WarpWorkingTableRefusal catch (e) {
         refusal = e;
         reason = e.message;
-        stopped = e.frameNumber == 1;
+        stopped = true;
+        _withoutWorkingTable = true;
       } on WarpNoInverseException catch (e) {
         nothingSent = true;
-        needsReset = true;
+        needsReset = e;
         reason =
             '${e.reason}, and the memory still holds a part of an earlier '
             'write';
@@ -1102,14 +1112,16 @@ class WarpEditSession extends _$WarpEditSession
     if (warpResult == null) {
       final step = 'step ${done + 1}${total > 0 ? ' of $total' : ''}';
       // One line that ends with what to do; the reason is the tooltip's.
-      failure = needsReset
-          ? '$label is not complete and this backup folds over itself. Reset '
-                'to neutral first, then restore.'
+      failure = needsReset != null
+          ? '$label is not complete and this backup '
+                '${needsReset.folded ? 'folds over itself' : 'has no table '
+                          'for the picture'}. Reset to neutral first, then '
+                'restore.'
           : nothingSent
           ? '${kind.progressive} $label failed, nothing was sent. Try again.'
           : stopped
-          ? '$label is not complete, the projector did not take the table for '
-                'its picture. ${kind.again}.'
+          ? '$label was not saved, the projector stopped taking the table for '
+                'its picture. Reload to see what it holds.'
           : '${kind.progressive} $label failed at $step, it may be partly '
                 'written. ${kind.again}, or Reload to see what it holds.';
       failureDetail = reason;
@@ -1156,6 +1168,10 @@ class WarpEditSession extends _$WarpEditSession
       );
     }
 
+    // A preview that was still on its way when the write began may have been
+    // refused since: how the write ended is newer.
+    _refusalLine = null;
+    _showLines();
     final takenAt = backupTakenAt ?? state.backupTakenAt;
     if (warpResult == null) {
       state = state.copyWith(
@@ -1366,20 +1382,46 @@ class WarpEditSession extends _$WarpEditSession
     final stored = state.table;
     // Before the first frame: one that is cut off half way counts too.
     _previewShown = true;
+    // Stays null when the answer to the first frame was an error.
+    WarpWorkingTableState? firstFrame;
     try {
-      await writeWarpPreview(link, caps: caps, full: full);
+      await writeWarpPreview(
+        link,
+        caps: caps,
+        full: full,
+        onFirstFrame: (now) {
+          firstFrame = now;
+          if (now == WarpWorkingTableState.partial) _previewTaken = true;
+        },
+      );
       if (identical(full, stored)) _previewShown = false;
+      // The picture comes from the table that just went out.
+      _clearGap();
     } on WarpNotEncodableException {
       _previewShown = before;
       rethrow;
     } on WarpNoInverseException {
       _previewShown = before;
       rethrow;
-    } on WarpWorkingTableRefusal catch (e) {
-      if (e.frameNumber == 1) _previewShown = before;
+    } on WarpProtocolException {
+      // A refusal is one of these too.
+      if (firstFrame == null &&
+          caps.workingTable == WarpWorkingTable.inverted) {
+        _previewShown = before;
+      }
       rethrow;
     }
   }
+
+  void _clearGap() {
+    if (!ref.mounted || state.workingTableGap == null) return;
+    state = state.copyWith(workingTableGap: null);
+    _showLines();
+  }
+
+  /// The grid was edited: what was said about the picture of the stored one is
+  /// old.
+  void gridEdited() => _clearGap();
 
   void _dropPendingPreview() {
     _previewTimer?.cancel();
@@ -1390,6 +1432,8 @@ class WarpEditSession extends _$WarpEditSession
   /// The projector does not take the live preview: nothing more of it is sent
   /// in this session.
   void _refusePreviews(WarpWorkingTableRefusal refusal) {
+    // A Store would stop half way too, and leave a part of a table.
+    if (refusal.frameNumber > 1) _withoutWorkingTable = true;
     if (!ref.mounted) return;
     _dropPendingPreview();
     state = state.copyWith(previewRefused: true, workingTableRefusal: refusal);
@@ -1444,6 +1488,9 @@ class WarpEditSession extends _$WarpEditSession
   /// nothing can take them off, which the footer and the event log say. The
   /// same goes for a stored grid without a working table when no preview was
   /// sent since it was read or stored: the projector still shows the memory.
+  /// And a projector that never took a frame of an inverted live preview does
+  /// not hold the operator up: a failure is true as well, with the same two
+  /// lines when a preview was sent.
   Future<bool> resendStored({bool logFailure = true}) async {
     final write = _activeWrite;
     if (write != null) await write;
@@ -1469,11 +1516,14 @@ class WarpEditSession extends _$WarpEditSession
       return true;
     }
     final link = _linkFor(_node);
+    final shown = _previewShown;
+    var sent = false;
     String? error;
     var hint = 'Discard the changes again to retry, or Store them.';
     if (!await _claim(_switchOffClaimTimeout)) {
       error = _busyMessage;
     } else {
+      sent = true;
       try {
         await _writePreview(link, caps, table);
       } on WarpNoInverseException catch (e) {
@@ -1497,10 +1547,28 @@ class WarpEditSession extends _$WarpEditSession
         _release();
       }
     }
-    if (!ref.mounted) return error == null;
+    final neverTaken =
+        sent &&
+        !_previewTaken &&
+        caps.workingTable == WarpWorkingTable.inverted;
+    if (!ref.mounted) return error == null || neverTaken;
     if (error == null) {
       _commandLine = null;
       _foldLine = null;
+      _showLines();
+      return true;
+    }
+    if (neverTaken) {
+      _commandLine = null;
+      _foldLine = null;
+      _previewShown = false;
+      if (shown) {
+        final text =
+            'The projector did not answer the live preview, $label may still '
+            'show changes that were not stored';
+        _refusalLine = (text: text, detail: _detailText(error));
+        _logProblem(text);
+      }
       _showLines();
       return true;
     }
@@ -1543,10 +1611,12 @@ class WarpEditSession extends _$WarpEditSession
 
   /// Puts the line that counts in [WarpSessionState.previewError].
   void _showLines() {
-    final line = _commandLine ?? _foldLine ?? _refusalLine;
-    if (!ref.mounted ||
-        (state.previewError == line?.text &&
-            state.previewErrorDetail == line?.detail)) {
+    if (!ref.mounted) return;
+    // Where the last write left the working table out, the footer says that.
+    final refusal = state.workingTableGap == null ? _refusalLine : null;
+    final line = _commandLine ?? _foldLine ?? refusal;
+    if (state.previewError == line?.text &&
+        state.previewErrorDetail == line?.detail) {
       return;
     }
     state = state.copyWith(

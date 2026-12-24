@@ -55,25 +55,32 @@ WarpNoInverseException? whyNoWorkingTable(WarpTable full, WarpModelCaps caps) {
 /// projector takes the picture of a node. Some older models work with it.
 ///
 /// Every node on the panel is looked up in the bent grid, cell by cell, and
-/// carried back by the projective map from the bent cell to the nominal one.
-/// A node that no cell holds lies outside the picture: it gets a place off the
-/// panel, so it stays black, within what a table with [bits] can hold. Nodes
-/// outside the panel are neutral. The header ends in the marker of the working
-/// table, the rest of it is kept.
+/// carried back by the projective map from the bent cell to the nominal one,
+/// or in a cell that is not convex, where that map breaks, triangle by
+/// triangle. A node that no cell holds lies outside the picture: it gets a
+/// place off the panel, so it stays black, within what a table with [bits] can
+/// hold. Nodes outside the panel are neutral. The header ends in the marker of
+/// the working table, the rest of it is kept.
 ///
 /// Throws a [WarpNoInverseException] for a grid that folds, for one that ends
-/// short of the panel, and when a value is not finite; any other grid gives a
-/// table that can be encoded.
+/// short of the panel, and when a value does not fit the format after all: the
+/// result can always be encoded.
 WarpTable invertedWorkingTable(
   WarpTable full,
   WarpGeometry geometry,
   int bits,
-) => WarpTable(
-  columns: full.columns,
-  rows: full.rows,
-  header: warpHeaderWithLast(full.header, warpHeaderLastFpga),
-  planes: [for (final p in full.planes) _invertedPlane(p, geometry, bits)],
-);
+) {
+  final inverse = WarpTable(
+    columns: full.columns,
+    rows: full.rows,
+    header: warpHeaderWithLast(full.header, warpHeaderLastFpga),
+    planes: [for (final p in full.planes) _invertedPlane(p, geometry, bits)],
+  );
+  if (!checkWarpEncodable(inverse, bits, fpgaTable: true).ok) {
+    throw const WarpNoInverseException(folded: false);
+  }
+  return inverse;
+}
 
 WarpPlane _invertedPlane(WarpPlane full, WarpGeometry geometry, int bits) {
   final columns = geometry.lastInsideColumn + 1;
@@ -134,7 +141,9 @@ WarpPlane _invertedPlane(WarpPlane full, WarpGeometry geometry, int bits) {
       }
       // Outside the picture the map of the last cell goes on, as long as it
       // leads off the panel: a place on it would show a piece of the picture
-      // in the black border.
+      // in the black border. Past the vanishing line of the map (not finite
+      // here) it leads to the other side of the panel, and the way between
+      // two nodes across the picture.
       if (!finite ||
           (out[o] >= 0 &&
               out[o + 1] >= 0 &&
@@ -213,6 +222,7 @@ bool _holds(Float32List bent, int columns, int i, int j, double x, double y) {
   final brX = bent[b + 2];
   final brY = bent[b + 3];
 
+  if (_isConcave(bent, a, b)) return _triangleAt(bent, a, b, x, y) != null;
   final top = (trX - tlX) * (y - tlY) - (trY - tlY) * (x - tlX);
   final right = (brX - trX) * (y - trY) - (brY - trY) * (x - trX);
   final bottom = (blX - brX) * (y - brY) - (blY - brY) * (x - brX);
@@ -222,9 +232,44 @@ bool _holds(Float32List bent, int columns, int i, int j, double x, double y) {
   return !(someOut && someIn);
 }
 
-/// Most steps of [_walk]: more than twice the cells from one corner of the
-/// panel to the other, so only a search that goes round in circles gets there.
-const int _maxSteps = 400;
+/// Whether the bent cell with its top left at [a] and its bottom left at [b] in
+/// [bent] has no convex corner top left or bottom right. The other two corners
+/// are convex in every grid that does not fold ([_folds]).
+bool _isConcave(Float32List bent, int a, int b) {
+  final tlX = bent[a];
+  final tlY = bent[a + 1];
+  final trX = bent[a + 2];
+  final trY = bent[a + 3];
+  final blX = bent[b];
+  final blY = bent[b + 1];
+  final brX = bent[b + 2];
+  final brY = bent[b + 3];
+  final atTopLeft = (tlX - blX) * (trY - tlY) - (tlY - blY) * (trX - tlX);
+  final atBottomRight = (brX - trX) * (blY - brY) - (brY - trY) * (blX - brX);
+  return !(atTopLeft > 0 && atBottomRight > 0);
+}
+
+enum _Triangle { topRight, bottomLeft }
+
+/// The triangle of the bent cell at [a] and [b] (see [_isConcave]) that holds
+/// ([x], [y]), its border included; null when neither does.
+_Triangle? _triangleAt(Float32List bent, int a, int b, double x, double y) {
+  bool left(int from, int to) =>
+      (bent[to] - bent[from]) * (y - bent[from + 1]) -
+          (bent[to + 1] - bent[from + 1]) * (x - bent[from]) >=
+      0;
+  if (left(a, a + 2) && left(a + 2, b + 2) && left(b + 2, a)) {
+    return _Triangle.topRight;
+  }
+  if (left(a, b + 2) && left(b + 2, b) && left(b, a)) {
+    return _Triangle.bottomLeft;
+  }
+  return null;
+}
+
+/// Most steps of [_walk]: well over the 120 from one corner of the panel to
+/// the other, so only a search that goes round in circles gets there.
+const int _maxSteps = 200;
 
 /// Looks for the bent cell that holds ([x], [y]) from the cell of node
 /// ([column], [row]) on, one step at a time towards the point. Its number
@@ -408,7 +453,9 @@ List<_BorderNode> _outlineOf(
 }
 
 /// Writes the place of ([x], [y]) under the projective map from the bent cell
-/// ([i], [j]) to the nominal one into [out] at [o].
+/// ([i], [j]) to the nominal one into [out] at [o]. No number where the map
+/// says nothing: past its vanishing line, and outside a cell that is not
+/// convex, which has one map for each of its triangles.
 void _carryBack(
   Float32List bent,
   int columns,
@@ -432,6 +479,20 @@ void _carryBack(
   final x3 = bent[b];
   final y3 = bent[b + 1];
 
+  if (_isConcave(bent, a, b)) {
+    // One step to the right (ex) and one down (ey) along the edges of the
+    // triangle: they lead from the top left corner to the bottom right one.
+    final (exX, exY, eyX, eyY) = switch (_triangleAt(bent, a, b, x, y)) {
+      _Triangle.topRight => (x1 - x0, y1 - y0, x2 - x1, y2 - y1),
+      _Triangle.bottomLeft => (x2 - x3, y2 - y3, x3 - x0, y3 - y0),
+      null => (double.nan, double.nan, double.nan, double.nan),
+    };
+    final area = exX * eyY - exY * eyX;
+    out[o] = i * stepX + stepX * ((x - x0) * eyY - (y - y0) * eyX) / area;
+    out[o + 1] = j * stepY + stepY * (exX * (y - y0) - exY * (x - x0)) / area;
+    return;
+  }
+
   // The map of the unit square to the bent cell, corners clockwise from the
   // top left.
   final sx = x0 - x1 + x2 - x3;
@@ -451,7 +512,15 @@ void _carryBack(
   // Its inverse, up to a factor that the division takes out.
   final u = (m4 - y0 * h) * x + (x0 * h - m1) * y + (m1 * y0 - x0 * m4);
   final v = (y0 * g - m3) * x + (m0 - x0 * g) * y + (x0 * m3 - m0 * y0);
-  final w = (m3 * h - m4 * g) * x + (m1 * g - m0 * h) * y + (m0 * m4 - m1 * m3);
+  double weight(double x, double y) =>
+      (m3 * h - m4 * g) * x + (m1 * g - m0 * h) * y + (m0 * m4 - m1 * m3);
+  final w = weight(x, y);
+  // It changes its sign at the vanishing line, which never crosses the cell.
+  if (!(w * weight((x0 + x2) / 2, (y0 + y2) / 2) > 0)) {
+    out[o] = double.nan;
+    out[o + 1] = double.nan;
+    return;
+  }
   out[o] = i * stepX + stepX * u / w;
   out[o + 1] = j * stepY + stepY * v / w;
 }

@@ -5,6 +5,7 @@ import '../../../core/services/warp_transfer.dart';
 import 'warp_codec.dart';
 import 'warp_control_grid.dart';
 import 'warp_curve_grid.dart';
+import 'warp_inverse.dart';
 import 'warp_model_caps.dart';
 import 'warp_session_state.dart';
 import 'warp_table.dart';
@@ -329,10 +330,7 @@ String freeGridWarningText(FreeGridNote note, WarpSessionState s) {
           'The projector shows them correctly, but other Panasonic tools '
           'may read this memory as broken.',
     FreeGridNoteKind.folded when _foldsAreLost(s) =>
-      note.foldedCells == 1
-          ? '1 cell is folded, this model cannot show or store it.'
-          : '${note.foldedCells} cells are folded, this model cannot show or '
-                'store them.',
+      'The grid folds over itself, this model cannot show or store it.',
     FreeGridNoteKind.folded =>
       note.foldedCells == 1
           ? '1 cell is folded, the image shows it mirrored.'
@@ -353,8 +351,9 @@ String freeGridWriteName(WarpWriteKind kind) => switch (kind) {
 /// Why a memory was written without the table the projector makes its picture
 /// from, to follow "PC-1 stored, but ".
 String freeGridGapReason(WarpWorkingTableGap gap) => switch (gap) {
-  WarpWorkingTableGap.noInverse =>
+  WarpWorkingTableGap.folded =>
     'this grid folds over itself, there is no table for the picture',
+  WarpWorkingTableGap.noInverse => 'this grid has no table for the picture',
   WarpWorkingTableGap.refused =>
     'the projector did not take the table for its picture',
 };
@@ -390,9 +389,7 @@ String freeGridWarningShortText(FreeGridNote note, WarpSessionState s) {
       'Points below ${warpLegacyReaderLimit(s.caps!.bits)} px: other '
           'Panasonic tools may misread the table.',
     FreeGridNoteKind.folded when _foldsAreLost(s) =>
-      note.foldedCells == 1
-          ? '1 cell is folded, not shown or stored.'
-          : '${note.foldedCells} cells folded, not shown or stored.',
+      'The grid folds, not shown or stored.',
     FreeGridNoteKind.folded =>
       note.foldedCells == 1
           ? '1 cell is folded, shown mirrored.'
@@ -423,6 +420,9 @@ FreeGridNote freeGridNoteWithEdits(
 WarpCurveGrid? _editedTableFor;
 WarpTable? _editedTable;
 
+// Whether a table folds: the note is asked for on every build.
+final Expando<bool> _tableFolds = Expando();
+
 /// The note for the session as it is now, or for [grid] and [table] when
 /// they are given (the edited ones).
 FreeGridNote freeGridNote(
@@ -451,7 +451,13 @@ FreeGridNote freeGridNote(
   }
   if (grid != null) {
     final folded = foldedControlCells(grid).length;
-    if (folded > 0) {
+    // Where a fold cannot be stored, the note goes by what Store looks at: the
+    // table can fold with no folded cell (a curved edge), and the other way
+    // round.
+    final folds = _foldsAreLost(s) && table != null
+        ? _tableFolds[table] ??= warpTableFolds(table, caps!.geometry)
+        : folded > 0;
+    if (folds) {
       return FreeGridNote(FreeGridNoteKind.folded, foldedCells: folded);
     }
   }

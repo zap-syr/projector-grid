@@ -98,11 +98,29 @@ const Set<String> _refusingTextErrors = {'ERR1', 'ERR2', 'ER401'};
 /// then has the new shape next to an older working table, so its picture may
 /// not match.
 enum WarpWorkingTableGap {
-  /// The grid folds over itself (or its inverse is not a number).
+  /// The grid folds over itself.
+  folded,
+
+  /// The grid has no inverse for another reason.
   noInverse,
 
   /// The projector does not take the table.
   refused,
+}
+
+/// What the writes of this session left of the inverted working table in a
+/// memory.
+enum WarpWorkingTableState {
+  /// The one that was there, or a whole new one that was saved.
+  whole,
+
+  /// The answer to the first frame of one was lost: a part of it may be there
+  /// or not. A projector that then refuses a first frame never took any.
+  open,
+
+  /// A part of one is there: the projector took a frame, and the whole was
+  /// not saved.
+  partial,
 }
 
 /// Most packets a read follows: the largest table, three planes of 128 x 78
@@ -415,12 +433,18 @@ Future<int> _sendFrames(
 /// answers a frame of the inverted one with an error it is a
 /// [WarpWorkingTableRefusal], which says so; a plain one fails like any other
 /// table.
+///
+/// The first frame of an inverted one tells what is in the projector from then
+/// on: [onFirstFrame] gets `partial` when it was taken, and `open` when there
+/// was no answer that makes sense. An error as the answer means that nothing
+/// was taken.
 Future<void> _sendWorkingTable(
   WarpLink link,
   List<Uint8List> frames,
   WarpModelCaps caps, {
   required int type,
   required int total,
+  void Function(WarpWorkingTableState state)? onFirstFrame,
   WarpProgress? onProgress,
 }) async {
   if (caps.workingTable == WarpWorkingTable.plain) {
@@ -434,9 +458,18 @@ Future<void> _sendWorkingTable(
       final refused =
           e.code != null ||
           (i == 0 && _refusingTextErrors.contains(e.textError));
-      if (!refused) rethrow;
-      throw WarpWorkingTableRefusal(e, type: type, frameNumber: i + 1);
+      if (refused) {
+        throw WarpWorkingTableRefusal(e, type: type, frameNumber: i + 1);
+      }
+      if (i == 0 && e.textError == null) {
+        onFirstFrame?.call(WarpWorkingTableState.open);
+      }
+      rethrow;
+    } catch (_) {
+      if (i == 0) onFirstFrame?.call(WarpWorkingTableState.open);
+      rethrow;
     }
+    if (i == 0) onFirstFrame?.call(WarpWorkingTableState.partial);
     onProgress?.call(i + 1, total);
   }
 }
@@ -516,13 +549,12 @@ Future<({bool dateSaved, bool gridCountsSaved, Object? error})> _writeMetadata(
 /// projector refuses the very first frame of an inverted one: all but the
 /// first are a [WarpStoreResult.gap].
 ///
-/// A working table that was cut off half way must not be saved.
-/// [onWorkingTable] tells when one may lie in the memory (true, before the
-/// first frame) and when that is over (false: it is saved, or the projector
-/// took nothing of it). With [workingTableUnfinished], one of an earlier write
-/// is still there: a refusal of the first frame then stops the sequence, and
-/// a shape without an inverse is a [WarpNoInverseException] before anything
-/// is sent.
+/// An inverted working table that was cut off half way must not be saved.
+/// [workingTable] is what the earlier writes left of it in this memory, and
+/// [onWorkingTable] tells when that changes. While a part of one is there, a
+/// refusal of the first frame stops the sequence. While one may be there, a
+/// shape without an inverse is a [WarpNoInverseException] before anything is
+/// sent.
 ///
 /// A failure of the two writes after SAVE does not throw: the table is
 /// stored, and the result says which value is missing
@@ -537,8 +569,8 @@ Future<WarpStoreResult> storeWarpMemory(
   required int gridRows,
   required DateTime now,
   bool withWorkingTable = true,
-  bool workingTableUnfinished = false,
-  void Function({required bool unfinished})? onWorkingTable,
+  WarpWorkingTableState workingTable = WarpWorkingTableState.whole,
+  void Function(WarpWorkingTableState state)? onWorkingTable,
   WarpProgress? onProgress,
 }) async {
   final n = _slotNumber(slot);
@@ -570,10 +602,12 @@ Future<WarpStoreResult> storeWarpMemory(
   if (withWorkingTable) {
     try {
       working = workingTableFor(table, caps);
-    } on WarpNoInverseException {
-      if (workingTableUnfinished) rethrow;
+    } on WarpNoInverseException catch (e) {
+      if (workingTable != WarpWorkingTableState.whole) rethrow;
       // The memory itself holds any shape: it is stored without it.
-      gap = WarpWorkingTableGap.noInverse;
+      gap = e.folded
+          ? WarpWorkingTableGap.folded
+          : WarpWorkingTableGap.noInverse;
     }
   } else if (caps.workingTable == WarpWorkingTable.inverted) {
     gap = WarpWorkingTableGap.refused;
@@ -604,7 +638,6 @@ Future<WarpStoreResult> storeWarpMemory(
 
   WarpWorkingTableRefusal? refusal;
   var frames = fpgaFrames.length + fullFrames.length + 1;
-  if (working != null) onWorkingTable?.call(unfinished: true);
   try {
     await _sendWorkingTable(
       link,
@@ -612,14 +645,24 @@ Future<WarpStoreResult> storeWarpMemory(
       caps,
       type: fpgaType,
       total: total,
+      onFirstFrame: (now) {
+        // A lost answer does not take away what is known to be there.
+        if (now == WarpWorkingTableState.open &&
+            workingTable == WarpWorkingTableState.partial) {
+          return;
+        }
+        onWorkingTable?.call(now);
+      },
       onProgress: onProgress,
     );
   } on WarpWorkingTableRefusal catch (e) {
-    // The projector took nothing of this table, and nothing of one before it
-    // was cut off: the memory still has a whole one and can do without this.
-    // Half a table, of this write or an earlier one, stops the sequence.
-    if (e.frameNumber != 1 || workingTableUnfinished) rethrow;
-    onWorkingTable?.call(unfinished: false);
+    // The projector took nothing of this table, nor of one before it: the
+    // memory still has a whole one and can do without this. A part of a
+    // table, of this write or an earlier one, stops the sequence.
+    if (e.frameNumber != 1 || workingTable == WarpWorkingTableState.partial) {
+      rethrow;
+    }
+    onWorkingTable?.call(WarpWorkingTableState.whole);
     refusal = e;
     gap = WarpWorkingTableGap.refused;
     fpgaEncoding = null;
@@ -629,7 +672,7 @@ Future<WarpStoreResult> storeWarpMemory(
   var done = fpgaFrames.length;
   done = await _sendFrames(link, fullFrames, done, total, onProgress);
   checkSaveAck(await link.binary(buildSaveFrame(slot)), slot);
-  if (fpgaEncoding != null) onWorkingTable?.call(unfinished: false);
+  if (fpgaEncoding != null) onWorkingTable?.call(WarpWorkingTableState.whole);
   onProgress?.call(++done, total);
 
   final metadata = await _writeMetadata(
@@ -712,12 +755,15 @@ class WarpPreviewResult {
 /// (type base 0x80), and words for the others, which is not confirmed on
 /// hardware. Nothing is sent for a table that cannot be encoded, nor for one
 /// that needs an inverse and has none ([WarpNoInverseException]).
+/// [onFirstFrame] tells what became of the first frame of an inverted one
+/// (see [_sendWorkingTable]).
 ///
 /// Not for a model that gets no working table.
 Future<WarpPreviewResult> writeWarpPreview(
   WarpLink link, {
   required WarpModelCaps caps,
   required WarpTable full,
+  void Function(WarpWorkingTableState state)? onFirstFrame,
 }) async {
   checkWarpStorable(full, caps);
   final working = workingTableFor(full, caps)!;
@@ -738,7 +784,14 @@ Future<WarpPreviewResult> writeWarpPreview(
     encoding: encoding,
     bits: caps.bits,
   );
-  await _sendWorkingTable(link, frames, caps, type: type, total: frames.length);
+  await _sendWorkingTable(
+    link,
+    frames,
+    caps,
+    type: type,
+    total: frames.length,
+    onFirstFrame: onFirstFrame,
+  );
   return WarpPreviewResult(frames: frames.length, encoding: encoding);
 }
 
