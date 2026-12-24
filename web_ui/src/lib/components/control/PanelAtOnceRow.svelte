@@ -67,7 +67,9 @@
   const value = $derived(projector === null ? undefined : panelPicks.value(projector, item.id));
   /** How the number on show stands with the projector while nothing is pressed or typed. */
   const settled = $derived(
-    projector === null ? null : panelItemFace(item, value, panelPicks.pick(projector, item.id)),
+    projector === null
+      ? null
+      : panelItemFace(item, value, panelPicks.pick(projector, item.id), panelValues.wait(item.id)),
   );
   /** The first answer after the selection is still to come: only a typed number can be sent. */
   const awaiting = $derived(projector !== null && panelValues.awaits(item.id));

@@ -250,11 +250,12 @@
 
 {#snippet toggle(item: PanelItem, off: boolean, projector: string | null)}
   {@const value = projector === null ? undefined : panelValues.value(item.id)}
+  {@const wait = projector === null ? null : panelValues.wait(item.id)}
   <div class="row">
     <span class="l" class:off title={item.label}>{@render marked(item.label)}</span>
     <!-- The pair's buttons say which item they are for to a screen reader. -->
     {#each [[TOGGLE_ON, 'On'], [TOGGLE_OFF, 'Off']] as const as [option, word] (option)}
-      {@const mark = panelButtonMark(value, option)}
+      {@const mark = panelButtonMark(value, option, wait)}
       <button
         class="ab mark-{mark}"
         title={MARK_WORDS[mark] || undefined}
@@ -290,6 +291,7 @@
     <PanelButtons
       {item}
       value={projector === null ? undefined : panelValues.value(item.id)}
+      wait={projector === null ? null : panelValues.wait(item.id)}
       {touch}
       dead={support.deadOptions}
       off={support.disabled}

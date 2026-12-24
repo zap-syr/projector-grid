@@ -16,7 +16,7 @@
 
   import type { PanelItem, PanelRange } from '../../api/types';
   import { noRepeat, showsAsSlider } from '../../logic/panel';
-  import { EMPTIED, panelItemFace, readingNow, spoken } from '../../logic/panelFace';
+  import { EMPTIED, isAwaited, panelItemFace, readingNow, spoken } from '../../logic/panelFace';
   import {
     clampNumber,
     formatNumber,
@@ -60,7 +60,9 @@
   const value = $derived(projector === null ? undefined : panelValues.value(item.id));
   /** How the number on show stands with the projector while nothing is typed. */
   const settled = $derived(
-    projector === null ? null : panelItemFace(item, value, panelPicks.pick(projector, item.id)),
+    projector === null
+      ? null
+      : panelItemFace(item, value, panelPicks.pick(projector, item.id), panelValues.wait(item.id)),
   );
   /** The number the field shows on its own. */
   const kept = $derived.by(() => {
@@ -85,7 +87,7 @@
     settled === null || draft === null ? settled : panelItemFace(item, value, typed ?? EMPTIED),
   );
   // While the first answer is awaited the button looks on, and sends nothing.
-  const setOff = $derived(typed === null && !(text === '' && face?.state === 'awaited'));
+  const setOff = $derived(typed === null && !(text === '' && isAwaited(face?.state)));
 
   let field = $state<HTMLInputElement>();
   /** A typed number not taken yet: a row that goes away keeps it. */

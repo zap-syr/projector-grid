@@ -1757,6 +1757,27 @@ describe('while the first answer after a selection is awaited', () => {
     expect(plus().disabled).toBe(false);
   });
 
+  test('it is said after 1 s, and what is typed says for itself', async () => {
+    panel = panelOf(CONTRAST, { ...SLIDER, id: 'i-20', label: 'Twin' });
+    await wait();
+    await select();
+    await select('1');
+    await pass(999);
+    expect([words(), words('Twin')]).toEqual(['', '']);
+    await pass(1);
+    expect([words(), words('Twin')]).toEqual(['Reading', 'Reading']);
+    await press(plus());
+    expect([shown(), words(), requests().length]).toEqual(['1 to 63', 'Reading', 0]);
+    await type('45');
+    expect(words()).toBe('Not sent');
+    await key(field(), 'Enter');
+    await settle();
+    expect(sent()).toEqual([[45, '1']]);
+    expect(words()).toBe('');
+    await app.say('1', { 'i-10': known(45) });
+    expect([words(), words('Twin')]).toEqual(['Current', 'Reading']);
+  });
+
   test('also when something else was sent to it meanwhile', async () => {
     await wait({
       has: { 'i-10': { ...awaited, sent: { option: null, number: 41, outcome: 'awaited' } } },

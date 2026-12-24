@@ -63,6 +63,7 @@ class PanelValueRow extends ConsumerStatefulWidget {
     this.enabled = true,
     this.projectorId,
     this.value,
+    this.slow = false,
     this.pick,
     this.atOnce,
   });
@@ -75,8 +76,10 @@ class PanelValueRow extends ConsumerStatefulWidget {
   /// panel remembers.
   final String? projectorId;
 
-  /// What [projectorId] has, and what the user chose for it.
+  /// What [projectorId] has, whether its first answer takes long, and what the
+  /// user chose for it.
   final PanelValue? value;
+  final bool slow;
   final PanelPick? pick;
 
   /// For an item that sends at once, while it can. Null with Set, and in Edit
@@ -499,7 +502,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
     } else {
       pick = widget.pick;
     }
-    return panelItemFace(_kind, widget.value, pick);
+    return panelItemFace(_kind, widget.value, pick, slow: widget.slow);
   }
 
   PanelPick? get _pickNow => widget.projectorId == null
@@ -1207,7 +1210,7 @@ class _PanelValueRowState extends ConsumerState<PanelValueRow> {
                             enabled &&
                                 (_kind.parse(text.text) != null ||
                                     text.text.isEmpty &&
-                                        face?.state == PanelFaceState.awaited)
+                                        (face?.isAwaited ?? false))
                             ? _send
                             : null,
                       ),

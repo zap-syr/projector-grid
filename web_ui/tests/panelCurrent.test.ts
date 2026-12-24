@@ -322,6 +322,122 @@ describe('what the items show', () => {
   });
 });
 
+describe('a first answer that takes long', () => {
+  const pass = async (ms: number) => {
+    await vi.advanceTimersByTimeAsync(ms);
+    await settle();
+  };
+  /** Projector 1 is selected now, and the app knows nothing of it yet. */
+  const wait = async (has: Record<string, PanelValue> = {}) => {
+    vi.useFakeTimers();
+    await open(has);
+    await select();
+    await select('1');
+  };
+  const all = () => [words(list()), words(field()), words(itemOf(screen.getByText('Blue')))];
+
+  test('says so after 1 s, and the controls stay as they are', async () => {
+    await wait();
+    await pass(999);
+    expect(all()).toEqual(['', '', '']);
+    expect(button('QPD On').title).toBe('');
+    await pass(1);
+    expect(all()).toEqual(['Reading', 'Reading', 'Reading']);
+    expect(itemOf(list()).querySelector('.fw i')).toBeNull();
+    // An On / Off pair has no words beside its name.
+    for (const name of ['QPD On, reading', 'QPD Off, reading', 'Blue, reading']) {
+      expect(button(name).classList).not.toContain('mark-unreadable');
+    }
+    expect(button('QPD On, reading').title).toBe('Reading');
+    expect([shown(), field().value]).toEqual(['Select option', '']);
+    for (const el of [list(), field()]) {
+      expect(set(el).disabled).toBe(false);
+      await fireEvent.click(set(el));
+    }
+    expect(sent()).toEqual([]);
+    expect(itemOf(list()).querySelector('[aria-live], [role="status"], [role="alert"]')).toBeNull();
+
+    await app.say('1', { 'i-1': known('standard'), 'i-10': known(41), 'i-2': notReadable });
+    expect(all()).toEqual(['Current', 'Current', 'Reading']);
+    expect(button('QPD On, not readable now').classList).toContain('mark-unreadable');
+    await app.say('1', { 'i-20': known('blue') });
+    expect(words(itemOf(screen.getByText('Blue')))).toBe('');
+  });
+
+  test('and says nothing when it comes before, nor of a value that is asked again', async () => {
+    await wait();
+    await pass(900);
+    await app.say('1', { 'i-1': known('standard'), 'i-10': known(41), 'i-20': known('blue') });
+    app.has = null;
+    await pass(4000);
+    expect(all()).toEqual(['Current', 'Current', '']);
+  });
+
+  test('counts anew for every selection and every item that is shown', async () => {
+    await wait();
+    for (const id of ['2', '3', '1']) {
+      await pass(900);
+      await select(id);
+      expect(all()).toEqual(['', '', '']);
+    }
+    await pass(1000);
+    expect(all()).toEqual(['Reading', 'Reading', 'Reading']);
+    for (const ids of [['1', '2'], []]) {
+      await select(...ids);
+      await pass(2000);
+      expect(all()).toEqual(['', '', '']);
+    }
+  });
+
+  test('ends with a request that fails or is not answered', async () => {
+    await wait();
+    app.has = null;
+    await select('2');
+    await pass(1000);
+    expect(words(field())).toBe('Reading');
+    await pass(3999);
+    expect(words(field())).toBe('Reading');
+    await pass(1);
+    expect(all()).toEqual(['Not readable now', 'Not readable now', 'Not readable now']);
+    await app.last.fail();
+    expect(words(field())).toBe('Not readable now');
+
+    await select('3');
+    await app.last.fail();
+    await pass(999);
+    expect(words(field())).toBe('');
+    await pass(1);
+    expect(words(field())).toBe('Not readable now');
+    app.has = { 3: { 'i-10': known(41) } };
+    await pass(2000);
+    expect(words(field())).toBe('Current');
+  });
+
+  test('says nothing without a connection, and counts anew with the next', async () => {
+    await wait();
+    await pass(1000);
+    await app.drop();
+    await pass(3000);
+    expect(all()).toEqual(['', '', '']);
+    await app.begin(ALL, 's2');
+    await pass(999);
+    expect(all()).toEqual(['', '', '']);
+    await pass(1);
+    expect(all()).toEqual(['Reading', 'Reading', 'Reading']);
+  });
+
+  test('leaves the word to what is picked and typed here', async () => {
+    await wait();
+    await pick('cinema');
+    await type(field(), '45');
+    await pass(1000);
+    expect(all()).toEqual(['Not sent', 'Not sent', 'Reading']);
+    await fireEvent.keyDown(field(), { key: 'Escape' });
+    await settle();
+    expect(words(field())).toBe('Reading');
+  });
+});
+
 describe('what the page asks for', () => {
   const asked = () => app.last.items;
 

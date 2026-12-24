@@ -2,6 +2,7 @@ import { untrack } from 'svelte';
 
 import { api, ApiError } from '../api/client';
 import type { PanelValue, PanelValues, StreamEvent } from '../api/types';
+import type { PanelWait } from '../logic/panelFace';
 import { live } from './live.svelte';
 import { selection } from './selection.svelte';
 import { session } from './session.svelte';
@@ -14,6 +15,9 @@ const OLDER_APP_MS = 5000;
 
 /** Without a reply by then, a request is no longer a reason to wait for a value. */
 const LATE_MS = 5000;
+
+/** A first answer that takes longer is said to be awaited: `slowAfter` of the app. */
+const SLOW_MS = 1000;
 
 /** What a part of the page shows: panel items by id, the detected lens. */
 export interface ShownValues {
@@ -69,8 +73,21 @@ class PanelValuesState {
     return { projector: this.projector, items, lens };
   });
 
+  /** The items in sight that no word has come of, while there is a stream to bring one. */
+  readonly #unheard: Wish = $derived.by(() => {
+    if (this.#stream === null) return NOTHING;
+    return { ...this.#wish, items: this.#wish.items.filter((id) => this.#silent(id)) };
+  });
+  /** Since when each item of [#unheard] is in it. */
+  #since = new Map<string, number>();
+  /** The projector of [#since]. */
+  #waitsFor: string | null = null;
+  /** The items that have waited for [SLOW_MS]. */
+  #slow = $state.raw<Wish>(NOTHING);
+  #slowTimer: ReturnType<typeof setTimeout> | undefined;
+
   /** The stream to ask on; null while there is none that would answer. */
-  #stream: string | null = null;
+  #stream = $state<string | null>(null);
   /** The app's `renewWithin`. */
   #renewMs = 0;
   #revision = -1;
@@ -103,7 +120,20 @@ class PanelValuesState {
    * awaited of an app that does not answer.
    */
   awaits(id: string): boolean {
-    if (this.projector === null || this.#failed || this.#late) return false;
+    return this.projector !== null && !this.#failed && !this.#late && this.#silent(id);
+  }
+
+  /**
+   * What to say of the item [id] while there is no word of it: null until that
+   * has lasted for [SLOW_MS], then whether one is still to come.
+   */
+  wait(id: string): PanelWait | null {
+    const { projector, items } = this.#slow;
+    if (projector === null || projector !== this.projector || !items.includes(id)) return null;
+    return this.awaits(id) ? 'reading' : 'notReadable';
+  }
+
+  #silent(id: string): boolean {
     const value = this.value(id);
     return value === undefined || value.state === 'awaited';
   }
@@ -145,6 +175,34 @@ class PanelValuesState {
       }
       this.#pump();
     });
+  }
+
+  /** The other effect: what is waited for, and since when. */
+  followWaits(): void {
+    const { projector, items } = this.#unheard;
+    untrack(() => {
+      if (projector !== this.#waitsFor) this.#since.clear();
+      this.#waitsFor = projector;
+      const now = performance.now();
+      this.#since = new Map(items.map((id) => [id, this.#since.get(id) ?? now]));
+      this.#countWaits();
+    });
+  }
+
+  #countWaits(): void {
+    clearTimeout(this.#slowTimer);
+    const now = performance.now();
+    const slow: string[] = [];
+    let next = Infinity;
+    for (const [id, since] of this.#since) {
+      const left = since + SLOW_MS - now;
+      if (left <= 0) slow.push(id);
+      else next = Math.min(next, left);
+    }
+    if (next !== Infinity) this.#slowTimer = setTimeout(() => this.#countWaits(), next);
+    const before = this.#slow;
+    if (slow.length === 0 && before.items.length === 0) return;
+    this.#slow = { projector: this.#waitsFor, items: slow, lens: false };
   }
 
   visibility(): void {
@@ -298,4 +356,5 @@ session.onSignedOut(() => panelValues.reset());
 document.addEventListener('visibilitychange', () => panelValues.visibility());
 $effect.root(() => {
   $effect(() => panelValues.follow());
+  $effect(() => panelValues.followWaits());
 });

@@ -18,6 +18,8 @@ export const EMPTIED = '';
 export type PanelFaceState =
   /** The first answer is awaited: nothing is shown yet, and nothing said. */
   | 'awaited'
+  /** The same, once it takes longer. */
+  | 'reading'
   /** Shown is what the projector has. */
   | 'current'
   /** Shown is the pick, which is not sent. */
@@ -33,11 +35,15 @@ export type PanelFaceState =
   /** The projector said something that is none of the item's values. */
   | 'unknown';
 
+/** What has come of a first answer that was awaited for long: nothing yet, or nothing at all. */
+export type PanelWait = 'reading' | 'notReadable';
+
 /** The dot before the words: filled for the projector's value, open for the pick. */
 export type PanelFaceDot = 'none' | 'filled' | 'open';
 
 const LOOKS: Record<PanelFaceState, { words: string; dot: PanelFaceDot }> = {
   awaited: { words: '', dot: 'none' },
+  reading: { words: 'Reading', dot: 'none' },
   current: { words: 'Current', dot: 'filled' },
   notSent: { words: 'Not sent', dot: 'open' },
   sent: { words: '', dot: 'none' },
@@ -96,6 +102,10 @@ function readingText(item: PanelItem, reading: PanelReading): string {
   return item.options.find((o) => o.id === reading)?.label ?? '';
 }
 
+/** The first answer is awaited, whether the words say so or not. */
+export const isAwaited = (state: PanelFaceState | undefined): boolean =>
+  state === 'awaited' || state === 'reading';
+
 function face(state: PanelFaceState, shown: PanelReading | null, now = ''): PanelFace {
   const { words, dot } = LOOKS[state];
   return {
@@ -103,26 +113,28 @@ function face(state: PanelFaceState, shown: PanelReading | null, now = ''): Pane
     shown,
     words: now === '' ? words : `${words}, now ${now}`,
     dot,
-    sendLooksOn: shown !== null || state === 'awaited',
+    sendLooksOn: shown !== null || isAwaited(state),
   };
 }
 
 /** [shown] without a word: it is on its way to the projector, or about to be. */
 export const quietFace = (shown: PanelReading | null): PanelFace => face('sent', shown);
 
+/** The value itself, or why there is none; with [wait] while there is no word of it. */
+const stateOf = (value: PanelValue | undefined, wait: PanelWait | null) =>
+  value === undefined || value.state === 'awaited' ? (wait ?? 'awaited') : value.state;
+
 /** What [item] shows of the projector's [value] and this tab's [pick] for it. */
 export function panelItemFace(
   item: PanelItem,
   value: PanelValue | undefined,
   pick: PanelReading | null,
+  wait: PanelWait | null = null,
 ): PanelFace {
   const reading = known(value);
   if (pick === null) {
-    if (reading !== null) return face('current', reading);
-    return face(
-      value?.state === 'notReadable' || value?.state === 'unknown' ? value.state : 'awaited',
-      null,
-    );
+    const state = stateOf(value, wait);
+    return state === 'known' ? face('current', reading) : face(state, null);
   }
   const now = reading === null ? '' : readingText(item, reading);
   switch (sentOutcome(value, pick)) {
@@ -141,6 +153,8 @@ export function panelItemFace(
 /** The mark of one button of an item. */
 export type PanelButtonMark =
   | 'none'
+  /** The first answer takes long: it looks like `none` and only says so. */
+  | 'reading'
   /** The projector has this one now. */
   | 'current'
   /** The projector does not say which one it has. */
@@ -151,15 +165,21 @@ export type PanelButtonMark =
 /** What a mark says: the button's tooltip, and after its name to a screen reader. */
 export const MARK_WORDS: Record<PanelButtonMark, string> = {
   none: '',
+  reading: LOOKS.reading.words,
   current: 'Current value',
   unreadable: LOOKS.notReadable.words,
   unknown: LOOKS.unknown.words,
 };
 
-/** The mark of the button that sets [option]; none before the first answer. */
-export function panelButtonMark(value: PanelValue | undefined, option: string): PanelButtonMark {
-  if (value?.state === 'notReadable') return 'unreadable';
-  if (value?.state === 'unknown') return 'unknown';
+/** The mark of the button that sets [option]; none before the first answer, but for [wait]. */
+export function panelButtonMark(
+  value: PanelValue | undefined,
+  option: string,
+  wait: PanelWait | null = null,
+): PanelButtonMark {
+  const state = stateOf(value, wait);
+  if (state === 'notReadable') return 'unreadable';
+  if (state === 'unknown' || state === 'reading') return state;
   return known(value) === option ? 'current' : 'none';
 }
 

@@ -82,6 +82,10 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
   /// is over.
   static const afterSignalWait = Duration(seconds: 2);
 
+  /// When the bar says that a first answer is awaited. An ordinary one comes
+  /// before, so the words do not flicker with every selection.
+  static const slowAfter = Duration(seconds: 1);
+
   /// How many projectors are asked at once for the pages. With the one on the
   /// control bar it makes four, and that one never waits for a place. So it can
   /// be more for a moment: a projector the bar just left may still owe its last
@@ -510,7 +514,8 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
   }
 
   void _publish(_Viewer v) {
-    v.noteUnanswered(_time.elapsed);
+    final now = _time.elapsed;
+    v.noteUnanswered(now);
     final sent = _known[v.nodeId]?.sent ?? const {};
     SentValue? sentOf(String id) => switch (sent[id]) {
       final s? when s.viewers.contains(v) => SentValue(s.value, s.outcome),
@@ -525,6 +530,12 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
                     case (final reading, final sent)
                     when reading != null || sent != null)
                   id: PanelValue(reading: reading, sent: sent),
+            },
+            slow: {
+              if (v == _bar)
+                for (final MapEntry(key: id, value: since)
+                    in v.unanswered.entries)
+                  if (now - since >= slowAfter) id,
             },
             lens: v.lens,
           )
@@ -555,7 +566,7 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
     );
     final now = _time.elapsed;
     final late = _endLongWaits(id, now);
-    // Comes back here at [at], or when an entry has waited for too long.
+    // Comes back here at [at], or when an entry has waited for long.
     void wake([Duration? at]) {
       final times = [?at, ?late];
       if (times.isEmpty) return;
@@ -614,8 +625,9 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
     }
   }
 
-  /// Shows as not readable what has waited for too long on the projector [id];
-  /// when the next entry will have, or null when none waits.
+  /// Shows as not readable what has waited for too long on the projector [id],
+  /// and says of the bar's entries that they are slow; when the next entry has
+  /// come to that, or null when none waits.
   Duration? _endLongWaits(String id, Duration now) {
     final signalBy = _known[id]!.signalBy;
     Duration endOf(Duration since) {
@@ -628,18 +640,24 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
 
     Duration? next;
     for (final v in _viewersOf(id)) {
-      var ended = false;
+      var changed = false;
       for (final MapEntry(key: entry, value: since)
           in v.unanswered.entries.toList()) {
-        final end = endOf(since);
-        if (end <= now) {
+        final slow = since + slowAfter;
+        var at = endOf(since);
+        if (at <= now) {
           v.readings[entry] = const NotReadable();
-          ended = true;
-        } else if (next == null || end < next) {
-          next = end;
+          changed = true;
+          continue;
         }
+        if (v == _bar && slow > now) {
+          at = slow;
+        } else if (v == _bar && !v.told.slow.contains(entry)) {
+          changed = true;
+        }
+        if (next == null || at < next) next = at;
       }
-      if (ended) _publish(v);
+      if (changed) _publish(v);
     }
     return next;
   }

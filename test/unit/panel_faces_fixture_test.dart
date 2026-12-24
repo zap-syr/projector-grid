@@ -81,34 +81,39 @@ void main() {
       ];
       for (final value in values) {
         final json = valueJson(id, value);
-        for (final pick in [null, ...picks]) {
-          final face = panelItemFace(
-            kind,
-            value,
-            pick == null ? null : PanelPick(pick),
-          );
-          faces.add({
-            'item': id,
-            'value': json,
-            'pick': plain(pick, kind),
-            'face': {
-              'state': face.state.name,
-              'shown': plain(face.shown, kind),
-              'words': face.words,
-              'dot': face.state.dot.name,
-              'sendLooksOn': face.sendLooksOn,
-            },
-          });
-        }
-        if (kind is ValueKind) continue;
-        for (final option in readings) {
-          final mark = panelButtonMark(value?.reading, option);
-          marks.add({
-            'value': json,
-            'option': plain(option, kind),
-            'mark': mark.name,
-            'words': mark.words,
-          });
+        for (final slow in [false, if (value?.reading == null) true]) {
+          for (final pick in [null, ...picks]) {
+            final face = panelItemFace(
+              kind,
+              value,
+              pick == null ? null : PanelPick(pick),
+              slow: slow,
+            );
+            faces.add({
+              'item': id,
+              'value': json,
+              if (slow) 'slow': true,
+              'pick': plain(pick, kind),
+              'face': {
+                'state': face.state.name,
+                'shown': plain(face.shown, kind),
+                'words': face.words,
+                'dot': face.state.dot.name,
+                'sendLooksOn': face.sendLooksOn,
+              },
+            });
+          }
+          if (kind is ValueKind) continue;
+          for (final option in readings) {
+            final mark = panelButtonMark(value?.reading, option, slow: slow);
+            marks.add({
+              'value': json,
+              if (slow) 'slow': true,
+              'option': plain(option, kind),
+              'mark': mark.name,
+              'words': mark.words,
+            });
+          }
         }
       }
     }

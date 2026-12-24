@@ -337,6 +337,170 @@ void main() {
     expect(find.byType(ConfirmDialog<bool>), findsNothing);
   });
 
+  group('a first answer that takes long', () {
+    const words = ['mode', 'contrast', 'back'];
+    const slow = PanelReaderNotifier.slowAfter;
+    const ms = Duration(milliseconds: 1);
+    late Completer<void> answer;
+
+    /// Projector 1 is selected and does not answer yet.
+    Future<void> open(WidgetTester tester, {CommandPanel? panel}) async {
+      await h.open(tester, panel: panel ?? valuesPanel, select: {});
+      answer = h.fake.holdQueries['10.0.0.1'] = Completer<void>();
+      await h.select(tester, {'1'});
+    }
+
+    Future<void> answered(WidgetTester tester) async {
+      h.fake.holdQueries.clear();
+      answer.complete();
+      await h.read(tester);
+    }
+
+    testWidgets('says so after 1 s, in the look of "Not readable now", and '
+        'the controls stay as they are', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await open(tester);
+      await tester.pump(slow - ms);
+      expect([for (final id in words) h.words(id)], everyElement(''));
+      expect(marks(), everyElement(PanelButtonMark.none));
+      await tester.pump(ms);
+      expect([for (final id in words) h.words(id)], everyElement('Reading'));
+      final context = tester.element(byKey('panel-item-mode'));
+      final text = tester.widget<Text>(
+        find.descendant(
+          of: byKey('panel-item-mode'),
+          matching: find.text('Reading'),
+        ),
+      );
+      expect(text.style!.color, AppText.of(context).secondary);
+      // An On / Off pair has no words beside its name.
+      expect(marks(), everyElement(PanelButtonMark.reading));
+      expect(
+        tester
+            .widget<CustomTooltip>(
+              find.descendant(
+                of: byKey('panel-on-qpd'),
+                matching: find.byType(CustomTooltip),
+              ),
+            )
+            .message,
+        'Reading',
+      );
+      expect(find.bySemanticsLabel(RegExp('On, reading')), findsWidgets);
+      expect(h.option('mode'), isNull);
+      expect(h.field('contrast'), '');
+      final set = h.dropdownSet('mode');
+      expect(h.isOn(set), isTrue);
+      expect(h.isOn(byKey('panel-value-set-contrast')), isTrue);
+      await press(tester, set);
+      await press(tester, byKey('panel-value-set-contrast'));
+      expect(h.sent(), isEmpty);
+
+      await answered(tester);
+      expect(h.words('mode'), 'Current');
+      expect(h.words('contrast'), 'Current');
+      expect(h.words('back'), '');
+      expect(marks(), isNot(contains(PanelButtonMark.reading)));
+      semantics.dispose();
+    });
+
+    testWidgets('and is called not readable in the end', (tester) async {
+      await open(tester);
+      await tester.pump(slow);
+      await tester.pump(PanelReaderNotifier.longestWait - slow - ms);
+      expect(h.words('contrast'), 'Reading');
+      await tester.pump(ms);
+      expect([
+        for (final id in words) h.words(id),
+      ], everyElement('Not readable now'));
+      expect(marks(), everyElement(PanelButtonMark.unreadable));
+      await answered(tester);
+    });
+
+    testWidgets('leaves the word to what the user picks and types', (
+      tester,
+    ) async {
+      await open(tester);
+      await h.pick(tester, 'mode', 'Standard');
+      await h.type(tester, 'contrast', '45');
+      await tester.pump(slow);
+      expect(h.words('mode'), 'Not sent');
+      expect(h.words('contrast'), 'Not sent');
+      expect(h.words('back'), 'Reading');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(h.words('contrast'), 'Reading');
+      await answered(tester);
+      expect(h.words('mode'), 'Not sent, now Cinema');
+      expect(h.words('contrast'), 'Current');
+    });
+
+    testWidgets('also for a number that is sent at once', (tester) async {
+      await open(
+        tester,
+        panel: const CommandPanel(
+          page: 'p-1',
+          pages: [
+            PanelPage(
+              id: 'p-1',
+              name: 'Show',
+              cards: [
+                PanelCard(
+                  id: 'c-1',
+                  title: 'Picture',
+                  icon: 'image',
+                  items: [
+                    PanelItem(
+                      id: 'contrast',
+                      entry: 'contrast',
+                      send: PanelSend.atOnce,
+                    ),
+                    PanelItem(
+                      id: 'bright',
+                      entry: 'brightness',
+                      show: PanelShow.slider,
+                      send: PanelSend.atOnce,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      await tester.pump(slow - ms);
+      expect(h.words('contrast'), '');
+      await tester.pump(ms);
+      expect(h.words('contrast'), 'Reading');
+      expect(h.words('bright'), 'Reading');
+      await h.type(tester, 'contrast', '45');
+      expect(h.words('contrast'), 'Not sent');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await tester.pump();
+      expect(h.sent(), ['VCN:045']);
+      expect(h.words('contrast'), '');
+      await answered(tester);
+      expect(h.field('contrast'), '45');
+      expect(h.words('contrast'), 'Current');
+    });
+
+    testWidgets('says nothing with several or none selected', (tester) async {
+      await open(tester);
+      await tester.pump(slow);
+      for (final ids in [
+        {'1', '2'},
+        <String>{},
+      ]) {
+        await h.select(tester, ids);
+        await tester.pump(slow * 2);
+        expect([for (final id in words) h.words(id)], everyElement(''));
+        expect(marks(), everyElement(PanelButtonMark.none));
+      }
+      await answered(tester);
+    });
+  });
+
   testWidgets('after an input switch the controls are empty until the signal '
       'is there', (tester) async {
     await h.open(tester);
@@ -990,8 +1154,13 @@ void main() {
           seen.add(h.words('contrast'));
         }
 
+        final first = h.fake.holdQueries['10.0.0.1'] = Completer<void>();
         await h.select(tester, {'1'});
         same('first answer awaited');
+        await tester.pump(PanelReaderNotifier.slowAfter);
+        same('first answer slow');
+        h.fake.holdQueries.clear();
+        first.complete();
         await h.read(tester);
         same('current');
         await h.pick(tester, 'mode', 'Standard');
@@ -1027,6 +1196,7 @@ void main() {
         same('unknown');
         expect(seen, {
           '',
+          'Reading',
           'Current',
           'Not sent, now 40',
           'Not taken, now 40',

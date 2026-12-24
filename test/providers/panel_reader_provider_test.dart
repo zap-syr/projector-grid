@@ -1667,6 +1667,127 @@ void main() {
     });
   });
 
+  group('the bar says that a first answer takes long', () {
+    const longest = PanelReaderNotifier.longestWait;
+    const second = PanelReaderNotifier.slowAfter;
+    const all = {'picture-mode', 'contrast', 'freeze'};
+
+    void hold(String id) =>
+        c.read(workspaceProvider.notifier).claimNodeForExternalPoll(id);
+
+    test('1 s after the selection, and until the answer', () {
+      run((async) {
+        hold('1');
+        reader.show(bar, items: _page);
+        select('1');
+        async.elapse(second - _ms);
+        expect(state().slow, isEmpty);
+        async.elapse(_ms);
+        expect(state().slow, all);
+        expect(state().values, isEmpty);
+        c.read(workspaceProvider.notifier).releaseNodeFromExternalPoll('1');
+        async.elapse(PanelReaderNotifier.busyCheck + _ms * 20);
+        expect(state().slow, all.difference(state().values.keys.toSet()));
+        async.elapse(second);
+        expect(state().slow, isEmpty);
+        expect(state().values, hasLength(3));
+      });
+    });
+
+    test('until it is called not readable, by a timeout or a failure', () {
+      for (final fails in [false, true]) {
+        run((async) {
+          fake.latency = const Duration(seconds: 3);
+          if (fails) {
+            fake.rawResponses['QPM'] = null;
+          } else {
+            hold('1');
+          }
+          reader.show(bar, items: _page);
+          select('1');
+          async.elapse(fails ? const Duration(seconds: 3) : longest - _ms);
+          expect(state().slow, all);
+          async.elapse(const Duration(milliseconds: 301));
+          expect(state().slow, isEmpty);
+          expect(reading('contrast'), const NotReadable());
+        });
+      }
+    });
+
+    test('anew with every selection and every item shown', () {
+      run((async) {
+        for (final id in ['1', '2', '3']) {
+          hold(id);
+        }
+        reader.show(bar, items: _page);
+        for (final id in ['1', '2', '3', '1']) {
+          select(id);
+          async.elapse(const Duration(milliseconds: 900));
+          expect(state().slow, isEmpty);
+        }
+        reader.show(bar, items: [..._page, _item('brightness')]);
+        async.elapse(const Duration(milliseconds: 100));
+        expect(state().slow, all);
+        async.elapse(const Duration(milliseconds: 900));
+        expect(state().slow, {...all, 'brightness'});
+      });
+    });
+
+    test('not of a value that is asked again', () {
+      run((async) {
+        readPage(async);
+        fake.latency = const Duration(seconds: 3);
+        c.read(workspaceProvider.notifier).refreshAll();
+        for (var i = 0; i < 40; i++) {
+          async.elapse(const Duration(milliseconds: 100));
+          expect(state().slow, isEmpty);
+        }
+        expect(fake.log, isNotEmpty);
+      });
+    });
+
+    test('for as long as it can last after an input switch', () {
+      run((async) {
+        readPage(async);
+        send('IIS:HD2');
+        hold('1');
+        async.elapse(second - _ms);
+        expect(state().slow, isEmpty);
+        async.elapse(_ms);
+        expect(state().slow, all);
+        async.elapse(const Duration(seconds: 6) - _ms);
+        expect(state().slow, all);
+        async.elapse(_ms);
+        expect(state().slow, isEmpty);
+        expect(reading('contrast'), const NotReadable());
+      });
+    });
+
+    test('in one word more, and the web pages get none', () {
+      run((async) {
+        hold('1');
+        var told = 0;
+        final first = reader.watch(
+          'page',
+          projectorId: '1',
+          items: _page,
+          lens: false,
+          onChange: (_) => told++,
+          onEnd: () {},
+        );
+        expect(first!.slow, isEmpty);
+        reader.show(bar, items: _page);
+        select('1');
+        async.flushMicrotasks();
+        var words = 0;
+        c.listen(panelReaderProvider, (_, _) => words++);
+        async.elapse(longest - _ms);
+        expect(state().slow, all);
+        expect((words, told), (1, 0));
+      });
+    });
+  });
+
   test('a reading ends with the app', () {
     for (final when in const [100, 305, 320]) {
       run((async) {

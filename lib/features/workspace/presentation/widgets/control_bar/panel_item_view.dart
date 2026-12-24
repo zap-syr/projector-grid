@@ -66,16 +66,20 @@ class PanelItemView extends ConsumerStatefulWidget {
   ConsumerState<PanelItemView> createState() => _PanelItemViewState();
 }
 
+/// What an item shows of the projector [id]. [slow]: its first answer takes
+/// long.
+typedef _Seen = ({String id, PanelValue? value, bool slow, PanelPick? pick});
+
 class _PanelItemViewState extends ConsumerState<PanelItemView> {
   PanelItem get item => widget.item;
 
   /// The projector whose value the item shows, and what is known of it, as the
   /// last build saw them.
-  ({String id, PanelValue? value, PanelPick? pick})? _seen;
+  _Seen? _seen;
 
   /// [_seen] from when the dropdown's list opened, until it closes: the list
   /// and the value under it stay as the user found them.
-  ({String id, PanelValue? value, PanelPick? pick})? _listed;
+  _Seen? _listed;
 
   var _listOpen = false;
 
@@ -155,10 +159,17 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
     // While nothing is asked (the tab is hidden, the window minimized) the item
     // keeps what it showed, so it is not empty for a frame when it is back.
     PanelValue? value;
+    var slow = false;
     if (id != null) {
-      final (asked, answer) = ref.watch(
+      final bool asked;
+      final PanelValue? answer;
+      (asked, answer, slow) = ref.watch(
         panelReaderProvider.select(
-          (r) => (r.projectorId == id, r.values[entry.id]),
+          (r) => (
+            r.projectorId == id,
+            r.values[entry.id],
+            r.projectorId == id && r.slow.contains(entry.id),
+          ),
         ),
       );
       value = asked
@@ -169,13 +180,16 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
     }
     if (_listed case final listed? when listed.id == id) {
       value = listed.value;
+      slow = listed.slow;
       pick = listed.pick;
     }
-    _seen = id == null ? null : (id: id, value: value, pick: pick);
-    final face = id == null ? null : panelItemFace(entry.kind, value, pick);
+    _seen = id == null ? null : (id: id, value: value, slow: slow, pick: pick);
+    final face = id == null
+        ? null
+        : panelItemFace(entry.kind, value, pick, slow: slow);
     PanelButtonMark markOf(PanelReading option) => id == null
         ? PanelButtonMark.none
-        : panelButtonMark(value?.reading, option);
+        : panelButtonMark(value?.reading, option, slow: slow);
     final control = switch (entry.kind) {
       ActionKind(:final command) => OncePerPress(
         child: CommandButton(
@@ -210,7 +224,7 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
             label,
             style: style,
             face: switch (value?.reading) {
-              NotReadable() || UnknownReading() => face,
+              null || NotReadable() || UnknownReading() => face,
               _ => null,
             },
           ),
@@ -255,6 +269,7 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
         enabled: !disabled,
         projectorId: id,
         value: value,
+        slow: slow,
         pick: pick,
         atOnce: checked && effectivePanelSend(item) == PanelSend.atOnce
             ? ref.watch(panelAtOnceProvider.select((s) => s.of(item.id)))

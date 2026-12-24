@@ -169,6 +169,29 @@ void main() {
     expect(on(value(const NotReadable()), other), isTrue);
   });
 
+  test('a slow first answer says so, until there is a word or a pick', () {
+    PanelItemFace slow(PanelValue? v, [PanelReading? pick]) => panelItemFace(
+      contrast,
+      v,
+      pick == null ? null : PanelPick(pick),
+      slow: true,
+    );
+    expect(slow(null), const PanelItemFace(PanelFaceState.reading));
+    expect(slow(null).words, 'Reading');
+    expect(PanelFaceState.reading.dot, PanelFaceDot.none);
+    expect(slow(null).sendLooksOn, isTrue);
+    expect(slow(value(forty)).words, 'Current');
+    expect(slow(value(const NotReadable())).words, 'Not readable now');
+    expect(slow(null, other).words, 'Not sent');
+    expect(
+      slow(value(null, sent: sent(other, SentOutcome.awaited)), other).words,
+      '',
+    );
+    const on = SwitchReading(on: true);
+    expect(panelButtonMark(null, on, slow: true), PanelButtonMark.reading);
+    expect(panelButtonMark(on, on, slow: true), PanelButtonMark.current);
+  });
+
   test('the mark of a button', () {
     final blue = option('cinema');
     final black = option('standard');
