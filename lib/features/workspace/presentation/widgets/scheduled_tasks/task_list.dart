@@ -100,7 +100,9 @@ class _TaskListState extends State<TaskList> {
         ? ''
         : '${open.length} task${open.length == 1 ? '' : 's'}, $active active';
 
+    // The key keeps the focus in a card when the order of the list changes.
     Widget card(ScheduledTask task) => Padding(
+      key: ValueKey(task.id),
       padding: const EdgeInsets.only(bottom: 10),
       child: TaskCard(
         key: ValueKey('task-card-${task.id}'),
