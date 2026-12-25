@@ -1011,6 +1011,41 @@ void main() {
         );
         expect(projector().blockOf(0x10), invertedStored(c));
       });
+
+      test('the stored table waits for a long read, its own only', () async {
+        seed(WarpSlot.pc2, _gridTable(caps, dx: 20), caps);
+        final c = await opened();
+        for (final other in [false, true]) {
+          final closest = stateOf(c).controlGrid!;
+          session(c).editClosestGrid(WarpSlot.pc1, closest);
+          await previewed(c, _gridTable(caps, dx: 40));
+          session(c).preview(stateOf(c).table!);
+          final before = tablesWritten(0x10);
+          final gate = Completer<void>();
+          fake.holdBinary[_ip] = gate;
+          final read = other
+              ? session(c).selectMemory(WarpSlot.pc2)
+              : session(c).reload();
+          // Longer than the gap between two previews.
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+          expect(stateOf(c).phase, WarpSessionPhase.loading);
+          fake.holdBinary.remove(_ip);
+          gate.complete();
+          await read;
+          expect(stateOf(c).phase, WarpSessionPhase.ready);
+          if (other) {
+            // Stays: proves that it does not follow.
+            await Future<void>.delayed(const Duration(milliseconds: 300));
+            expect(tablesWritten(0x10), before);
+          } else {
+            await pollUntil(
+              () => tablesWritten(0x10) > before && !isBusy(c),
+              reason: 'the stored table to be written',
+            );
+            expect(projector().blockOf(0x10), invertedStored(c));
+          }
+        }
+      });
     });
 
     test('a newer model without a grid size opens 3 x 3, as ever', () async {

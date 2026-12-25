@@ -1352,9 +1352,10 @@ class WarpEditSession extends _$WarpEditSession
   /// Shows [full] on the projector without storing it (the live RAM), while
   /// the editor is dragged. At most one send is in flight, two sends are at
   /// least 120 ms apart, and of the tables that arrive meanwhile only the
-  /// latest goes out. Dropped while a read or a write runs, and where there is
-  /// no live preview ([WarpSessionState.livePreviewAvailable]). A failure goes
-  /// to [WarpSessionState.previewError] and leaves the phase alone.
+  /// latest goes out. Dropped while a read or a write runs (only the stored
+  /// table waits for a read of its memory), and where there is no live preview
+  /// ([WarpSessionState.livePreviewAvailable]). A failure goes to
+  /// [WarpSessionState.previewError] and leaves the phase alone.
   void preview(WarpTable full) {
     if (!_liveAllowed || !state.livePreviewAvailable || state.readOnly) return;
     _pendingPreview = (
@@ -1387,16 +1388,25 @@ class WarpEditSession extends _$WarpEditSession
 
   Future<void> _sendPreview() async {
     final pending = _pendingPreview!;
-    final table = pending.table;
+    final undone = pending.storedIn == state.slot;
     _pendingPreview = null;
     _previewInFlight = true;
     _lastPreviewAt = DateTime.now();
     try {
+      // The stored table of the memory that is read again waits for the read,
+      // or the edit before it stays on the picture.
+      if (undone && state.phase == WarpSessionPhase.loading) {
+        _pendingPreview ??= pending;
+        return;
+      }
       if (!_liveAllowed) return;
-      // A memory that is only shown was read since. An edit from before must
-      // not go out any more; the stored table of the same memory must, or the
-      // edit before it stays on the picture.
-      if (state.readOnly && pending.storedIn != state.slot) return;
+      // Another memory is shown by now.
+      if (pending.storedIn != null && !undone) return;
+      // A memory that is only shown was read since: an edit from before must
+      // not go out any more.
+      if (state.readOnly && !undone) return;
+      // As it was read last.
+      final table = undone ? state.table! : pending.table;
       final caps = state.caps!;
       final link = _linkFor(_node);
       // A poll holds the projector: keep the table for the next tick.
