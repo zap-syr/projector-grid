@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../../features/workspace/domain/geometry_overlay.dart';
 import '../../features/workspace/domain/warp_codec.dart';
+import '../../features/workspace/domain/warp_inverse.dart';
 import '../../features/workspace/domain/warp_model_caps.dart';
 import '../../features/workspace/domain/warp_table.dart';
 import 'panasonic_protocol_service.dart';
@@ -64,6 +65,62 @@ class WarpNotEncodableException implements Exception {
   String toString() =>
       'WarpNotEncodableException: ${check.badCount} node(s) of the '
       '${fpgaTable ? 'FPGA' : 'full'} table are out of range';
+}
+
+/// Raised when the projector answered a frame of the inverted working table
+/// with an error: it does not take that table, whatever is in it. A projector
+/// that is busy or wants another login, and a lost connection, are no refusal.
+class WarpWorkingTableRefusal extends WarpProtocolException {
+  WarpWorkingTableRefusal(
+    WarpProtocolException cause, {
+    required this.type,
+    required this.frameNumber,
+  }) : super(
+         cause.message,
+         code: cause.code,
+         frame: cause.frame,
+         textError: cause.textError,
+       );
+
+  /// The type code of the write.
+  final int type;
+
+  /// Which frame of the table it was, from 1.
+  final int frameNumber;
+}
+
+/// The text errors that say no to a kind of table: the command is not known,
+/// its value is not known, it cannot be used. They only count for the first
+/// frame: the later ones are the same command, which was taken by then.
+const Set<String> _refusingTextErrors = {'ERR1', 'ERR2', 'ER401'};
+
+/// Why a memory was written without its inverted working table. The projector
+/// then has the new shape next to an older working table, so its picture may
+/// not match.
+enum WarpWorkingTableGap {
+  /// The grid folds over itself.
+  folded,
+
+  /// The grid has no inverse for another reason.
+  noInverse,
+
+  /// The projector does not take the table.
+  refused,
+}
+
+/// What the writes of this session left of the inverted working table in a
+/// memory.
+enum WarpWorkingTableState {
+  /// The one that was there, or a whole new one that was saved.
+  whole,
+
+  /// The answer to the first frame of one was lost: a part of it may be there
+  /// or not. A projector that then refuses a first frame never took any.
+  open,
+
+  /// A part of one is there: the projector took a frame, and the whole was
+  /// not saved.
+  partial,
 }
 
 /// Most packets a read follows: the largest table, three planes of 128 x 78
@@ -312,13 +369,24 @@ class WarpStoreResult {
     required this.dateSaved,
     required this.gridCountsSaved,
     this.metadataError,
+    this.refusal,
+    this.gap,
   });
 
   /// Binary frames sent, SAVE included.
   final int frames;
 
-  /// How the FPGA table went out; null for a restore, which writes none.
+  /// How the FPGA table went out; null when none was written: by a restore,
+  /// for a model that gets none, and with a [gap].
   final WarpEncoding? fpgaEncoding;
+
+  /// Set when the memory should have got an inverted working table and did
+  /// not.
+  final WarpWorkingTableGap? gap;
+
+  /// Set when the projector refused the first frame of the inverted working
+  /// table: the rest was stored without it.
+  final WarpWorkingTableRefusal? refusal;
 
   /// Whether the stored time was written. The table is stored in any case:
   /// when this or [gridCountsSaved] is false, only that value was not saved
@@ -361,24 +429,62 @@ Future<int> _sendFrames(
   return done;
 }
 
-/// The FPGA table of [full] and how to write it into a memory: row deltas when
-/// every step fits, absolute words otherwise.
-({WarpTable table, WarpEncoding encoding}) _fpgaPlan(
-  WarpTable full,
-  WarpModelCaps caps,
-) {
-  final table = fpgaTableFromFull(full, caps.geometry);
-  return (table: table, encoding: fpgaEncodingFor(table, bits: caps.bits));
+/// [_sendFrames] for the working table of type [type]. When the projector
+/// answers a frame of the inverted one with an error it is a
+/// [WarpWorkingTableRefusal], which says so; a plain one fails like any other
+/// table.
+///
+/// The first frame of an inverted one tells what is in the projector from then
+/// on: [onFirstFrame] gets `partial` when it was taken, and `open` when there
+/// was no answer that makes sense. An error as the answer means that nothing
+/// was taken.
+Future<void> _sendWorkingTable(
+  WarpLink link,
+  List<Uint8List> frames,
+  WarpModelCaps caps, {
+  required int type,
+  required int total,
+  void Function(WarpWorkingTableState state)? onFirstFrame,
+  WarpProgress? onProgress,
+}) async {
+  if (caps.workingTable == WarpWorkingTable.plain) {
+    await _sendFrames(link, frames, 0, total, onProgress);
+    return;
+  }
+  for (final (i, frame) in frames.indexed) {
+    try {
+      checkWriteAck(await link.binary(frame));
+    } on WarpProtocolException catch (e) {
+      final refused =
+          e.code != null ||
+          (i == 0 && _refusingTextErrors.contains(e.textError));
+      if (refused) {
+        throw WarpWorkingTableRefusal(e, type: type, frameNumber: i + 1);
+      }
+      if (i == 0 && e.textError == null) {
+        onFirstFrame?.call(WarpWorkingTableState.open);
+      }
+      rethrow;
+    } catch (_) {
+      if (i == 0) onFirstFrame?.call(WarpWorkingTableState.open);
+      rethrow;
+    }
+    if (i == 0) onFirstFrame?.call(WarpWorkingTableState.partial);
+    onProgress?.call(i + 1, total);
+  }
 }
 
-/// Refuses a table that the format cannot hold. Both tables are checked, the
-/// full one first.
-void _checkEncodable(WarpTable full, WarpTable fpga, int bits) {
-  final fullCheck = checkWarpEncodable(full, bits);
+/// Refuses a table that the format cannot hold: [full] first, then the plain
+/// working table built from it. An inverted one always fits when there is one,
+/// see [invertedWorkingTable].
+void checkWarpStorable(WarpTable full, WarpModelCaps caps) {
+  final fullCheck = checkWarpEncodable(full, caps.bits);
   if (!fullCheck.ok) {
     throw WarpNotEncodableException(fullCheck, fpgaTable: false);
   }
-  final fpgaCheck = checkWarpEncodable(fpga, bits);
+  if (caps.workingTable != WarpWorkingTable.plain) return;
+  final fpga = fpgaTableFromFull(full, caps.geometry);
+  final fpgaCheck = checkWarpEncodable(fpga, caps.bits, fpgaTable: true);
   if (!fpgaCheck.ok) {
     throw WarpNotEncodableException(fpgaCheck, fpgaTable: true);
   }
@@ -437,6 +543,19 @@ Future<({bool dateSaved, bool gridCountsSaved, Object? error})> _writeMetadata(
 /// read from the slot, is kept as it is, and a missing or all-zero one (a
 /// slot never written) becomes [defaultWarpHeader].
 ///
+/// The first table is the working table of the model ([workingTableFor]). It
+/// is left out for a model that gets none, with [withWorkingTable] false (the
+/// projector refused it before), for a shape that has no inverse, and when the
+/// projector refuses the very first frame of an inverted one: all but the
+/// first are a [WarpStoreResult.gap].
+///
+/// An inverted working table that was cut off half way must not be saved.
+/// [workingTable] is what the earlier writes left of it in this memory, and
+/// [onWorkingTable] tells when that changes. While a part of one is there, a
+/// refusal of the first frame stops the sequence. While one may be there, a
+/// shape without an inverse is a [WarpNoInverseException] before anything is
+/// sent.
+///
 /// A failure of the two writes after SAVE does not throw: the table is
 /// stored, and the result says which value is missing
 /// ([WarpStoreResult.complete]).
@@ -449,6 +568,9 @@ Future<WarpStoreResult> storeWarpMemory(
   required int gridColumns,
   required int gridRows,
   required DateTime now,
+  bool withWorkingTable = true,
+  WarpWorkingTableState workingTable = WarpWorkingTableState.whole,
+  void Function(WarpWorkingTableState state)? onWorkingTable,
   WarpProgress? onProgress,
 }) async {
   final n = _slotNumber(slot);
@@ -474,17 +596,38 @@ Future<WarpStoreResult> storeWarpMemory(
     header: warpHeaderWithLast(header, warpHeaderLastFull),
     planes: full.planes,
   );
-  final fpga = _fpgaPlan(table, caps);
-  _checkEncodable(table, fpga.table, caps.bits);
+  checkWarpStorable(table, caps);
+  WarpTable? working;
+  WarpWorkingTableGap? gap;
+  if (withWorkingTable) {
+    try {
+      working = workingTableFor(table, caps);
+    } on WarpNoInverseException catch (e) {
+      if (workingTable != WarpWorkingTableState.whole) rethrow;
+      // The memory itself holds any shape: it is stored without it.
+      gap = e.folded
+          ? WarpWorkingTableGap.folded
+          : WarpWorkingTableGap.noInverse;
+    }
+  } else if (caps.workingTable == WarpWorkingTable.inverted) {
+    gap = WarpWorkingTableGap.refused;
+  }
 
   // Everything is encoded before the first frame: a value the encoder
   // refuses must not leave a half-written memory.
-  final fpgaFrames = tableWriteFrames(
-    fpga.table,
-    type: warpTypeCode(caps.fpgaBase, slot, separateRgb: separateRgb),
-    encoding: fpga.encoding,
-    bits: caps.bits,
-  );
+  var fpgaFrames = const <Uint8List>[];
+  WarpEncoding? fpgaEncoding;
+  var fpgaType = 0;
+  if (working != null) {
+    fpgaEncoding = fpgaEncodingFor(working, bits: caps.bits);
+    fpgaType = warpTypeCode(caps.fpgaBase!, slot, separateRgb: separateRgb);
+    fpgaFrames = tableWriteFrames(
+      working,
+      type: fpgaType,
+      encoding: fpgaEncoding,
+      bits: caps.bits,
+    );
+  }
   final fullFrames = tableWriteFrames(
     table,
     type: warpTypeCode(caps.fullBase, slot, separateRgb: separateRgb),
@@ -493,9 +636,43 @@ Future<WarpStoreResult> storeWarpMemory(
   );
   final total = fpgaFrames.length + fullFrames.length + 1 + 2;
 
-  var done = await _sendFrames(link, fpgaFrames, 0, total, onProgress);
+  WarpWorkingTableRefusal? refusal;
+  var frames = fpgaFrames.length + fullFrames.length + 1;
+  try {
+    await _sendWorkingTable(
+      link,
+      fpgaFrames,
+      caps,
+      type: fpgaType,
+      total: total,
+      onFirstFrame: (now) {
+        // A lost answer does not take away what is known to be there.
+        if (now == WarpWorkingTableState.open &&
+            workingTable == WarpWorkingTableState.partial) {
+          return;
+        }
+        onWorkingTable?.call(now);
+      },
+      onProgress: onProgress,
+    );
+  } on WarpWorkingTableRefusal catch (e) {
+    // The projector took nothing of this table, nor of one before it: the
+    // memory still has a whole one and can do without this. A part of a
+    // table, of this write or an earlier one, stops the sequence.
+    if (e.frameNumber != 1 || workingTable == WarpWorkingTableState.partial) {
+      rethrow;
+    }
+    onWorkingTable?.call(WarpWorkingTableState.whole);
+    refusal = e;
+    gap = WarpWorkingTableGap.refused;
+    fpgaEncoding = null;
+    frames -= fpgaFrames.length - 1;
+  }
+  // The steps of a table that was refused count as done.
+  var done = fpgaFrames.length;
   done = await _sendFrames(link, fullFrames, done, total, onProgress);
   checkSaveAck(await link.binary(buildSaveFrame(slot)), slot);
+  if (fpgaEncoding != null) onWorkingTable?.call(WarpWorkingTableState.whole);
   onProgress?.call(++done, total);
 
   final metadata = await _writeMetadata(
@@ -508,11 +685,13 @@ Future<WarpStoreResult> storeWarpMemory(
     onProgress: onProgress,
   );
   return WarpStoreResult(
-    frames: fpgaFrames.length + fullFrames.length + 1,
-    fpgaEncoding: fpga.encoding,
+    frames: frames,
+    fpgaEncoding: fpgaEncoding,
     dateSaved: metadata.dateSaved,
     gridCountsSaved: metadata.gridCountsSaved,
     metadataError: metadata.error,
+    refusal: refusal,
+    gap: gap,
   );
 }
 
@@ -570,34 +749,49 @@ class WarpPreviewResult {
   final WarpEncoding encoding;
 }
 
-/// Writes the live preview of [full] into the RAM of the projector: its FPGA
-/// table, as row deltas when they fit. Otherwise absolute values with method
-/// 0x10: 1/64 px for the models with a 4K FPGA (type base 0x80), and words
-/// for the others (type base 0x50), which is not confirmed on hardware.
-/// Nothing is sent for a table that cannot be encoded.
+/// Writes the live preview of [full] into the RAM of the projector: its
+/// working table ([workingTableFor]), as row deltas when they fit. Otherwise
+/// absolute values with method 0x10: 1/64 px for the models with a 4K FPGA
+/// (type base 0x80), and words for the others, which is not confirmed on
+/// hardware. Nothing is sent for a table that cannot be encoded, nor for one
+/// that needs an inverse and has none ([WarpNoInverseException]).
+/// [onFirstFrame] tells what became of the first frame of an inverted one
+/// (see [_sendWorkingTable]).
+///
+/// Not for a model that gets no working table.
 Future<WarpPreviewResult> writeWarpPreview(
   WarpLink link, {
   required WarpModelCaps caps,
   required WarpTable full,
+  void Function(WarpWorkingTableState state)? onFirstFrame,
 }) async {
-  final plan = _fpgaPlan(full, caps);
-  _checkEncodable(full, plan.table, caps.bits);
-  final encoding = plan.encoding == WarpEncoding.delta
+  checkWarpStorable(full, caps);
+  final working = workingTableFor(full, caps)!;
+  final encoding =
+      fpgaEncodingFor(working, bits: caps.bits) == WarpEncoding.delta
       ? WarpEncoding.delta
       : caps.fpgaBase == 0x80
       ? WarpEncoding.fpga64
       : WarpEncoding.word;
+  final type = warpTypeCode(
+    caps.fpgaBase!,
+    WarpSlot.ram,
+    separateRgb: full.planes.length == 3,
+  );
   final frames = tableWriteFrames(
-    plan.table,
-    type: warpTypeCode(
-      caps.fpgaBase,
-      WarpSlot.ram,
-      separateRgb: full.planes.length == 3,
-    ),
+    working,
+    type: type,
     encoding: encoding,
     bits: caps.bits,
   );
-  await _sendFrames(link, frames, 0, frames.length, null);
+  await _sendWorkingTable(
+    link,
+    frames,
+    caps,
+    type: type,
+    total: frames.length,
+    onFirstFrame: onFirstFrame,
+  );
   return WarpPreviewResult(frames: frames.length, encoding: encoding);
 }
 

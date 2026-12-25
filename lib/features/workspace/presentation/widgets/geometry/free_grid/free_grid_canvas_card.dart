@@ -18,6 +18,7 @@ import '../../common/key_caps.dart';
 import '../../common/ring_focus.dart';
 import '../geometry_loading.dart';
 import 'free_grid_canvas.dart';
+import 'free_grid_closest_grid.dart';
 import 'free_grid_help.dart';
 import '../../custom_tooltip.dart';
 import 'free_grid_painter.dart';
@@ -140,6 +141,9 @@ class _FreeGridCanvasCardState extends ConsumerState<FreeGridCanvasCard> {
             rangeVisible: _rangeVisible,
             edit: edit,
             onShowPoint: editable ? _showFoldedPoint : null,
+            onEditClosest: _s.busy || widget.locked
+                ? null
+                : () => askToEditClosestGrid(context, ref, widget.nodeId),
           ),
         ],
       ),
@@ -448,6 +452,7 @@ class _Footer extends StatelessWidget {
     required this.rangeVisible,
     required this.edit,
     required this.onShowPoint,
+    required this.onEditClosest,
   });
 
   final WarpSessionState session;
@@ -457,6 +462,10 @@ class _Footer extends StatelessWidget {
 
   /// The folded-cells note's link; null while nothing can be selected.
   final VoidCallback? onShowPoint;
+
+  /// The link of a memory that no grid describes; null while a read or a write
+  /// runs.
+  final VoidCallback? onEditClosest;
 
   @override
   Widget build(BuildContext context) {
@@ -477,7 +486,12 @@ class _Footer extends StatelessWidget {
             ),
           ),
           if (!compact)
-            _NoteLine(session: session, edit: edit, onShowPoint: onShowPoint),
+            _NoteLine(
+              session: session,
+              edit: edit,
+              onShowPoint: onShowPoint,
+              onEditClosest: onEditClosest,
+            ),
         ],
       ),
     );
@@ -555,11 +569,13 @@ class _NoteLine extends StatelessWidget {
     required this.session,
     required this.edit,
     required this.onShowPoint,
+    required this.onEditClosest,
   });
 
   final WarpSessionState session;
   final FreeGridEditState edit;
   final VoidCallback? onShowPoint;
+  final VoidCallback? onEditClosest;
 
   /// How many Bezier edges the selection has: the hint then says how to bend
   /// one.
@@ -712,22 +728,33 @@ class _NoteLine extends StatelessWidget {
     final s = session;
     final label = freeGridSlotLabel(s.slot);
     final cap = _cap;
-    return switch (note.kind) {
-      FreeGridNoteKind.folded => TextSpan(
-        children: [
-          TextSpan(text: '${freeGridWarningShortText(note, s)} '),
-          if (onShowPoint != null)
-            WidgetSpan(
-              alignment: PlaceholderAlignment.baseline,
-              baseline: TextBaseline.alphabetic,
-              child: FreeGridLink(
-                key: const ValueKey('free-grid-show-point'),
-                label: 'Show the point',
-                style: style,
-                onTap: onShowPoint!,
+    InlineSpan withLink(String key, String label, VoidCallback? onTap) =>
+        TextSpan(
+          children: [
+            TextSpan(text: '${freeGridWarningShortText(note, s)} '),
+            if (onTap != null)
+              WidgetSpan(
+                alignment: PlaceholderAlignment.baseline,
+                baseline: TextBaseline.alphabetic,
+                child: FreeGridLink(
+                  key: ValueKey(key),
+                  label: label,
+                  style: style,
+                  onTap: onTap,
+                ),
               ),
-            ),
-        ],
+          ],
+        );
+    return switch (note.kind) {
+      FreeGridNoteKind.folded => withLink(
+        'free-grid-show-point',
+        'Show the point',
+        onShowPoint,
+      ),
+      FreeGridNoteKind.closestGrid => withLink(
+        'free-grid-edit-closest',
+        freeGridEditClosestLabel,
+        onEditClosest,
       ),
       FreeGridNoteKind.readOnlyFit ||
       FreeGridNoteKind.readOnlyPlanes ||

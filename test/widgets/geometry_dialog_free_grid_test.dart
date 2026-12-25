@@ -360,6 +360,20 @@ void main() {
       expect(find.text('Geometry correction is off'), findsOneWidget);
     });
 
+    dialogTest('stays for an older model whose memory is empty', (
+      tester,
+    ) async {
+      fake.rawResponses['QVX:MIDS1'] = null;
+      fake.rawResponses['QID'] = 'PT-RZ770';
+      await openDialog(tester);
+      await tester.tap(tileOf('Free Grid'));
+      await settle(tester);
+      expect(selectedTile(tester), 'Free Grid');
+      expect(selectedSlot(tester), WarpSlot.pc1);
+      expect(painter(tester).grid!.columns, 3);
+      expect(gmmiWrites(), ['VXX:GMMI0=+00003']);
+    });
+
     dialogTest('the tiles are a skeleton of five until MIDS1 is read', (
       tester,
     ) async {

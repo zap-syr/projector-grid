@@ -145,6 +145,27 @@ void main() {
       });
     }
 
+    test('bits 2 triples are the bytes of bits 3', () {
+      final rows = [
+        for (final entry in codec['scalarCodecs']! as List)
+          if ((entry as List)[0] == 'triple' && entry[1] == 3) entry,
+      ];
+      final values = [for (final row in rows) (row[2] as num).toDouble()];
+      expect(values, contains(-1));
+      expect(values.any((v) => v > 3840), isTrue);
+      for (final row in rows) {
+        final bytes = row[3] as String;
+        final buffer = Uint8List(3);
+        encodeTriple((row[2] as num).toDouble(), 2, buffer, 0);
+        expect(_hex(buffer), bytes, reason: '${row[2]}');
+        expect(
+          decodeTriple(warpHexToBytes(bytes), 0, 2),
+          (row[4] as num).toDouble(),
+          reason: bytes,
+        );
+      }
+    });
+
     test('bits 4 triples split the sign at 3072 px', () {
       expect(decodeTriple(warpHexToBytes('BFFFFF'), 0, 4), closeTo(3071.9, .1));
       expect(decodeTriple(warpHexToBytes('C00000'), 0, 4), -1024);
@@ -162,7 +183,8 @@ void main() {
       expect(() => encodeTriple(3072, 4, b3, 0), throwsArgumentError);
       expect(() => encodeTriple(-1025, 4, b3, 0), throwsArgumentError);
       expect(() => encodeTriple(32768, 3, b3, 0), throwsArgumentError);
-      expect(() => encodeTriple(1, 2, b3, 0), throwsArgumentError);
+      expect(() => encodeTriple(32768, 2, b3, 0), throwsArgumentError);
+      expect(() => encodeTriple(1, 5, b3, 0), throwsArgumentError);
       expect(() => encodeWord(6144, 3, b2, 0), throwsArgumentError);
       expect(() => encodeWord(-2049, 3, b2, 0), throwsArgumentError);
       expect(() => encodeWord(-1, 2, b2, 0), throwsArgumentError);
@@ -447,6 +469,33 @@ void main() {
       expect(decoded.planes[0].y(1, 0), 124.859375);
     });
 
+    test('a whole block of stored rows reads and writes back with bits 2', () {
+      // The stored rows of the bits 3 table, cut to the 121 x 76 nodes of a
+      // bits 2 model.
+      const columns = 121;
+      const rows = 76;
+      final table = tables['store_4k_full']!;
+      final stored = [
+        for (final hex in (table['rowHex']! as Map).values)
+          warpHexToBytes(hex as String).sublist(0, columns * 6),
+      ];
+      final block = Uint8List.fromList([
+        columns,
+        rows,
+        ...warpHexToBytes(table['header']! as String),
+        for (var r = 0; r < rows; r++) ...stored[r % stored.length],
+      ]);
+
+      final decoded = decodeTable(block, WarpEncoding.triple, 2);
+      expect((decoded.columns, decoded.rows), (columns, rows));
+      // The values the projector stored.
+      expect(decoded.planes.single.x(0, 0), 265.484375);
+      expect(decoded.planes.single.y(0, 0), 126.96875);
+      expect(decoded.planes.single.x(1, 2), 293.0625);
+      final again = encodeTable(decoded, WarpEncoding.triple, 2);
+      expect([...again.head, ...again.points], block);
+    });
+
     test('ram_preview_4k_fpga64 row 0 unwraps across the 1024 px wraps', () {
       final table = tables['ram_preview_4k_fpga64']!;
       final hex = (table['rowHex']! as Map)['0']! as String;
@@ -710,6 +759,54 @@ void main() {
       expect(checkWarpEncodable(tableWith(-2048), 3).ok, isTrue);
       expect(checkWarpEncodable(tableWith(6143), 3).ok, isTrue);
       expect(checkWarpEncodable(tableWith(6144), 3).ok, isFalse);
+    });
+
+    test('goes by the number that is written, as the encoder does', () {
+      void agrees(double x, int bits, {required bool words}) {
+        final encoded = switch (words) {
+          true => () => encodeWord(x, bits, Uint8List(2), 0),
+          false => () => encodeTriple(x, bits, Uint8List(3), 0),
+        };
+        final ok = checkWarpEncodable(tableWith(x), bits, fpgaTable: words).ok;
+        // Three bytes of bits 3 hold more than the range, which is what its
+        // words hold too.
+        if (!ok && !words && bits == 3) return;
+        expect(
+          encoded,
+          ok ? returnsNormally : throwsArgumentError,
+          reason: '$x, bits $bits, words $words',
+        );
+      }
+
+      // Under the limit, and rounded up to it.
+      expect(checkWarpEncodable(tableWith(3071.99999), 4).ok, isFalse);
+      expect(checkWarpEncodable(tableWith(3071.98), 4).ok, isTrue);
+      expect(
+        checkWarpEncodable(tableWith(3071.98), 4, fpgaTable: true).ok,
+        isFalse,
+      );
+      expect(warpLargestWord(4), 3071.9375);
+      // Bits 2 gets no words.
+      for (final bits in [3, 4]) {
+        final (:min, :max) = warpEncodableRange(bits);
+        for (final words in [true, false]) {
+          expect(
+            checkWarpEncodable(
+              tableWith(warpLargestWord(bits)),
+              bits,
+              fpgaTable: words,
+            ).ok,
+            isTrue,
+          );
+          for (final off in [0.0, 1e-9, 0.001, 0.02, 0.05, 0.07, 1.0]) {
+            agrees(max - off, bits, words: words);
+            agrees(min - off, bits, words: words);
+            agrees(min + off, bits, words: words);
+          }
+        }
+      }
+      expect(checkWarpEncodable(tableWith(double.nan), 4).ok, isFalse);
+      expect(checkWarpEncodable(tableWith(double.infinity), 4).ok, isFalse);
     });
 
     test('the reader limit warning applies to bits 4 below -512 only', () {

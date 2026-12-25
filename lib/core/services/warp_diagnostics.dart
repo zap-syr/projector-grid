@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../../features/workspace/domain/warp_codec.dart';
 import '../../features/workspace/domain/warp_model_caps.dart';
+import 'panasonic_protocol_service.dart';
 import 'warp_transfer.dart';
 
 // The read-only survey of a projector's free grid memories (PC-1 to PC-3),
@@ -191,6 +192,7 @@ class WarpMemoryDiagnostics {
 class WarpDiagnosticsResult {
   const WarpDiagnosticsResult({
     required this.mids,
+    required this.qid,
     required this.modelId,
     required this.caps,
     required this.mode,
@@ -201,12 +203,19 @@ class WarpDiagnosticsResult {
   /// `QVX:MIDS1`.
   final WarpAsciiStep mids;
 
-  /// The model id the reply names (`0018_00_30`); null when there was
-  /// no usable reply.
+  /// `QID`: the model name.
+  final WarpAsciiStep qid;
+
+  /// The model id the reply to [mids] names (`0018_00_30`); null when there
+  /// was no usable reply.
   final String? modelId;
 
-  /// The row of [modelId] in the app's table; null when it is not there.
+  /// The model's row in the app's table, from [warpModelCapsFor]; null when
+  /// there is none.
   final WarpModelCaps? caps;
+
+  /// Whether [caps] was found by the model name of [qid].
+  bool get capsFromName => caps != null && modelId == null;
 
   /// `QVX:GMMI0`.
   final WarpAsciiStep mode;
@@ -228,25 +237,31 @@ Future<WarpAsciiStep> _ask(WarpLink link, String command) async {
   }
 }
 
-String _skipReason(WarpAsciiStep mids, String? modelId) {
-  if (mids.error != null || mids.reply == null) {
-    return 'the model query got no reply, so the table type is not known';
+/// Why there is no row, for a survey without one.
+String _skipReason(WarpAsciiStep mids, WarpAsciiStep qid, String? modelId) {
+  if (modelId != null) {
+    return "the model $modelId is not in the app's table, so the table type "
+        'is not known';
   }
-  if (modelId == null) {
-    return 'the model reply could not be read, so the table type is not known';
-  }
-  return "the model $modelId is not in the app's table, so the table type is "
-      'not known';
+  final query = mids.reply == null
+      ? 'the model query got no reply'
+      : 'the model reply could not be read';
+  final name = qid.reply;
+  final byName = name == null || PanasonicProtocolService.isErrorCode(name)
+      ? 'the projector did not give its model name'
+      : "the model name $name is not in the app's table";
+  return '$query and $byName, so the table type is not known';
 }
 
 /// Surveys the free grid memories of the projector behind [link]: the model
-/// id (`QVX:MIDS1`), the geometry mode (`QVX:GMMI0`), then for PC-1, PC-2
-/// and PC-3 the stored time (`QVX:GDTS1=n`), the READ of the full table and
-/// the numbers of control points (`QVX:GGNS1=n`).
+/// id (`QVX:MIDS1`), the model name (`QID`), the geometry mode
+/// (`QVX:GMMI0`), then for PC-1, PC-2 and PC-3 the stored time
+/// (`QVX:GDTS1=n`), the READ of the full table and the numbers of control
+/// points (`QVX:GGNS1=n`).
 ///
 /// Strictly read-only and one call after the other. Every step catches its
 /// own failure and records it, so one bad memory does not hide the others.
-/// The READ is skipped when the model's row is not in the app's table: its
+/// The READ is skipped when the model has no row in the app's table: its
 /// type code comes from the row.
 Future<WarpDiagnosticsResult> runWarpDiagnostics(
   WarpLink link, {
@@ -255,9 +270,10 @@ Future<WarpDiagnosticsResult> runWarpDiagnostics(
   final recorder = RecordingWarpLink(link, clock: clock);
 
   final mids = await _ask(recorder, 'QVX:MIDS1');
+  final qid = await _ask(recorder, 'QID');
   final midsReply = mids.reply;
   final modelId = midsReply == null ? null : warpModelIdFromMids(midsReply);
-  final caps = modelId == null ? null : lookupWarpModelCaps(modelId);
+  final caps = warpModelCapsFor(mids: midsReply, qid: qid.reply);
   final mode = await _ask(recorder, 'QVX:GMMI0');
 
   final memories = <WarpMemoryDiagnostics>[];
@@ -268,7 +284,7 @@ Future<WarpDiagnosticsResult> runWarpDiagnostics(
     WarpReadStep? read;
     String? skipped;
     if (caps == null) {
-      skipped = _skipReason(mids, modelId);
+      skipped = _skipReason(mids, qid, modelId);
     } else {
       final type = warpTypeCode(caps.fullBase, slot);
       final start = recorder.calls.length;
@@ -304,6 +320,7 @@ Future<WarpDiagnosticsResult> runWarpDiagnostics(
 
   return WarpDiagnosticsResult(
     mids: mids,
+    qid: qid,
     modelId: modelId,
     caps: caps,
     mode: mode,

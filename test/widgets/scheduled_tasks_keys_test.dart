@@ -554,6 +554,20 @@ void main() {
     }
   }
 
+  testWidgets('a card keeps the focus when the order of the list changes', (
+    tester,
+  ) async {
+    final c = await _open(tester);
+    final first = cards(c).first.substring('task-card-'.length);
+    final last = cards(c).last;
+    await _tabTo(tester, _key(last));
+    // A paused task goes behind the active ones, whatever the time is.
+    c.read(scheduledTasksProvider.notifier).toggleEnabled(first);
+    await tester.pumpAndSettle();
+    expect(cards(c).last, 'task-card-$first');
+    expect(stop(), last);
+  }, variant: windows);
+
   group('the footer of a task that stays open:', () {
     Future<void> change(WidgetTester tester) async {
       await _click(tester, _key('task-card-a'));

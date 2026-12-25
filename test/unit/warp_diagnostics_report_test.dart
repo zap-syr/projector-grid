@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/warp_diagnostics.dart';
 import 'package:projector_grid/core/services/warp_transfer.dart';
+import 'package:projector_grid/features/workspace/domain/warp_codec.dart';
 import 'package:projector_grid/features/workspace/domain/warp_diagnostics_report.dart';
 
 import '../helpers/fake_warp_projector.dart';
@@ -11,17 +12,21 @@ import '../helpers/fake_warp_projector.dart';
 const _unsupportedMids = 'MIDS1=0024:00:30';
 
 class _Link implements WarpLink {
-  _Link(this.memory, this.mids);
+  _Link(this.memory, this.mids, this.qid);
 
   final MemoryWarpLink memory;
   final String? mids;
+  final String? qid;
 
   @override
   Future<Uint8List> binary(Uint8List frame) => memory.binary(frame);
 
   @override
-  Future<String?> ascii(String command) async =>
-      command == 'QVX:MIDS1' ? mids : memory.ascii(command);
+  Future<String?> ascii(String command) async => switch (command) {
+    'QVX:MIDS1' => mids,
+    'QID' => qid,
+    _ => memory.ascii(command),
+  };
 }
 
 Uint8List _block(int length) =>
@@ -33,7 +38,10 @@ String _damagedReadLine() => FakeWarpProjector.frameLine([
 
 // PC-1 holds a 40 byte block, PC-2 is empty, PC-3 answers with a damaged
 // reply.
-Future<WarpDiagnosticsResult> _survey({String? mids = _unsupportedMids}) {
+Future<WarpDiagnosticsResult> _survey({
+  String? mids = _unsupportedMids,
+  String? qid = 'PT-RZ34K',
+}) {
   final projector = FakeWarpProjector()
     ..mode = 3
     ..readMethod = 0x10
@@ -41,13 +49,14 @@ Future<WarpDiagnosticsResult> _survey({String? mids = _unsupportedMids}) {
     ..gridCounts[1] = '5:4'
     ..setBlock(0x72, _block(40))
     ..script(2, _damagedReadLine());
-  return runWarpDiagnostics(_Link(MemoryWarpLink(projector), mids));
+  return runWarpDiagnostics(_Link(MemoryWarpLink(projector), mids, qid));
 }
 
 String _report(
   WarpDiagnosticsResult result, {
   String serial = '12345678',
   String? version = '2.0.1+13',
+  WarpWorkingTableRefusal? refusal,
 }) => buildWarpDiagnosticsReport(
   result: result,
   projectorName: 'PT-RZ34K',
@@ -56,6 +65,7 @@ String _report(
   serialNumber: serial,
   appVersion: version,
   createdAt: DateTime.utc(2026, 11, 28, 13, 32, 5),
+  refusal: refusal,
 );
 
 List<String> _lines(String text) => text.split('\n');
@@ -155,7 +165,9 @@ void main() {
 
     test('says which row the app picked and why it is unsupported', () {
       expect(lines, contains('Model id (QVX:MIDS1): $_unsupportedMids'));
+      expect(lines, contains('Model name (QID): PT-RZ34K'));
       expect(lines, contains('Model file id: 0018_00_30'));
+      expect(text, isNot(contains('Model row source')));
       final row = lines.firstWhere((l) => l.startsWith('Model row: '));
       expect(row, contains('0018_00_30, bits 4'));
       expect(row, contains('panel 3840 x 2176'));
@@ -295,10 +307,107 @@ void main() {
       expect(
         lines,
         contains(
-          'READ: skipped, the model query got no reply, so the table type is '
-          'not known',
+          'READ: skipped, the model query got no reply and the model name '
+          "PT-RZ34K is not in the app's table, so the table type is not known",
         ),
       );
     });
+
+    test('no reply to the model name either', () async {
+      final lines = _lines(_report(await _survey(mids: null, qid: null)));
+
+      expect(lines, contains('Model name (QID): no reply'));
+      expect(
+        lines,
+        contains(
+          'READ: skipped, the model query got no reply and the projector did '
+          'not give its model name, so the table type is not known',
+        ),
+      );
+    });
+  });
+
+  test('an older model: both raw answers, the row and where it came from, '
+      'the READs', () async {
+    final result = await _survey(mids: 'ER401', qid: 'PT-RZ12KLBE');
+    final text = _report(result);
+    final lines = _lines(text);
+
+    expect(lines, contains('Model id (QVX:MIDS1): ER401'));
+    expect(lines, contains('Model name (QID): PT-RZ12KLBE'));
+    expect(lines, contains('Model file id: not known'));
+    final row = lines.indexWhere((l) => l.startsWith('Model row: '));
+    expect(lines[row], startsWith('Model row: 59_00_26, bits 4'));
+    expect(lines[row], contains('panel 1920 x 1200'));
+    expect(
+      lines[row + 1],
+      'Model row source: the model name, the model query gave no usable reply',
+    );
+    expect(lines, contains('Free Grid status: supported'));
+    expect(lines.where((l) => l.startsWith('READ type 0x4')), hasLength(3));
+    expect(text, isNot(contains('skipped')));
+    expect(text.codeUnits.every((c) => c < 128), isTrue);
+  });
+
+  test('the working table of each older model', () async {
+    for (final (name, end) in [
+      ('RZ970', 'fpga table type base 0x10 (inverted)'),
+      ('RZ770', 'fpga table type base 0x10 (inverted)'),
+      ('RZ670', 'fpga table type base 0x10 (inverted)'),
+      ('RZ660', 'fpga table type base 0x10 (inverted)'),
+      ('RQ13K', 'no fpga table is sent'),
+      ('RQ32K', 'no fpga table is sent'),
+      ('RZ12K', 'fpga table type base 0x50'),
+      ('RS11K', 'fpga table type base 0x50'),
+      ('RZ31K', 'fpga table type base 0x50'),
+      ('RS30K', 'fpga table type base 0x50'),
+    ]) {
+      final lines = _lines(
+        _report(await _survey(mids: 'ER401', qid: 'PT-$name')),
+      );
+      expect(
+        lines.singleWhere((l) => l.startsWith('Model row: ')),
+        endsWith(', $end'),
+        reason: name,
+      );
+      expect(lines.where((l) => l.startsWith('Refused')), isEmpty);
+    }
+  });
+
+  test('a refusal of the working table: type, frame and raw reply', () async {
+    final result = await _survey(mids: 'ER401', qid: 'PT-RZ770');
+    for (final (hex, bytes) in [
+      ('02 00 FF 8B 03', [0x02, 0x00, 0xFF, 0x8B, 0x03]),
+      ('02 00 A9 C0 01 03', [0x02, 0x00, 0xA9, 0xC0, 0x01, 0x03]),
+    ]) {
+      final text = _report(
+        result,
+        refusal: WarpWorkingTableRefusal(
+          WarpProtocolException(
+            'refused',
+            code: 1,
+            frame: Uint8List.fromList(bytes),
+          ),
+          type: 0x12,
+          frameNumber: 3,
+        ),
+      );
+      expect(
+        _lines(text),
+        contains('Refused fpga table: type 0x12, frame 3, reply $hex'),
+      );
+    }
+    final inWords = _report(
+      result,
+      refusal: WarpWorkingTableRefusal(
+        const WarpProtocolException('refused', textError: 'ERR1'),
+        type: 0x10,
+        frameNumber: 1,
+      ),
+    );
+    expect(
+      _lines(inWords),
+      contains('Refused fpga table: type 0x10, frame 1, reply ERR1'),
+    );
   });
 }

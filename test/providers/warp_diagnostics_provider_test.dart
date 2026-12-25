@@ -11,9 +11,11 @@ import 'package:projector_grid/features/workspace/domain/warp_codec.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/warp_diagnostics_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/warp_edit_session_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/fake_warp_projector.dart';
 import '../helpers/poll.dart';
 import '../helpers/provider_harness.dart';
 import '../helpers/test_config_dir.dart';
@@ -253,7 +255,10 @@ void main() {
         expect(fake.warpFor(_ip).saves, isEmpty);
         expect(fake.sentCommands, isEmpty);
         expect(fake.sentRaw, isNotEmpty);
-        expect(fake.sentRaw.map((e) => e.$2), everyElement(startsWith('QVX:')));
+        expect(
+          fake.sentRaw.map((e) => e.$2),
+          everyElement(anyOf(startsWith('QVX:'), 'QID')),
+        );
       },
     );
 
@@ -555,6 +560,38 @@ void main() {
       await done;
       expect(dialogCalls, isEmpty);
     });
+  });
+
+  test('a refusal the open editor saw is in the file', () async {
+    fake.rawResponses['QVX:MIDS1'] = null;
+    fake.rawResponses['QID'] = 'PT-RZ770';
+    fake.warpFor(_ip)
+      ..blocks.clear()
+      ..mode = 3
+      ..refusedWrite = (
+        base: 1,
+        frame: 0,
+        line: FakeWarpProjector.errorLine(0x8B),
+      );
+    final c = newContainer();
+    keep(c);
+    await notifier(c).save();
+    expect(File(outPath()).readAsStringSync(), isNot(contains('Refused')));
+    expect(c.read(warpEditSessionProvider(_id).exists), isFalse);
+
+    c.listen(warpEditSessionProvider(_id), (_, _) {});
+    final session = c.read(warpEditSessionProvider(_id).notifier);
+    await session.open();
+    session.preview(c.read(warpEditSessionProvider(_id)).table!);
+    await pollUntil(
+      () => c.read(warpEditSessionProvider(_id)).previewRefused && !isBusy(c),
+      reason: 'the refusal',
+    );
+    await notifier(c).save();
+    expect(
+      File(outPath()).readAsStringSync(),
+      contains('Refused fpga table: type 0x10, frame 1, reply 02 00 FF 8B 03'),
+    );
   });
 
   test(

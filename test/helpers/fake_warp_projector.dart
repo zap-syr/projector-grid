@@ -3,6 +3,21 @@ import 'dart:typed_data';
 import 'package:projector_grid/core/services/warp_transfer.dart';
 import 'package:projector_grid/features/workspace/domain/warp_codec.dart';
 
+/// The table types an older model has, by the row of the app's table, as the
+/// first hex digit of the type code.
+const Map<String, Set<int>> olderModelTableBases = {
+  '6d_00_26': {1, 4, 5}, // RZ970
+  '6e_00_26': {1, 4, 5}, // RZ770
+  '6a_00_26': {1, 4}, // RZ670
+  '6f_00_26': {1, 4}, // RZ660
+  '59_00_26': {1, 4, 5}, // RZ12K
+  '59_00_22': {1, 4, 5}, // RS11K
+  '5b_00_26': {1, 4, 5}, // RZ31K
+  '5b_00_22': {1, 4, 5}, // RS30K
+  '5a_00_28': {1, 4, 5, 6, 7}, // RQ13K
+  '5c_00_28': {1, 4, 5, 6, 7}, // RQ32K
+};
+
 /// The state and the answers of a projector for the warp transfer: table
 /// blocks per type, the geometry mode, the stored time and the numbers of
 /// control points. It is shared by the loopback server and the fake protocol
@@ -31,6 +46,12 @@ class FakeWarpProjector {
   final Map<int, String> storedTimes = {};
   final Map<int, String> gridCounts = {};
 
+  /// False for a projector without a stored time and numbers of control points:
+  /// both queries answer ER401, also for a memory that holds a table (seen on
+  /// a real one). That it answers the two writes with ER401 too is assumed:
+  /// what is known is that they fail.
+  bool keepsStoredValues = true;
+
   /// The method byte of every READ reply packet.
   int readMethod = 0;
 
@@ -42,6 +63,16 @@ class FakeWarpProjector {
   /// size, until it has received a DISPLAY GRID frame (0xAB07), even an "off"
   /// one. After that marks are accepted whether the overlay is on or off.
   bool marksNeedGrid = false;
+
+  /// The table types this projector has, as the first hex digit of the type
+  /// code; a read or a write of another one is answered with `FF 8B`. Null
+  /// takes every type. The point marks (0x90) are no table.
+  Set<int>? tableBases;
+
+  /// Refuses the writes of one kind of table: from the frame number [frame]
+  /// (from 0) of a write whose type has [base] as its first hex digit on, the
+  /// answer is [line]. Null refuses none.
+  ({int base, int frame, String line})? refusedWrite;
 
   /// Replies to answer instead of handling the frame with this index (the
   /// frame is recorded but changes nothing). A null value drops the
@@ -81,6 +112,9 @@ class FakeWarpProjector {
 
   /// The connection of the frame number [index] drops.
   void dropFrame(int index) => script(index, null);
+
+  bool _hasTable(int type) =>
+      type == 0x90 || (tableBases?.contains(type >> 4) ?? true);
 
   static int _memoryKey(int type) =>
       ((type & 0xF0) == 0x40 ? 0x70 : type & 0xF0) | (type & 0x0E);
@@ -128,7 +162,16 @@ class FakeWarpProjector {
     if (f[9 + size - 3] != warpChecksum(type, method, location, data)) {
       return '00ERR3';
     }
+    if (!_hasTable(type)) return errorLine(0x8B);
     final begins = location == 1 || location == 3;
+    final refused = refusedWrite;
+    if (refused != null && refused.base == type >> 4) {
+      final number = begins ? 0 : _pending?.parts.length ?? 0;
+      if (number >= refused.frame) {
+        _pending = null;
+        return refused.line;
+      }
+    }
     if (begins) {
       _pending = (type: type, method: method, parts: []);
     } else if (_pending == null || _pending!.type != type) {
@@ -155,6 +198,7 @@ class FakeWarpProjector {
 
   String _read(Uint8List f) {
     final type = f[4];
+    if (!_hasTable(type)) return errorLine(0x8B);
     final top = f[5] != 0;
     final block = blocks[_memoryKey(type)];
     if (block == null) {
@@ -234,12 +278,14 @@ class FakeWarpProjector {
     }
     final set = _setValue.firstMatch(command);
     if (set != null) {
+      if (!keepsStoredValues) return 'ER401';
       final target = set.group(1) == 'GDTS1' ? storedTimes : gridCounts;
       target[int.parse(set.group(2)!)] = set.group(3)!;
       return command;
     }
     final get = _getValue.firstMatch(command);
     if (get != null) {
+      if (!keepsStoredValues) return 'ER401';
       final target = get.group(1) == 'GDTS1' ? storedTimes : gridCounts;
       final n = int.parse(get.group(2)!);
       final value = target[n];
