@@ -49,12 +49,21 @@ const int warpMaxChunk = 0x1000;
 /// Raised for an error the projector reported, or a reply that is not the
 /// one that was asked for.
 class WarpProtocolException implements Exception {
-  const WarpProtocolException(this.message, {this.code, this.frame});
+  const WarpProtocolException(
+    this.message, {
+    this.code,
+    this.frame,
+    this.textError,
+  });
 
   final String message;
 
   /// The code of an `FF xx` error frame, when there was one.
   final int? code;
+
+  /// The error when the projector answered a frame with text instead of a
+  /// frame: `ERR1`, `ERR3`, `ERRA`, `ER401`.
+  final String? textError;
 
   /// The error frame as it was received, for the diagnostics report; null
   /// when the error did not come as a frame.
@@ -96,7 +105,7 @@ int warpRound(double v, int k) {
 
 int _tripleScale(int bits) => switch (bits) {
   4 => 4096,
-  3 => 256,
+  3 || 2 => 256,
   _ => throw ArgumentError.value(
     bits,
     'bits',
@@ -117,7 +126,7 @@ int _wordScale(int bits) => switch (bits) {
 
 /// Writes [v] as three big-endian bytes. Bits 4 stores values from -1024 up to
 /// 3072 px: the projector reads -600 correctly, and the whole range a point
-/// can reach fits. Bits 3 is a signed 24-bit value.
+/// can reach fits. Bits 3 and 2 are the same signed 24-bit value.
 void encodeTriple(double v, int bits, Uint8List out, int offset) {
   final k = _tripleScale(bits);
   final i = warpRound(v, k);
@@ -342,6 +351,7 @@ void checkWriteAck(Uint8List reply) {
     throw WarpProtocolException(
       'write rejected, status 0x${status.toRadixString(16)}',
       code: status,
+      frame: reply,
     );
   }
 }
@@ -431,8 +441,15 @@ String warpBinaryCommandBody(Uint8List frame) => '01${warpBytesToHex(frame)}';
 /// and a [FormatException] when the line is not hex at all.
 Uint8List parseWarpBinaryReply(String line) {
   final reply = line.trim();
-  if (RegExp(r'^(0[01])?ER', caseSensitive: false).hasMatch(reply)) {
-    throw WarpProtocolException('projector error: $reply');
+  final text = RegExp(
+    r'^(?:0[01])?(ER.*)$',
+    caseSensitive: false,
+  ).firstMatch(reply)?.group(1);
+  if (text != null) {
+    throw WarpProtocolException(
+      'projector error: $reply',
+      textError: text.toUpperCase(),
+    );
   }
   var hex = reply;
   if (RegExp(r'^0[01]02', caseSensitive: false).hasMatch(hex)) {
@@ -730,11 +747,12 @@ WarpEncoding fpgaEncodingFor(WarpTable fpga, {int? bits}) =>
 
 /// The range of px values a table of this bit type can hold, from [min]
 /// inclusive up to [max] exclusive. It is the intersection of what the full
-/// table and the FPGA table can carry.
+/// table and the FPGA table can carry. Bits 2 is the full table alone: the
+/// models with it get no other one.
 ({double min, double max}) warpEncodableRange(int bits) => switch (bits) {
   4 => (min: -1024, max: 3072),
   3 => (min: -2048, max: 6144),
-  _ => (min: 0, max: 16384),
+  _ => (min: -32768, max: 32767),
 };
 
 /// The outcome of [checkWarpEncodable].
@@ -757,10 +775,30 @@ class WarpEncodableCheck {
   bool get ok => badCount == 0;
 }
 
+/// The largest px value [encodeWord] takes for this bit type.
+double warpLargestWord(int bits) =>
+    warpEncodableRange(bits).max - 1 / _wordScale(bits);
+
 /// Looks for nodes that the table format cannot hold. The encoders do not
-/// clamp: a value out of range would silently wrap.
-WarpEncodableCheck checkWarpEncodable(WarpTable table, int bits) {
+/// clamp: they refuse a value out of range. What counts is the number they
+/// write, so a value just under the limit that rounds up to it does not fit.
+/// [fpgaTable] is for a table that goes out as words, which are coarser than
+/// the three bytes of the full table.
+WarpEncodableCheck checkWarpEncodable(
+  WarpTable table,
+  int bits, {
+  bool fpgaTable = false,
+}) {
   final range = warpEncodableRange(bits);
+  final scale = fpgaTable ? _wordScale(bits) : _tripleScale(bits);
+  final low = range.min * scale;
+  final high = range.max * scale;
+  bool fits(double v) {
+    if (!v.isFinite) return false;
+    final written = warpRound(v, scale);
+    return written >= low && written < high;
+  }
+
   var bad = 0;
   int? firstColumn;
   int? firstRow;
@@ -771,7 +809,7 @@ WarpEncodableCheck checkWarpEncodable(WarpTable table, int bits) {
       for (var c = 0; c < plane.columns; c++) {
         final x = plane.x(c, r);
         final y = plane.y(c, r);
-        if (math.min(x, y) < range.min || math.max(x, y) >= range.max) {
+        if (!fits(x) || !fits(y)) {
           bad++;
           if (firstColumn == null) {
             firstColumn = c;

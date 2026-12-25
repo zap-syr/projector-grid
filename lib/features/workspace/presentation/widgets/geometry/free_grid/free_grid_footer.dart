@@ -12,6 +12,7 @@ import '../../common/dialog_parts.dart';
 import '../../common/ring_focus.dart';
 import '../../custom_tooltip.dart';
 import 'free_grid_canvas_card.dart';
+import 'free_grid_closest_grid.dart';
 import 'free_grid_parts.dart';
 
 /// The footer of the dialog in the Free grid: what is going on, and the one
@@ -196,6 +197,18 @@ class FreeGridFooter extends ConsumerWidget {
       );
     }
     final warning = AppStatusColors.of(context).warning;
+    // The memory is written, but the picture is made from another table.
+    if (session.workingTableGap case final gap?) {
+      final text = freeGridGapLine(label, session.writeKind);
+      final reason = freeGridGapReason(gap);
+      return _Line(
+        key: const ValueKey('free-grid-footer-gap'),
+        leading: Icon(FreeGridIcons.warning, size: 16, color: warning),
+        text: text,
+        tooltip: '$text ${reason[0].toUpperCase()}${reason.substring(1)}.',
+        style: t.description.copyWith(color: t.primary),
+      );
+    }
     // The table is in the projector, but its stored time or grid size is
     // not: until the next read or write the operator is told.
     if (session.lastStoreIncomplete) {
@@ -240,7 +253,22 @@ class FreeGridFooter extends ConsumerWidget {
                     .read(freeGridEditProvider(nodeId).notifier)
                     .showPoint(corner),
               )
+            : note.kind == FreeGridNoteKind.closestGrid &&
+                  !session.busy &&
+                  !locked
+            ? FreeGridLink(
+                key: const ValueKey('free-grid-edit-closest'),
+                label: freeGridEditClosestLabel,
+                style: style,
+                onTap: () => askToEditClosestGrid(context, ref, nodeId),
+              )
             : null,
+      );
+    }
+    if (note.kind == FreeGridNoteKind.closestGrid) {
+      return _Line(
+        leading: Icon(FreeGridIcons.info, size: 16, color: t.secondary),
+        text: '$label is shown as it is stored',
       );
     }
     // Edits that exist only on the projector's live picture: said where the
@@ -253,7 +281,10 @@ class FreeGridFooter extends ConsumerWidget {
           height: 8,
           decoration: BoxDecoration(color: warning, shape: BoxShape.circle),
         ),
-        text: edit.livePreview
+        text: !session.livePreviewAvailable
+            ? '$label has changes that are not stored. No live preview on this '
+                  'model.'
+            : edit.livePreview
             ? '$label has changes that are not stored. The projector shows '
                   'them live.'
             : '$label has changes that are not stored. Live preview is off.',
@@ -262,7 +293,9 @@ class FreeGridFooter extends ConsumerWidget {
     }
     return _Line(
       leading: Icon(FreeGridIcons.info, size: 16, color: t.secondary),
-      text: 'Edits show on the projector live, Store keeps them in $label',
+      text: session.livePreviewAvailable
+          ? 'Edits show on the projector live, Store keeps them in $label'
+          : 'Edits go to the projector with Store to $label',
     );
   }
 }

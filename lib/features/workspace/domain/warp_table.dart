@@ -168,6 +168,25 @@ WarpTable identityWarpTable(
   );
 }
 
+/// Whether every node of [table] is exactly at its nominal position: a table
+/// that corrects nothing.
+bool isIdentityWarpTable(WarpTable table, WarpGeometry geometry) {
+  if (table.columns != geometry.columns || table.rows != geometry.rows) {
+    return false;
+  }
+  for (final plane in table.planes) {
+    for (var r = 0; r < plane.rows; r++) {
+      for (var c = 0; c < plane.columns; c++) {
+        if (plane.x(c, r) != c * geometry.stepX ||
+            plane.y(c, r) != r * geometry.stepY) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
 /// The FPGA table of a full table: unchanged inside the panel, and outside
 /// it the value of the nearest inside node plus the overshoot in pixels.
 /// It is sent next to every stored table.

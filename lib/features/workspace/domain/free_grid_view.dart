@@ -1,9 +1,12 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import '../../../core/services/warp_transfer.dart';
 import 'warp_codec.dart';
 import 'warp_control_grid.dart';
 import 'warp_curve_grid.dart';
+import 'warp_inverse.dart';
+import 'warp_model_caps.dart';
 import 'warp_session_state.dart';
 import 'warp_table.dart';
 
@@ -261,6 +264,10 @@ enum FreeGridNoteKind {
   /// The memory holds one table per colour.
   readOnlyPlanes,
 
+  /// No grid describes the memory, and the operator has not agreed to edit
+  /// the closest one.
+  closestGrid,
+
   /// The table has detail the grid cannot describe.
   undescribed,
 
@@ -293,6 +300,7 @@ class FreeGridNote {
   bool get isWarning => switch (kind) {
     FreeGridNoteKind.readOnlyFit ||
     FreeGridNoteKind.readOnlyPlanes ||
+    FreeGridNoteKind.closestGrid ||
     FreeGridNoteKind.undescribed ||
     FreeGridNoteKind.belowLegacyLimit ||
     FreeGridNoteKind.folded => true,
@@ -303,7 +311,24 @@ class FreeGridNote {
   };
 }
 
-/// The text of a warning note (the five kinds with [FreeGridNote.isWarning]);
+/// Whether the projector works with the inverse of the table: a grid that folds
+/// has none.
+bool _foldsAreLost(WarpSessionState s) =>
+    s.caps?.workingTable == WarpWorkingTable.inverted;
+
+/// The closest grid of a memory that no grid describes, for the texts that ask
+/// the operator to edit it: `33 x 20` and how far it is from what is stored,
+/// rounded up, `4.3 px`.
+({String size, String difference}) freeGridClosest(WarpSessionState s) {
+  final grid = s.controlGrid!;
+  final difference = (s.residual! * 10).ceil() / 10;
+  return (
+    size: '${grid.columns} x ${grid.rows}',
+    difference: '${difference.toStringAsFixed(1)} px',
+  );
+}
+
+/// The text of a warning note (the six kinds with [FreeGridNote.isWarning]);
 /// the empty string for the others. It is the canvas card's note line, and the
 /// footer's message in a compact window.
 String freeGridWarningText(FreeGridNote note, WarpSessionState s) {
@@ -313,6 +338,16 @@ String freeGridWarningText(FreeGridNote note, WarpSessionState s) {
       'This memory cannot be shown as a grid. Reset it to neutral to edit it.',
     FreeGridNoteKind.readOnlyPlanes =>
       'This memory holds one table per color, the editor cannot change it.',
+    FreeGridNoteKind.closestGrid =>
+      'No grid size describes the shape stored in this memory, for example '
+          'because it has curved edges. The canvas shows the stored shape. '
+          'The closest grid, ${freeGridClosest(s).size} points, is up to '
+          '${freeGridClosest(s).difference} off. Nothing changes until you '
+          'choose to edit it.',
+    FreeGridNoteKind.undescribed when !s.caps!.keepsStoredValues =>
+      'This is the closest grid, it started up to '
+          '${freeGridClosest(s).difference} off the shape stored in this '
+          'memory. Store replaces that shape with the grid.',
     FreeGridNoteKind.undescribed =>
       'This table has detail a ${counts.columns} x ${counts.rows} grid '
           'cannot describe. Editing will replace it with the grid shape. '
@@ -321,6 +356,8 @@ String freeGridWarningText(FreeGridNote note, WarpSessionState s) {
       'Some points are below ${warpLegacyReaderLimit(s.caps!.bits)} px. '
           'The projector shows them correctly, but other Panasonic tools '
           'may read this memory as broken.',
+    FreeGridNoteKind.folded when _foldsAreLost(s) =>
+      'The grid folds over itself, this model cannot show or store it.',
     FreeGridNoteKind.folded =>
       note.foldedCells == 1
           ? '1 cell is folded, the image shows it mirrored.'
@@ -338,6 +375,30 @@ String freeGridWriteName(WarpWriteKind kind) => switch (kind) {
   WarpWriteKind.reset => 'Resetting',
 };
 
+/// Why a memory was written without the table the projector makes its picture
+/// from, to follow "PC-1 stored, but ".
+String freeGridGapReason(WarpWorkingTableGap gap) => switch (gap) {
+  WarpWorkingTableGap.folded =>
+    'this grid folds over itself, there is no table for the picture',
+  WarpWorkingTableGap.noInverse => 'this grid has no table for the picture',
+  WarpWorkingTableGap.refused =>
+    'the projector did not take the table for its picture',
+};
+
+/// What the operator does about a [WarpWorkingTableGap].
+const String freeGridGapAdvice =
+    'The picture may not match, switch the mode off and on to check it';
+
+/// The footer line of a memory that was written with a gap.
+String freeGridGapLine(String label, WarpWriteKind kind) {
+  final done = switch (kind) {
+    WarpWriteKind.store => 'stored',
+    WarpWriteKind.restore => 'restored',
+    WarpWriteKind.reset => 'reset',
+  };
+  return '$label $done. $freeGridGapAdvice.';
+}
+
 /// [freeGridWarningText] cut down to fit one line of the canvas card's note
 /// (about 60 characters, or 40 when it has a link after it). The note shows
 /// the whole text as a tooltip. A warning that is short already is the same.
@@ -348,12 +409,18 @@ String freeGridWarningShortText(FreeGridNote note, WarpSessionState s) {
       'This memory is not a grid. Reset it to neutral to edit it.',
     FreeGridNoteKind.readOnlyPlanes =>
       'One table per color: the editor cannot change it.',
+    FreeGridNoteKind.closestGrid => 'No grid size fits the stored shape.',
+    FreeGridNoteKind.undescribed when !s.caps!.keepsStoredValues =>
+      'Closest grid, up to ${freeGridClosest(s).difference} off. Store '
+          'replaces the shape.',
     FreeGridNoteKind.undescribed =>
       'A ${counts.columns} x ${counts.rows} grid cannot hold this detail, '
           'editing replaces it.',
     FreeGridNoteKind.belowLegacyLimit =>
       'Points below ${warpLegacyReaderLimit(s.caps!.bits)} px: other '
           'Panasonic tools may misread the table.',
+    FreeGridNoteKind.folded when _foldsAreLost(s) =>
+      'The grid folds, not shown or stored.',
     FreeGridNoteKind.folded =>
       note.foldedCells == 1
           ? '1 cell is folded, shown mirrored.'
@@ -384,6 +451,9 @@ FreeGridNote freeGridNoteWithEdits(
 WarpCurveGrid? _editedTableFor;
 WarpTable? _editedTable;
 
+// Whether a table folds: the note is asked for on every build.
+final Expando<bool> _tableFolds = Expando();
+
 /// The note for the session as it is now, or for [grid] and [table] when
 /// they are given (the edited ones).
 FreeGridNote freeGridNote(
@@ -396,6 +466,8 @@ FreeGridNote freeGridNote(
       return const FreeGridNote(FreeGridNoteKind.readOnlyFit);
     case WarpReadOnlyReason.colourPlanes:
       return const FreeGridNote(FreeGridNoteKind.readOnlyPlanes);
+    case WarpReadOnlyReason.closestGrid:
+      return const FreeGridNote(FreeGridNoteKind.closestGrid);
     case null:
       break;
   }
@@ -412,7 +484,13 @@ FreeGridNote freeGridNote(
   }
   if (grid != null) {
     final folded = foldedControlCells(grid).length;
-    if (folded > 0) {
+    // Where a fold cannot be stored, the note goes by what Store looks at: the
+    // table can fold with no folded cell (a curved edge), and the other way
+    // round.
+    final folds = _foldsAreLost(s) && table != null
+        ? _tableFolds[table] ??= warpTableFolds(table, caps!.geometry)
+        : folded > 0;
+    if (folds) {
       return FreeGridNote(FreeGridNoteKind.folded, foldedCells: folded);
     }
   }

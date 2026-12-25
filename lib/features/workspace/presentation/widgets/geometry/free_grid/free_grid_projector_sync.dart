@@ -7,6 +7,7 @@ import '../../../../domain/free_grid_editing.dart';
 import '../../../../domain/geometry_overlay.dart';
 import '../../../../domain/warp_curve_grid.dart';
 import '../../../../domain/warp_session_state.dart';
+import '../../../../domain/warp_table.dart';
 import '../../../providers/warp_edit_session_provider.dart';
 import 'free_grid_controls_card.dart';
 
@@ -82,26 +83,38 @@ class FreeGridProjectorSync {
             identical(grid, next.curveBase));
     _handled = grid;
     // A memory that was just read or stored is what the projector has.
-    if (loaded || !settings().livePreview) return;
-    _sendPreview(next);
+    if (loaded) return;
+    session.gridEdited();
+    if (settings().livePreview && readSession().livePreviewAvailable) {
+      _sendPreview(next);
+    } else if (readSession().table != null) {
+      session.gridChanged(() => _tableOf(next));
+    }
   }
 
   void _sendPreview(FreeGridEditState edit) {
-    final grid = edit.curveCurrent;
     final s = readSession();
-    final caps = s.caps;
-    if (grid == null || caps == null || s.table == null) return;
-    // Back at what is stored: the stored table itself, which may hold detail
-    // the grid cannot describe.
-    session.preview(
-      edit.unstored
-          ? tableFromCurveGrid(grid, caps.geometry, header: s.readHeader)
-          : s.table!,
-    );
+    if (edit.curveCurrent == null || s.caps == null || s.table == null) return;
+    session.preview(_tableOf(edit));
   }
 
-  /// Live preview was turned on: edits made while it was off go out now.
+  /// The table of the grid on screen. Back at what is stored it is the stored
+  /// table itself, which may hold detail the grid cannot describe.
+  WarpTable _tableOf(FreeGridEditState edit) {
+    final s = readSession();
+    return edit.unstored
+        ? tableFromCurveGrid(
+            edit.curveCurrent!,
+            s.caps!.geometry,
+            header: s.readHeader,
+          )
+        : s.table!;
+  }
+
+  /// Live preview was turned on or off: edits made while it was off go out
+  /// when it comes on.
   void setLivePreview(bool on) {
+    if (!on) session.livePreviewSwitchedOff();
     final edit = _last;
     if (on && edit != null && edit.unstored) _sendPreview(edit);
   }

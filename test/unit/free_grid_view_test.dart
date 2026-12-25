@@ -1,8 +1,12 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/free_grid_view.dart';
 import 'package:projector_grid/features/workspace/domain/warp_control_grid.dart';
+import 'package:projector_grid/features/workspace/domain/warp_curve_grid.dart';
+import 'package:projector_grid/features/workspace/domain/warp_inverse.dart';
 import 'package:projector_grid/features/workspace/domain/warp_model_caps.dart';
 import 'package:projector_grid/features/workspace/domain/warp_session_state.dart';
 import 'package:projector_grid/features/workspace/domain/warp_table.dart';
@@ -308,6 +312,56 @@ void main() {
       );
     });
 
+    test('a shape no grid describes: the closest one, on older models', () {
+      final older = lookupWarpModelCaps('6e_00_26')!;
+      WarpSessionState closest(WarpModelCaps caps, {bool agreed = false}) =>
+          WarpSessionState(
+            caps: caps,
+            table: identityWarpTable(caps.geometry),
+            controlGrid: WarpControlGrid.identity(
+              columns: 33,
+              rows: 20,
+              panelWidth: caps.panelWidth,
+              panelHeight: caps.panelHeight,
+            ),
+            residual: 4.21,
+            undescribedDetail: true,
+            readOnlyReason: agreed ? null : WarpReadOnlyReason.closestGrid,
+          );
+      final asks = closest(older);
+      final note = freeGridNote(asks);
+      expect(note.kind, FreeGridNoteKind.closestGrid);
+      expect(note.isWarning, isTrue);
+      expect(
+        freeGridWarningShortText(note, asks),
+        'No grid size fits the stored shape.',
+      );
+      expect(
+        freeGridWarningText(note, asks),
+        'No grid size describes the shape stored in this memory, for example '
+        'because it has curved edges. The canvas shows the stored shape. The '
+        'closest grid, 33 x 20 points, is up to 4.3 px off. Nothing changes '
+        'until you choose to edit it.',
+      );
+      final agreed = closest(older, agreed: true);
+      expect(freeGridNote(agreed).kind, FreeGridNoteKind.undescribed);
+      expect(
+        freeGridWarningShortText(freeGridNote(agreed), agreed),
+        'Closest grid, up to 4.3 px off. Store replaces the shape.',
+      );
+      expect(
+        freeGridWarningText(freeGridNote(agreed), agreed),
+        'This is the closest grid, it started up to 4.3 px off the shape '
+        'stored in this memory. Store replaces that shape with the grid.',
+      );
+      // Newer models keep their words.
+      final newer = closest(caps, agreed: true);
+      expect(
+        freeGridWarningShortText(freeGridNote(newer), newer),
+        contains('grid cannot hold this detail, editing replaces it.'),
+      );
+    });
+
     WarpSessionState ready({
       WarpModelCaps? useCaps,
       WarpControlGrid? grid,
@@ -391,6 +445,115 @@ void main() {
       expect(note.kind, FreeGridNoteKind.folded);
       expect(note.foldedCells, foldedControlCells(folded()).length);
       expect(note.foldedCells, greaterThan(0));
+    });
+
+    test('folded cells of a model that cannot show them', () {
+      const more = FreeGridNote(FreeGridNoteKind.folded, foldedCells: 12);
+      for (final id in ['6d_00_26', '6e_00_26', '6a_00_26', '6f_00_26']) {
+        final s = ready(useCaps: lookupWarpModelCaps(id));
+        expect(
+          freeGridWarningText(more, s),
+          'The grid folds over itself, this model cannot show or store it.',
+        );
+        expect(
+          freeGridWarningShortText(more, s),
+          'The grid folds, not shown or stored.',
+        );
+      }
+      for (final id in ['001c_00_26', '59_00_26', '5a_00_28']) {
+        final s = ready(useCaps: lookupWarpModelCaps(id));
+        expect(
+          freeGridWarningText(more, s),
+          '12 cells are folded, the image shows them mirrored.',
+        );
+        expect(
+          freeGridWarningShortText(more, s),
+          '12 cells are folded, shown mirrored.',
+        );
+      }
+    });
+
+    test('there the note goes by the table that is stored, as Store does', () {
+      final rz770 = lookupWarpModelCaps('6e_00_26')!;
+      final flat = WarpControlGrid.identity(
+        columns: 3,
+        rows: 3,
+        panelWidth: 1920,
+        panelHeight: 1200,
+      );
+      // An edge that is bent past the next one: no control cell folds.
+      final bezier = setBezierOnSelection(
+        WarpCurveGrid(grid: flat, curves: WarpCurves.straight(3, 3)),
+        {for (var i = 0; i < 9; i++) i},
+        on: true,
+      );
+      final bent = WarpCurveGrid(
+        grid: flat,
+        curves: WarpCurves(
+          hor: [
+            for (final (r, row) in bezier.curves.hor.indexed)
+              [
+                for (final e in row)
+                  r == 0 && e != null
+                      ? WarpEdgeCurve(
+                          h1x: e.h1x,
+                          h1y: e.h1y + 1100,
+                          h2x: e.h2x,
+                          h2y: e.h2y + 1100,
+                        )
+                      : e,
+              ],
+          ],
+          ver: bezier.curves.ver,
+        ),
+      );
+      expect(foldedControlCells(flat), isEmpty);
+      final s = ready(useCaps: rz770, grid: flat);
+      expect(
+        freeGridNoteWithEdits(s, bent, unstored: true).kind,
+        FreeGridNoteKind.folded,
+      );
+      expect(
+        whyNoWorkingTable(tableFromCurveGrid(bent, rz770.geometry), rz770),
+        isNotNull,
+      );
+      // Another model counts the cells, as before.
+      expect(
+        freeGridNoteWithEdits(
+          ready(useCaps: lookupWarpModelCaps('59_00_26'), grid: flat),
+          bent,
+          unstored: true,
+        ).kind,
+        isNot(FreeGridNoteKind.folded),
+      );
+
+      // A cell that is not convex can count as folded and be stored: over
+      // many grids the note says what Store does.
+      final random = math.Random(4);
+      var differ = 0;
+      for (var n = 0; n < 400; n++) {
+        final grid = WarpControlGrid(
+          columns: 3,
+          rows: 3,
+          panelWidth: 1920,
+          panelHeight: 1200,
+          points: Float64List.fromList([
+            for (final v in flat.points)
+              v + (random.nextDouble() * 2 - 1) * 380,
+          ]),
+        );
+        final table = tableFromControlGrid(grid, rz770.geometry);
+        final note = freeGridNote(
+          ready(useCaps: rz770),
+          grid: grid,
+          table: table,
+        );
+        if (note.kind == FreeGridNoteKind.belowLegacyLimit) continue;
+        final folds = whyNoWorkingTable(table, rz770) != null;
+        expect(note.kind == FreeGridNoteKind.folded, folds);
+        if (foldedControlCells(grid).isNotEmpty != folds) differ++;
+      }
+      expect(differ, greaterThan(0));
     });
 
     test('while a memory is read or written, the backup line', () {

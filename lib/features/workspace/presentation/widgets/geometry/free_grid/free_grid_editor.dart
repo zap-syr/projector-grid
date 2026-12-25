@@ -93,6 +93,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
       fireImmediately: true,
     );
     ref.listenManual(warpEditSessionProvider(_id), _sync.onSession);
+    ref.listenManual(warpEditSessionProvider(_id), _onOnlyShown);
     // A resize (or its undo) changes the grid the overlay must show: it is
     // sent again with the new size. A memory that is read has no grid in
     // between and is sent by its own path.
@@ -135,8 +136,46 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
   int _overlayColumns = 0;
   int _overlayRows = 0;
 
-  Future<void> _sendOverlay({required bool on, required int rgb}) {
+  /// The overlay is off on the projector although the operator has it on: the
+  /// memory on screen is only shown.
+  bool _overlayHidden = false;
+
+  /// A memory that no grid describes is shown, and the operator has not agreed
+  /// to edit the closest one: no overlay shows that grid either.
+  static bool _isOnlyShown(WarpSessionState s) =>
+      s.readOnlyReason == WarpReadOnlyReason.closestGrid;
+
+  /// Takes the overlay off while a memory is only shown, and puts it back on
+  /// once there is a grid again: after the agreement, a Reset, a Restore or
+  /// another memory.
+  void _onOnlyShown(WarpSessionState? previous, WarpSessionState next) {
+    if (next.busy || next.table == null || !_settings.gridOverlayOn) return;
+    // Only the change counts: a failed off changes the session too.
+    final was = previous != null && _isOnlyShown(previous);
+    if (_isOnlyShown(next)) {
+      if (!was && !_overlayHidden) unawaited(_hideOverlay());
+    } else if (_overlayHidden || was) {
+      setState(() => _overlayHidden = false);
+      unawaited(_resendOverlay());
+    }
+  }
+
+  Future<void> _hideOverlay() async {
+    setState(() => _overlayHidden = true);
+    final ok = await _session.switchOffOverlay(
+      overlay: true,
+      cursor: false,
+      columns: _overlayColumns,
+      rows: _overlayRows,
+      rgb: _settings.overlayRgb,
+    );
+    // Still on the projector: the switch says so and can turn it off.
+    if (!ok && mounted) setState(() => _overlayHidden = false);
+  }
+
+  Future<void> _sendOverlay({required bool on, required int rgb}) async {
     final s = _state;
+    if (_isOnlyShown(s)) return;
     // The grid on screen: a resize is shown on the projector's overlay before
     // it is stored.
     final shown = _editState.current ?? s.controlGrid;
@@ -234,6 +273,7 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
       projector: _projectorLabel,
       targetLabel: target == null ? null : freeGridSlotLabel(target),
       modeLabel: modeLabel,
+      livePreview: _state.livePreviewAvailable,
     );
     // The edits may have been stored or undone while the question was open.
     return confirmed && mounted;
@@ -446,7 +486,10 @@ class FreeGridEditorState extends ConsumerState<FreeGridEditor> {
               unstored: unstored,
               session: session,
               locked: locked,
-              settings: _settings.copyWith(livePreview: livePreview),
+              settings: _settings.copyWith(
+                livePreview: livePreview,
+                gridOverlayOn: _settings.gridOverlayOn && !_overlayHidden,
+              ),
               onSelectMemory: _selectMemory,
               onReload: _reload,
               onRestoreBackup: _restoreBackup,

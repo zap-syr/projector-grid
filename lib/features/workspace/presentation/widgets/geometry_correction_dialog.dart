@@ -84,7 +84,7 @@ class _GeometryCorrectionDialogState
 
   /// The model has a row in the table but its table format is not
   /// understood (no tile): the dialog offers to save diagnostics. Not for a
-  /// model without a MIDS1 reply or one that is not in the table.
+  /// model without a row (see [warpModelCapsFor]).
   bool _diagnosticsShown = false;
 
   // The Free grid's session outlives the editor widget, so leaving the mode
@@ -177,7 +177,7 @@ class _GeometryCorrectionDialogState
 
     _tier = quadPixelTierFor(model ?? '');
     _corners.extended = _tier == QuadPixelTier.a;
-    final caps = mids == null ? null : warpModelCapsFromMids(mids);
+    final caps = warpModelCapsFor(mids: mids, qid: model);
     _freeGridAvailable = caps != null && warpModelSupported(caps);
     // Set in the same setState as `_loading = false`: the strip and the tiles
     // appear in one frame.

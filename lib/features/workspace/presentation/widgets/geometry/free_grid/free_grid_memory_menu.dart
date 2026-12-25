@@ -226,7 +226,8 @@ enum FreeGridDiscardAction { switchMemory, reload, leaveMode, closeDialog }
 /// Asks before edits that are not stored go away: a memory switch, leaving the
 /// Free Grid, closing the dialog. True when the operator confirmed; the edits
 /// are then the caller's to discard. [targetLabel] is the memory a switch goes
-/// to (`PC-2`).
+/// to (`PC-2`). [livePreview] is false when the projector never got the edits:
+/// there is nothing to put back on it then.
 Future<bool> confirmFreeGridDiscard(
   BuildContext context, {
   required FreeGridDiscardAction action,
@@ -234,11 +235,12 @@ Future<bool> confirmFreeGridDiscard(
   required String projector,
   String? targetLabel,
   String? modeLabel,
+  bool livePreview = true,
 }) async {
   final discarded = ConfirmChange(
     icon: Icons.undo,
     lead: 'The changes to $slotLabel are discarded',
-    rest: action == FreeGridDiscardAction.leaveMode
+    rest: action == FreeGridDiscardAction.leaveMode || !livePreview
         ? ''
         : ', the projector goes back to $slotLabel as last stored',
   );

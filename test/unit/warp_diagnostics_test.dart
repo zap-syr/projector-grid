@@ -16,13 +16,18 @@ const _typePc1 = 0x72;
 const _typePc2 = 0x74;
 const _typePc3 = 0x76;
 
-/// A [MemoryWarpLink] that also answers `QVX:MIDS1` (the fake projector has
-/// no model), and can throw for chosen commands.
+/// A [MemoryWarpLink] that also answers `QVX:MIDS1` and `QID` (the fake
+/// projector has no model), and can throw for chosen commands.
 class _DiagnosticsLink implements WarpLink {
-  _DiagnosticsLink(this.memory, {this.mids = _unsupportedMids});
+  _DiagnosticsLink(
+    this.memory, {
+    this.mids = _unsupportedMids,
+    this.qid = 'PT-RZ34K',
+  });
 
   final MemoryWarpLink memory;
   final String? mids;
+  final String? qid;
   final Set<String> throwing = {};
 
   /// Everything that crossed the link: strings and frames, in order.
@@ -41,6 +46,7 @@ class _DiagnosticsLink implements WarpLink {
       throw StateError('socket closed during $command');
     }
     if (command == 'QVX:MIDS1') return mids;
+    if (command == 'QID') return qid;
     return memory.ascii(command);
   }
 }
@@ -194,6 +200,7 @@ void main() {
         final commands = link.all.whereType<String>().toList();
         expect(commands, [
           'QVX:MIDS1',
+          'QID',
           'QVX:GMMI0',
           'QVX:GDTS1=1',
           'QVX:GGNS1=1',
@@ -214,6 +221,7 @@ void main() {
             .toList();
         expect(order, [
           'QVX:MIDS1',
+          'QID',
           'QVX:GMMI0',
           'QVX:GDTS1=1',
           'READ',
@@ -355,7 +363,7 @@ void main() {
         final commands = link.all.whereType<String>();
         expect(commands, isNotEmpty);
         for (final command in commands) {
-          expect(command, startsWith('QVX:'));
+          expect(command, startsWith('Q'));
           expect(command, isNot(contains('VXX')));
         }
         expect(
@@ -408,6 +416,82 @@ void main() {
       expect(result.modelId, isNull);
       expect(result.memories.first.readSkipped, contains('could not be read'));
       expect(projector.frames, isEmpty);
+    });
+
+    test('an older model is read by its name', () async {
+      // PC-1 as a model with the 0x4x tables holds it.
+      projector
+        ..blocks.clear()
+        ..scripted.clear()
+        ..setBlock(0x42, _block(5000));
+      for (final mids in [null, 'ER401']) {
+        final older = _DiagnosticsLink(
+          MemoryWarpLink(projector),
+          mids: mids,
+          qid: 'PT-RZ770LB',
+        );
+
+        final result = await runWarpDiagnostics(older);
+
+        expect(result.mids.reply, mids);
+        expect(result.qid.reply, 'PT-RZ770LB');
+        expect(result.modelId, isNull);
+        expect(result.caps, same(lookupWarpModelCaps('6e_00_26')));
+        expect(result.capsFromName, isTrue);
+        final read = result.memories.first.read!;
+        expect(read.type, 0x42);
+        expect((read.result as WarpBlockRead).block, _block(5000));
+        expect(result.memories.map((m) => m.readSkipped), everyElement(isNull));
+      }
+      expect(projector.frames.every(_isRead), isTrue);
+    });
+
+    test('a usable model reply is not overruled by the name', () async {
+      final known = await runWarpDiagnostics(
+        _DiagnosticsLink(MemoryWarpLink(projector), qid: 'PT-RZ770'),
+      );
+      expect(known.caps!.id, '0018_00_30');
+      expect(known.capsFromName, isFalse);
+
+      final unknown = await runWarpDiagnostics(
+        _DiagnosticsLink(
+          MemoryWarpLink(projector),
+          mids: 'MIDS1=9999:00:00',
+          qid: 'PT-RZ770',
+        ),
+      );
+      expect(unknown.caps, isNull);
+      expect(unknown.capsFromName, isFalse);
+      expect(
+        unknown.memories.first.readSkipped,
+        "the model 270f_00_00 is not in the app's table, so the table type "
+        'is not known',
+      );
+    });
+
+    test('without a row the reason names both replies', () async {
+      Future<String?> reason(String? mids, String? qid) async =>
+          (await runWarpDiagnostics(
+            _DiagnosticsLink(MemoryWarpLink(projector), mids: mids, qid: qid),
+          )).memories.first.readSkipped;
+
+      expect(
+        await reason(null, 'PT-RW730'),
+        "the model query got no reply and the model name PT-RW730 is not in "
+        "the app's table, so the table type is not known",
+      );
+      expect(
+        await reason('ER401', 'PT-RW730'),
+        'the model reply could not be read and the model name PT-RW730 is '
+        "not in the app's table, so the table type is not known",
+      );
+      for (final qid in [null, 'ER401', 'ERR1']) {
+        expect(
+          await reason(null, qid),
+          'the model query got no reply and the projector did not give its '
+          'model name, so the table type is not known',
+        );
+      }
     });
   });
 }

@@ -37,11 +37,12 @@ enum WarpWriteKind { store, restore, reset }
 
 /// Why a session is [WarpSessionPhase.unsupported].
 enum WarpUnsupportedReason {
-  /// No reply to the model query, or the model is not in the table.
+  /// Neither the model query nor the model name leads to a row of the table.
   noModel,
 
   /// The model has no stored free grid memories: its first read answered
-  /// "not available" although the model does not skip that table.
+  /// "not available" although the model does not skip that table and is not
+  /// an older one, known to have them ([WarpModelCaps.isOlderModel]).
   notAvailable,
 
   /// The model's table format is not understood: even its neutral table is
@@ -65,6 +66,12 @@ enum WarpReadOnlyReason {
 
   /// The memory holds one table per colour; the editor shows one plane.
   colourPlanes,
+
+  /// No grid size describes the stored table, on a model that does not say
+  /// which one it was stored from. [WarpSessionState.controlGrid] is the
+  /// closest one: it differs from what is stored, so the operator has to
+  /// agree before it can be edited.
+  closestGrid,
 }
 
 /// The state of one projector's free grid edit session. Immutable; the
@@ -82,6 +89,7 @@ class WarpSessionState {
     this.readHeader,
     this.readMethod = warpMethodFull,
     this.rawBlock,
+    this.holdsTable = false,
     this.controlGrid,
     this.curves,
     this.residual,
@@ -90,8 +98,11 @@ class WarpSessionState {
     this.backupTakenAt,
     this.backupOfUnstored = false,
     this.lastStoreIncomplete = false,
+    this.workingTableGap,
     this.previewError,
     this.previewErrorDetail,
+    this.previewRefused = false,
+    this.workingTableRefusal,
     this.failureMessage,
     this.failureDetail,
     this.progressDone = 0,
@@ -113,10 +124,12 @@ class WarpSessionState {
   /// When the memory was stored (UTC); null when the projector has no time.
   final DateTime? storedAt;
 
-  /// The control points the memory was stored with.
+  /// The control points the memory was stored with. A model that does not keep
+  /// them ([WarpModelCaps.keepsStoredValues]) has the size found from the
+  /// table here, or the one this session stored.
   final WarpGridCounts gridCounts;
 
-  /// True when the projector gave no value and [gridCounts] is the default.
+  /// True when the projector gave no value for [gridCounts].
   final bool gridCountsDefaulted;
 
   /// The full table last read or stored. For an empty memory it is the
@@ -134,8 +147,11 @@ class WarpSessionState {
   /// and planes); null for an empty memory. A store does not update it.
   final Uint8List? rawBlock;
 
-  /// The control points recovered from [table]; null when [readOnly] and
-  /// while nothing is loaded.
+  /// Whether the memory holds a table: one was read from it or stored to it.
+  final bool holdsTable;
+
+  /// The control points recovered from [table]; null when [readOnly] (but for
+  /// [WarpReadOnlyReason.closestGrid]) and while nothing is loaded.
   final WarpControlGrid? controlGrid;
 
   /// The curved edges of [controlGrid]: the handles the project holds for
@@ -159,20 +175,36 @@ class WarpSessionState {
   final DateTime? backupTakenAt;
 
   /// True when the backup was taken from a memory that had never been
-  /// stored: restoring it puts the memory back to no correction.
+  /// stored: restoring it puts the memory back to no correction. A model that
+  /// keeps no stored time does not tell, so there it is true when the backup
+  /// corrects nothing.
   final bool backupOfUnstored;
 
   /// True when the last write put the table in the projector but not the
-  /// stored time or the numbers of control points.
+  /// stored time or the numbers of control points. Never for a model that
+  /// keeps neither ([WarpModelCaps.keepsStoredValues]).
   final bool lastStoreIncomplete;
 
-  /// The last error of a preview or overlay command; cleared by the next one
-  /// that works. It never changes [phase].
+  /// Set when the last write left the inverted working table out: the memory
+  /// is written, but the picture of the projector may not match it.
+  final WarpWorkingTableGap? workingTableGap;
+
+  /// What a preview, an overlay command or a Store that was turned down before
+  /// anything was sent has to say. Most of it is cleared by the next command
+  /// that works; that the grid folds or that the projector takes no preview
+  /// stays as long as it is so. It never changes [phase].
   final String? previewError;
 
   /// The reason behind [previewError] as the projector or the protocol gave
   /// it, for a tooltip; null when there is none to give.
   final String? previewErrorDetail;
+
+  /// The projector refused a live preview: no more of them this session.
+  final bool previewRefused;
+
+  /// The last refusal of the inverted working table by the projector, in a
+  /// preview or a write, for the diagnostics file; null when there was none.
+  final WarpWorkingTableRefusal? workingTableRefusal;
 
   /// What went wrong, in words for the operator, while [phase] is
   /// [WarpSessionPhase.failed]. It ends with what to do.
@@ -192,6 +224,12 @@ class WarpSessionState {
 
   bool get readOnly => readOnlyReason != null;
 
+  /// Whether edits can be shown on the projector before they are stored:
+  /// false for a model without a working table, and once the projector
+  /// refused a preview. Then nothing at all is sent to its live memory.
+  bool get livePreviewAvailable =>
+      !previewRefused && caps?.workingTable != WarpWorkingTable.none;
+
   /// True while a read or a write runs, so the editor disables its actions.
   bool get busy =>
       phase == WarpSessionPhase.detecting ||
@@ -210,6 +248,7 @@ class WarpSessionState {
     Object? readHeader = _keep,
     int? readMethod,
     Object? rawBlock = _keep,
+    bool? holdsTable,
     Object? controlGrid = _keep,
     Object? curves = _keep,
     Object? residual = _keep,
@@ -218,8 +257,11 @@ class WarpSessionState {
     Object? backupTakenAt = _keep,
     bool? backupOfUnstored,
     bool? lastStoreIncomplete,
+    Object? workingTableGap = _keep,
     Object? previewError = _keep,
     Object? previewErrorDetail = _keep,
+    bool? previewRefused,
+    WarpWorkingTableRefusal? workingTableRefusal,
     Object? failureMessage = _keep,
     Object? failureDetail = _keep,
     int? progressDone,
@@ -245,6 +287,7 @@ class WarpSessionState {
     rawBlock: identical(rawBlock, _keep)
         ? this.rawBlock
         : rawBlock as Uint8List?,
+    holdsTable: holdsTable ?? this.holdsTable,
     controlGrid: identical(controlGrid, _keep)
         ? this.controlGrid
         : controlGrid as WarpControlGrid?,
@@ -259,12 +302,17 @@ class WarpSessionState {
         : backupTakenAt as DateTime?,
     backupOfUnstored: backupOfUnstored ?? this.backupOfUnstored,
     lastStoreIncomplete: lastStoreIncomplete ?? this.lastStoreIncomplete,
+    workingTableGap: identical(workingTableGap, _keep)
+        ? this.workingTableGap
+        : workingTableGap as WarpWorkingTableGap?,
     previewError: identical(previewError, _keep)
         ? this.previewError
         : previewError as String?,
     previewErrorDetail: identical(previewErrorDetail, _keep)
         ? this.previewErrorDetail
         : previewErrorDetail as String?,
+    previewRefused: previewRefused ?? this.previewRefused,
+    workingTableRefusal: workingTableRefusal ?? this.workingTableRefusal,
     failureMessage: identical(failureMessage, _keep)
         ? this.failureMessage
         : failureMessage as String?,

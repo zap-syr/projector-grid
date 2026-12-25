@@ -1,11 +1,16 @@
+import 'dart:typed_data';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:projector_grid/core/services/warp_transfer.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
 import 'package:projector_grid/features/workspace/domain/panel_support.dart';
 import 'package:projector_grid/features/workspace/domain/panel_values.dart';
 import 'package:projector_grid/features/workspace/domain/projector_series.dart';
+import 'package:projector_grid/features/workspace/domain/warp_codec.dart';
 
 import '../../tool/projector_simulator.dart';
+import '../helpers/fake_warp_projector.dart';
 
 /// Projector 4 has no Free Grid, so nothing but the Library's values matters.
 SimProjector _projector([String model = 'PT-RQ25K']) =>
@@ -82,6 +87,112 @@ void main() {
     expect(p.reply('QSF'), '0');
     expect(p.reply('VCN:099'), 'VCN:099');
     expect(p.reply('QVR'), '032');
+  });
+
+  group('the Free Grid of an older model', () {
+    test('whatever its number: no model id, but the memories', () async {
+      for (final number in [1, 2, 3, 4, 20]) {
+        final p = SimProjector(number, '127.0.0.$number', model: 'PT-RZ770');
+        expect(p.reply('QVX:MIDS1'), 'ER401', reason: '$number');
+        expect(p.reply('QID'), 'PT-RZ770');
+        expect(p.isOlderFreeGridModel, isTrue);
+        expect(p.warpCaps!.id, '6e_00_26');
+        expect(p.startLine, contains('older model'));
+        expect(p.reply('VXX:GMMI0=+00003'), 'VXX:GMMI0=+00003');
+
+        // PC-1 holds a table of this model, PC-2 is empty.
+        await seedWarp(p);
+        final link = MemoryWarpLink(p.warp);
+        final read = await readWarpBlock(link, type: 0x42);
+        final table = decodeTable(
+          (read as WarpBlockRead).block,
+          WarpEncoding.triple,
+          p.warpCaps!.bits,
+        );
+        expect((table.columns, table.rows), (128, 78));
+        expect(table.planes.single.x(60, 38), closeTo(960, 5));
+        // Stored, but without a time and a grid size.
+        for (final command in [
+          ...['QVX:GDTS1=1', 'QVX:GGNS1=1', 'QVX:GDTS1=2', 'QVX:GGNS1=2'],
+          ...['VXX:GDTS1=1:20260101120000', 'VXX:GGNS1=1:9:7'],
+        ]) {
+          expect(p.reply(command), 'ER401', reason: command);
+        }
+        expect(
+          await readWarpBlock(link, type: 0x44),
+          isA<WarpBlockNotAvailable>(),
+        );
+      }
+    });
+
+    test('a newer one keeps the stored time and the grid size', () async {
+      final p = SimProjector(1, '127.0.0.1', model: 'PT-RQ25K');
+      await seedWarp(p);
+      expect(p.reply('QVX:GDTS1=1'), startsWith('GDTS1=1:20'));
+      expect(p.reply('QVX:GGNS1=1'), 'GGNS1=1:9:7');
+    });
+
+    test('a model of 2 bits holds its own table too', () async {
+      final p = SimProjector(1, '127.0.0.1', model: 'PT-RQ32K');
+      await seedWarp(p);
+      expect(p.isOlderFreeGridModel, isTrue);
+      expect(p.reply('QVX:MIDS1'), 'ER401');
+      final read = await readWarpBlock(MemoryWarpLink(p.warp), type: 0x72);
+      final table = decodeTable(
+        (read as WarpBlockRead).block,
+        WarpEncoding.triple,
+        2,
+      );
+      expect((table.columns, table.rows), (121, 76));
+      expect(table.planes.single.x(60, 30), closeTo(1920, 5));
+      expect(table.planes.single.y(60, 30), closeTo(960, 5));
+    });
+
+    test('it takes the table types it has and refuses the others', () {
+      const has = {
+        'PT-RZ970': [1, 4, 5],
+        'PT-RZ770': [1, 4, 5],
+        'PT-RZ670': [1, 4],
+        'PT-RZ660': [1, 4],
+        'PT-RZ12K': [1, 4, 5],
+        'PT-RS11K': [1, 4, 5],
+        'PT-RZ31K': [1, 4, 5],
+        'PT-RS30K': [1, 4, 5],
+        'PT-RQ13K': [1, 4, 5, 6, 7],
+        'PT-RQ32K': [1, 4, 5, 6, 7],
+      };
+      has.forEach((model, bases) {
+        final p = SimProjector(1, '127.0.0.1', model: model);
+        for (var base = 1; base <= 8; base++) {
+          final reply = p.warp!.handleBinary(
+            buildWriteFrame(base << 4, 0x10, 3, Uint8List(4)),
+          );
+          expect(
+            reply,
+            bases.contains(base) ? '010200A9C00003' : '010200FF8B03',
+            reason: '$model, type base $base',
+          );
+        }
+      });
+    });
+
+    test('the others stay as they are', () {
+      final replies = {
+        1: 'MIDS1=0028:00:26',
+        2: 'MIDS1=0022:00:26',
+        3: 'MIDS1=0024:00:30',
+        4: 'ER401',
+      };
+      for (final model in ['PT-RQ35K2', 'PT-RW730', 'PT-RZ990']) {
+        replies.forEach((number, reply) {
+          final p = SimProjector(number, '127.0.0.$number', model: model);
+          expect(p.reply('QVX:MIDS1'), reply, reason: '$model $number');
+          expect(p.warp, number == 4 ? isNull : isNotNull);
+          expect(p.isOlderFreeGridModel, isFalse);
+          expect(p.startLine, '127.0.0.$number  $model');
+        });
+      }
+    });
   });
 
   test('the shutter commands are echoed, a closing is reported at once', () {

@@ -15,6 +15,7 @@ import '../../domain/projector_node.dart';
 import '../../domain/warp_diagnostics_report.dart';
 import 'event_log_provider.dart';
 import 'protocol_service_provider.dart';
+import 'warp_edit_session_provider.dart';
 import 'workspace_provider.dart';
 
 part 'warp_diagnostics_provider.g.dart';
@@ -184,6 +185,10 @@ class WarpDiagnostics extends _$WarpDiagnostics {
         serialNumber: node.serialNumber,
         appVersion: version,
         createdAt: now,
+        // Only an editor that was open can know of one: none is opened here.
+        refusal: ref.read(warpEditSessionProvider(nodeId).exists)
+            ? ref.read(warpEditSessionProvider(nodeId)).workingTableRefusal
+            : null,
       );
 
       final folder = logsFolderPath;
