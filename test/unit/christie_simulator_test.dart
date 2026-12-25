@@ -205,7 +205,11 @@ void main() {
     for (final text in [sent.single, sent.single.replaceAll(r'\', '')]) {
       expect(ChristieFrameScanner().add(utf8.encode(text)), hasLength(1));
     }
-    expect(p.ask('(SST+ALRM?)'), startsWith('(SST+TEMP!002 001 '));
+    const alarm = '(SST+ALRM!000 001 "41 \u00B0C" "Air Intake Temperature")';
+    expect(p.ask('(SST+ALRM?)'), alarm);
+    expect(p.ask('(SST+ALRM?0)'), alarm);
+    expect(p.ask('(SST+ALRM?1)'), contains('ERR00003'));
+    expect(p.ask('(SST+TEMP?2)'), startsWith('(SST+TEMP!002 001 '));
     p.ask('(EME 0)');
     p.setStatus('TEMP', 2, 0);
     expect(sent, hasLength(1));

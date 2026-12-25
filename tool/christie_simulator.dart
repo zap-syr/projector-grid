@@ -33,6 +33,9 @@
 // ASSUMPTIONS, not measured on a projector:
 //   - `^` follows the error of a message sent with `$`, also when a status group
 //     is empty. Documented, but nobody has written down what a real one sends.
+//   - An active alarm is listed as SST+ALRM with a number counted from 0. The
+//     only example is in the document of the older M Series (020-100224-11):
+//     (SST+ALRM!000 002 "101" "Prism temperature").
 //   - The widths of numbers in replies beyond the documented minimum of three.
 //   - The second field of a list line is 000 for an entry that cannot be picked.
 //   - The user name in the answer to UID? after a login.
@@ -779,13 +782,19 @@ class SimChristie {
     if (group == null) {
       items = _groups.expand((g) => _items.where((i) => i.group == g));
     } else if (group == 'ALRM') {
-      items = _items.where((i) => i.state != 0);
+      final alarms = [
+        for (final (n, i) in _items.where((i) => i.state != 0).indexed)
+          _statusLine(i, group: group, index: n),
+      ];
+      if (alarms.isEmpty) throw const _Refused(9);
+      if (data.isEmpty) return alarms;
+      final alarm = alarms.elementAtOrNull(int.tryParse(data) ?? alarms.length);
+      return alarm == null ? throw const _Refused(3) : [alarm];
     } else if (_groups.contains(group)) {
       items = _items.where((i) => i.group == group);
     } else {
       throw const _Refused(102);
     }
-    if (items.isEmpty) throw const _Refused(9);
     if (data.isEmpty) return [for (final i in items) _statusLine(i)];
     final index = int.tryParse(data);
     final item = items.where((i) => i.index == index).firstOrNull;
@@ -793,8 +802,9 @@ class SimChristie {
     return [_statusLine(item)];
   }
 
-  String _statusLine(_Item i) =>
-      'SST+${i.group}!${_number(i.index)} ${_number(i.state)} '
+  String _statusLine(_Item i, {String? group, int? index}) =>
+      'SST+${group ?? i.group}!${_number(index ?? i.index)} '
+      '${_number(i.state)} '
       '${_quote(_statusValue(i))} ${_quote(_isRussian ? i.ru : i.en)}';
 
   String _statusValue(_Item i) {
