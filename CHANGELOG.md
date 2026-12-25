@@ -4,6 +4,96 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [2.2.0] - 2026-12-25
+
+The control bar has a new Panel tab: your own command panel, filled from a library of projector commands. It takes the place of the System and Custom tabs.
+
+### Before you update: OSC addresses that changed
+
+If a show file (QLab, TouchDesigner, Resolume, disguise and others) uses one of the addresses below, change it. **The old form no longer does anything.** All other OSC addresses stay as they are, custom commands included.
+
+The new addresses answer as long as the command is on your panel. Right after the update all of them are there. In Edit mode the menu of a command copies its address.
+
+Shown for all projectors. For one group put `group/<group name>` in the place of `all`, as before.
+
+~~~
+/pgrid/all/picture-mode/...    -> /pgrid/all/panel/picture-mode/...
+/pgrid/all/back-color/...      -> /pgrid/all/panel/back-color/...
+/pgrid/all/startup-logo/...    -> /pgrid/all/panel/startup-logo/...
+/pgrid/all/projection/...      -> /pgrid/all/panel/projection-method/...
+/pgrid/all/quad-pixel/...      -> /pgrid/all/panel/quad-pixel-drive/...
+/pgrid/all/shutter-fade-in/1.5 -> /pgrid/all/panel/shutter-fade-in/1-5-s
+/pgrid/all/shutter-fade-out/1  -> /pgrid/all/panel/shutter-fade-out/1-0-s
+~~~
+
+The part shown as ... stays the same, for example picture-mode/cinema -> panel/picture-mode/cinema.
+
+Shutter fade times are written as 0-5-s, 1-0-s, 1-5-s and so on, and 0 is now off.
+
+The full list of changed addresses: https://projectorgrid.com/docs/reference/osc-changes-2-2/
+
+### For Users
+
+#### Added
+- **Command panel:** the Panel tab holds the commands you choose, as cards on one or more pages, with a control for each: buttons, On / Off, a list with Set, a number with - and +, or up / down. On the first start it is built from the commands of the old System tab and your custom commands.
+- **Slider:** a number command such as Contrast can be shown as a slider instead of - and +. Choose *Show as: Number or Slider* in the Command Library or in Edit mode under Options.
+- **At once:** a number command can be sent without Set. Choose *Send: With Set or At once* in the same place; With Set is the default. At once sends when a button, a key or the slider's thumb is let go, and a typed number with Enter. Escape sends nothing. With several projectors selected the first press only shows the number.
+- **Edit mode** for the panel (*Edit Panel* in the panel menu, *Done* at the bottom ends it): make cards and pages, drag cards and commands to a new place, rename them, choose an icon, choose which options are shown. Nothing is sent while it is on.
+- **Command Library:** more than 100 projector commands with a description and the models that take them, with search and categories. *Show only commands my projectors support* hides what the projectors of the open project do not take. Raw commands, the former custom commands, are added here too.
+- **Search in the panel:** `Search Panel` in the panel menu or `Ctrl+F` (`Cmd+F` on macOS) finds commands on every page.
+- **Current values:** with one projector selected, the open panel page shows what the projector has now, marked Current. A different choice reads Not sent until Set is pressed. While a projector takes long to answer the panel says Reading, and Not readable now when no answer comes.
+- **Export Panel** and **Import Panel** in the panel menu: save the panel to a file (.pgpanel) and add its pages to another panel, or replace that panel. A dialog shows what is in the file first, and a copy is saved before a replace. The file holds no projector address, login or password.
+- **OSC for every panel command:** `/pgrid/all/panel/<name>` and `/pgrid/group/<group>/panel/<name>`, with the option or step at the end of the address or as the argument, and numbers as the argument. The OSC reference in the app lists the commands of your panel.
+- **Scheduled tasks** can run any command of the Command Library, with its option or number. The editor shows how many target projectors do not support it.
+- **`P` toggles the shutter,** in the app and on the web page: each selected projector on its own, an open shutter closes and a closed one opens.
+- **Web Access:** the page shows the command panel too, on phones as well, with search. Viewers do not see it. On a phone or tablet a number sent at once is changed with - and + or the slider, not typed.
+- **Web Access:** the panel on the page shows the current values of its own selected projector.
+- **Documentation** in the Help menu and in About opens the user guide on projectorgrid.com.
+
+#### Changed
+- The System and Custom tabs are gone; their commands are on the Panel tab. Custom commands keep their OSC addresses and their scheduled tasks.
+- **Lens type** is no longer on the General tab or on the Control tab of the web page. Add it to the panel from the Command Library, category Lens: *Lens type*, or *Lens throw type* for models such as the PT-RZ770.
+- A panel command goes only to the selected projectors whose model takes it. The others are skipped, and a line under the command says how many. Models the app does not know still get everything.
+- In Preferences, Confirmations, the Custom commands group is now Panel commands and covers the web page too, where it asks for 2 or more projectors by default. Commands that change the installation, such as the projection method, always ask. Numbers sent at once ask once per selection, like lens steps; with Set the question comes at every Set.
+- Lens setup shows the lens the projector has detected, in the app and on the web page.
+- Web Access: the details button of the control panel stays visible but switched off when no projector or several are selected.
+- **Web Access: the shutter keys are the other way round now, as in the app: `O` opens the shutter and `I` closes it.** Before, `I` opened it there.
+- The Keyboard Shortcuts dialog shows its panels in rows of equal height, with Project and Edit in one panel.
+- Web Access: reload a page that was left open in a browser during the update.
+- Going back to 2.1.0 is possible: it finds the custom commands as they were before the update. Changes made on the panel since then are not in it.
+
+#### Fixed
+- **Free Grid** in Geometry Correction was missing on the PT-RZ970, RZ770, RZ670, RZ660, RZ12K, RS11K, RZ31K, RS30K, RQ13K and RQ32K, although they have the PC-1 to PC-3 memories. Tried on a real PT-RZ770 so far; if it does not work on your model, please open an issue. On the PT-RQ13K and RQ32K the picture changes only after *Store*, not while dragging.
+- Free Grid: after an undo followed at once by Reload, the projector could go on showing the undone edit.
+- **Projects are kept apart.** Undo after opening another project no longer brings back projectors of the one before, a late save no longer changes the open project, and answers of projectors no longer land in another project.
+- **Scheduled tasks** that wait for their turn no longer go to the projectors of another project. A one-time task is no longer sent twice, and a task that was deleted or switched off meanwhile is not sent.
+- **Alignment mode** ends when its project is opened again or replaced, and puts back shutters, test patterns and fades. Before, it could go on sending to the projectors of the closed project or stay stuck until a restart.
+- **Alignment mode** puts back a shutter that was opened or closed by hand while it was on.
+- After Open or Close a card could show the old shutter state again until the next poll.
+- Open and Close pressed quickly one after the other could reach a projector in the wrong order.
+- The Keyboard Shortcuts dialog named the shutter keys the wrong way round. `O` opens the shutter and `I` closes it, as before.
+- Closing the app, also with *Install and Restart*, waits for a save that is still being written and stays open if it fails.
+- Windows: after *Open Project*, *Save As* or another file window has closed, the app goes on at once, not after several seconds. For half a second it ignores clicks and keys, so that a double click or a held Enter does not press what lies under the window.
+- Holding Enter or Space on a button sends its command once, in the app and on the web page. Lens step buttons work as before.
+- Web Access: the arrow keys and `I` / `O` no longer move the lens or the shutter while a button of the control panel has the keyboard focus.
+- Web Access: when a projector gets another address, the confirmation for lens steps asks again.
+- Lens lock also covers custom commands that move the lens to a focus end or change the periphery focus.
+- A lens lock that came on, or an alert or web client that came or left, could move the keyboard focus to another button or row, and the next Enter pressed that one. The focus now stays where it was.
+- A double click on an empty test pattern favourite only adds the pattern and no longer sends it.
+- The app no longer slows down with every command in a long session with many projectors.
+- Canvas shortcuts work again after a click on the empty canvas, and Tab follows the order of the controls on the General tab and in Scheduled Tasks.
+- Scheduled Tasks: a task card keeps the keyboard focus when the order of the list changes.
+- Questions about unsaved changes are no longer answered by a double click or a held key.
+
+### For Developers
+
+#### Added
+- `tool/projector_simulator.dart` can answer as other models (`--models`).
+
+#### Changed
+- The panel is stored in `command_panel.json` in the settings folder. `custom_commands.json` is read once and left as it was.
+- Programs and file windows are started in one place (`lib/core/services/desktop_process.dart`), and a guard in the tests refuses every such start.
+
 ## [2.1.0] - 2026-12-18
 
 From this version on, updates can be installed from the app itself. Coming
