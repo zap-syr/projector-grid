@@ -9,9 +9,9 @@ repository-code: "https://github.com/zap-syr/projector-grid"
 url: "https://projectorgrid.com"
 abstract: >-
   Free, open-source desktop application for controlling and monitoring arrays of
-  Panasonic network projectors — power, shutter, input, geometry and colour, plus
-  live status monitoring — with OSC input and output for show-control systems.
-  Runs on Windows and macOS.
+  Panasonic network projectors (power, shutter, input, geometry, colour and a
+  command panel of your own), with live status monitoring and OSC input and
+  output for show-control systems. Runs on Windows and macOS.
 keywords:
   - projector control
   - projection mapping
@@ -22,5 +22,5 @@ keywords:
   - AV
   - projector monitoring
 license: GPL-3.0-or-later
-version: 1.4.0
-date-released: "2026-08-25"
+version: 2.2.0
+date-released: "2026-12-25"
