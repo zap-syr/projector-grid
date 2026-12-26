@@ -272,8 +272,10 @@ class ScheduledTasksNotifier extends _$ScheduledTasksNotifier {
     if (back.isEmpty) return;
     state = [
       for (final t in state)
+        // A task since aimed at all projectors has no groups by choice: it
+        // gets nothing back, and stays on or off as it is.
         if (back.where((b) => b.taskId == t.id).toList() case final mine
-            when mine.isNotEmpty)
+            when mine.isNotEmpty && t.target != ScheduleTarget.all)
           t.copyWith(
             targetGroupIds: [
               ...t.targetGroupIds,

@@ -157,6 +157,44 @@ void main() {
     expect(task.enabled, isFalse);
   });
 
+  for (final on in [false, true]) {
+    test('a task re-aimed at all projectors and switched ${on ? 'on' : 'off'} '
+        'gets nothing back from the undo', () {
+      final c = makeContainer(FakeProtocolService());
+      final ws = c.read(workspaceProvider.notifier);
+      ws.addGroup(const ProjectorGroup(id: 'g', name: 'Left', color: 0));
+      final tasks = c.read(scheduledTasksProvider.notifier);
+      tasks.loadTasks([
+        _task('1', groupIds: ['g']),
+      ]);
+      ws.deleteGroup('g');
+      tasks.update(
+        c
+            .read(scheduledTasksProvider)
+            .single
+            .copyWith(
+              target: ScheduleTarget.all,
+              targetGroupIds: [],
+              enabled: on,
+            ),
+      );
+
+      void expectAsSet() {
+        final task = c.read(scheduledTasksProvider).single;
+        expect(task.enabled, on);
+        expect(task.target, ScheduleTarget.all);
+        expect(task.targetGroupIds, isEmpty);
+      }
+
+      ws.undo();
+      expectAsSet();
+      ws.redo();
+      expectAsSet();
+      ws.undo();
+      expectAsSet();
+    });
+  }
+
   test('a delete that touches no task leaves the task list as it was', () {
     final c = makeContainer(FakeProtocolService());
     final ws = c.read(workspaceProvider.notifier);
