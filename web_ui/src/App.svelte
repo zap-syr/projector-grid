@@ -99,9 +99,7 @@
   $effect(() => {
     const focused = alignment.focused?.id;
     if (!operator || !focused) return;
-    if (selection.ids.size !== 1 || !selection.ids.has(focused)) {
-      selection.set(new Set([focused]));
-    }
+    if (!selection.isOnly(focused)) selection.set(new Set([focused]));
   });
 </script>
 

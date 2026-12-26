@@ -19,6 +19,14 @@ class SelectionState {
     this.#raw = ids;
   }
 
+  /**
+   * Whether exactly [id] is picked, selectable now or not: one that is
+   * offline is not in [ids], and picking it again would not put it there.
+   */
+  isOnly(id: string): boolean {
+    return this.#raw.size === 1 && this.#raw.has(id);
+  }
+
   toggle(id: string): void {
     const ids = [...this.ids];
     this.#raw = new Set(this.ids.has(id) ? ids.filter((x) => x !== id) : [...ids, id]);
