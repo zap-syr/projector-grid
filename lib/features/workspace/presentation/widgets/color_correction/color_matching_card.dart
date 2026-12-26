@@ -22,7 +22,12 @@ class ColorMatchingCard extends StatelessWidget {
     required this.onChannelCommit,
     required this.onChannelTyped,
     required this.onReset,
+    this.onUnread,
   });
+
+  /// Set when the selected colour's triple was not read: see
+  /// [LabeledSliderRow.onUnread].
+  final VoidCallback? onUnread;
 
   final MatchMethod method;
   final Map<MatchColor, List<int>> values;
@@ -92,6 +97,7 @@ class ColorMatchingCard extends StatelessWidget {
                     onChanged: (v) => onChannelChanged(i, v.round()),
                     onChangeEnd: (v) => onChannelCommit(i, v.round()),
                     onTyped: (v) => onChannelTyped(i, v.round()),
+                    onUnread: onUnread,
                   ),
                 ),
               ],
