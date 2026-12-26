@@ -79,7 +79,8 @@
   {#if status.problems.length > 0}
     <section class="sec attn" style:--c="var(--{tone(status.level)})">
       <h4 class:plain={status.level === 'offline'}>{attentionTitle}</h4>
-      {#each status.problems as problem (problem.kind + problem.title)}
+      <!-- By position: two codes of one range have the same name, and a row holds no state. -->
+      {#each status.problems as problem, i (i)}
         <div class="kv">
           <span class="k">{problem.title}</span>
           <b style:color="var(--{tone(problem.level)})">{problem.value}</b>
