@@ -321,7 +321,7 @@ void main() {
     });
   });
 
-  test('shownOptions: buttons list the stored subset, a dropdown all', () {
+  test('shownOptions: buttons and a dropdown list the stored subset', () {
     final buttons = samplePanel.pages.first.cards[1].items.first;
     final kind = buttons.libraryEntry!.kind as ChoiceKind;
     expect(shownOptions(buttons, kind).map((o) => o.id), [
@@ -329,8 +329,11 @@ void main() {
       'memory-2',
     ]);
     expect(
-      shownOptions(buttons.copyWith(show: PanelShow.dropdown), kind),
-      hasLength(10),
+      shownOptions(
+        buttons.copyWith(show: PanelShow.dropdown),
+        kind,
+      ).map((o) => o.id),
+      ['memory-1', 'memory-2'],
     );
     expect(shownOptions(buttons.copyWith(options: null), kind), hasLength(10));
   });

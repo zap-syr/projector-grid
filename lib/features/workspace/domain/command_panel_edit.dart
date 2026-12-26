@@ -328,7 +328,7 @@ CommandPanel setItemSend(CommandPanel panel, String itemId, PanelSend send) =>
       (i) => i.isUnknownEntry ? i : i.copyWith(send: send),
     );
 
-/// Sets the options that get a button; null shows all of them.
+/// Sets the options a Choice item offers; null shows all of them.
 CommandPanel setItemOptions(
   CommandPanel panel,
   String itemId,

@@ -15,10 +15,11 @@ const String kToggleOff = 'off';
 const String kStepMinus = '-';
 const String kStepPlus = '+';
 
-/// The options a Choice item would get a button for: the stored subset in the
-/// order the item stores it, every option when none is stored or none of the
-/// stored ones is still there. An id the entry no longer has is left out.
-List<LibraryOption> buttonOptionsOf(PanelItem item, ChoiceKind kind) {
+/// The options of a Choice item that the panel offers, as buttons and in the
+/// dropdown alike: the stored subset in the order the item stores it, every
+/// option when none is stored or none of the stored ones is still there. An id
+/// the entry no longer has is left out.
+List<LibraryOption> shownOptions(PanelItem item, ChoiceKind kind) {
   final subset = item.options;
   if (subset == null) return kind.options;
   final chosen = [for (final id in subset) ?kind.optionById(id)];
@@ -26,11 +27,11 @@ List<LibraryOption> buttonOptionsOf(PanelItem item, ChoiceKind kind) {
 }
 
 /// How a Choice item is drawn: as the stored Buttons only while they number no
-/// more than [kMaxPanelButtons], otherwise as a Dropdown with every option,
+/// more than [kMaxPanelButtons], otherwise as a Dropdown with all of them,
 /// so an item stored as Buttons is never cut short.
 PanelShow effectivePanelShow(PanelItem item, ChoiceKind kind) =>
     item.show == PanelShow.buttons &&
-        buttonOptionsOf(item, kind).length <= kMaxPanelButtons
+        shownOptions(item, kind).length <= kMaxPanelButtons
     ? PanelShow.buttons
     : PanelShow.dropdown;
 
@@ -57,14 +58,6 @@ PanelSend effectivePanelSend(PanelItem item) => switch (item.libraryEntry) {
   final entry? when panelAtOnceOffered(entry) => item.send,
   _ => PanelSend.withSet,
 };
-
-/// The options of a Choice item that the panel shows: every option for what
-/// is drawn as a dropdown, the [buttonOptionsOf] for what is drawn as
-/// buttons.
-List<LibraryOption> shownOptions(PanelItem item, ChoiceKind kind) =>
-    effectivePanelShow(item, kind) == PanelShow.buttons
-    ? buttonOptionsOf(item, kind)
-    : kind.options;
 
 /// The text the panel shows for [item]: its own label, else the name of its
 /// entry or of its raw command.

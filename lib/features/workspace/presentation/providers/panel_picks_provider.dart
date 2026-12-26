@@ -1,8 +1,10 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../domain/command_library/library_entry.dart';
 import '../../domain/command_panel.dart';
 import '../../domain/command_panel_edit.dart';
 import '../../domain/panel_item_face.dart';
+import '../../domain/panel_send.dart';
 import '../../domain/panel_values.dart';
 import 'command_panel_provider.dart';
 import 'panel_reader_provider.dart';
@@ -48,16 +50,29 @@ class PanelPicksNotifier extends _$PanelPicksNotifier {
     return const {};
   }
 
-  /// Items can go: deleted, or with the whole panel.
+  /// Items can go: deleted, or with the whole panel. So can the option that was
+  /// picked, when the item no longer offers it.
   void _onPanel() {
     if (_entries.isEmpty) return;
-    final ids = {for (final i in ref.read(commandPanelProvider).items) i.id};
-    _before.removeWhere((id, _) => !ids.contains(id));
+    final items = {
+      for (final i in ref.read(commandPanelProvider).items) i.id: i,
+    };
+    _before.removeWhere((id, _) => !items.containsKey(id));
     _reconcile({
       for (final MapEntry(key: id, value: pick) in state.entries)
-        if (ids.contains(id)) id: pick,
+        if (items[id] case final item?)
+          if (_holds.containsValue(id) || _offers(item, pick.value)) id: pick,
     });
   }
+
+  static bool _offers(PanelItem item, PanelReading value) =>
+      switch ((item.libraryEntry?.kind, value)) {
+        (final ChoiceKind kind, OptionReading(:final option)) => shownOptions(
+          item,
+          kind,
+        ).contains(option),
+        _ => true,
+      };
 
   String? _selected() {
     final selected = ref.read(selectionProvider);

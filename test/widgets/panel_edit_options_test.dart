@@ -8,6 +8,7 @@ import 'package:projector_grid/features/workspace/domain/command_library/library
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/common/app_dropdown.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/segmented_tabs.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_choice_buttons.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/panel_options_form.dart';
@@ -97,10 +98,35 @@ void main() {
     expect(find.text('Show as'), findsOneWidget);
     expect(find.text('Dropdown'), findsOneWidget);
     expect(find.text('Buttons'), findsOneWidget);
+    expect(find.text('Options to show'), findsOneWidget);
     for (final o in optionIds('lens-memory-load')) {
       expect(key('panel-options-tick-i-1-$o'), findsOneWidget, reason: o);
     }
     expect(h.sent(), isEmpty);
+  });
+
+  testWidgets('an unticked option leaves the dropdown', (tester) async {
+    await start(tester);
+    List<String> listed() => [
+      for (final i
+          in tester
+              .widget<AppDropdown<String>>(
+                find.descendant(
+                  of: key('panel-choice-i-1'),
+                  matching: find.byType(AppDropdown<String>),
+                ),
+              )
+              .items)
+        i.value,
+    ];
+    final all = optionIds('lens-memory-load');
+    expect(listed(), all);
+    await openOptions(tester, 'i-1');
+    await untick(tester, 'i-1', all.take(8));
+    expect(item('i-1').show, PanelShow.dropdown);
+    expect(listed(), all.skip(8));
+    await h.tap(tester, key('panel-options-tick-i-1-${all.first}'));
+    expect(listed(), [all.first, ...all.skip(8)]);
   });
 
   group('the Options of a number', () {
@@ -137,7 +163,7 @@ void main() {
       await openOptions(tester, 'v');
       final strip = tester.getRect(key('panel-options-show-v'));
       expect(strip.size, const Size(PanelOptionsForm.width, 32));
-      expect(find.text('Options with a button'), findsNothing);
+      expect(find.text('Options to show'), findsNothing);
       expect(key('panel-options-hint-v'), findsNothing);
       expect(key('panel-value-minus-v'), findsOneWidget);
 

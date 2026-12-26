@@ -68,6 +68,12 @@ Json _itemJson(
   final options = choice == null
       ? const <LibraryOption>[]
       : shownOptions(item, choice);
+  final hidden = [
+    if (choice != null &&
+        effectivePanelShow(item, choice) == PanelShow.dropdown)
+      for (final o in choice.options)
+        if (!options.contains(o)) o,
+  ];
   final pick = item.pick;
   return {
     'id': item.id,
@@ -86,8 +92,14 @@ Json _itemJson(
       for (final o in options)
         {'id': o.id, 'label': o.label, 'notOn': notOn(entry, o)},
     ],
+    // A projector can have one of these all the same, and the page names it.
+    if (hidden.isNotEmpty)
+      'hiddenOptions': [
+        for (final o in hidden)
+          {'id': o.id, 'label': o.label, 'notOn': notOn(entry, o)},
+      ],
     // What the app draws: Buttons stored for more than ten options go out as
-    // a dropdown with every option, a slider of too long a range as a number,
+    // a dropdown with all of them, a slider of too long a range as a number,
     // which has no word.
     'show': switch (kind) {
       ChoiceKind() => effectivePanelShow(item, kind).name,

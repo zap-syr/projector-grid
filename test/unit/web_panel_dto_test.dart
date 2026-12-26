@@ -144,6 +144,11 @@ void main() {
                     show: PanelShow.buttons,
                     options: ['off', '0-5s'],
                   ),
+                  PanelItem(
+                    id: 'i-3',
+                    entry: 'shutter-fade-in',
+                    options: ['off', '0-5s'],
+                  ),
                 ],
               ),
             ],
@@ -158,6 +163,15 @@ void main() {
       expect(maps(items[0]['options']), hasLength(12));
       // A small stored subset stays buttons.
       expect(items[1]['show'], 'buttons');
+      // A dropdown offers its subset and names the options left out.
+      expect(items[2]['show'], 'dropdown');
+      expect(
+        [for (final o in maps(items[2]['options'])) o['id']],
+        ['off', '0-5s'],
+      );
+      expect(maps(items[2]['hiddenOptions']), hasLength(10));
+      expect(items[0].containsKey('hiddenOptions'), isFalse);
+      expect(items[1].containsKey('hiddenOptions'), isFalse);
     });
 
     test('a pick the entry no longer has is no pick', () {

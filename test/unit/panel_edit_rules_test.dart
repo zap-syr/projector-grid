@@ -76,13 +76,13 @@ void main() {
     });
   });
 
-  group('tickButtonOption', () {
+  group('tickShownOption', () {
     final kind = libraryEntryById('lens-memory-load')!.kind as ChoiceKind;
     const item = PanelItem(id: 'i-1', entry: 'lens-memory-load');
     List<String> ids(int n) => [for (final o in kind.options.take(n)) o.id];
 
     test('unticking from all stores the rest, in the entry order', () {
-      final subset = tickButtonOption(item, kind, 'memory-3', false)!;
+      final subset = tickShownOption(item, kind, 'memory-3', false)!;
       expect(subset, hasLength(9));
       expect(subset, isNot(contains('memory-3')));
       expect(subset.first, 'memory-1');
@@ -90,12 +90,12 @@ void main() {
 
     test('ticking the last missing option stores no subset', () {
       final nine = item.copyWith(options: ids(9));
-      expect(tickButtonOption(nine, kind, kind.options.last.id, true), isNull);
+      expect(tickShownOption(nine, kind, kind.options.last.id, true), isNull);
     });
 
     test('a ticked option goes back in its place, not at the end', () {
       final partial = item.copyWith(options: ['memory-1', 'memory-3']);
-      expect(tickButtonOption(partial, kind, 'memory-2', true), [
+      expect(tickShownOption(partial, kind, 'memory-2', true), [
         'memory-1',
         'memory-2',
         'memory-3',
@@ -104,7 +104,7 @@ void main() {
 
     test('the last ticked option stays ticked', () {
       final one = item.copyWith(options: ['memory-2']);
-      expect(tickButtonOption(one, kind, 'memory-2', false), ['memory-2']);
+      expect(tickShownOption(one, kind, 'memory-2', false), ['memory-2']);
     });
   });
 
