@@ -126,6 +126,8 @@ final _scenes = <String, _Scene>{
   'Black Level, interlocked': (
     dialog: EdgeBlendingDialog(nodes: _one),
     replies: {
+      // Every level is read: nothing is written for one that is not.
+      for (final slot in LevelSlot.values) slot.query: '000,000,000,000',
       'QJI': '009,010,020,030',
       'QVX:${LevelSlot.nonOverlapped.interlockKey}':
           '${LevelSlot.nonOverlapped.interlockKey}=+00001',

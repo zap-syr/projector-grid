@@ -26,8 +26,14 @@ class LabeledSliderRow extends StatelessWidget {
     this.zeroFraction,
     this.limit,
     this.onTyped,
+    this.onUnread,
     this.labelMark,
   });
+
+  /// Set when [value] is not the projector's number (it was not read): the
+  /// thumb stays put, and letting the slider go or changing the field calls
+  /// this instead of the other callbacks.
+  final VoidCallback? onUnread;
 
   /// A small mark before [label], inside [labelWidth] (Edge Blending's
   /// Start and Width squares, which tie a slider to its canvas colour).
@@ -86,6 +92,7 @@ class LabeledSliderRow extends StatelessWidget {
     final enabled = onChanged != null || onChangeEnd != null;
     final accent = color ?? cs.primary;
     final limit = this.limit;
+    final onUnread = this.onUnread;
 
     final slider = SliderTheme(
       data: SliderTheme.of(context).copyWith(
@@ -114,8 +121,8 @@ class LabeledSliderRow extends StatelessWidget {
           min: min,
           max: max,
           divisions: snap ? ((max - min) / step).round() : null,
-          onChanged: onChanged,
-          onChangeEnd: onChangeEnd,
+          onChanged: onUnread == null ? onChanged : (_) {},
+          onChangeEnd: onUnread == null ? onChangeEnd : (_) => onUnread(),
         ),
       ),
     );
@@ -143,6 +150,7 @@ class LabeledSliderRow extends StatelessWidget {
               onChangeEnd?.call(v);
             }
           },
+          onUnread: onUnread,
         ),
       ),
     );
