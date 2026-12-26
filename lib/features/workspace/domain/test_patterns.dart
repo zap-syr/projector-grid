@@ -56,12 +56,14 @@ const Map<String, String> kTestPatternIcons = {
   'OTS:87': 'assets/icons/test_patterns/tp_circle.svg',
 };
 
-/// Parses a `QTS` reply — the bare two-digit code, e.g. `07` — into the
-/// `OTS:07` form the maps above use. Null for a failed query or a reply that
-/// isn't a two-digit code.
+/// Parses a `QTS` reply, the bare code, into the `OTS:07` form the maps above
+/// use: two digits, or `A1` to `A4` for the projector's user test patterns.
+/// Null for a failed query or a reply that isn't such a code.
 String? parseTestPattern(String? raw) {
   final value = raw?.trim();
-  if (value == null || !RegExp(r'^\d{2}$').hasMatch(value)) return null;
+  if (value == null || !RegExp(r'^(\d{2}|A[1-4])$').hasMatch(value)) {
+    return null;
+  }
   return 'OTS:$value';
 }
 

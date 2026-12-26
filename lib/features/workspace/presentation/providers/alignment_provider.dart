@@ -9,6 +9,7 @@ import '../../domain/projector_node.dart';
 import '../../domain/shutter_commands.dart';
 import '../../domain/shutter_settling.dart';
 import '../../domain/test_patterns.dart';
+import '../widgets/dialog_title_bar.dart' show projectorLabel;
 import 'app_settings_provider.dart';
 import 'event_log_provider.dart';
 import 'protocol_service_provider.dart';
@@ -265,7 +266,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
 
   Future<void> _restoreAll() async {
     final managed = _managed.values.toList();
-    await Future.wait(managed.map(_restore));
+    final restored = await Future.wait(managed.map(_restore));
     if (!ref.mounted) return;
     _managed.clear();
     _applied.clear();
@@ -280,7 +281,18 @@ class AlignmentNotifier extends _$AlignmentNotifier {
       includeDiagonals: state.includeDiagonals,
       stepOrder: state.stepOrder,
     );
-    _log(LogSeverity.info, 'Alignment mode off, projectors restored');
+    final failed = [
+      for (final (i, m) in managed.indexed)
+        if (!restored[i]) projectorLabel(m.name, m.ip),
+    ];
+    if (failed.isEmpty) {
+      _log(LogSeverity.info, 'Alignment mode off, projectors restored');
+    } else {
+      _log(
+        LogSeverity.warning,
+        'Alignment mode off, not restored: ${failed.join(', ')}',
+      );
+    }
   }
 
   // ── Navigation ───────────────────────────────────────────────────────────
@@ -590,9 +602,9 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     return results;
   }
 
-  /// Null when the shutter can't be read, or nobody can say yet where the
-  /// last command to it leads: without that the projector can't be restored,
-  /// so it stays out of the mode.
+  /// Null when the shutter or the test pattern can't be read, or nobody can
+  /// say yet where the last command to the shutter leads: without that the
+  /// projector can't be restored, so it stays out of the mode.
   Future<_Managed?> _capture(ProjectorNode n, int project) async {
     Future<String?> query(String cmd) =>
         _protocol.sendRawCommand(n.ipAddress, n.port, n.login, n.password, cmd);
@@ -603,7 +615,19 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     final mark = workspace.shutterMark(n.id);
     final shutter = shutterOpenIn(await query('QSH'));
     if (shutter == null) return null;
-    final pattern = parseTestPattern(await query('QTS'));
+    var pattern = parseTestPattern(await query('QTS'));
+    // Asked once more, with short timeouts: a projector that went away after
+    // the shutter reply must not cost a second full one.
+    pattern ??= parseTestPattern(
+      await _protocol.sendQuickQuery(
+        n.ipAddress,
+        n.port,
+        n.login,
+        n.password,
+        'QTS',
+      ),
+    );
+    if (pattern == null) return null;
     final fadeIn = parseShutterFade(await query('QVX:SEFS1'));
     final fadeOut = parseShutterFade(await query('QVX:SEFS2'));
     final zeroed =
@@ -647,7 +671,14 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     }
   }
 
-  Future<void> _restore(_Managed m) async {
+  /// False when the pattern, the shutter or the fade did not go back.
+  Future<bool> _restore(_Managed m) async {
+    var restored = true;
+    var gone = false;
+    // After a refused command the rest is still tried, but not on a projector
+    // that no longer answers: each send would cost a full timeout.
+    Future<bool> isGone() async =>
+        gone = gone || (!restored && !await _answers(m));
     // Behind a change by hand from before the exit, which would undo it.
     await _inShutterQueue(m, () async {
       if (!ref.mounted) return;
@@ -669,13 +700,29 @@ class AlignmentNotifier extends _$AlignmentNotifier {
         (open: m.wasOpen, pattern: m.pattern),
       );
       for (final cmd in commands) {
-        if (!await _send(m, cmd)) break;
+        if (await isGone()) break;
+        if (!await _send(m, cmd)) restored = false;
       }
     });
-    if (!ref.mounted) return;
+    if (!ref.mounted) return restored;
     final fade = m.fade;
-    if (fade != null) await _writeFade(m, fade);
+    // A fade left unwritten stays pending and goes out once the projector is
+    // online.
+    if (fade == null || await isGone() || !ref.mounted) return restored;
+    if (!await _writeFade(m, fade)) restored = false;
+    return restored;
   }
+
+  /// Whether the projector replies at all, an error code included.
+  Future<bool> _answers(_Managed m) async =>
+      await _protocol.sendQuickQuery(
+        m.ip,
+        m.port,
+        m.login,
+        m.password,
+        'QSH',
+      ) !=
+      null;
 
   Future<bool> _writeFade(_Managed m, ShutterFade fade) async {
     final ok =
