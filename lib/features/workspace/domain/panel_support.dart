@@ -188,19 +188,23 @@ List<PanelItem> openItemsOf(PanelPage page) => [
     if (!c.collapsed) ...c.items,
 ];
 
-/// The option a dropdown shows: the stored pick while this version knows it,
-/// else the first that some selected projector takes (the first of all when
-/// none does).
+/// The option a dropdown shows: the stored pick while the item offers it, else
+/// the first offered one that some selected projector takes (the first of all
+/// when none does).
 LibraryOption panelPickedOption(
   PanelItem item,
   ChoiceKind kind,
   Set<String> deadOptions,
-) =>
-    (item.pick == null ? null : kind.optionById(item.pick!)) ??
-    kind.options.firstWhere(
+) {
+  final offered = shownOptions(item, kind);
+  return offered.firstWhere(
+    (o) => o.id == item.pick,
+    orElse: () => offered.firstWhere(
       (o) => !deadOptions.contains(o.id),
-      orElse: () => kind.options.first,
-    );
+      orElse: () => offered.first,
+    ),
+  );
+}
 
 /// How [item] stands with [targets]. A raw item and an item of an entry this
 /// version does not have are never checked.

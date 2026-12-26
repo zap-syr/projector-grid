@@ -232,7 +232,7 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
             child: PanelChoiceButtons(
               itemId: item.id,
               inert: inert,
-              options: buttonOptionsOf(item, kind),
+              options: shownOptions(item, kind),
               disabled: support.deadOptions,
               markOf: (o) => markOf(OptionReading(o)),
               onSend: (o) => _sendOption(entry, name, o),
@@ -638,6 +638,10 @@ class _ChoiceDropdownRow extends StatelessWidget {
             OptionReading(:final option) => option,
             _ => null,
           };
+    final offered = shownOptions(item, kind);
+    // The projector can have an option the item does not offer: it is shown,
+    // as that is what the projector has, and cannot be sent.
+    final notOffered = shown != null && !offered.contains(shown);
     return DropdownSendRow<String>(
       key: ValueKey('panel-choice-${item.id}'),
       label: name,
@@ -648,17 +652,18 @@ class _ChoiceDropdownRow extends StatelessWidget {
       inert: inert,
       sendLabel: kind.sendLabel,
       items: [
-        for (final o in kind.options)
+        if (notOffered) AppDropdownItem(value: shown.id, label: shown.label),
+        for (final o in offered)
           if (o.id == shown?.id || !deadOptions.contains(o.id))
             AppDropdownItem(value: o.id, label: o.label),
       ],
       value: shown?.id,
-      menuHeight: kind.options.length > 6 ? 300 : 260,
+      menuHeight: offered.length > 6 ? 300 : 260,
       onOpenChanged: onOpenChanged,
       onChanged: disabled ? null : (id) => onPick(kind.optionById(id)!),
       onSend: shown == null
           ? (face!.sendLooksOn ? _nothing : null)
-          : deadOptions.contains(shown.id)
+          : notOffered || deadOptions.contains(shown.id)
           ? null
           : () => onSend(shown),
     );

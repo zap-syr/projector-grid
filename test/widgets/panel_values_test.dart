@@ -115,6 +115,25 @@ void main() {
       expect(h.sent(), isEmpty);
     });
 
+    testWidgets('an option the item does not offer is shown, not sent', (
+      tester,
+    ) async {
+      await h.open(tester);
+      final panel = h.container.read(commandPanelProvider.notifier);
+      await h.pick(tester, 'mode', 'Graphic');
+      expect(h.words('mode'), 'Not sent, now Cinema');
+      // The pick goes with its option, and the projector's value is back.
+      panel.edit((p) => setItemOptions(p, 'mode', ['natural', 'standard']));
+      await tester.pumpAndSettle();
+      expect(h.option('mode'), 'cinema');
+      expect(h.words('mode'), 'Current');
+      expect(h.isOn(h.dropdownSet('mode')), isFalse);
+      await h.pick(tester, 'mode', 'Standard');
+      expect(h.words('mode'), 'Not sent, now Cinema');
+      expect(h.isOn(h.dropdownSet('mode')), isTrue);
+      expect(h.sent(), isEmpty);
+    });
+
     testWidgets('a pick is not sent, then sent, then current', (tester) async {
       await h.open(tester);
       await h.pick(tester, 'mode', 'Standard');

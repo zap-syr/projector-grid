@@ -19,8 +19,8 @@ import 'control_bar_parts.dart';
 import 'panel_choice_buttons.dart';
 
 /// The Options of a Choice or a Value item, in a popover: how it shows (a
-/// dropdown or buttons, a number or a slider), for a Choice which options get
-/// a button and for a Value whether it has a Set. Every change is saved at once.
+/// dropdown or buttons, a number or a slider), for a Choice which options it
+/// offers and for a Value whether it has a Set. Every change is saved at once.
 ///
 /// Buttons are offered only while the ticked options make a short block at
 /// the card's width; otherwise that segment is off and a line under the form
@@ -161,7 +161,7 @@ class PanelOptionsForm extends ConsumerWidget {
       );
     }
     if (kind is! ChoiceKind) return const SizedBox.shrink();
-    final ticked = buttonOptionsOf(item, kind);
+    final ticked = shownOptions(item, kind);
     final tickedIds = {for (final o in ticked) o.id};
     final perRow = measuredPanelButtonsPerRow(context, [
       for (final o in ticked) panelButtonLabel(o.label),
@@ -194,7 +194,7 @@ class PanelOptionsForm extends ConsumerWidget {
     );
 
     void tick(String optionId, bool on) {
-      final subset = tickButtonOption(item, kind, optionId, on);
+      final subset = tickShownOption(item, kind, optionId, on);
       notifier.edit((p) => setItemOptions(p, itemId, subset));
     }
 
@@ -209,7 +209,7 @@ class PanelOptionsForm extends ConsumerWidget {
           offered: offered,
         ),
         const SizedBox(height: _partGap),
-        Text('Options with a button', style: t.label),
+        Text('Options to show', style: t.label),
         const SizedBox(height: 4),
         _TickList(
           children: [
@@ -218,8 +218,8 @@ class PanelOptionsForm extends ConsumerWidget {
                 key: ValueKey('panel-options-tick-$itemId-${o.id}'),
                 label: o.label,
                 ticked: tickedIds.contains(o.id),
-                // The last ticked option stays: a card with no button
-                // for a command would hold nothing to press.
+                // The last ticked option stays: an item with no option
+                // would have nothing to send.
                 onChanged:
                     (tickedIds.contains(o.id) && tickedIds.length == 1) ||
                         (wouldBreak[o.id] ?? PanelButtonsHint.none) !=

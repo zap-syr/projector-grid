@@ -52,6 +52,13 @@
   const shown = $derived(
     face === null ? commandPanel.picked(item, dead) : ((face.shown ?? '') as string),
   );
+  /** What the projector has while the item does not offer it: shown, and never sent. */
+  const notOffered = $derived(item.hiddenOptions?.find((o) => o.id === shown));
+  const listedOptions = $derived([
+    ...(notOffered ? [notOffered] : []),
+    // An option no selected projector takes is left out, the shown one aside.
+    ...item.options.filter((o) => o.id === shown || !dead.has(o.id)),
+  ]);
 
   function keep() {
     if (seen === null || seen.projector !== projector) seen = now;
@@ -98,16 +105,13 @@
 
 <!-- A disabled fieldset turns off the list and the send button together. -->
 <fieldset disabled={support.disabled} {onpointerdown} {@attach (node) => watchList(node, onList)}>
-  <!-- An option no selected projector takes is left out, the shown one aside. -->
   <OptionRow
     panel
     label={item.label}
     showLabel
     {face}
-    options={item.options
-      .filter((o) => o.id === shown || !dead.has(o.id))
-      .map((o) => ({ code: o.id, label: o.label }))}
-    disabled={dead.has(shown) || (face !== null && !face.sendLooksOn)}
+    options={listedOptions.map((o) => ({ code: o.id, label: o.label }))}
+    disabled={notOffered !== undefined || dead.has(shown) || (face !== null && !face.sendLooksOn)}
     action={item.sendLabel ?? 'Set'}
     {touch}
     bind:value={() => shown, pick}

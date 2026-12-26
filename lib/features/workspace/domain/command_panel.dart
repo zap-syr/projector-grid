@@ -60,8 +60,8 @@ class PanelItem {
   /// For a Value entry; read it through `effectivePanelSend`.
   final PanelSend send;
 
-  /// For a Choice shown as buttons: the option ids that get a button; null
-  /// means every option.
+  /// For a Choice: the ids of the options it offers, as buttons or in the
+  /// dropdown; null means every option. Read it through `shownOptions`.
   final List<String>? options;
 
   /// The option last picked in the dropdown, so the panel opens on it.

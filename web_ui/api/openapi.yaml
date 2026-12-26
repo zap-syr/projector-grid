@@ -915,6 +915,13 @@ components:
           description: A choice's options in the order to show them; empty for any other kind.
           items:
             $ref: '#/components/schemas/PanelOption'
+        hiddenOptions:
+          type: array
+          description: |
+            Only on a dropdown whose user left options out: those options. They are not
+            offered and not sent, but a projector can have one, and the page then names it.
+          items:
+            $ref: '#/components/schemas/PanelOption'
         show:
           type: [string, 'null']
           enum: [dropdown, buttons, slider, null]

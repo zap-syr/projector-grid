@@ -299,6 +299,30 @@ describe('what the items show', () => {
     expect(control.toast).toBeNull();
   });
 
+  test('an option the item does not offer: shown and named, never sent', async () => {
+    const panel = structuredClone(PANEL);
+    const mode = panelItem(panel, 'i-1') as PanelItem;
+    const offered = ['cinema', 'graphic'];
+    mode.hiddenOptions = mode.options.filter((o) => !offered.includes(o.id));
+    mode.options = mode.options.filter((o) => offered.includes(o.id));
+    vi.spyOn(api, 'panel').mockResolvedValue(panel);
+    await open({ 'i-1': known('standard') });
+    expect(shown()).toBe('Standard');
+    expect(words(list())).toBe('Current');
+    expect(set(list()).disabled).toBe(true);
+
+    await pick('graphic');
+    expect(words(list())).toBe('Not sent, now Standard');
+    expect(
+      [...list().options]
+        .map((o) => o.value)
+        .filter(Boolean)
+        .sort(),
+    ).toEqual(offered);
+    await fireEvent.click(set(list()));
+    expect(sent()).toEqual([{ targets: ['1'], action: act.panel('i-1', 'graphic') }]);
+  });
+
   test('nothing in the rows announces itself', async () => {
     await open({ 'i-1': known('standard') });
     expect(itemOf(list()).querySelector('[aria-live], [role="status"], [role="alert"]')).toBeNull();

@@ -99,7 +99,8 @@ function readingText(item: PanelItem, reading: PanelReading): string {
   if (typeof reading === 'number') {
     return item.range ? formatNumber(item.range, reading) : String(reading);
   }
-  return item.options.find((o) => o.id === reading)?.label ?? '';
+  const named = (o: { id: string }) => o.id === reading;
+  return (item.options.find(named) ?? item.hiddenOptions?.find(named))?.label ?? '';
 }
 
 /** The first answer is awaited, whether the words say so or not. */

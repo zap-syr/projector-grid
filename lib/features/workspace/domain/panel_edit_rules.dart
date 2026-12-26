@@ -62,16 +62,16 @@ PanelButtonsHint panelOptionsHint({
   return PanelButtonsHint.none;
 }
 
-/// The stored button subset after [optionId] is ticked or unticked: the
+/// The stored subset of options after [optionId] is ticked or unticked: the
 /// option ids in the entry's own order, or null when every option is ticked
 /// (the item then follows the entry). The last ticked option stays ticked.
-List<String>? tickButtonOption(
+List<String>? tickShownOption(
   PanelItem item,
   ChoiceKind kind,
   String optionId,
   bool ticked,
 ) {
-  final current = {for (final o in buttonOptionsOf(item, kind)) o.id};
+  final current = {for (final o in shownOptions(item, kind)) o.id};
   if (ticked) {
     current.add(optionId);
   } else if (current.length > 1) {

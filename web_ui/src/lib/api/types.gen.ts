@@ -1622,6 +1622,11 @@ export interface components {
             /** @description A choice's options in the order to show them; empty for any other kind. */
             options: components["schemas"]["PanelOption"][];
             /**
+             * @description Only on a dropdown whose user left options out: those options. They are not
+             *     offered and not sent, but a projector can have one, and the page then names it.
+             */
+            hiddenOptions?: components["schemas"]["PanelOption"][];
+            /**
              * @description How a choice is drawn, `dropdown` or `buttons`; `slider` for a value drawn as one.
              *     Null for a value with - and +, and for any other kind.
              * @enum {string|null}
