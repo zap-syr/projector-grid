@@ -1079,6 +1079,7 @@ export function mockApi(): Plugin {
         res.write('retry: 3000\n\n');
         sse(res, 'snapshot', {
           projectName: 'Main Hall (mock)',
+          generation: 1,
           projectors,
           groups: GROUPS,
         });

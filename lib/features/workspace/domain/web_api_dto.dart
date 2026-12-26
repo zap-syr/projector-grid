@@ -354,12 +354,26 @@ Json lensLockResultJson({required bool locked, required int count}) {
   };
 }
 
-/// The first event on `/api/events`.
+/// The first event on `/api/events`. [generation] is that of [projectJson].
 Json snapshotJson({
   required String projectName,
+  required int generation,
   required List<Json> projectors,
   required List<Json> groups,
-}) => {'projectName': projectName, 'projectors': projectors, 'groups': groups};
+}) => {
+  'projectName': projectName,
+  'generation': generation,
+  'projectors': projectors,
+  'groups': groups,
+};
+
+/// The `project` event. [generation] goes up when the app opens or starts
+/// another project, not on Save As: the name alone does not tell those apart,
+/// and a copy made with Save As keeps the projector ids.
+Json projectJson({required String name, required int generation}) => {
+  'name': name,
+  'generation': generation,
+};
 
 /// Events that bring a page from [prev] to [next]: the whole list when
 /// projectors were added, removed or reordered, otherwise one `projector`

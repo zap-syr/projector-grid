@@ -87,6 +87,10 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
   /// or renamed changes its series without touching the panel.
   Json _sentPanel = const {};
 
+  /// The project generation the pages were last told.
+  int? _sentGeneration;
+  var _projectQueued = false;
+
   @override
   bool build() {
     ref.onDispose(() {
@@ -96,6 +100,9 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
       _service.stop();
     });
     ref.listen(workspaceProvider, (_, nodes) {
+      // The same file opened again, or New over an unsaved project, replaces
+      // the nodes and leaves the file path as it was.
+      if (_generation != _sentGeneration) _queueProject();
       _pushGroups();
       _pushPanelSeries();
       _previews.refresh();
@@ -140,10 +147,7 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
     });
     ref.listen(
       projectStateProvider.select((s) => s.currentFilePath),
-      (_, path) => _hub.broadcast((
-        name: WebEvents.project,
-        data: {'name': webProjectName(path)},
-      )),
+      (_, _) => _queueProject(),
     );
     // Fire-and-forget like OscNotifier.build(): every state write in start()
     // happens after an await, so none lands inside this build.
@@ -272,6 +276,25 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
     _previews.closeAll();
   }
 
+  int get _generation =>
+      ref.read(workspaceProvider.notifier).projectGeneration();
+
+  // Opening replaces the nodes first and sets the file path after: deferred,
+  // so that is one event, with the new name and the new generation.
+  void _queueProject() {
+    if (_hub.clientCount == 0 || _projectQueued) return;
+    _projectQueued = true;
+    scheduleMicrotask(() {
+      _projectQueued = false;
+      if (_disposed) return;
+      final generation = _sentGeneration = _generation;
+      _hub.broadcast((
+        name: WebEvents.project,
+        data: projectJson(name: projectName, generation: generation),
+      ));
+    });
+  }
+
   // With no page connected there's nobody to diff for; the next page gets a
   // full snapshot on connect.
   void _pushProjectors() {
@@ -365,6 +388,7 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
         name: WebEvents.snapshot,
         data: snapshotJson(
           projectName: projectName,
+          generation: _sentGeneration = _generation,
           projectors: _sentProjectors,
           groups: _sentGroups,
         ),

@@ -1,5 +1,6 @@
 import { isSelectable } from '../logic/selection';
 import { live } from './live.svelte';
+import { session } from './session.svelte';
 
 /**
  * The operator's target set, like the app's selection. Stored ids that went
@@ -40,3 +41,5 @@ class SelectionState {
 }
 
 export const selection = new SelectionState();
+// As the app drops its own: a copy of a project keeps the projector ids.
+session.onProjectReplaced(() => selection.clear());

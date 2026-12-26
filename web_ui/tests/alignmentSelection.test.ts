@@ -113,6 +113,25 @@ test('another selection snaps back while the focused projector is offline', asyn
   expect(ids()).toEqual(['b2']);
 });
 
+test('a page back after a project change does not select by the old mode', async () => {
+  await open('connected');
+  const reconnect = (generation: number) =>
+    FakeSource.last.emit('snapshot', {
+      projectName: 'Hall',
+      generation,
+      projectors: [pj('b1'), pj('b2'), pj('b3')],
+      groups: [],
+    });
+  reconnect(1);
+  expect(ids()).toEqual(['b2']);
+
+  // A copy of the project, opened while the page was away; the mode has ended.
+  // What the app says of the mode follows the snapshot.
+  reconnect(2);
+  FakeSource.last.emit('alignment', fixture<Alignment>('alignment-off'));
+  expect(ids()).toEqual([]);
+});
+
 test('the focus moving to another projector selects that one', async () => {
   await open('offline');
   FakeSource.last.emit('alignment', {
