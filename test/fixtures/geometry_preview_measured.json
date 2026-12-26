@@ -1,5 +1,5 @@
 {
- "source": "tool/geometry_measure, PT-RQ25K, 2026-10-16",
+ "source": "geometry_measure, PT-RQ25K, 2026-10-16",
  "tolerance": 0.03,
  "referenceTolerance": 0.002,
  "outlineOrder": "clockwise from the top-left corner, 5 points per edge, corners repeated",

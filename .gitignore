@@ -65,5 +65,8 @@ GEMINI.md
 /assets/web/assets/*
 !/assets/web/assets/.gitkeep
 
+# Packages of the icon helper (npm ci).
+/tool/svg2png/node_modules/
+
 # The device setup values for a local build (see secrets.example.json).
 /secrets.json

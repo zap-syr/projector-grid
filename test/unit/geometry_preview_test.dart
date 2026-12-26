@@ -5,8 +5,8 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/geometry_preview.dart';
 
-/// Exported by tool/geometry_measure/export_fixture.py: camera edge samples of
-/// measured frames, and outlines of the Python reference model.
+/// Exported by the measurement scripts (not in this repo): camera edge samples
+/// of measured frames, and outlines of the Python reference model.
 final _fixture = jsonDecode(
   File('test/fixtures/geometry_preview_measured.json').readAsStringSync(),
 ) as Map<String, dynamic>;

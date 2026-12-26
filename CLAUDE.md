@@ -113,10 +113,11 @@ before running. `tool/osc_test.dart` requires the app to be running with OSC ena
 test polling, controls and Alignment mode without hardware (macOS needs `lo0` aliases, see its header).
 It also takes `ERRS2` error codes for alert testing: `--demo-errors` at start, or `err 3 F305` /
 `clear all` / `list` typed into its console while it runs.
-`tool/svg2png/` is a Node helper for regenerating lens-shift icons; `tool/generate_icon.dart` builds the app icon.
-`tool/geometry_measure/` is Python (own venv, see its README): it films a projector's Keystone / Curved
-Correction with a webcam and fits `geo_model.py`, the reference model for the Geometry preview
-(`projector-grid-notes/plans/GEOMETRY_PREVIEW_PLAN.md`); `export_fixture.py` writes the preview's test fixture.
+`tool/svg2png/` is a Node helper (`npm ci` in it first) that renders `assets/launcher_icon/preview.svg` to
+`app_icon.png`; `tool/generate_icon.dart` draws the same file in Dart.
+The Python scripts that film a projector's Keystone / Curved Correction, fit the reference model of the
+Geometry preview and write its test fixture are in `projector-grid-notes/tools/geometry_measure/`
+(plan: `projector-grid-notes/plans/GEOMETRY_PREVIEW_PLAN.md`).
 
 ## Architecture
 
