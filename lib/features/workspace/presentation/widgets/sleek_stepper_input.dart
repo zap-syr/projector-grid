@@ -18,6 +18,11 @@ class SleekStepperInput extends StatefulWidget {
   final double max;
   final double step;
   final void Function(String) onValueChanged;
+
+  /// Set when [initialValue] is not the projector's number (it was not read):
+  /// a step, Enter or a changed text at focus loss puts the text back and calls
+  /// this instead of [onValueChanged], and a held arrow does not repeat.
+  final VoidCallback? onUnread;
   final bool autofocus;
 
   /// The field's width; the Free grid's H and V fields are 60.
@@ -46,6 +51,7 @@ class SleekStepperInput extends StatefulWidget {
     required this.min,
     required this.max,
     required this.onValueChanged,
+    this.onUnread,
     this.step = 1.0,
     this.autofocus = false,
     this.width = 72,
@@ -64,9 +70,10 @@ class _SleekStepperInputState extends State<SleekStepperInput> {
   late final FocusNode _focusNode;
   bool _hasFocus = false;
 
-  /// The text last reported, so the focus loss that follows Enter doesn't
-  /// report the same value a second time.
-  String? _committed;
+  /// The text the parent has, so a focus loss reports only what differs from
+  /// it: not the value Enter or a step has just sent, and not a field that was
+  /// only passed through.
+  late String _committed;
   Timer? _stepDelayTimer;
   Timer? _stepRepeatTimer;
 
@@ -75,20 +82,20 @@ class _SleekStepperInputState extends State<SleekStepperInput> {
     super.didUpdateWidget(old);
     // Sync controller when parent pushes a new value (e.g. slider drag),
     // but only while the field is not focused so we don't clobber user input.
-    // A focused field whose text is what it last reported has nothing typed
-    // in it: it follows too (a value the parent held in a range).
+    // A focused field with nothing typed in it follows too (a value the parent
+    // held in a range).
     if (old.initialValue != widget.initialValue) {
-      if (!_focusNode.hasFocus) {
+      if (!_focusNode.hasFocus || _controller.text == _committed) {
         _controller.text = widget.initialValue;
-      } else if (_controller.text == _committed) {
-        _controller.text = _committed = widget.initialValue;
       }
+      _committed = widget.initialValue;
     }
   }
 
   @override
   void initState() {
     super.initState();
+    _committed = widget.initialValue;
     _controller = TextEditingController(text: widget.initialValue);
     _focusNode = FocusNode();
     _focusNode.addListener(_onFocusChange);
@@ -126,7 +133,13 @@ class _SleekStepperInputState extends State<SleekStepperInput> {
     }
   }
 
+  void _askInstead() {
+    _controller.text = _committed = widget.initialValue;
+    widget.onUnread!();
+  }
+
   void _commit() {
+    if (widget.onUnread != null) return _askInstead();
     final raw = _controller.text.trim().replaceAll('+', '');
     final parsed = double.tryParse(raw);
     if (parsed == null) {
@@ -161,6 +174,12 @@ class _SleekStepperInputState extends State<SleekStepperInput> {
   void _step(int delta) {
     // An empty field with a hint has no value to step from.
     if (widget.hintText != null && _controller.text.trim().isEmpty) return;
+    if (widget.onUnread != null) {
+      // The text goes back first, so the focus loss finds nothing to report.
+      _askInstead();
+      _focusNode.unfocus();
+      return;
+    }
     // Unfocus first so any partially typed text is committed before stepping.
     if (_focusNode.hasFocus) _focusNode.unfocus();
     final raw = _controller.text.trim().replaceAll('+', '');
@@ -169,13 +188,17 @@ class _SleekStepperInputState extends State<SleekStepperInput> {
       (current + delta * widget.step).toStringAsFixed(1),
     ).clamp(widget.min, widget.max);
     final formatted = _format(stepped);
-    _controller.text = formatted;
+    _controller.text = _committed = formatted;
     widget.onValueChanged(formatted);
   }
 
   void _startStepping(int delta) {
     if (!widget.enabled) return;
+    // Read before the step: a press on a number that was not read only asks
+    // for it, and nothing repeats onto the reply.
+    final unread = widget.onUnread != null;
     _step(delta);
+    if (unread) return;
     _stepDelayTimer = Timer(const Duration(milliseconds: 400), () {
       _stepRepeatTimer = Timer.periodic(const Duration(milliseconds: 80), (_) {
         _step(delta);

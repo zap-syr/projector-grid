@@ -74,6 +74,11 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     fake.rawResponses.addAll({'QVX:GMMI0': 'GMMI0=$mode', 'QID': model});
+    // The corners answer 0 unless a test scripted one: a register that gets
+    // no reply is never written from the shown 0.
+    for (final i in [1, 2, 3, 4, 6, 7, 8, 9]) {
+      fake.rawResponses.putIfAbsent('QVX:GMFI$i', () => 'GMFI$i=+00000');
+    }
     await tester.pumpWidget(
       ProviderScope(
         overrides: [protocolServiceProvider.overrideWithValue(fake)],

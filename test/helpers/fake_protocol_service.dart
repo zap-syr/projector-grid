@@ -32,6 +32,10 @@ class FakeProtocolService extends PanasonicProtocolService {
   /// `sendRawCommand` to these IPs doesn't answer until the completer does.
   final Map<String, Completer<void>> holdRaw = {};
 
+  /// Opt-in: replies to a command used up one per call, in order (null is no
+  /// reply), before [rawResponses] answers it again.
+  final Map<String, List<String?>> replyQueue = {};
+
   /// Per-IP overrides of [rawResponses], checked first.
   final Map<String, Map<String, String?>> rawResponsesByIp = {};
 
@@ -144,6 +148,8 @@ class FakeProtocolService extends PanasonicProtocolService {
   }
 
   String? _raw(String ip, String cmd) {
+    final queued = replyQueue[cmd];
+    if (queued != null && queued.isNotEmpty) return queued.removeAt(0);
     final perIp = rawResponsesByIp[ip];
     if (perIp != null && perIp.containsKey(cmd)) return perIp[cmd];
     if (rawResponses.containsKey(cmd)) return rawResponses[cmd];

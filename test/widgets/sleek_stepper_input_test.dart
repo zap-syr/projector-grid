@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/sleek_stepper_input.dart';
@@ -11,6 +12,7 @@ void main() {
     double min = -10,
     double max = 10,
     double step = 1,
+    VoidCallback? onUnread,
   }) async {
     committed = [];
     await tester.pumpWidget(
@@ -23,6 +25,7 @@ void main() {
               max: max,
               step: step,
               onValueChanged: committed.add,
+              onUnread: onUnread,
             ),
           ),
         ),
@@ -103,6 +106,83 @@ void main() {
     await gesture.up();
     await tester.pump();
     expect(committed.last, '4');
+  });
+
+  testWidgets('a focus that passes through reports nothing', (tester) async {
+    await pump(tester, initial: '4');
+    await tester.tap(find.byType(TextField), kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pump();
+    expect(committed, isEmpty);
+  });
+
+  testWidgets('a focused field with nothing typed follows the parent', (
+    tester,
+  ) async {
+    await pump(tester, initial: '1');
+    await tester.tap(find.byType(TextField), kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    await pump(tester, initial: '6');
+    expect(fieldText(tester), '6');
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pump();
+    expect(committed, isEmpty);
+  });
+
+  testWidgets('a parent value that arrives over a typed text is what the blur '
+      'compares with', (tester) async {
+    await pump(tester, initial: '0');
+    await tester.enterText(find.byType(TextField), '2');
+    await pump(tester, initial: '4');
+    expect(fieldText(tester), '2');
+    await tester.enterText(find.byType(TextField), '0');
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pump();
+    expect(committed, ['0']);
+  });
+
+  testWidgets('an unread number is only asked about: by a step, by Enter and '
+      'by a changed text left behind', (tester) async {
+    var asked = 0;
+    await pump(tester, onUnread: () => asked++);
+
+    await tester.tap(
+      find.byIcon(Icons.arrow_drop_up),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    expect((asked, fieldText(tester)), (1, '0'));
+
+    await typeAndSubmit(tester, '7');
+    expect((asked, fieldText(tester)), (2, '0'));
+
+    await tester.enterText(find.byType(TextField), '5');
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pump();
+    expect((asked, fieldText(tester)), (3, '0'));
+
+    await tester.tap(find.byType(TextField), kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pump();
+    expect(asked, 3);
+    expect(committed, isEmpty);
+  });
+
+  testWidgets('a held arrow on an unread number asks once', (tester) async {
+    var asked = 0;
+    await pump(tester, onUnread: () => asked++);
+    final held = await tester.startGesture(
+      tester.getCenter(find.byIcon(Icons.arrow_drop_up)),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(seconds: 1));
+    await held.up();
+    await tester.pump();
+    expect(asked, 1);
+    expect(committed, isEmpty);
   });
 
   testWidgets('a new initialValue from the parent syncs when unfocused', (

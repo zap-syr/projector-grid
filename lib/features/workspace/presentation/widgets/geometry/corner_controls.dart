@@ -19,6 +19,7 @@ class CornerControls extends StatelessWidget {
     required this.client,
     required this.compact,
     required this.onCommit,
+    required this.onUnread,
     required this.onCornerTap,
   });
 
@@ -26,6 +27,9 @@ class CornerControls extends StatelessWidget {
   final ProjectorSettingsClient client;
   final bool compact;
   final Future<void> Function(List<(String, int)>) onCommit;
+
+  /// The user tried to change a register that was not read.
+  final void Function(String key) onUnread;
 
   /// A corner row was clicked (after the selection changed): the canvas
   /// takes focus so the arrow keys move it.
@@ -116,6 +120,12 @@ class CornerControls extends StatelessWidget {
                               model.setRaw(c, v: v);
                               onCommit(model.commandsFor(c));
                             },
+                            onHUnread: model.isUnread(c.hKey)
+                                ? () => onUnread(c.hKey)
+                                : null,
+                            onVUnread: model.isUnread(c.vKey)
+                                ? () => onUnread(c.vKey)
+                                : null,
                           ),
                       ],
                     );

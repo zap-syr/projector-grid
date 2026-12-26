@@ -78,6 +78,9 @@ class _GeometryCorrectionDialogState
   final _corners = CornerModel();
   final _canvasFocus = FocusNode();
 
+  /// Corner registers being asked for: one query each at a time.
+  final Set<String> _askingCorners = {};
+
   /// Whether the model has the Free grid (memories PC-1 to PC-3 that this
   /// app can read and write): it gets a tile.
   bool _freeGridAvailable = false;
@@ -233,11 +236,28 @@ class _GeometryCorrectionDialogState
     ];
     // A 15-wide burst stalls ~5% of the queries ~1s on a flagship; batches
     // of 8 keep the load well under 200ms.
-    final results = await _client.queryAll([for (final k in keys) 'QVX:$k']);
+    final results = await _client.queryAllRetrying([
+      for (final k in keys) 'QVX:$k',
+    ]);
     if (!mounted) return;
     _corners.load({
-      for (final (i, k) in keys.indexed) k: parseKeyedInt(results[i], k) ?? 0,
+      for (final (i, k) in keys.indexed) k: ?parseKeyedInt(results[i], k),
     });
+  }
+
+  /// A register that was not read is not changed: the try to change it asks
+  /// for it, and the next change starts from the real number.
+  Future<void> _askCorner(String key) async {
+    if (!_corners.isUnread(key) || !_askingCorners.add(key)) return;
+    final value = await _client
+        .readInt(key)
+        .whenComplete(() => _askingCorners.remove(key));
+    if (!mounted) return;
+    if (value != null) {
+      _corners.read(key, value);
+    } else if (_corners.isUnread(key)) {
+      _client.onFailure('QVX:$key');
+    }
   }
 
   Future<void> _loadKeystone() async {
@@ -407,6 +427,8 @@ class _GeometryCorrectionDialogState
   }
 
   Future<void> _commitCorners(List<(String, int)> commands) async {
+    // Not waited for: what was read goes out at once.
+    _corners.takeWanted().forEach(_askCorner);
     for (final (key, value) in commands) {
       await _client.writeInt(key, value);
     }
@@ -632,6 +654,7 @@ class _GeometryCorrectionDialogState
             client: _client,
             compact: compact,
             onCommit: _commitCorners,
+            onUnread: _askCorner,
             onCornerTap: _canvasFocus.requestFocus,
           ),
   );

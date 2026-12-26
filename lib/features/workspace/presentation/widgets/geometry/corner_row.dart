@@ -24,6 +24,8 @@ class CornerRow extends StatelessWidget {
     required this.onTap,
     required this.onH,
     required this.onV,
+    this.onHUnread,
+    this.onVUnread,
   });
 
   final GeometryCorner corner;
@@ -36,6 +38,11 @@ class CornerRow extends StatelessWidget {
   final VoidCallback onTap;
   final ValueChanged<int> onH;
   final ValueChanged<int> onV;
+
+  /// Set for a value that was not read: its field reports the try to change it
+  /// here.
+  final VoidCallback? onHUnread;
+  final VoidCallback? onVUnread;
 
   /// One line fits from this card width (name, H and V fields).
   static const double oneLineWidth = 330;
@@ -98,6 +105,7 @@ class CornerRow extends StatelessWidget {
       int value,
       CornerRange range,
       ValueChanged<int> on,
+      VoidCallback? onUnread,
     ) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -118,6 +126,7 @@ class CornerRow extends StatelessWidget {
             final parsed = double.tryParse(s)?.round();
             if (parsed != null) on(parsed);
           },
+          onUnread: onUnread,
         ),
       ],
     );
@@ -125,7 +134,10 @@ class CornerRow extends StatelessWidget {
     final fields = Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 10,
-      children: [field('H', h, hRange, onH), field('V', v, vRange, onV)],
+      children: [
+        field('H', h, hRange, onH, onHUnread),
+        field('V', v, vRange, onV, onVUnread),
+      ],
     );
 
     return RingFocus(

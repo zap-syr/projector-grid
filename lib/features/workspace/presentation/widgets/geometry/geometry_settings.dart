@@ -68,6 +68,14 @@ class CornerModel extends ChangeNotifier {
 
   final Set<GeometryCorner> _selected = {};
 
+  /// Corner registers the projector did not report. They show 0, which is not
+  /// the projector's number: nothing moves or sends them until they are read
+  /// or the user resets them.
+  final Set<String> _unread = {};
+
+  /// Unread registers an arrow key or a drag asked to move.
+  final Set<String> _wanted = {};
+
   static const shapeKeys = [
     'GMFI5',
     'GMFIA',
@@ -88,10 +96,32 @@ class CornerModel extends ChangeNotifier {
   Offset positionOf(GeometryCorner c) =>
       cornerCanvasPosition(c, _h[c]!, _v[c]!, extended: extended);
 
-  /// The `GMFI` pair that sends [c]'s position, H first.
+  bool isUnread(String key) => _unread.contains(key);
+  Set<String> get unread => Set.of(_unread);
+
+  /// The unread registers a move was meant for, handed out once.
+  Set<String> takeWanted() {
+    final wanted = Set.of(_wanted);
+    _wanted.clear();
+    return wanted;
+  }
+
+  /// The late answer for [key]: taken only while the register is still unread,
+  /// so it never undoes a reset.
+  void read(String key, int value) {
+    if (!_unread.remove(key)) return;
+    for (final c in GeometryCorner.values) {
+      if (c.hKey == key) _h[c] = value;
+      if (c.vKey == key) _v[c] = value;
+    }
+    notifyListeners();
+  }
+
+  /// The `GMFI` pair that sends [c]'s position, H first, without what was not
+  /// read.
   List<(String, int)> commandsFor(GeometryCorner c) => [
-    (c.hKey, _h[c]!),
-    (c.vKey, _v[c]!),
+    if (!isUnread(c.hKey)) (c.hKey, _h[c]!),
+    if (!isUnread(c.vKey)) (c.vKey, _v[c]!),
   ];
 
   List<(String, int)> commandsForSelected() => [
@@ -99,8 +129,14 @@ class CornerModel extends ChangeNotifier {
       if (_selected.contains(c)) ...commandsFor(c),
   ];
 
-  /// Values from a load: raw register → value.
+  /// Values from a load by raw register, without what got no reply.
   void load(Map<String, int> values) {
+    _unread
+      ..clear()
+      ..addAll([
+        for (final c in GeometryCorner.values) ...[c.hKey, c.vKey],
+      ])
+      ..removeAll(values.keys);
     for (final c in GeometryCorner.values) {
       _h[c] = values[c.hKey] ?? 0;
       _v[c] = values[c.vKey] ?? 0;
@@ -113,18 +149,38 @@ class CornerModel extends ChangeNotifier {
   }
 
   void setRaw(GeometryCorner c, {int? h, int? v}) {
-    if (h != null) _h[c] = clampCornerH(c, h, extended: extended);
-    if (v != null) _v[c] = clampCornerV(c, v, extended: extended);
+    if (h != null) {
+      _h[c] = clampCornerH(c, h, extended: extended);
+      _unread.remove(c.hKey);
+    }
+    if (v != null) {
+      _v[c] = clampCornerV(c, v, extended: extended);
+      _unread.remove(c.vKey);
+    }
     notifyListeners();
   }
 
   /// Moves every corner in [starts] to its start plus [delta] (canvas
-  /// pixels), each held inside its own bounds.
-  void dragFrom(Map<GeometryCorner, Offset> starts, Offset delta) {
+  /// pixels), each held inside its own bounds. The registers in [still] were
+  /// unread when the drag began: they stand still for all of it, so a read
+  /// that lands meanwhile makes no jump.
+  void dragFrom(
+    Map<GeometryCorner, Offset> starts,
+    Offset delta, {
+    Set<String> still = const {},
+  }) {
     for (final MapEntry(key: c, value: start) in starts.entries) {
       final (h, v) = cornerRawFromCanvas(c, start + delta, extended: extended);
-      _h[c] = h;
-      _v[c] = v;
+      if (!still.contains(c.hKey)) {
+        _h[c] = h;
+      } else if (delta.dx != 0) {
+        _wanted.add(c.hKey);
+      }
+      if (!still.contains(c.vKey)) {
+        _v[c] = v;
+      } else if (delta.dy != 0) {
+        _wanted.add(c.vKey);
+      }
     }
     notifyListeners();
   }
@@ -134,8 +190,16 @@ class CornerModel extends ChangeNotifier {
   /// for all four, also on the doubled inward scale of Tier A.
   void step(int dh, int dv) {
     for (final c in _selected) {
-      _h[c] = clampCornerH(c, _h[c]! + dh, extended: extended);
-      _v[c] = clampCornerV(c, _v[c]! + dv, extended: extended);
+      if (!isUnread(c.hKey)) {
+        _h[c] = clampCornerH(c, _h[c]! + dh, extended: extended);
+      } else if (dh != 0) {
+        _wanted.add(c.hKey);
+      }
+      if (!isUnread(c.vKey)) {
+        _v[c] = clampCornerV(c, _v[c]! + dv, extended: extended);
+      } else if (dv != 0) {
+        _wanted.add(c.vKey);
+      }
     }
     notifyListeners();
   }
@@ -143,6 +207,7 @@ class CornerModel extends ChangeNotifier {
   void resetCorner(GeometryCorner c) => setRaw(c, h: 0, v: 0);
 
   void resetAllCorners() {
+    _unread.clear();
     for (final c in GeometryCorner.values) {
       _h[c] = 0;
       _v[c] = 0;

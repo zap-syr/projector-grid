@@ -53,6 +53,23 @@ class ProjectorSettingsClient {
     return results;
   }
 
+  /// [queryAll] for values that are written back: what got no reply is asked
+  /// once more. Not when nothing was answered at all: that projector is gone,
+  /// and each query would cost another full timeout.
+  Future<List<String?>> queryAllRetrying(List<String> cmds) async {
+    final results = await queryAll(cmds);
+    final missing = [
+      for (final (i, reply) in results.indexed)
+        if (reply == null) i,
+    ];
+    if (missing.isEmpty || missing.length == cmds.length) return results;
+    final again = await queryAll([for (final i in missing) cmds[i]]);
+    for (final (j, i) in missing.indexed) {
+      results[i] = again[j];
+    }
+    return results;
+  }
+
   Future<String?> readValue(String key) async =>
       parseKeyedValue(await query('QVX:$key'), key);
 
