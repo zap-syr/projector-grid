@@ -124,6 +124,7 @@ class LabeledSliderRow extends StatelessWidget {
           onChanged: onUnread == null ? onChanged : (_) {},
           onChangeEnd: onUnread == null ? onChangeEnd : (_) => onUnread(),
         ),
+        unread: onUnread != null,
       ),
     );
 

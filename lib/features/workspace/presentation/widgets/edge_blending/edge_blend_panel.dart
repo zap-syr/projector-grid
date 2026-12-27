@@ -27,10 +27,15 @@ class EdgeBlendControls extends StatelessWidget {
     this.top,
     this.maxFor,
     this.link,
+    this.unread = const {},
     required this.onEnabledChanged,
     required this.onValueChanged,
     required this.onValueCommitted,
   });
+
+  /// The Start and Width values that were not read, each with what a try to
+  /// change it calls.
+  final Map<EdgePick, VoidCallback> unread;
 
   final EdgeBlendState state;
   final EdgeBlendRaster raster;
@@ -79,6 +84,7 @@ class EdgeBlendControls extends StatelessWidget {
                     maxWidth: maxFor(edge, EdgePart.width),
                     selected: edge == selectedEdge,
                     link: link?.edge == edge ? link : null,
+                    unread: unread,
                     onEnabledChanged: (on) => onEnabledChanged(edge, on),
                     onValueChanged: (part, v) => onValueChanged(edge, part, v),
                     onValueCommitted: (part) => onValueCommitted(edge, part),
@@ -106,11 +112,13 @@ class EdgeCard extends StatelessWidget {
     required this.maxWidth,
     required this.selected,
     required this.link,
+    required this.unread,
     required this.onEnabledChanged,
     required this.onValueChanged,
     required this.onValueCommitted,
   });
 
+  final Map<EdgePick, VoidCallback> unread;
   final BlendEdge edge;
   final EdgeSettings settings;
   final EdgeLinkControl? link;
@@ -199,6 +207,7 @@ class EdgeCard extends StatelessWidget {
       limit: limit.toDouble(),
       onChanged: (v) => onValueChanged(part, min(v.round(), limit)),
       onChangeEnd: (_) => onValueCommitted(part),
+      onUnread: unread[(edge: edge, part: part)],
     );
   }
 }

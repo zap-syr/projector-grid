@@ -56,8 +56,20 @@ class EdgeBlendSide extends ChangeNotifier {
   final _unreadLevels = <LevelSlot>{};
   final _unreadFlags = <LevelSlot>{};
 
-  /// Levels being asked for: one read each at a time.
-  final _asking = <LevelSlot>{};
+  /// Start, Width and border widths it did not report, the same way.
+  final _unreadParts = <EdgePick>{};
+
+  /// Unread ones shown with a number that does not come from the shown 0, a
+  /// reset's or the linked projector's: [commit] writes it.
+  final _overwriting = <EdgePick>{};
+
+  /// [LevelSlot]s and [EdgePick]s being asked for: one read each at a time.
+  final _asking = <Object>{};
+
+  Set<EdgePick> get unreadParts => Set.of(_unreadParts);
+
+  bool isPartUnread(BlendEdge edge, EdgePart part) =>
+      _unreadParts.contains((edge: edge, part: part));
 
   Set<LevelSlot> get unreadLevels => Set.of(_unreadLevels);
 
@@ -76,9 +88,11 @@ class EdgeBlendSide extends ChangeNotifier {
     if (replies.every((r) => r == null)) {
       unreachable = true;
     } else {
-      final (state, raster) = parseEdgeBlendState(
-        replies.sublist(0, queries.length),
-      );
+      final answers = replies.sublist(0, queries.length);
+      final (state, raster) = parseEdgeBlendState(answers, model: node.name);
+      _unreadParts
+        ..clear()
+        ..addAll(unreadEdgeParts(answers));
       _firstBlackMode = _blackModeField.parse(replies.last);
       _values = _Values(state, null);
       _target = _values;
@@ -119,16 +133,36 @@ class EdgeBlendSide extends ChangeNotifier {
   void setBlackMode(BlackLevelMode mode) => _set(_blackModeField, mode);
 
   /// Shows [v] without sending it — slider and handle drags call this on
-  /// every move, then [commit] once at the end.
+  /// every move, then [commit] once at the end. A number that was not read
+  /// stays as it is and is asked for.
   void preview(BlendEdge edge, EdgePart part, int v) {
+    if (isPartUnread(edge, part)) return askPart(edge, part);
+    _show(edge, part, v);
+  }
+
+  /// Like [preview] for a number that is not a change of the shown one, a
+  /// reset's or the linked projector's: it goes onto an unread one too, and
+  /// [commit] then writes it even if it equals what was shown.
+  void overwrite(BlendEdge edge, EdgePart part, int v) {
+    if (isPartUnread(edge, part)) _overwriting.add((edge: edge, part: part));
+    _show(edge, part, v);
+  }
+
+  void _show(BlendEdge edge, EdgePart part, int v) {
     _values = _partField(edge, part).set(_values!, v);
     notifyListeners();
   }
 
-  void commit(BlendEdge edge, EdgePart part) => _send(_partField(edge, part));
+  void commit(BlendEdge edge, EdgePart part) {
+    final overwrite = _overwriting.remove((edge: edge, part: part));
+    if (overwrite || !isPartUnread(edge, part)) {
+      _send(_partField(edge, part), always: overwrite);
+    }
+  }
 
   /// Takes back what a drag showed and will not commit.
   void dropPreview() {
+    _overwriting.clear();
     _values = _target;
     notifyListeners();
   }
@@ -136,14 +170,14 @@ class EdgeBlendSide extends ChangeNotifier {
   /// Start and Width to 0. Width goes first, but both only shrink, so
   /// neither write can be out of range in either order.
   void resetEdge(BlendEdge edge) {
-    preview(edge, EdgePart.width, 0);
-    preview(edge, EdgePart.start, 0);
+    overwrite(edge, EdgePart.width, 0);
+    overwrite(edge, EdgePart.start, 0);
     commit(edge, EdgePart.width);
     commit(edge, EdgePart.start);
   }
 
   void resetBorder(BlendEdge edge) {
-    preview(edge, EdgePart.border, 0);
+    overwrite(edge, EdgePart.border, 0);
     commit(edge, EdgePart.border);
   }
 
@@ -194,12 +228,39 @@ class EdgeBlendSide extends ChangeNotifier {
   }
 
   /// A level that was not read is not changed: the try to change it asks for
-  /// it, in turn with the writes.
+  /// it.
   void askLevel(LevelSlot slot) {
-    if (!isLevelUnread(slot) || !_asking.add(slot)) return;
-    _writes.run(
-      () => _readLevel(slot).whenComplete(() => _asking.remove(slot)),
-    );
+    if (isLevelUnread(slot)) _ask(slot, () => _readLevel(slot));
+  }
+
+  /// The same for a Start, Width or border width.
+  void askPart(BlendEdge edge, EdgePart part) {
+    if (isPartUnread(edge, part)) {
+      _ask((edge: edge, part: part), () => _readPart(edge, part));
+    }
+  }
+
+  /// Reads in turn with the writes.
+  void _ask(Object what, Future<void> Function() read) {
+    if (!_asking.add(what)) return;
+    _writes.run(() => read().whenComplete(() => _asking.remove(what)));
+  }
+
+  Future<void> _readPart(BlendEdge edge, EdgePart part) async {
+    // It may have been written here meanwhile.
+    if (_disposed || !isPartUnread(edge, part)) return;
+    final field = _partField(edge, part);
+    final value = field.parse(await client.query(field.query));
+    if (_disposed) return;
+    if (value == null) return client.onFailure(field.query);
+    // A write queued behind this read decides what the projector holds.
+    if ((_pending[field.query] ?? 0) > 0) return;
+    final pick = (edge: edge, part: part);
+    _unreadParts.remove(pick);
+    // A number on its way here from [overwrite] stays on show.
+    if (!_overwriting.contains(pick)) _values = field.set(_values!, value);
+    _target = field.set(_target!, value);
+    notifyListeners();
   }
 
   Future<void> _readLevel(LevelSlot slot) async {
@@ -248,11 +309,14 @@ class EdgeBlendSide extends ChangeNotifier {
     _writes.run(() => _write(field, v, before));
   }
 
-  /// The projector's tuple for [query] is known from now on.
+  /// The projector's value for [query] is known from now on.
   void _markRead(String query) {
-    final unread = _unreadLevels.length;
+    final unread = _unreadLevels.length + _unreadParts.length;
     _unreadLevels.removeWhere((slot) => slot.query == query);
-    if (_unreadLevels.length != unread) notifyListeners();
+    _unreadParts.removeWhere((p) => _partField(p.edge, p.part).query == query);
+    if (_unreadLevels.length + _unreadParts.length != unread) {
+      notifyListeners();
+    }
   }
 
   /// Queued or running writes per field (keyed by its query): a failed

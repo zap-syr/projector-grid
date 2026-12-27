@@ -60,13 +60,18 @@ class EdgeBlendLink {
   }
 
   void preview(int side, BlendEdge edge, EdgePart part, int v) {
-    sides[side].preview(edge, part, v);
+    final s = sides[side];
+    s.preview(edge, part, v);
+    // Nothing is mirrored from a number that was not read.
+    if (s.isPartUnread(edge, part)) return;
     final partner = part == EdgePart.width ? partnerOf(side, edge) : null;
-    partner?.side.preview(partner.edge, part, v);
+    partner?.side.overwrite(partner.edge, part, v);
   }
 
   void commit(int side, BlendEdge edge, EdgePart part) {
-    sides[side].commit(edge, part);
+    final s = sides[side];
+    s.commit(edge, part);
+    if (s.isPartUnread(edge, part)) return;
     final partner = part == EdgePart.width ? partnerOf(side, edge) : null;
     partner?.side.commit(partner.edge, part);
   }
@@ -77,7 +82,7 @@ class EdgeBlendLink {
     final partner = partnerOf(side, edge);
     if (partner == null) return;
     partner.side
-      ..preview(partner.edge, EdgePart.width, 0)
+      ..overwrite(partner.edge, EdgePart.width, 0)
       ..commit(partner.edge, EdgePart.width);
   }
 
@@ -129,20 +134,29 @@ class EdgeBlendLink {
   }
 
   /// Link turned on with different values: [side]'s facing edge wins,
-  /// enable and Width ([copyLevelFrom] does the overlapped level). A Width
-  /// over the other projector's own limit stops at it; the two ramps
-  /// then show different widths on the canvas.
+  /// enable and Width ([copyLevelFrom] does the overlapped level).
   void copyFrom(int side) {
     if (!linked) return;
     final edge = arrangement.facingOf(side);
+    final partner = partnerOf(side, edge)!;
+    partner.side.setEnabled(partner.edge, sides[side].blend[edge].enabled);
+    copyWidthFrom(side);
+  }
+
+  /// The Width half of turning Link on, which can only run once [side]'s
+  /// Width was read. A Width over the other projector's own limit stops at
+  /// it; the two ramps then show different widths on the canvas.
+  void copyWidthFrom(int side) {
+    if (!linked) return;
+    final edge = arrangement.facingOf(side);
     final source = sides[side];
+    if (source.isPartUnread(edge, EdgePart.width)) return;
     final partner = partnerOf(side, edge)!;
     final p = partner.side;
-    final e = source.blend[edge];
-    p.setEnabled(partner.edge, e.enabled);
+    final width = source.blend[edge].width;
     final max = p.blend.maxFor(partner.edge, EdgePart.width, p.raster);
     p
-      ..preview(partner.edge, EdgePart.width, e.width < max ? e.width : max)
+      ..overwrite(partner.edge, EdgePart.width, width < max ? width : max)
       ..commit(partner.edge, EdgePart.width);
   }
 

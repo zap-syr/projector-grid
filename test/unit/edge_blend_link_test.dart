@@ -8,6 +8,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/edge_blen
 import 'package:projector_grid/features/workspace/presentation/widgets/edge_blending/edge_blend_side.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/edge_blending/edge_blend_state.dart';
 
+import '../helpers/blend_replies.dart';
 import '../helpers/fake_protocol_service.dart';
 
 const _a = ProjectorNode(
@@ -43,6 +44,7 @@ void main() {
   Future<void> load({String qidB = 'PT-RZ34KE'}) async {
     service = FakeProtocolService();
     service.rawResponses.addAll({
+      ...zeroBlendReplies(),
       'QVX:EDBI0': 'EDBI0=+00001',
       'QID': 'PT-RZ34KE',
       'QGR': '1',

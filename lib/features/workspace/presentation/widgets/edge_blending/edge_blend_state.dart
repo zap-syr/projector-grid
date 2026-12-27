@@ -29,6 +29,9 @@ enum EdgeBlendMode {
 /// width, edited on the Black Level tab.
 enum EdgePart { start, width, border }
 
+/// One number of one edge.
+typedef EdgePick = ({BlendEdge edge, EdgePart part});
+
 @immutable
 class EdgeSettings {
   final bool enabled;
@@ -152,11 +155,36 @@ List<String> edgeBlendQueries() => [
   for (final e in BlendEdge.values) 'Q${e.borderCmd}',
 ];
 
+/// The [part] of [edge] among the replies of [edgeBlendQueries], null when
+/// the projector did not report it.
+int? _partValue(List<String?> r, BlendEdge edge, EdgePart part) {
+  final n = BlendEdge.values.length;
+  final (at, key) = switch (part) {
+    EdgePart.start => (2 + n, edge.startCmd),
+    EdgePart.width => (2 + 2 * n, edge.widthKey),
+    EdgePart.border => (4 + 3 * n, edge.borderCmd),
+  };
+  return parseKeyedInt(r[at + edge.index], key);
+}
+
+/// The numbers the replies of [edgeBlendQueries] do not hold: the 0 that
+/// [parseEdgeBlendState] has for them is not the projector's.
+Set<EdgePick> unreadEdgeParts(List<String?> r) => {
+  for (final edge in BlendEdge.values)
+    for (final part in EdgePart.values)
+      if (_partValue(r, edge, part) == null) (edge: edge, part: part),
+};
+
 /// Replies of [edgeBlendQueries] → the state and the model's raster. A
-/// missing reply falls back to off / 0, like the other settings dialogs.
-(EdgeBlendState, EdgeBlendRaster) parseEdgeBlendState(List<String?> r) {
+/// missing reply falls back to off / 0, like the other settings dialogs, and
+/// a missing model to [model].
+(EdgeBlendState, EdgeBlendRaster) parseEdgeBlendState(
+  List<String?> r, {
+  String model = '',
+}) {
   const edges = BlendEdge.values;
   int intAt(int i, String key) => parseKeyedInt(r[i], key) ?? 0;
+  int partOf(BlendEdge edge, EdgePart part) => _partValue(r, edge, part) ?? 0;
   final n = edges.length;
   final state = EdgeBlendState(
     mode: EdgeBlendMode.fromProtocol(parseKeyedInt(r[0], 'EDBI0')),
@@ -164,13 +192,13 @@ List<String> edgeBlendQueries() => [
       for (var i = 0; i < n; i++)
         edges[i]: EdgeSettings(
           enabled: intAt(2 + i, edges[i].enableCmd) == 1,
-          start: intAt(2 + n + i, edges[i].startCmd),
-          width: intAt(2 + 2 * n + i, edges[i].widthKey),
-          border: intAt(4 + 3 * n + i, edges[i].borderCmd),
+          start: partOf(edges[i], EdgePart.start),
+          width: partOf(edges[i], EdgePart.width),
+          border: partOf(edges[i], EdgePart.border),
         ),
     },
     markers: intAt(2 + 3 * n, 'GM') == 1,
     autoPattern: intAt(3 + 3 * n, 'EATI1') == 1,
   );
-  return (state, edgeBlendRasterFor(r[1] ?? ''));
+  return (state, edgeBlendRasterFor(r[1] ?? model));
 }
