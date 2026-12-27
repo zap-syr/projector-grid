@@ -171,8 +171,8 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   /// The last entry or exit, for [leaveForClose] to wait for.
   Future<void>? _underWay;
 
-  /// [leaveForClose] stopped the entry under way while it wrote.
-  bool _entryStopped = false;
+  /// Completed by [leaveForClose] to stop the entry under way while it writes.
+  Completer<void> _entryStop = Completer<void>();
 
   @override
   AlignmentState build() {
@@ -218,7 +218,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   }
 
   Future<void> _enter(Set<String>? selection) async {
-    _entryStopped = false;
+    final stop = _entryStop = Completer<void>();
     final nodes = ref.read(workspaceProvider);
     final appSelection = ref.read(selectionProvider);
     final selected = selection ?? appSelection;
@@ -251,11 +251,15 @@ class AlignmentNotifier extends _$AlignmentNotifier {
       _applied[m.id] = (open: m.wasOpen, pattern: m.pattern);
       _sessionIps.add(m.ip);
     }
-    await Future.wait(captured.where((m) => m.fade != null).map(_zeroFade));
+    final writes = {
+      for (final m in captured)
+        if (m.fade != null) m.id: _zeroFade(m),
+    };
+    await Future.any([Future.wait(writes.values), stop.future]);
     if (!ref.mounted) return;
     // Only fades were written: a shutter changed meanwhile is not the mode's
     // to put back.
-    if (_entryStopped) return _restoreAll(outputs: false);
+    if (stop.isCompleted) return _restoreAll(outputs: false, after: writes);
 
     final order = _order();
     if (order.isEmpty) return _restoreAll();
@@ -299,8 +303,9 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   /// active mode is left as by [exit] and an exit under way is waited for.
   /// An entry that still reads ends at once, as nothing is written yet. One
   /// that writes the fades sends no further one to 0 and puts back what it
-  /// changed. Null when there is nothing to wait for; asked again about the
-  /// same leave, the same future.
+  /// changed, each projector as soon as its own write has returned. Null when
+  /// there is nothing to wait for; asked again about the same leave, the same
+  /// future.
   Future<void>? leaveForClose() {
     if (state.active) return exit();
     if (!state.busy) return null;
@@ -309,15 +314,22 @@ class AlignmentNotifier extends _$AlignmentNotifier {
       state = state.copyWith(busy: false);
       return null;
     }
-    _entryStopped = true;
+    if (!_entryStop.isCompleted) _entryStop.complete();
     return _underWay;
   }
 
-  /// [outputs]: shutter and pattern too, not only the fade.
-  Future<void> _restoreAll({bool outputs = true}) async {
+  /// [outputs]: shutter and pattern too, not only the fade. [after]: per
+  /// projector id, a write still under way that its restore has to follow.
+  Future<void> _restoreAll({
+    bool outputs = true,
+    Map<String, Future<void>> after = const {},
+  }) async {
     final managed = _managed.values.toList();
     final restored = await Future.wait(
-      managed.map((m) => _restore(m, outputs: outputs)),
+      managed.map((m) async {
+        await after[m.id];
+        return _restore(m, outputs: outputs);
+      }),
     );
     if (!ref.mounted) return;
     _managed.clear();
@@ -715,7 +727,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     final ok =
         await _send(m, 'VXX:SEFS1=0.0') &&
         m.project == _project() &&
-        !_entryStopped &&
+        !_entryStop.isCompleted &&
         await _send(m, 'VXX:SEFS2=0.0');
     if (ok) {
       _log(

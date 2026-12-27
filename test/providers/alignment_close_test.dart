@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/command_source.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/alignment_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/event_log_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
 import '../helpers/fake_protocol_service.dart';
@@ -137,6 +138,43 @@ void main() {
     await mode(c).enter();
     expect(c.read(alignmentProvider).active, isTrue);
     expect(sentTo(ip1), contains('VXX:SEFS2=0.0'));
+  });
+
+  test('a stopped entry puts each fade back after that projector\'s own write, '
+      'not after all of them', () async {
+    final c = setUpRow(count: 3);
+    const ip3 = '10.0.0.3';
+    final first = fake.hold[(ip1, 'VXX:SEFS1=0.0')] = Completer<void>();
+    final second = fake.hold[(ip2, 'VXX:SEFS1=0.0')] = Completer<void>();
+    final entering = mode(c).enter();
+    await settle();
+    fake.sentCommands.clear();
+
+    const back = ['VXX:SEFS1=2.0', 'VXX:SEFS2=1.5'];
+    final leave = mode(c).leaveForClose()!;
+    await settle();
+    expect(sentTo(ip3), back, reason: 'its write had returned');
+    expect(sentTo(ip1), isEmpty);
+
+    first.complete();
+    await settle();
+    expect(sentTo(ip1), back);
+    expect(sentTo(ip2), isEmpty);
+    expect(pending(c), [ip2]);
+
+    second.complete();
+    await leave;
+    await entering;
+
+    expect([sentTo(ip1), sentTo(ip2), sentTo(ip3)], [back, back, back]);
+    expect(pending(c), isEmpty);
+    expect(
+      [
+        for (final e in c.read(eventLogProvider))
+          if (e.message.startsWith('Alignment mode off')) e.message,
+      ],
+      ['Alignment mode off, projectors restored'],
+    );
   });
 
   test(
