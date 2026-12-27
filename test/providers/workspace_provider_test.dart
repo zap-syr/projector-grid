@@ -204,6 +204,102 @@ void main() {
       drag(c, '1', const Offset(40, 0));
       expect(ws.canRedo, isFalse);
     });
+
+    /// A card polled at 10.0.0.1 (SN1), then re-addressed to [ip]:[port],
+    /// where another projector (SN9) answers.
+    Future<(ProviderContainer, WorkspaceNotifier)> readdressed({
+      String ip = '10.0.0.9',
+      int port = 1024,
+    }) async {
+      final c = makeContainer(fake);
+      final ws = c.read(workspaceProvider.notifier);
+      fake.pollResults['10.0.0.1'] = (
+        ProbeResult.online,
+        telemetry(serialNumber: 'SN1'),
+      );
+      ws.setNodes([node('1')]);
+      await ws.refreshAll();
+      fake.reachable[ip] = true;
+      fake.pollResults[ip] = (
+        ProbeResult.online,
+        telemetry(serialNumber: 'SN9'),
+      );
+      ws.updateNode('1', ip, port, 'admin1', 'panasonic');
+      await pumpEventQueue();
+      expect(c.read(workspaceProvider).single.serialNumber, 'SN9');
+      fake.polls.clear();
+      return (c, ws);
+    }
+
+    test('an undo and a redo of an address change forget the serial and ask '
+        'for it again', () async {
+      final (c, ws) = await readdressed();
+
+      ws.undo();
+      var n = c.read(workspaceProvider).single;
+      expect(n.ipAddress, '10.0.0.1');
+      expect(n.serialNumber, '-');
+      expect(n.polled, isFalse);
+      expect(n.connectionStatus, ConnectionStatus.connected);
+      expect(n.powerStatus, PowerStatus.on);
+      fake.pollResults['10.0.0.1'] = (
+        ProbeResult.online,
+        telemetry(serialNumber: 'SN1'),
+      );
+      await ws.refreshAll();
+      expect(fake.polls, [('10.0.0.1', true)]);
+      expect(c.read(workspaceProvider).single.serialNumber, 'SN1');
+
+      fake.polls.clear();
+      ws.redo();
+      n = c.read(workspaceProvider).single;
+      expect(n.ipAddress, '10.0.0.9');
+      expect(n.serialNumber, '-');
+      expect(n.polled, isFalse);
+      await ws.refreshAll();
+      expect(fake.polls, [('10.0.0.9', true)]);
+      expect(c.read(workspaceProvider).single.serialNumber, 'SN9');
+    });
+
+    test('an undo of a port change asks for the serial again', () async {
+      final (c, ws) = await readdressed(ip: '10.0.0.1', port: 1025);
+      ws.undo();
+      expect(c.read(workspaceProvider).single.port, 1024);
+      expect(c.read(workspaceProvider).single.serialNumber, '-');
+      expect(c.read(workspaceProvider).single.polled, isFalse);
+    });
+
+    test('an undo of an address change forgets when the other address last '
+        'answered', () async {
+      final (c, ws) = await readdressed();
+      fake.pollResults.remove('10.0.0.9');
+      await ws.refreshAll();
+      expect(c.read(workspaceProvider).single.lastSeen, isNotNull);
+
+      ws.undo();
+      expect(c.read(workspaceProvider).single.lastSeen, isNull);
+      // Nor does the next failed check bring it back.
+      fake.pollResults.remove('10.0.0.1');
+      await ws.refreshAll();
+      expect(c.read(workspaceProvider).single.polled, isTrue);
+      expect(c.read(workspaceProvider).single.lastSeen, isNull);
+    });
+
+    test('an undo of a move keeps the serial', () async {
+      final c = makeContainer(fake);
+      final ws = c.read(workspaceProvider.notifier);
+      fake.pollResults['10.0.0.1'] = (ProbeResult.online, telemetry());
+      ws.setNodes([node('1')]);
+      await ws.refreshAll();
+      drag(c, '1', const Offset(100, 0));
+      ws.undo();
+      final n = c.read(workspaceProvider).single;
+      expect(n.serialNumber, 'SN123');
+      expect(n.polled, isTrue);
+      fake.polls.clear();
+      await ws.refreshAll();
+      expect(fake.polls, [('10.0.0.1', false)]);
+    });
   });
 
   group('retargetIp', () {

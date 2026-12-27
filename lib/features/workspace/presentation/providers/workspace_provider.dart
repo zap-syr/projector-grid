@@ -131,13 +131,18 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     return snapshot.map((saved) {
       final live = currentMap[saved.id];
       if (live != null) {
+        // As in [updateNode]: a new address is a new projector as far as
+        // "last seen" and the serial go.
+        final readdressed =
+            live.ipAddress != saved.ipAddress || live.port != saved.port;
+        if (readdressed) _lastAnswer.remove(saved.id);
         return saved.copyWith(
           name: live.name,
           connectionStatus: live.connectionStatus,
-          polled: live.polled,
+          polled: !readdressed && live.polled,
           powerStatus: live.powerStatus,
           shutterStatus: live.shutterStatus,
-          serialNumber: live.serialNumber,
+          serialNumber: readdressed ? '-' : live.serialNumber,
           runtime: live.runtime,
           lightRuntime: live.lightRuntime,
           intakeTemp: live.intakeTemp,
@@ -147,7 +152,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           input: live.input,
           signal: live.signal,
           testPattern: live.testPattern,
-          lastSeen: live.lastSeen,
+          lastSeen: readdressed ? null : live.lastSeen,
           // A safety lock: a run of Ctrl+Z must never quietly lift it.
           lensLocked: live.lensLocked,
           // What the projector holds: an undo of a layout edit must not
