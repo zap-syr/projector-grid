@@ -294,9 +294,11 @@ class AlignmentNotifier extends _$AlignmentNotifier {
 
   Future<void> _exit() async {
     state = state.copyWith(active: false, busy: true, roles: const {});
-    await Future.wait(_syncs.values);
+    // Each projector follows its own loop only: a command one of them never
+    // answers must not keep the others from being put back.
+    final loops = Map.of(_syncs);
     _syncs.clear();
-    await _restoreAll();
+    await _restoreAll(after: loops);
   }
 
   /// Leaves the mode because the app is closing, however far it got. An
@@ -319,7 +321,8 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   }
 
   /// [outputs]: shutter and pattern too, not only the fade. [after]: per
-  /// projector id, a write still under way that its restore has to follow.
+  /// projector id, what is still sending to it and its restore has to
+  /// follow.
   Future<void> _restoreAll({
     bool outputs = true,
     Map<String, Future<void>> after = const {},

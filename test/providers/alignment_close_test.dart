@@ -236,6 +236,54 @@ void main() {
     expect(sentTo(ip2), contains('OSH:0'));
   });
 
+  test('at exit a command still out to one projector holds back that '
+      'projector only', () async {
+    final c = setUpRow(count: 3);
+    const ip3 = '10.0.0.3';
+    // Closed before the mode.
+    fake.rawResponsesByIp[ip3] = {'QSH': '1'};
+    List<String> off() => [
+      for (final e in c.read(eventLogProvider))
+        if (e.message.startsWith('Alignment mode off')) e.message,
+    ];
+    await mode(c).enter();
+    await settle();
+    final held = fake.hold[(ip2, 'OSH:0')] = Completer<void>();
+    mode(c).next();
+    await settle();
+    fake.sentCommands.clear();
+
+    final exiting = mode(c).exit();
+    // A change of the mode's settings meanwhile sends nothing.
+    mode(c).setFocusedPattern('OTS:02');
+    await settle();
+    const fades = ['VXX:SEFS1=2.0', 'VXX:SEFS2=1.5'];
+    expect(sentTo(ip1), ['OTS:00', 'OSH:0', ...fades]);
+    expect(sentTo(ip3), fades);
+    expect(sentTo(ip2), isEmpty, reason: 'a command to it is still out');
+    expect(c.read(alignmentProvider).busy, isTrue);
+    expect(off(), isEmpty);
+
+    held.complete();
+    await exiting;
+    await settle();
+
+    // Its shutter has only just moved, so it is told to open again.
+    expect(sentTo(ip2), ['OTS:00', 'OSH:0', ...fades]);
+    expect(sentTo(ip1), hasLength(4), reason: 'put back once');
+    expect(c.read(alignmentProvider).busy, isFalse);
+    expect(off(), ['Alignment mode off, projectors restored']);
+    expect(pending(c), isEmpty);
+
+    fake.sentCommands.clear();
+    await mode(c).enter();
+    await settle();
+    expect(c.read(alignmentProvider).active, isTrue);
+    // Still the selected card, so the focused one again.
+    expect(sentTo(ip2), contains('OTS:02'));
+    expect(sentTo(ip1), contains('OSH:1'));
+  });
+
   test('an active mode is left as by exit', () async {
     final c = setUpRow();
     fake.rawResponsesByIp[ip2] = {'QSH': '1'};

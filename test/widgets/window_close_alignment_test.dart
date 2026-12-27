@@ -207,6 +207,25 @@ void main() {
     expect(sentTo(_ip2), ['OSH:1', 'OSH:0']);
   });
 
+  testWidgets('a command still out to one projector does not keep the others '
+      'from being put back before the window goes', (tester) async {
+    await pump(tester);
+    unawaited(mode().enter());
+    await run(tester);
+    fake.hold[(_ip2, 'OSH:0')] = Completer<void>();
+    mode().next();
+    await run(tester);
+    fake.sentCommands.clear();
+
+    await closeWindow(tester);
+    await run(tester, 5500);
+
+    expect(destroyed(), isTrue);
+    expect(sentTo(_ip1), ['OTS:00', 'OSH:0']);
+    expect(sentTo(_ip3), ['OSH:0']);
+    expect(sentTo(_ip2), isEmpty);
+  });
+
   testWidgets('a projector that stopped answering holds the window for one '
       'limit, not for two', (tester) async {
     await pump(tester);
