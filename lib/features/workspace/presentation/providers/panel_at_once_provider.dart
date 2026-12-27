@@ -94,9 +94,9 @@ class _Run {
   /// The number each projector got last, by projector id.
   final Map<String, int> last = {};
 
-  /// The numbers each item sent, by item id: a projector that missed a later
-  /// one still has an earlier one.
-  final Map<String, Set<int>> own = {};
+  /// What went out, with the item and the selection of each: a projector that
+  /// missed a later number still has an earlier one.
+  final List<_Underway> sent = [];
 }
 
 /// The numbers of the panel that are sent at once, without Set: what they show
@@ -109,8 +109,8 @@ class _Run {
 /// Set.
 ///
 /// A sent number is let go once another number of its entry gets through to a
-/// selected projector, from whatever source; the item's own earlier numbers are
-/// none.
+/// selected projector, from whatever source; the earlier numbers the item sent
+/// for the same selection are none.
 @Riverpod(keepAlive: true)
 class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
   /// A projector that does not answer is given up after 14.2 s: 4 s for the
@@ -180,9 +180,16 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
   }
 
   /// Whether [number] of [entry] is another one than the [shown] one of the
-  /// item [id] that the item did not send itself.
+  /// item [id], and not one the item sent for the present selection itself.
   bool _isForeign(int number, String id, String entry, {required int shown}) =>
-      number != shown && !(_runs[entry]?.own[id]?.contains(number) ?? false);
+      number != shown &&
+      !(_runs[entry]?.sent.any(
+            (u) =>
+                u.item.id == id &&
+                u.number == number &&
+                _isSelected(u.selected),
+          ) ??
+          false);
 
   /// The items [ids] no longer show the number that was sent: another one has
   /// replaced it. A number that is only shown stays.
@@ -348,7 +355,7 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
         if (ids.isEmpty) return;
         // It is the panel's own number from now on.
         panel.setValue(item.id, number);
-        _runs[entry]!.own.putIfAbsent(item.id, () => {}).add(number);
+        _runs[entry]!.sent.add(pressed);
         got = await send(ids);
       });
     } finally {

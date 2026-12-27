@@ -253,6 +253,51 @@ void main() {
       expect(now().of('i').number, isNull);
     });
 
+    test('can be a number the item sent for another selection', () async {
+      select({'1'});
+      final first = fake.holdCommands['10.0.0.1'] = Completer<void>();
+      unawaited(pressOut(41));
+      await pumpEventQueue();
+      // 60 for projector 2 waits behind 41.
+      select({'2'});
+      final second = fake.holdCommands['10.0.0.2'] = Completer<void>();
+      unawaited(pressOut(60));
+      await pumpEventQueue();
+      select({'1'});
+      first.complete();
+      await pumpEventQueue();
+      expect(now().of('i').number, (value: 41, sent: true));
+      fake.holdCommands.remove('10.0.0.1');
+      await elsewhere(60, ids: ['1']);
+      expect(now().of('i').number, isNull);
+      second.complete();
+      await pumpEventQueue();
+      expect(now().of('i').number, isNull);
+    });
+
+    test(
+      'is one the item sent for a selection that shares a projector',
+      () async {
+        final first = fake.holdCommands['10.0.0.1'] = Completer<void>();
+        unawaited(pressOut(40));
+        await pumpEventQueue();
+        // 50 for projectors 2 and 3 waits behind 40.
+        select({'2', '3'});
+        final second = fake.holdCommands['10.0.0.3'] = Completer<void>();
+        unawaited(pressOut(50));
+        await pumpEventQueue();
+        select({'1', '2'});
+        expect(now().of('i').number, (value: 40, sent: true));
+        // 40 is through, then projector 2 takes 50.
+        first.complete();
+        await pumpEventQueue();
+        expect(now().of('i').number, isNull);
+        second.complete();
+        await pumpEventQueue();
+        expect(now().of('i').number, isNull);
+      },
+    );
+
     test('can be a number the item sent before its present ones', () async {
       await sentByItem(41);
       await sentByItem(42);
