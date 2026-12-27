@@ -19,6 +19,7 @@ import '../../domain/log_event.dart';
 import '../../domain/serial_queue.dart';
 import '../../domain/shutter_commands.dart';
 import '../../domain/shutter_settling.dart';
+import '../../domain/signal_watch.dart';
 import '../../domain/telemetry_parsing.dart';
 import '../../domain/test_patterns.dart';
 import '../../domain/warp_codec.dart';
@@ -398,12 +399,19 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
       _shutterCommands.stream;
 
   // Synchronous, as [_shutterCommands].
-  final _goodPolls = StreamController<String>.broadcast(sync: true);
+  final _goodPolls =
+      StreamController<({String nodeId, String? signal})>.broadcast(sync: true);
 
   // ignore: riverpod_lint/avoid_public_notifier_properties
-  /// The id of a projector after each poll of it that got telemetry, also
-  /// when that changed nothing on its card.
-  Stream<String> get goodPolls => _goodPolls.stream;
+  /// A projector after each poll of it that got telemetry, also when that
+  /// changed nothing on its card. `signal` is what the poll read (`QVX:NSGS1`,
+  /// as shown), null when there is nothing to go by: no reply or an error one,
+  /// another value on the card, or a reading that may be from the input
+  /// before.
+  Stream<({String nodeId, String? signal})> get goodPolls => _goodPolls.stream;
+
+  // Input switches the app got through, per projector.
+  final Map<String, int> _inputSwitches = {};
 
   /// Writes a signal the signal watch just read (`QVX:NSGS1`, as shown) into
   /// [id]'s telemetry. Only a change touches state.
@@ -681,6 +689,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     final project = _projectGeneration;
     final oldStatus = previousStatus ?? node.connectionStatus;
     final shutterChanges = _shutterChanges[node.id];
+    final inputSwitches = _inputSwitches[node.id];
 
     // The serial never changes, so it's asked for only when the projector
     // behind the address may be a different one: first poll (added, project
@@ -869,7 +878,16 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           lastSeen: null,
         );
       });
-      _goodPolls.add(node.id);
+      final read = signalDisplayOf(telemetry['signal'] as String?);
+      final shown = state.where((n) => n.id == node.id).firstOrNull?.signal;
+      // Not [isNodeBusy]: this poll itself still counts there.
+      final counts =
+          read != '-' &&
+          read == shown &&
+          _inputSwitches[node.id] == inputSwitches &&
+          !_dispatching.containsKey(node.id) &&
+          !_powerTransitionTimers.containsKey(node.id);
+      _goodPolls.add((nodeId: node.id, signal: counts ? read : null));
       // A new error code is logged by its Projector error alert, with the
       // code's text and severity, not here.
     } else {
@@ -1794,6 +1812,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   void _applyOptimisticUpdate(String nodeId, String cmd) {
     if (!_commandsSent.isClosed) _commandsSent.add((nodeId: nodeId, cmd: cmd));
     if (cmd.startsWith('IIS:')) {
+      _inputSwitches.update(nodeId, (n) => n + 1, ifAbsent: () => 1);
       final input = mapInputCode(cmd.substring(4));
       state = [
         for (final n in state)
@@ -2030,6 +2049,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     _lastAnswer.remove(id);
     _endShutterHold(id);
     _shutterChanges.remove(id);
+    _inputSwitches.remove(id);
   }
 
   void deleteSelected() {

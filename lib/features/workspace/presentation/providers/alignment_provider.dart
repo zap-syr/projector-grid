@@ -181,8 +181,8 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     ref.onDispose(outside.cancel);
     // A projector that answers again may have no change to show for it.
     final polls = workspace.goodPolls.listen(
-      (id) => _restorePendingFades(
-        ref.read(workspaceProvider).where((n) => n.id == id),
+      (poll) => _restorePendingFades(
+        ref.read(workspaceProvider).where((n) => n.id == poll.nodeId),
       ),
     );
     ref.onDispose(polls.cancel);
