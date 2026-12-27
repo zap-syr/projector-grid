@@ -1,5 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
+import 'package:projector_grid/features/workspace/domain/event_log_fold.dart';
+import 'package:projector_grid/features/workspace/domain/event_log_rows.dart';
 import 'package:projector_grid/features/workspace/domain/log_event.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/alignment_provider.dart';
@@ -239,6 +244,113 @@ void main() {
         'Alignment mode off, not restored: PT-RZ34K (10.0.0.1), '
             'PT-RQ25K (10.0.0.2)',
       ));
+    });
+  });
+
+  group('a fade that waits to be put back', () {
+    const write = ['VXX:SEFS1=2.0', 'VXX:SEFS2=1.5'];
+
+    Future<void> poll(ProviderContainer c) async {
+      await c.read(workspaceProvider.notifier).refreshAll();
+      await settle();
+    }
+
+    /// One projector that has been polled, and then a fade left waiting for it:
+    /// from here on its card does not change.
+    Future<ProviderContainer> waiting() async {
+      fake.pollResults[ip1] = (
+        ProbeResult.online,
+        telemetry(modelName: 'PT-RZ34K'),
+      );
+      final c = setUpRow(count: 1);
+      mode(c);
+      await poll(c);
+      c.read(appSettingsProvider.notifier).setPendingFadeRestore(ip1, (
+        fadeIn: '2.0',
+        fadeOut: '1.5',
+      ));
+      return c;
+    }
+
+    Iterable<String> pending(ProviderContainer c) =>
+        c.read(appSettingsProvider).pendingFadeRestores.keys;
+
+    test('goes out after a good poll that changes nothing', () async {
+      final c = await waiting();
+      final cards = c.read(workspaceProvider);
+
+      await poll(c);
+
+      expect(identical(c.read(workspaceProvider), cards), isTrue);
+      expect(sentTo(ip1), write);
+      expect(pending(c), isEmpty);
+      await poll(c);
+      expect(sentTo(ip1), write, reason: 'once');
+    });
+
+    test('is not tried after a poll that got nothing', () async {
+      final c = await waiting();
+      fake.pollResults.remove(ip1);
+      await poll(c);
+      await poll(c);
+      expect(sentTo(ip1), isEmpty);
+      expect(pending(c), [ip1]);
+    });
+
+    test('a refusing projector is tried once per good poll, and the failures '
+        'fold into one log row', () async {
+      final c = await waiting();
+      fake.refused.add((ip1, write.first));
+
+      await poll(c);
+      await poll(c);
+      // A poll that does change the card is one try as well.
+      fake.pollResults[ip1] = (
+        ProbeResult.online,
+        telemetry(modelName: 'PT-RZ34K', intakeTemp: '0045/0113'),
+      );
+      await poll(c);
+
+      expect(sentTo(ip1), [write.first, write.first, write.first]);
+      expect(pending(c), [ip1]);
+      final row = foldLogRows([
+        for (final e in c.read(eventLogProvider)) SingleLogRow(e),
+      ]).single;
+      expect((row as RepeatLogRow).count, 3);
+    });
+
+    test('is not written twice at once', () async {
+      final c = await waiting();
+      final hold = fake.holdCommands[ip1] = Completer<void>();
+      await poll(c);
+      await poll(c);
+      expect(sentTo(ip1), [write.first]);
+      hold.complete();
+      await settle();
+      expect(sentTo(ip1), write);
+    });
+
+    test('waits while entry reads the card and while the mode is on, and goes '
+        'out at the next good poll', () async {
+      final c = await waiting();
+      final hold = fake.holdRaw[ip1] = Completer<void>();
+      final entering = mode(c).enter();
+      await settle();
+      await poll(c);
+      expect(sentTo(ip1), isEmpty, reason: 'being read');
+
+      fake.holdRaw.remove(ip1);
+      hold.complete();
+      await entering;
+      await settle();
+      await poll(c);
+      expect(sentTo(ip1), isNot(contains(write.first)), reason: 'in the mode');
+
+      await mode(c).exit();
+      fake.sentCommands.clear();
+      await poll(c);
+      expect(sentTo(ip1), write);
+      expect(pending(c), isEmpty);
     });
   });
 }

@@ -170,11 +170,16 @@ class AlignmentNotifier extends _$AlignmentNotifier {
       selectionProvider,
       (_, selected) => _keepFocusSelected(selected),
     );
-    final outside = ref
-        .read(workspaceProvider.notifier)
-        .shutterCommands
-        .listen(_onShutterCommand);
+    final workspace = ref.read(workspaceProvider.notifier);
+    final outside = workspace.shutterCommands.listen(_onShutterCommand);
     ref.onDispose(outside.cancel);
+    // A projector that answers again may have no change to show for it.
+    final polls = workspace.goodPolls.listen(
+      (id) => _restorePendingFades(
+        ref.read(workspaceProvider).where((n) => n.id == id),
+      ),
+    );
+    ref.onDispose(polls.cancel);
     final settings = ref.read(appSettingsProvider);
     return AlignmentState(
       preset: settings.alignmentPreset,
@@ -742,13 +747,16 @@ class AlignmentNotifier extends _$AlignmentNotifier {
 
   /// Writes back fades left zeroed by a session that never exited (quit or
   /// crash) once their projector is online.
-  void _restorePendingFades(List<ProjectorNode> nodes) {
+  void _restorePendingFades(Iterable<ProjectorNode> nodes) {
     final pending = ref.read(appSettingsProvider).pendingFadeRestores;
     if (pending.isEmpty) return;
     for (final n in nodes) {
       final fade = pending[n.ipAddress];
+      // A card that entry is reading keeps waiting: the write would race the
+      // read of its fade.
       if (fade == null ||
           !_isReachable(n) ||
+          (_reading?.contains((_project(), n.id)) ?? false) ||
           _sessionIps.contains(n.ipAddress) ||
           !_restoringIps.add(n.ipAddress)) {
         continue;

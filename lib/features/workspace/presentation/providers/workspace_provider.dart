@@ -68,6 +68,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
       _isPollingDisposed = true;
       _commandsSent.close();
       _shutterCommands.close();
+      _goodPolls.close();
       _pollingTimer?.cancel();
       for (final t in _powerTransitionTimers.values) {
         t.cancel();
@@ -395,6 +396,14 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   /// same.
   Stream<({String nodeId, bool? open})> get shutterCommands =>
       _shutterCommands.stream;
+
+  // Synchronous, as [_shutterCommands].
+  final _goodPolls = StreamController<String>.broadcast(sync: true);
+
+  // ignore: riverpod_lint/avoid_public_notifier_properties
+  /// The id of a projector after each poll of it that got telemetry, also
+  /// when that changed nothing on its card.
+  Stream<String> get goodPolls => _goodPolls.stream;
 
   /// Writes a signal the signal watch just read (`QVX:NSGS1`, as shown) into
   /// [id]'s telemetry. Only a change touches state.
@@ -860,6 +869,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           lastSeen: null,
         );
       });
+      _goodPolls.add(node.id);
       // A new error code is logged by its Projector error alert, with the
       // code's text and severity, not here.
     } else {
