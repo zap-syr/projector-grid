@@ -107,6 +107,8 @@
   let press = $state<Press | null>(null);
   /** What has been typed and not sent, else null. */
   let draft = $state<string | null>(null);
+  /** A typed number went with the app; the Enter meant for it says so. */
+  let lost = false;
 
   const text = $derived.by(() => {
     if (press) {
@@ -145,6 +147,7 @@
       if (press && !press.away && changes(press) && press.from !== null && control.away) {
         control.notifyUnreached();
       }
+      lost = draft !== null && number !== null && appAway();
       breakOff();
       // A finger that has not moved yet is no press.
       slider?.drop();
@@ -392,6 +395,11 @@
    */
   function enter() {
     if (press) return;
+    if (lost) {
+      lost = false;
+      control.notifyUnreached();
+      return;
+    }
     if (draft === null && face?.state !== 'notSent' && face?.state !== 'notTaken') return;
     const n = number;
     const may = mayPress();
@@ -410,6 +418,7 @@
     // Typed text waits for Enter, also under a held key or button.
     breakOff();
     draft = next;
+    lost = false;
   }
 
   /** A control of the row loses the focus. */
@@ -418,6 +427,7 @@
     if (!press && slider?.pressed()) return;
     breakOff();
     draft = null;
+    lost = false;
   }
 
   /** The focus goes somewhere else, such as to a question. */
@@ -442,8 +452,9 @@
 
   /** A click elsewhere may leave the focus in the field, but not what is typed there. */
   function onelsewhere(e: PointerEvent) {
-    if (press || draft === null) return;
-    if (!(e.target instanceof Node && root?.contains(e.target))) draft = null;
+    if (press || (e.target instanceof Node && root?.contains(e.target))) return;
+    draft = null;
+    lost = false;
   }
 
   function onEscape(e: KeyboardEvent) {

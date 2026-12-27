@@ -3015,6 +3015,60 @@ describe('a press while the app is away says that nothing was sent', () => {
     expect(toasts()).toEqual([]);
   });
 
+  /** 55 is in the field, not sent, when the connection is lost. */
+  const lostWith55 = async () => {
+    await open();
+    await type('55');
+    told = vi.spyOn(control, 'notify');
+    await app.drop();
+    expect(toasts()).toEqual([]);
+  };
+  const enter = async () => {
+    await key(field(), 'Enter');
+    await settle();
+  };
+
+  test('once for Enter on a number typed before the connection was lost', async () => {
+    await lostWith55();
+    await enter();
+    expect(toasts()).toEqual([UNREACHED]);
+    await enter();
+    expect(toasts()).toEqual([UNREACHED]);
+    await back();
+  });
+
+  test('not for that number once Escape has given it up', async () => {
+    await lostWith55();
+    await key(field(), 'Escape');
+    field().focus();
+    await enter();
+    expect(toasts()).toEqual([]);
+  });
+
+  test('not for that number once the field was left', async () => {
+    await lostWith55();
+    field().blur();
+    field().focus();
+    await enter();
+    expect(toasts()).toEqual([]);
+  });
+
+  test('not for that number once a click elsewhere gave it up', async () => {
+    await lostWith55();
+    await down(document.body);
+    await enter();
+    expect(toasts()).toEqual([]);
+  });
+
+  test('not for that number with the app back before the Enter', async () => {
+    await lostWith55();
+    await app.begin(ALL, 's2');
+    await enter();
+    await pass(60_000);
+    expect(toasts()).toEqual([]);
+    expect(requests()).toHaveLength(0);
+  });
+
   test('not when control is locked', async () => {
     await away();
     session.role = 'viewer';
