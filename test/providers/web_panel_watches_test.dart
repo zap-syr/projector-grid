@@ -888,7 +888,9 @@ void main() {
         post(tab.token, '/api/lock', '');
         wait(_second);
         expect(tab.values, hasLength(events));
+        // The first one opened the stream.
         expect(tab._data(accessEvent), [
+          {'role': 'operator', 'controlAllowed': true},
           {'role': 'viewer', 'controlAllowed': true},
         ]);
         ask(tab, '1', status: 403);
