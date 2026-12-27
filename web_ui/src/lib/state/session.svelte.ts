@@ -14,6 +14,9 @@ function pinRefused(e: unknown, fallback: string): string {
 
 class SessionState {
   #signedOutHooks: (() => void)[] = [];
+  #replacedHooks: (() => void)[] = [];
+  /** The app's number of the project on screen; null until it has said one. */
+  #generation: number | null = null;
   status = $state<Status>('loading');
   projectName = $state('');
   role = $state<Role | null>(null);
@@ -30,6 +33,28 @@ class SessionState {
    */
   onSignedOut(hook: () => void): void {
     this.#signedOutHooks.push(hook);
+  }
+
+  /**
+   * [hook] runs when the app has opened or started another project, so state
+   * that belongs to one doesn't reach the next. Registered like [onSignedOut].
+   */
+  onProjectReplaced(hook: () => void): void {
+    this.#replacedHooks.push(hook);
+  }
+
+  /**
+   * What the stream says [generation] is; true when another project has
+   * replaced the one on screen. Save As keeps it, and the first one has nothing
+   * to replace.
+   */
+  projectSeen(generation: number | undefined): boolean {
+    // An older app says none.
+    if (generation === undefined) return false;
+    const replaced = this.#generation !== null && generation !== this.#generation;
+    this.#generation = generation;
+    if (replaced) for (const hook of this.#replacedHooks) hook();
+    return replaced;
   }
 
   #signedOut(): void {

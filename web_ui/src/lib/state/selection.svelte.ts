@@ -1,5 +1,6 @@
 import { isSelectable } from '../logic/selection';
 import { live } from './live.svelte';
+import { session } from './session.svelte';
 
 /**
  * The operator's target set, like the app's selection. Stored ids that went
@@ -19,6 +20,14 @@ class SelectionState {
     this.#raw = ids;
   }
 
+  /**
+   * Whether exactly [id] is picked, selectable now or not: one that is
+   * offline is not in [ids], and picking it again would not put it there.
+   */
+  isOnly(id: string): boolean {
+    return this.#raw.size === 1 && this.#raw.has(id);
+  }
+
   toggle(id: string): void {
     const ids = [...this.ids];
     this.#raw = new Set(this.ids.has(id) ? ids.filter((x) => x !== id) : [...ids, id]);
@@ -32,3 +41,5 @@ class SelectionState {
 }
 
 export const selection = new SelectionState();
+// As the app drops its own: a copy of a project keeps the projector ids.
+session.onProjectReplaced(() => selection.clear());

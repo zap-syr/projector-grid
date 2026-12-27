@@ -51,6 +51,20 @@ class EdgeBlendSide extends ChangeNotifier {
 
   bool _disposed = false;
 
+  /// Level tuples and Interlocked flags the projector did not report: what is
+  /// shown for them is not its number.
+  final _unreadLevels = <LevelSlot>{};
+  final _unreadFlags = <LevelSlot>{};
+
+  /// Levels being asked for: one read each at a time.
+  final _asking = <LevelSlot>{};
+
+  Set<LevelSlot> get unreadLevels => Set.of(_unreadLevels);
+
+  bool isLevelUnread(LevelSlot slot) => _unreadLevels.contains(slot);
+
+  bool isFlagUnread(LevelSlot slot) => _unreadFlags.contains(slot);
+
   Future<void> load() async {
     loading = true;
     unreachable = false;
@@ -79,13 +93,15 @@ class EdgeBlendSide extends ChangeNotifier {
     blackLoading = true;
     blackUnreachable = false;
     notifyListeners();
-    final replies = await client.queryAll(blackLevelQueries());
+    final replies = await client.queryAllRetrying(blackLevelQueries());
     if (_disposed) return;
     blackLoading = false;
     if (replies.every((r) => r == null)) {
       blackUnreachable = true;
     } else {
       final state = parseBlackLevelState(replies);
+      _unreadLevels.addAll(unreadLevelSlots(replies));
+      _unreadFlags.addAll(unreadInterlockSlots(replies));
       _values = _values!.withBlack(state);
       _target = _target!.withBlack(state);
     }
@@ -131,8 +147,10 @@ class EdgeBlendSide extends ChangeNotifier {
     commit(edge, EdgePart.border);
   }
 
-  /// Like [preview]; while Interlocked any channel moves the others.
+  /// Like [preview]; while Interlocked any channel moves the others. A level
+  /// that was not read stays as it is and is asked for.
   void previewLevel(LevelSlot slot, RgbChannel channel, int v) {
+    if (isLevelUnread(slot)) return askLevel(slot);
     final level = black![slot].withChannel(channel, v);
     _values = _values!.withBlack(black!.withLevel(slot, level));
     notifyListeners();
@@ -146,20 +164,66 @@ class EdgeBlendSide extends ChangeNotifier {
     notifyListeners();
   }
 
-  void commitLevel(LevelSlot slot) => _send(_levelField(slot));
+  void commitLevel(LevelSlot slot) {
+    if (!isLevelUnread(slot)) _send(_levelField(slot));
+  }
 
-  /// Takes over [level] as it is, flag and tuple: only what differs is
-  /// written.
-  void copyLevel(LevelSlot slot, RgbwLevel level) {
-    _set(_interlockField(slot), level.interlocked);
-    _set(_levelField(slot), level.value);
+  /// Takes over the linked projector's level, [interlocked] only when its
+  /// flag was read. Only what differs is written, except onto what was not
+  /// read here: the shown number is not this projector's.
+  void copyLevel(LevelSlot slot, Rgbw value, {bool? interlocked}) {
+    if (interlocked != null) {
+      final flag = _interlockField(slot);
+      _values = flag.set(_values!, interlocked);
+      _send(flag, always: _unreadFlags.remove(slot));
+    }
+    final field = _levelField(slot);
+    _values = field.set(_values!, value);
+    notifyListeners();
+    _send(field, always: isLevelUnread(slot));
   }
 
   /// Writes the flag, then the tuple: ON evens R, G, B and W out to R, OFF
-  /// sets W to 0. A tuple already like that isn't sent again.
+  /// sets W to 0. A tuple already like that isn't sent again. A level that
+  /// was not read keeps flag and tuple, and is asked for.
   void setInterlocked(LevelSlot slot, bool on) {
+    if (isLevelUnread(slot)) return askLevel(slot);
+    _unreadFlags.remove(slot);
     _set(_interlockField(slot), on);
     _set(_levelField(slot), black![slot].withInterlocked(on).value);
+  }
+
+  /// A level that was not read is not changed: the try to change it asks for
+  /// it, in turn with the writes.
+  void askLevel(LevelSlot slot) {
+    if (!isLevelUnread(slot) || !_asking.add(slot)) return;
+    _writes.run(
+      () => _readLevel(slot).whenComplete(() => _asking.remove(slot)),
+    );
+  }
+
+  Future<void> _readLevel(LevelSlot slot) async {
+    // A linked level may have been written here meanwhile.
+    if (_disposed || !isLevelUnread(slot)) return;
+    final field = _levelField(slot);
+    final value = field.parse(await client.query(field.query));
+    if (_disposed) return;
+    if (value == null) return client.onFailure(field.query);
+    final flag = _interlockField(slot);
+    final interlocked = isFlagUnread(slot)
+        ? flag.parse(await client.query(flag.query))
+        : null;
+    // A write queued behind this read decides what the projector holds.
+    if (_disposed || (_pending[field.query] ?? 0) > 0) return;
+    if (interlocked != null) {
+      _unreadFlags.remove(slot);
+      _values = flag.set(_values!, interlocked);
+      _target = flag.set(_target!, interlocked);
+    }
+    _unreadLevels.remove(slot);
+    _values = field.set(_values!, value);
+    _target = field.set(_target!, value);
+    notifyListeners();
   }
 
   /// The last Auto test pattern write was refused with ER401: the projector
@@ -173,13 +237,22 @@ class EdgeBlendSide extends ChangeNotifier {
     _send(field);
   }
 
-  void _send<T>(_Field<T> field) {
+  /// Queues a write of what [field] shows, unless the projector holds that
+  /// already ([always] sends it even so).
+  void _send<T>(_Field<T> field, {bool always = false}) {
     final v = field.get(_values!);
     final before = field.get(_target!);
-    if (before == v) return;
+    if (!always && before == v) return;
     _target = field.set(_target!, v);
     _pending.update(field.query, (n) => n + 1, ifAbsent: () => 1);
     _writes.run(() => _write(field, v, before));
+  }
+
+  /// The projector's tuple for [query] is known from now on.
+  void _markRead(String query) {
+    final unread = _unreadLevels.length;
+    _unreadLevels.removeWhere((slot) => slot.query == query);
+    if (_unreadLevels.length != unread) notifyListeners();
   }
 
   /// Queued or running writes per field (keyed by its query): a failed
@@ -203,7 +276,9 @@ class EdgeBlendSide extends ChangeNotifier {
         autoPatternRefused = reply == 'ER401';
         notifyListeners();
       }
-      if (!PanasonicProtocolService.isErrorCode(reply)) return;
+      if (!PanasonicProtocolService.isErrorCode(reply)) {
+        return _markRead(field.query);
+      }
       // ER402 is an out-of-range value the limits didn't foresee:
       // expected often enough not to be worth a notice, the read-back shows
       // the result. ER401 on Auto test pattern is [autoPatternRefused].
@@ -219,6 +294,7 @@ class EdgeBlendSide extends ChangeNotifier {
       }
       _values = field.set(_values!, actual);
       _target = field.set(_target!, actual);
+      _markRead(field.query);
       notifyListeners();
     } finally {
       _pending.update(field.query, (n) => n - 1);

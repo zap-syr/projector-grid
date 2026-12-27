@@ -161,6 +161,10 @@ void main() {
   test("the facing edge's overlapped level mirrors as a whole", () async {
     await load();
     service.rawResponses['QJI'] = '000,000,000,000';
+    // Read, so it may be written: a tuple with no reply is left alone.
+    service.rawResponsesByIp[_a.ipAddress] = {
+      'QVX:EBBS3': 'EBBS3=000,000,000,000',
+    };
     await Future.wait([for (final s in sides) s.loadBlack()]);
     service.sentRaw.clear();
     final l = link()

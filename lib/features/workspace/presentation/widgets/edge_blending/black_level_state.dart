@@ -150,6 +150,21 @@ List<String> blackLevelQueries() => [
   for (final s in LevelSlot.values) 'QVX:${s.interlockKey}',
 ];
 
+/// The slots whose tuple has no reply among [blackLevelQueries]: the 0 of
+/// [parseBlackLevelState] is not the projector's and must not be written back.
+Set<LevelSlot> unreadLevelSlots(List<String?> r) => {
+  for (final (i, s) in LevelSlot.values.indexed)
+    if (parseRgbw(r[1 + i]) == null) s,
+};
+
+/// The same for the Interlocked flags.
+Set<LevelSlot> unreadInterlockSlots(List<String?> r) => {
+  for (final (i, s) in LevelSlot.values.indexed)
+    if (parseKeyedInt(r[1 + LevelSlot.values.length + i], s.interlockKey) ==
+        null)
+      s,
+};
+
 /// Replies of [blackLevelQueries] → the state; a missing reply reads as 0 /
 /// off, like `parseEdgeBlendState`.
 BlackLevelState parseBlackLevelState(List<String?> r) {

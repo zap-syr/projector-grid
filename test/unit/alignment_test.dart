@@ -162,6 +162,10 @@ void main() {
     test('QTS reply → OTS code', () {
       expect(parseTestPattern('07'), 'OTS:07');
       expect(parseTestPattern('00'), 'OTS:00');
+      expect(parseTestPattern('A1'), 'OTS:A1');
+      expect(parseTestPattern('A4'), 'OTS:A4');
+      expect(parseTestPattern('A5'), isNull);
+      expect(parseTestPattern('ERR3'), isNull);
       expect(parseTestPattern(null), isNull);
       expect(parseTestPattern('ER401'), isNull);
     });

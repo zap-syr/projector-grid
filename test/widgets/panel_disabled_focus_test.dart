@@ -87,8 +87,9 @@ void main() {
     String? first,
   }) async {
     fake = FakeProtocolService()
-      // Alignment mode reads the shutter before it takes a projector.
-      ..rawResponses['QSH'] = '0'
+      // Alignment mode reads the shutter and the test pattern before it takes a
+      // projector.
+      ..rawResponses.addAll({'QSH': '0', 'QTS': '00'})
       // The values the items show; nothing to read turns a Set off.
       ..rawResponses.addAll({
         'QVX:QPDI1': 'QPDI1=+00001',

@@ -53,6 +53,7 @@ class CornerCanvas extends StatefulWidget {
 class _CornerCanvasState extends State<CornerCanvas> {
   final Map<GeometryCorner, Offset> _dragStarts = {};
   Offset? _dragStartGlobal;
+  Set<String> _dragStill = const {};
   double _scale = 1;
 
   // Manual double-tap tracking: GestureDetector's onDoubleTap would delay
@@ -132,6 +133,7 @@ class _CornerCanvasState extends State<CornerCanvas> {
       ..clear()
       ..addAll({for (final s in model.selected) s: model.positionOf(s)});
     _dragStartGlobal = details.globalPosition;
+    _dragStill = model.unread;
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
@@ -140,6 +142,7 @@ class _CornerCanvasState extends State<CornerCanvas> {
     widget.model.dragFrom(
       _dragStarts,
       (details.globalPosition - start) / _scale,
+      still: _dragStill,
     );
   }
 

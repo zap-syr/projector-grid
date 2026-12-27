@@ -329,11 +329,15 @@ void main() {
         'event-snapshot',
         snapshotJson(
           projectName: 'Main Hall',
+          generation: 2,
           projectors: _projectors(_nodes),
           groups: groupsJson([_stage]),
         ),
       );
-      expectFixture('event-project', {'name': 'Main Hall'});
+      expectFixture(
+        'event-project',
+        projectJson(name: 'Main Hall', generation: 2),
+      );
       expectFixture(
         'event-stream',
         streamJson('3', renewWithin: const Duration(minutes: 1)),

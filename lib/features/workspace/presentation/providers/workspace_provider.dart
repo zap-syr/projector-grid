@@ -22,6 +22,7 @@ import '../../domain/shutter_settling.dart';
 import '../../domain/telemetry_parsing.dart';
 import '../../domain/test_patterns.dart';
 import '../../domain/warp_codec.dart';
+import '../../../../core/services/app_log_file.dart';
 import '../../../../core/services/panasonic_protocol_service.dart';
 import '../../../../core/services/projector_web_status_service.dart';
 import 'app_settings_provider.dart';
@@ -303,7 +304,13 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   // matter most while the operator works in another window.
   void _scheduleNextPoll(int generation) {
     _pollingTimer = Timer(Duration(seconds: _pollingIntervalSeconds), () async {
-      await _pollAllProjectors();
+      // A cycle that throws (the protocol worker died under it) must not end
+      // the chain: nothing else would arm the next poll.
+      try {
+        await _pollAllProjectors();
+      } catch (e, stack) {
+        AppLog.error('Poll cycle', e, stack);
+      }
       // Only reschedule if this generation is still the active one.
       // If _startPolling was called while we were awaiting, the generation
       // will have been bumped and we bail out — the new chain is already running.

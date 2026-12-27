@@ -31,6 +31,7 @@ class BlackLevelControls extends StatelessWidget {
     required this.title,
     this.top,
     this.linked,
+    this.unread = const {},
     required this.onModeChanged,
     required this.onLevelChanged,
     required this.onLevelCommitted,
@@ -40,6 +41,9 @@ class BlackLevelControls extends StatelessWidget {
   });
 
   final BlackLevelState black;
+
+  /// The levels that were not read, each with what a try to change it calls.
+  final Map<LevelSlot, VoidCallback> unread;
 
   /// For the edge rows (dimmed while their edge is off), the border widths
   /// and their limits.
@@ -101,6 +105,7 @@ class BlackLevelControls extends StatelessWidget {
                 raster: raster,
                 selectedEdge: selectedEdge,
                 linked: linked,
+                unread: unread,
                 onLevelChanged: onLevelChanged,
                 onLevelCommitted: onLevelCommitted,
                 onInterlockedChanged: onInterlockedChanged,
@@ -122,6 +127,7 @@ class BlackLevelControls extends StatelessWidget {
     onChanged: (c, v) => onLevelChanged(slot, c, v),
     onCommitted: () => onLevelCommitted(slot),
     onInterlockedChanged: (on) => onInterlockedChanged(slot, on),
+    onUnread: unread[slot],
   );
 }
 
@@ -136,6 +142,7 @@ class RgbLevelGroup extends StatelessWidget {
     required this.onChanged,
     required this.onCommitted,
     required this.onInterlockedChanged,
+    this.onUnread,
   });
 
   final String title;
@@ -143,6 +150,9 @@ class RgbLevelGroup extends StatelessWidget {
   final void Function(RgbChannel channel, int v) onChanged;
   final VoidCallback onCommitted;
   final ValueChanged<bool> onInterlockedChanged;
+
+  /// Set when [level] was not read, see [LabeledSliderRow.onUnread].
+  final VoidCallback? onUnread;
 
   @override
   Widget build(BuildContext context) {
@@ -169,6 +179,7 @@ class RgbLevelGroup extends StatelessWidget {
                   color: rgbChannels[i].$2,
                   onChanged: (v) => onChanged(c, v.round()),
                   onChangeEnd: (_) => onCommitted(),
+                  onUnread: onUnread,
                 ),
               ),
             ],
@@ -192,6 +203,7 @@ class EdgeLevelTable extends StatelessWidget {
     required this.raster,
     required this.selectedEdge,
     required this.linked,
+    required this.unread,
     required this.onLevelChanged,
     required this.onLevelCommitted,
     required this.onInterlockedChanged,
@@ -200,6 +212,7 @@ class EdgeLevelTable extends StatelessWidget {
   });
 
   final BlackLevelState black;
+  final Map<LevelSlot, VoidCallback> unread;
   final EdgeBlendState blend;
   final EdgeBlendRaster raster;
   final BlendEdge? selectedEdge;
@@ -375,6 +388,7 @@ class EdgeLevelTable extends StatelessWidget {
                 onLevelChanged(slot, c, double.parse(s).round());
                 onLevelCommitted(slot);
               },
+              onUnread: unread[slot],
             ),
           ),
       ],

@@ -236,7 +236,10 @@ class ControlState {
     p.send(p.ids, p.takers, p.done, true);
   }
 
-  /** Signed out: a dialog left open and the approvals belong to that sign-in only. */
+  /**
+   * Signed out, or another project: a dialog left open and the approvals
+   * belong to that sign-in and that project only.
+   */
   reset(): void {
     this.cancel();
     this.#answeredAt = -Infinity;
@@ -339,4 +342,5 @@ class ControlState {
 
 export const control = new ControlState();
 session.onSignedOut(() => control.reset());
+session.onProjectReplaced(() => control.reset());
 commandPanel.onFetched((panel) => control.panelFetched(panel));

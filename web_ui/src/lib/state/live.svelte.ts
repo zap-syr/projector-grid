@@ -51,6 +51,10 @@ class LiveState {
     alerts.reset();
     this.#close = connectEvents({
       snapshot: (d) => {
+        // The mode of the project before must not pick in this one: a copy has
+        // the same ids. The app's own `alignment` follows the snapshot. (At a
+        // `project` event it has come already, and busy stays on screen.)
+        if (session.projectSeen(d.generation)) this.alignment = null;
         this.projectors = d.projectors;
         this.groups = d.groups;
         session.projectName = d.projectName;
@@ -66,6 +70,7 @@ class LiveState {
       project: (d) => {
         session.projectName = d.name;
         this.projectEvents++;
+        session.projectSeen(d.generation);
       },
       alignment: (d) => (this.alignment = d),
       alerts: (d) => alerts.apply(d),

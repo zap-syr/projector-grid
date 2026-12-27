@@ -72,6 +72,17 @@ class _ColorCorrectionDialogState extends ConsumerState<ColorCorrectionDialog> {
   };
   MatchColor _selected = MatchColor.red;
 
+  // Triples whose shown numbers are not known to be the projector's: not read
+  // since the dialog opened or their method was switched to, or with no reply.
+  // Their channels only ask for them; Reset sends.
+  final _unread = {
+    for (final m in [MatchMethod.three, MatchMethod.seven])
+      for (final c in m.colors) (m, c),
+  };
+
+  // Triples with a read queued or out: one each at a time.
+  final _asking = <(MatchMethod, MatchColor)>{};
+
   // ── Color Temperature ─────────────────────────────────────────────────
   TempMode _tempMode = TempMode.defaultTemp;
   int _kelvin = 6500;
@@ -158,7 +169,7 @@ class _ColorCorrectionDialogState extends ConsumerState<ColorCorrectionDialog> {
     required int seq,
   }) async {
     final colors = m.colors;
-    final replies = await _client.queryAll([
+    final replies = await _client.queryAllRetrying([
       for (final c in colors) colorMatchingQuery(m, c),
       if (whiteBalance) ..._whiteBalanceQueries,
     ]);
@@ -169,7 +180,8 @@ class _ColorCorrectionDialogState extends ConsumerState<ColorCorrectionDialog> {
         for (final (i, c) in colors.indexed) {
           final raw = replies[i];
           final rgb = raw == null ? null : parseRgbTriple(raw);
-          if (rgb != null) next[c] = rgb;
+          // A triple reset while it was being read keeps the default.
+          if (rgb != null && _unread.remove((m, c))) next[c] = rgb;
         }
         _values = {..._values, m: next};
       }
@@ -215,6 +227,11 @@ class _ColorCorrectionDialogState extends ConsumerState<ColorCorrectionDialog> {
     final seq = ++_readSeq;
     // A press still waiting belongs to the method being left.
     _flushPending();
+    // Until the switch's own read, which is the ask for them, the triples show
+    // an older read.
+    final triples = [for (final c in m.colors) (m, c)];
+    _unread.addAll(triples);
+    _asking.addAll(triples);
     setState(() {
       _method = m;
       if (m != MatchMethod.off && !m.colors.contains(_selected)) {
@@ -225,8 +242,37 @@ class _ColorCorrectionDialogState extends ConsumerState<ColorCorrectionDialog> {
     if (m == MatchMethod.off) {
       _enqueue(() => _readTemperature(seq));
     } else {
-      _enqueue(() => _readValues(m, whiteBalance: true, seq: seq));
+      _enqueue(
+        () => _readValues(
+          m,
+          whiteBalance: true,
+          seq: seq,
+        ).whenComplete(() => _asking.removeAll(triples)),
+      );
     }
+  }
+
+  // A triple that was not read is not changed: the try to change it asks for
+  // it, in turn with the writes.
+  void _askColor(MatchMethod m, MatchColor c) {
+    if (!_asking.add((m, c))) return;
+    _enqueue(() => _readColor(m, c).whenComplete(() => _asking.remove((m, c))));
+  }
+
+  Future<void> _readColor(MatchMethod m, MatchColor c) async {
+    if (!mounted || !_unread.contains((m, c))) return;
+    final query = colorMatchingQuery(m, c);
+    final raw = await _client.query(query);
+    final rgb = raw == null ? null : parseRgbTriple(raw);
+    if (!mounted || !_unread.contains((m, c))) return;
+    if (rgb == null) return _client.onFailure(query);
+    setState(() {
+      _unread.remove((m, c));
+      _values = {
+        ..._values,
+        m: {..._values[m]!, c: rgb},
+      };
+    });
   }
 
   List<int> get _rgb => _values[_method]![_selected]!;
@@ -241,6 +287,9 @@ class _ColorCorrectionDialogState extends ConsumerState<ColorCorrectionDialog> {
   List<int> _withChannel(int channel, int v) => [
     for (var i = 0; i < 3; i++) i == channel ? v : _rgb[i],
   ];
+
+  VoidCallback? _onUnread(MatchMethod m, MatchColor c) =>
+      _unread.contains((m, c)) ? () => _askColor(m, c) : null;
 
   String _matchingKey(MatchColor c) => 'match-${_method.name}-${c.name}';
 
@@ -261,6 +310,8 @@ class _ColorCorrectionDialogState extends ConsumerState<ColorCorrectionDialog> {
 
   void _resetColor() {
     final c = _selected;
+    // Does not depend on what is there, so it needs no read.
+    _unread.remove((_method, c));
     _setRgb(c, c.defaultRgb);
     _sendNow(_matchingKey(c), colorMatchingWrite(_method, c, c.defaultRgb));
   }
@@ -381,6 +432,7 @@ class _ColorCorrectionDialogState extends ConsumerState<ColorCorrectionDialog> {
               onChannelCommit: _commitChannel,
               onChannelTyped: _typeChannel,
               onReset: _resetColor,
+              onUnread: _onUnread(_method, _selected),
             ),
           ],
         ),

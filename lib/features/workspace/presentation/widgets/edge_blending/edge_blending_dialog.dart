@@ -22,6 +22,7 @@ import '../custom_tooltip.dart';
 import '../dialog_title_bar.dart';
 import '../geometry/geometry_split.dart';
 import 'black_level_panel.dart';
+import 'black_level_state.dart';
 import 'edge_blend_canvas.dart';
 import 'edge_blend_canvas_card.dart';
 import 'edge_blend_link.dart';
@@ -64,6 +65,9 @@ class _EdgeBlendingDialogState extends ConsumerState<EdgeBlendingDialog> {
   /// The side whose overlapped level Link copies once both projectors'
   /// Black Level values have loaded (Link turned on before that).
   int? _levelCopyFrom;
+
+  /// Whether that copy's source level, not read by then, was asked for.
+  bool _levelCopyAsked = false;
 
   EdgeBlendSide get _side => _sides[_active];
 
@@ -130,12 +134,26 @@ class _EdgeBlendingDialogState extends ConsumerState<EdgeBlendingDialog> {
   void _onSideChanged() {
     setState(() {});
     _loadBlackIfShown();
+    _copyWaitingLevel();
+  }
+
+  /// Link's copy of the overlapped level waits for both Black Level loads and
+  /// for a source level that was read. An unread one is asked for once;
+  /// without a reply the copy waits for a later read of it.
+  void _copyWaitingLevel() {
     final from = _levelCopyFrom;
-    // Cleared first: the copy's own writes notify straight back here.
-    if (from != null && _sides.every((s) => s.black != null)) {
-      _levelCopyFrom = null;
-      _link.copyLevelFrom(from);
+    if (from == null || _sides.any((s) => s.black == null)) return;
+    final slot = LevelSlot.overlap(_arrangement.facingOf(from));
+    if (_sides[from].isLevelUnread(slot)) {
+      if (!_levelCopyAsked) {
+        _levelCopyAsked = true;
+        _sides[from].askLevel(slot);
+      }
+      return;
     }
+    // Cleared first: the copy's own writes notify straight back here.
+    _levelCopyFrom = null;
+    _link.copyLevelFrom(from);
   }
 
   void _setActive(int index) {
@@ -173,9 +191,11 @@ class _EdgeBlendingDialogState extends ConsumerState<EdgeBlendingDialog> {
   void _setLink(bool on) {
     setState(() => _linkOn = on);
     _levelCopyFrom = null;
+    _levelCopyAsked = false;
     if (on) {
-      final link = _link..copyFrom(_active);
-      if (!link.copyLevelFrom(_active)) _levelCopyFrom = _active;
+      _link.copyFrom(_active);
+      _levelCopyFrom = _active;
+      _copyWaitingLevel();
     }
     _loadBlackIfShown();
   }
@@ -795,6 +815,9 @@ class _EdgeBlendingDialogState extends ConsumerState<EdgeBlendingDialog> {
               tooltip: 'Linked with $_partnerName',
             )
           : null,
+      unread: {
+        for (final slot in side.unreadLevels) slot: () => side.askLevel(slot),
+      },
       onModeChanged: side.setBlackMode,
       onLevelChanged: (slot, channel, v) {
         final edge = slot.edge;

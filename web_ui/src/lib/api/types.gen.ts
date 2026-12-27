@@ -980,7 +980,7 @@ export interface paths {
          *     | `projectors` | `Projectors` | projectors added, removed or reordered |
          *     | `projector` | `Projector` | one projector changed |
          *     | `groups` | `Groups` | groups changed |
-         *     | `project` | `ProjectEvent` | another project was opened or saved under a new name |
+         *     | `project` | `ProjectEvent` | another project was opened or started (`generation` goes up), or the open one was saved under a new name (it stays) |
          *     | `alignment` | `Alignment` | after `snapshot`, and whenever Alignment mode changes (from the app or any page) |
          *     | `alerts` | `Alerts` | after `alignment`, and whenever an alert is raised, changes, clears or is acknowledged |
          *     | `confirmations` | `Confirmations` | after `alerts` (so a page that was away is current again on every reconnect), and whenever the app's confirmation choices for the page change |
@@ -1509,12 +1509,20 @@ export interface components {
         };
         SnapshotEvent: {
             projectName: string;
+            generation: components["schemas"]["ProjectGeneration"];
             projectors: components["schemas"]["Projectors"];
             groups: components["schemas"]["Groups"];
         };
         ProjectEvent: {
             name: string;
+            generation: components["schemas"]["ProjectGeneration"];
         };
+        /**
+         * @description Goes up when the app opens or starts another project (the same file opened again too),
+         *     not on Save As: the name does not tell those apart, and a copy made with Save As keeps
+         *     the projector ids. When it changes, a page drops its selection and an open question.
+         */
+        ProjectGeneration: number;
         /** @description Explicit projector ids, one group, or every projector. */
         Targets: string[] | {
             group: string;

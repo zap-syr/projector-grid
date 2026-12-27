@@ -96,21 +96,36 @@ class EdgeBlendLink {
   void previewLevel(int side, LevelSlot slot, RgbChannel channel, int v) {
     final s = sides[side];
     s.previewLevel(slot, channel, v);
+    // Nothing is mirrored from a level that was not read.
+    if (s.isLevelUnread(slot)) return;
     final partner = _levelPartner(side, slot);
     partner?.side.previewLevelValue(partner.slot, s.black![slot].value);
   }
 
   void commitLevel(int side, LevelSlot slot) {
-    sides[side].commitLevel(slot);
+    final s = sides[side];
+    s.commitLevel(slot);
+    if (s.isLevelUnread(slot)) return;
     final partner = _levelPartner(side, slot);
-    partner?.side.commitLevel(partner.slot);
+    if (partner == null) return;
+    // A partner that was not read takes the whole tuple as the source has it.
+    if (partner.side.isLevelUnread(partner.slot)) {
+      partner.side.copyLevel(partner.slot, s.black![slot].value);
+    } else {
+      partner.side.commitLevel(partner.slot);
+    }
   }
 
   void setInterlocked(int side, LevelSlot slot, bool on) {
     final s = sides[side];
     s.setInterlocked(slot, on);
+    if (s.isLevelUnread(slot)) return;
     final partner = _levelPartner(side, slot);
-    partner?.side.copyLevel(partner.slot, s.black![slot]);
+    partner?.side.copyLevel(
+      partner.slot,
+      s.black![slot].value,
+      interlocked: s.black![slot].interlocked,
+    );
   }
 
   /// Link turned on with different values: [side]'s facing edge wins,
@@ -132,17 +147,24 @@ class EdgeBlendLink {
   }
 
   /// The overlapped level half of turning Link on, which can only run once
-  /// both projectors' Black Level values are in. False when they aren't
-  /// yet.
+  /// both projectors' Black Level values are in and [side]'s level was read.
+  /// False when it can't run yet.
   bool copyLevelFrom(int side) {
     if (!linked) return false;
     final edge = arrangement.facingOf(side);
-    final black = sides[side].black;
+    final source = sides[side];
+    final black = source.black;
     final partner = partnerOf(side, edge)!;
-    if (black == null || partner.side.black == null) return false;
+    final from = LevelSlot.overlap(edge);
+    if (black == null ||
+        partner.side.black == null ||
+        source.isLevelUnread(from)) {
+      return false;
+    }
     partner.side.copyLevel(
       LevelSlot.overlap(partner.edge),
-      black[LevelSlot.overlap(edge)],
+      black[from].value,
+      interlocked: source.isFlagUnread(from) ? null : black[from].interlocked,
     );
     return true;
   }
