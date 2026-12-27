@@ -13,6 +13,7 @@ class KeystoneControls extends StatelessWidget {
     required this.values,
     required this.client,
     required this.onChanged,
+    required this.onUnread,
   });
 
   final KeystoneSettings values;
@@ -21,9 +22,15 @@ class KeystoneControls extends StatelessWidget {
   /// A value changed locally: the dialog rebuilds so the preview follows.
   final VoidCallback onChanged;
 
+  /// A try to change the number of a register in [KeystoneSettings.unread].
+  final ValueChanged<String> onUnread;
+
   @override
   Widget build(BuildContext context) {
     final k = values;
+    VoidCallback? asks(String key) =>
+        k.unread.contains(key) ? () => onUnread(key) : null;
+
     return ControlsCard(
       key: geometryControlsCardKey,
       groups: [
@@ -45,6 +52,7 @@ class KeystoneControls extends StatelessWidget {
                 onChanged();
               },
               onChangeEnd: (v) => client.writeDeg('GMKS8', roundDegrees(v)),
+              onUnread: asks('GMKS8'),
             ),
             GeometrySliderRow(
               label: 'Horizontal',
@@ -57,6 +65,7 @@ class KeystoneControls extends StatelessWidget {
                 onChanged();
               },
               onChangeEnd: (v) => client.writeDeg('GMKS9', roundDegrees(v)),
+              onUnread: asks('GMKS9'),
             ),
           ],
         ),
@@ -76,6 +85,7 @@ class KeystoneControls extends StatelessWidget {
                 onChanged();
               },
               onChangeEnd: (v) => client.writeInt('GMKI4', v.round()),
+              onUnread: asks('GMKI4'),
             ),
             GeometrySliderRow(
               label: 'Horizontal',
@@ -87,6 +97,7 @@ class KeystoneControls extends StatelessWidget {
                 onChanged();
               },
               onChangeEnd: (v) => client.writeInt('GMKI7', v.round()),
+              onUnread: asks('GMKI7'),
             ),
           ],
         ),
@@ -100,6 +111,7 @@ class KeystoneControls extends StatelessWidget {
                 onChanged();
                 client.writeThrow('GMKS0', v);
               },
+              onUnread: asks('GMKS0'),
             ),
           ],
         ),

@@ -103,6 +103,11 @@ final _scenes = <String, _Scene>{
     'Geometry, ${m.label}': (
       dialog: GeometryCorrectionDialog(node: _one.single),
       replies: {
+        for (final (key, _) in [
+          ...keystoneResetRegisters,
+          ...curvedResetRegisters,
+        ])
+          'QVX:$key': '$key=+00000',
         'QVX:GMMI0': 'GMMI0=${m.protocolValue}',
         'QVX:GMKS0': 'GMKS0=+02.0',
         'QVX:GMCS0': 'GMCS0=+02.0',

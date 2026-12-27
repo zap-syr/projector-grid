@@ -15,6 +15,7 @@ class CurvedControls extends StatelessWidget {
     required this.values,
     required this.client,
     required this.onChanged,
+    required this.onUnread,
   });
 
   final CurvedSettings values;
@@ -23,9 +24,15 @@ class CurvedControls extends StatelessWidget {
   /// A value changed locally: the dialog rebuilds so the preview follows.
   final VoidCallback onChanged;
 
+  /// A try to change the number of a register in [CurvedSettings.unread].
+  final ValueChanged<String> onUnread;
+
   @override
   Widget build(BuildContext context) {
     final c = values;
+    VoidCallback? asks(String key) =>
+        c.unread.contains(key) ? () => onUnread(key) : null;
+
     GeometrySliderRow intRow(
       String label,
       String key,
@@ -42,6 +49,7 @@ class CurvedControls extends StatelessWidget {
         onChanged();
       },
       onChangeEnd: (v) => client.writeInt(key, v.round()),
+      onUnread: asks(key),
     );
 
     return ControlsCard(
@@ -76,6 +84,7 @@ class CurvedControls extends StatelessWidget {
                 onChanged();
               },
               onChangeEnd: (v) => client.writeDeg('GMCS8', roundDegrees(v)),
+              onUnread: asks('GMCS8'),
             ),
             GeometrySliderRow(
               label: 'Horizontal',
@@ -88,6 +97,7 @@ class CurvedControls extends StatelessWidget {
                 onChanged();
               },
               onChangeEnd: (v) => client.writeDeg('GMCS9', roundDegrees(v)),
+              onUnread: asks('GMCS9'),
             ),
           ],
         ),
@@ -115,6 +125,7 @@ class CurvedControls extends StatelessWidget {
                 onChanged();
                 client.writeThrow('GMCS0', v);
               },
+              onUnread: asks('GMCS0'),
             ),
             SettingRow(
               title: 'Maintain aspect ratio',

@@ -97,8 +97,8 @@ class CornerControls extends StatelessWidget {
                             corner: c,
                             h: model.h(c),
                             v: model.v(c),
-                            hRange: cornerRangeH(c, extended: extended),
-                            vRange: cornerRangeV(c, extended: extended),
+                            hRange: model.rangeH(c),
+                            vRange: model.rangeV(c),
                             selected: model.isSelected(c),
                             twoLines: twoLines,
                             onTap: () {

@@ -119,6 +119,19 @@ Offset cornerCanvasPosition(
   );
 }
 
+/// Raw `(h, v)` of [c] drawn at [position], inside its range or not.
+(int, int) cornerRawAt(
+  GeometryCorner c,
+  Offset position, {
+  required bool extended,
+}) {
+  final d = position - cornerDefaultPosition(c);
+  return (
+    cornerToRaw(d.dx, inwardIsPositive: c.inwardHPositive, extended: extended),
+    cornerToRaw(d.dy, inwardIsPositive: c.inwardVPositive, extended: extended),
+  );
+}
+
 /// Raw `(h, v)` for [c] dragged to [position], held inside its bounds and
 /// its protocol range.
 (int, int) cornerRawFromCanvas(
@@ -127,20 +140,17 @@ Offset cornerCanvasPosition(
   required bool extended,
 }) {
   final bounds = cornerBounds(c);
-  final d = cornerDefaultPosition(c);
-  final dx = position.dx.clamp(bounds.left, bounds.right) - d.dx;
-  final dy = position.dy.clamp(bounds.top, bounds.bottom) - d.dy;
+  final (h, v) = cornerRawAt(
+    c,
+    Offset(
+      position.dx.clamp(bounds.left, bounds.right),
+      position.dy.clamp(bounds.top, bounds.bottom),
+    ),
+    extended: extended,
+  );
   return (
-    clampCornerH(
-      c,
-      cornerToRaw(dx, inwardIsPositive: c.inwardHPositive, extended: extended),
-      extended: extended,
-    ),
-    clampCornerV(
-      c,
-      cornerToRaw(dy, inwardIsPositive: c.inwardVPositive, extended: extended),
-      extended: extended,
-    ),
+    clampCornerH(c, h, extended: extended),
+    clampCornerV(c, v, extended: extended),
   );
 }
 
