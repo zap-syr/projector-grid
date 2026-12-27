@@ -2840,3 +2840,208 @@ describe('a sent number that another one replaced, several selected', () => {
     expect(row_()).toEqual(['42', '']);
   });
 });
+
+describe('a press while the app is away says that nothing was sent', () => {
+  const UNREACHED = { text: 'Not sent, the app cannot be reached', ok: false };
+  let told: MockInstance<typeof control.notify>;
+  const toasts = () => told.mock.calls.map((c) => c[0]);
+
+  const away = async (options: Parameters<typeof open>[0] = {}) => {
+    await open(options);
+    await app.drop();
+    told = vi.spyOn(control, 'notify');
+  };
+  /** Two projectors hold 40, sent from here, so the row keeps it while away. */
+  const awayAt40 = async (options: Parameters<typeof open>[0] = {}) => {
+    await open({ ids: MANY, ...options });
+    await type('40');
+    await key(field(), 'Enter');
+    await settle();
+    field().blur();
+    actPost.mockClear();
+    await app.drop();
+    told = vi.spyOn(control, 'notify');
+  };
+  /** Once it is back nothing from before goes out. */
+  const back = async () => {
+    await app.begin(ALL, 's2');
+    await pass(60_000);
+    expect(requests()).toHaveLength(0);
+  };
+
+  test('once for each press of + and -, and the number stays', async () => {
+    await awayAt40();
+    await press(plus());
+    expect(toasts()).toEqual([UNREACHED]);
+    await press(minus());
+    expect(toasts()).toEqual([UNREACHED, UNREACHED]);
+    expect([shown(), words()]).toEqual(['40', '']);
+    await back();
+  });
+
+  test('also on a row without a number, which stays without one', async () => {
+    await away();
+    await press(plus());
+    expect(toasts()).toEqual([UNREACHED]);
+    expect(shown()).toBe('1 to 63');
+    await back();
+  });
+
+  test('once for a held button, however long', async () => {
+    await awayAt40();
+    await hold(plus(), 10);
+    expect(shown()).toBe('40');
+    await up(plus());
+    await settle();
+    expect(toasts()).toEqual([UNREACHED]);
+    await back();
+  });
+
+  test('not for a mouse let go somewhere else', async () => {
+    await away();
+    await down(plus());
+    await up(plus(), at(900, 900));
+    await settle();
+    expect(toasts()).toEqual([]);
+  });
+
+  test('not for a finger that only scrolls over the button', async () => {
+    await away({ touch: true });
+    await down(plus(), at(110, 210, 'touch'));
+    await fireEvent.pointerMove(plus(), at(110, 260, 'touch'));
+    await up(plus(), at(110, 260, 'touch'));
+    await down(plus(), at(110, 210, 'touch'));
+    await fireEvent.pointerCancel(plus(), at(110, 210, 'touch'));
+    await settle();
+    expect(toasts()).toEqual([]);
+  });
+
+  test('once for a held arrow key', async () => {
+    await awayAt40();
+    field().focus();
+    await key(field(), 'ArrowUp');
+    for (let i = 0; i < 4; i++) await key(field(), 'ArrowUp', { repeat: true });
+    await keyUp(field(), 'ArrowUp');
+    await settle();
+    expect(toasts()).toEqual([UNREACHED]);
+    expect(shown()).toBe('40');
+    await back();
+  });
+
+  test('for a typed number with Enter', async () => {
+    await awayAt40();
+    await type('55');
+    await key(field(), 'Enter');
+    await settle();
+    expect(toasts()).toEqual([UNREACHED]);
+    expect(shown()).toBe('40');
+    await back();
+  });
+
+  test('not for Enter with nothing typed', async () => {
+    await awayAt40();
+    field().focus();
+    await key(field(), 'Enter');
+    await settle();
+    expect(toasts()).toEqual([]);
+  });
+
+  test('for a drag of the thumb and an arrow on the slider', async () => {
+    panel = panelOf(SLIDER);
+    await open({ ids: MANY });
+    slider().focus();
+    // The line shows a number first, then an arrow sends one.
+    await press(slider(), at(xOf(40)));
+    await key(slider(), 'ArrowUp');
+    await keyUp(slider(), 'ArrowUp');
+    await settle();
+    await key(slider(), 'ArrowDown');
+    await keyUp(slider(), 'ArrowDown');
+    await settle();
+    slider().blur();
+    expect(slider().getAttribute('aria-valuenow')).toBe('40');
+    actPost.mockClear();
+    await app.drop();
+    told = vi.spyOn(control, 'notify');
+    await down(slider(), at(xOf(40)));
+    await fireEvent.pointerMove(slider(), at(xOf(50)));
+    await up(slider(), at(xOf(50)));
+    await settle();
+    expect(toasts()).toEqual([UNREACHED]);
+    expect(slider().getAttribute('aria-valuenow')).toBe('40');
+    slider().focus();
+    await key(slider(), 'ArrowUp');
+    await keyUp(slider(), 'ArrowUp');
+    await settle();
+    expect(toasts()).toEqual([UNREACHED, UNREACHED]);
+    await back();
+  });
+
+  test('for a press under way with a changed number', async () => {
+    await open();
+    told = vi.spyOn(control, 'notify');
+    await hold(plus(), 3);
+    await app.drop();
+    expect(toasts()).toEqual([UNREACHED]);
+    await up(plus());
+    await settle();
+    expect(toasts()).toEqual([UNREACHED]);
+    await back();
+  });
+
+  test('not when the app is back before the release, and nothing goes out', async () => {
+    await awayAt40();
+    await down(plus());
+    await app.begin(ALL, 's2');
+    await up(plus());
+    await pass(60_000);
+    expect(toasts()).toEqual([]);
+    expect(requests()).toHaveLength(0);
+  });
+
+  test('not with nothing selected', async () => {
+    await awayAt40();
+    await select();
+    await press(plus());
+    expect(toasts()).toEqual([]);
+  });
+
+  test('not for a row that no selected projector takes', async () => {
+    panel = panelOf({ ...CONTRAST, notOn: ['RQ35K'] });
+    await away();
+    expect(plus().disabled).toBe(true);
+    await press(plus());
+    await type('55').catch(() => {});
+    expect(toasts()).toEqual([]);
+  });
+
+  test('not when control is locked', async () => {
+    await away();
+    session.role = 'viewer';
+    flushSync();
+    const button = screen.queryByRole('button', { name: 'Contrast: Increase' });
+    if (button) await press(button);
+    expect(toasts()).toEqual([]);
+  });
+
+  test('for Set of a dropdown that shows no option', async () => {
+    panel = panelOf(item('i-1'));
+    await away({ has: { 'i-1': notReadable } });
+    const list = screen.getByRole('combobox', { name: /^Picture mode/ }) as HTMLSelectElement;
+    expect(list.value).toBe('');
+    await fireEvent.click(screen.getByRole('button', { name: 'Set' }));
+    await settle();
+    expect(toasts()).toEqual([UNREACHED]);
+    await back();
+  });
+
+  test('for Set beside an empty number field', async () => {
+    panel = panelOf(item('i-10'));
+    await away();
+    expect(shown()).toBe('1 to 63');
+    await fireEvent.click(screen.getByRole('button', { name: 'Set' }));
+    await settle();
+    expect(toasts()).toEqual([UNREACHED]);
+    await back();
+  });
+});

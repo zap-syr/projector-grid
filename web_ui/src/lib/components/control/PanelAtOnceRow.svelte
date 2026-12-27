@@ -10,6 +10,9 @@
   a press only brings one, and while the projector's own is about to come it does
   nothing at all. Nothing but what is sent is kept.
 
+  While the app is away a press leaves the row as it is, and says once, when it
+  is let go, that nothing was sent.
+
   On a computer the number can be typed: Enter sends it, leaving the field gives
   the earlier one back. A touch screen only shows it, so no keyboard comes.
 -->
@@ -98,13 +101,18 @@
     pointer: { id: number; x: number; y: number } | null;
     button: 1 | -1 | 0;
     sliding: boolean;
+    /** Made while the app was away: its numbers are not shown and go nowhere. */
+    away: boolean;
   }
   let press = $state<Press | null>(null);
   /** What has been typed and not sent, else null. */
   let draft = $state<string | null>(null);
 
   const text = $derived.by(() => {
-    if (press) return press.number === null ? press.text : formatNumber(range, press.number);
+    if (press) {
+      const still = press.away || press.number === null;
+      return still ? press.text : formatNumber(range, press.number as number);
+    }
     return draft ?? (kept === null ? '' : formatNumber(range, kept));
   });
   /** The number on show, held to the range; null for none, unfinished text included. */
@@ -133,6 +141,10 @@
     if (stand === drawn) return;
     drawn = stand;
     untrack(() => {
+      // A changed number under a press is lost with the stream.
+      if (press && !press.away && changes(press) && press.from !== null && control.away) {
+        control.notifyUnreached();
+      }
       breakOff();
       // A finger that has not moved yet is no press.
       slider?.drop();
@@ -163,9 +175,18 @@
   /** Whether the row on screen is still what a press on it is meant for. */
   const mayPress = () => panelAtOnce.open && !disabled && stand === drawn;
 
+  /** The app is away and nothing else holds a press on this row back. */
+  const appAway = () => control.away && !disabled;
+
+  /** Whether [p] has a number to show or send. */
+  const changes = (p: Press): boolean => p.number !== null && p.number !== p.from;
+
   /** A press begins, unless another one is under way; whether it counts. */
   function start(how: Partial<Press>): boolean {
-    if (press || awaiting || !mayPress()) return false;
+    // While the app is away it is followed like any other, to say at its end
+    // that nothing was sent: a finger that scrolls instead has made no press.
+    const away = appAway();
+    if (press || (!away && (awaiting || !mayPress()))) return false;
     // The second half of a double click on a question's button is no press.
     if (how.key === undefined && control.answeredJustNow) return false;
     press = {
@@ -178,6 +199,7 @@
       pointer: null,
       button: 0,
       sliding: false,
+      away,
       ...how,
     };
     return true;
@@ -202,7 +224,9 @@
     const p = press;
     if (!p) return;
     end();
-    if (p.number === null || p.stand !== stand) {
+    if (p.away) {
+      if (changes(p) && p.stand === stand) control.notifyUnreached();
+    } else if (p.number === null || p.stand !== stand) {
       draft = null;
     } else if (p.from === null) {
       showFirst();
@@ -372,7 +396,9 @@
     const n = number;
     const may = mayPress();
     draft = null;
-    if (n !== null && may) panelAtOnce.send(item, n, projector);
+    if (n === null) return;
+    if (may) panelAtOnce.send(item, n, projector);
+    else if (appAway()) control.notifyUnreached();
   }
 
   function oninput(e: Event & { currentTarget: HTMLInputElement }) {
@@ -451,7 +477,9 @@
 
   /** A click or a tap on the line while there is no thumb. */
   function onempty() {
-    if (!press && !awaiting && mayPress() && !control.answeredJustNow) showFirst();
+    if (press || control.answeredJustNow) return;
+    if (appAway()) control.notifyUnreached();
+    else if (!awaiting && mayPress()) showFirst();
   }
 
   onDestroy(() => {
@@ -465,11 +493,12 @@
    */
   const quiet = $derived(
     press
-      ? press.from !== null && press.number !== null && !press.runs
+      ? !press.away && press.from !== null && press.number !== null && !press.runs
       : draft === null && panelAtOnce.sending(item.id),
   );
   const face = $derived.by(() => {
-    const changed = draft !== null || (press !== null && press.number !== null);
+    const moved = press !== null && !press.away && press.number !== null;
+    const changed = draft !== null || moved;
     if (projector === null) {
       const unsent = changed || own?.sent === false;
       return unsent && !quiet && number !== null ? panelItemFace(item, undefined, number) : null;

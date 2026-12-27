@@ -24,6 +24,7 @@ import { projectorLabel } from '../logic/preview';
 import { targetsKey } from '../logic/selection';
 import { commandPanel } from './commandPanel.svelte';
 import { confirmations } from './confirmations.svelte';
+import { live } from './live.svelte';
 import { selection } from './selection.svelte';
 import { session } from './session.svelte';
 import { view } from './view.svelte';
@@ -99,6 +100,21 @@ class ControlState {
    */
   #armed = new Map<ConfirmGroup, { key: string; version: number }>();
   #answeredAt = -Infinity;
+
+  /**
+   * The app is away, and nothing else stands in the way of a press: one that
+   * the control itself holds back says so, like one that did not get there.
+   */
+  readonly away = $derived(
+    live.connection !== 'live' &&
+      session.role === 'operator' &&
+      selection.projectors.length > 0 &&
+      this.pending === null,
+  );
+
+  notifyUnreached(): void {
+    this.notify({ text: NOT_SENT_UNREACHED, ok: false });
+  }
 
   /**
    * A dialog has just been answered: a press now is the second half of a
