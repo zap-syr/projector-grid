@@ -18,7 +18,8 @@ part of 'panel_at_once_provider.dart';
 /// Set.
 ///
 /// A sent number is let go once another number of its entry gets through to a
-/// selected projector, from whatever source.
+/// selected projector, from whatever source; the item's own earlier numbers are
+/// none.
 
 @ProviderFor(PanelAtOnceNotifier)
 final panelAtOnceProvider = PanelAtOnceNotifierProvider._();
@@ -33,7 +34,8 @@ final panelAtOnceProvider = PanelAtOnceNotifierProvider._();
 /// Set.
 ///
 /// A sent number is let go once another number of its entry gets through to a
-/// selected projector, from whatever source.
+/// selected projector, from whatever source; the item's own earlier numbers are
+/// none.
 final class PanelAtOnceNotifierProvider
     extends $NotifierProvider<PanelAtOnceNotifier, PanelAtOnce> {
   /// The numbers of the panel that are sent at once, without Set: what they show
@@ -46,7 +48,8 @@ final class PanelAtOnceNotifierProvider
   /// Set.
   ///
   /// A sent number is let go once another number of its entry gets through to a
-  /// selected projector, from whatever source.
+  /// selected projector, from whatever source; the item's own earlier numbers are
+  /// none.
   PanelAtOnceNotifierProvider._()
     : super(
         from: null,
@@ -75,7 +78,7 @@ final class PanelAtOnceNotifierProvider
 }
 
 String _$panelAtOnceNotifierHash() =>
-    r'215d08dfcbe7f34ba622a6c790db225864a42dff';
+    r'30b3431f7753d40e3b61f596e8c86629d6878175';
 
 /// The numbers of the panel that are sent at once, without Set: what they show
 /// while several projectors are selected or the value cannot be asked, and
@@ -87,7 +90,8 @@ String _$panelAtOnceNotifierHash() =>
 /// Set.
 ///
 /// A sent number is let go once another number of its entry gets through to a
-/// selected projector, from whatever source.
+/// selected projector, from whatever source; the item's own earlier numbers are
+/// none.
 
 abstract class _$PanelAtOnceNotifier extends $Notifier<PanelAtOnce> {
   PanelAtOnce build();

@@ -219,6 +219,75 @@ void main() {
       expect(now().of('i').number, (value: 40, sent: true));
     });
 
+    /// Sends 41, which both get, and 42 behind it, which projector 2 does not
+    /// take. Returns with 42 under way to projector 1; completing the result
+    /// lets it through.
+    Future<Completer<void>> missedByOne() async {
+      Completer<void> hold() =>
+          fake.holdCommands['10.0.0.1'] = Completer<void>();
+      final first = hold();
+      unawaited(pressOut(41));
+      await pumpEventQueue();
+      final second = hold();
+      unawaited(pressOut(42));
+      fake.commandSucceeds['10.0.0.2'] = false;
+      first.complete();
+      await pumpEventQueue();
+      fake.commandSucceeds.clear();
+      return second;
+    }
+
+    test('is not an earlier own number on a projector that missed the last '
+        'one', () async {
+      (await missedByOne()).complete();
+      await pumpEventQueue();
+      expect(now().of('i').number, (value: 42, sent: true));
+    });
+
+    test('is let go when the projector that missed the last own one got '
+        'another', () async {
+      final last = await missedByOne();
+      await elsewhere(60, ids: ['2']);
+      last.complete();
+      await pumpEventQueue();
+      expect(now().of('i').number, isNull);
+    });
+
+    test('can be a number the item sent before its present ones', () async {
+      await sentByItem(41);
+      await sentByItem(42);
+      await elsewhere(41);
+      expect(now().of('i').number, isNull);
+    });
+
+    test(
+      'lets go of a value with no query, with one projector selected',
+      () async {
+        const memory = PanelItem(
+          id: 'm',
+          entry: 'sub-memory-changeover',
+          send: PanelSend.atOnce,
+        );
+        container
+            .read(commandPanelProvider.notifier)
+            .edit(
+              (p) => p.copyWith(
+                pages: [
+                  p.pages.single.copyWith(
+                    cards: [
+                      p.pages.single.cards.single.copyWith(items: [memory]),
+                    ],
+                  ),
+                ],
+              ),
+            );
+        select({'1'});
+        await sentByItem(5, item: memory);
+        await elsewhere(7, ids: ['1'], item: memory);
+        expect(now().of('m').number, isNull);
+      },
+    );
+
     test('by another item of the entry, which keeps its own', () async {
       await sentByItem(40);
       await sentByItem(60, item: _twin);

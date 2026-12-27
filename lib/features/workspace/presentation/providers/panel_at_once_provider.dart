@@ -89,6 +89,16 @@ class _Underway {
   Object? hold;
 }
 
+/// What happens to one library entry while commands of it are on their way.
+class _Run {
+  /// The number each projector got last, by projector id.
+  final Map<String, int> last = {};
+
+  /// The numbers each item sent, by item id: a projector that missed a later
+  /// one still has an earlier one.
+  final Map<String, Set<int>> own = {};
+}
+
 /// The numbers of the panel that are sent at once, without Set: what they show
 /// while several projectors are selected or the value cannot be asked, and
 /// their commands on the way.
@@ -99,7 +109,8 @@ class _Underway {
 /// Set.
 ///
 /// A sent number is let go once another number of its entry gets through to a
-/// selected projector, from whatever source.
+/// selected projector, from whatever source; the item's own earlier numbers are
+/// none.
 @Riverpod(keepAlive: true)
 class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
   /// A projector that does not answer is given up after 14.2 s: 4 s for the
@@ -113,12 +124,11 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
 
   final List<_Underway> _underway = [];
 
-  /// The number each projector got last of an entry, by entry and projector id,
-  /// while a command of that entry is on its way: an item is judged by it once
-  /// its own numbers are through, so an earlier one of them does not count.
-  final Map<String, Map<String, int>> _last = {};
+  /// By library entry, while a command of it is on its way: an item is judged
+  /// by it once its own numbers are through.
+  final Map<String, _Run> _runs = {};
 
-  /// Set while [_last] waits for the reports of the commands that are through.
+  /// Set while [_runs] waits for the reports of the commands that are through.
   Timer? _judging;
 
   /// The selected projectors as [state] knows them.
@@ -147,10 +157,10 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
 
   /// A command got through to a projector.
   void _onCommand(({String nodeId, String cmd}) sent) {
-    for (final MapEntry(key: entry, value: last) in _last.entries) {
+    for (final MapEntry(key: entry, value: run) in _runs.entries) {
       final kind = libraryEntryById(entry)!.kind as ValueKind;
       if (kind.numberIn(sent.cmd) case final number?) {
-        last[sent.nodeId] = number;
+        run.last[sent.nodeId] = number;
       }
     }
     if (state.reached.isEmpty) return;
@@ -161,12 +171,18 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
       for (final MapEntry(key: id, value: number) in state.reached.entries)
         // One with a number on its way waits for it, see [_end].
         if (!state.sending.contains(id))
-          if (findPanelItem(panel, id)?.libraryEntry?.kind
-              case final ValueKind kind)
-            if (kind.numberIn(sent.cmd) case final other? when other != number)
-              id,
+          if (findPanelItem(panel, id) case final item?)
+            if (item.libraryEntry?.kind case final ValueKind kind)
+              if (kind.numberIn(sent.cmd) case final other?
+                  when _isForeign(other, id, item.entry!, shown: number))
+                id,
     });
   }
+
+  /// Whether [number] of [entry] is another one than the [shown] one of the
+  /// item [id] that the item did not send itself.
+  bool _isForeign(int number, String id, String entry, {required int shown}) =>
+      number != shown && !(_runs[entry]?.own[id]?.contains(number) ?? false);
 
   /// The items [ids] no longer show the number that was sent: another one has
   /// replaced it. A number that is only shown stays.
@@ -295,7 +311,7 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
     final panel = ref.read(commandPanelProvider.notifier);
     final entry = item.entry!;
     final queue = _queues.putIfAbsent(entry, LatestQueue.new);
-    _last.putIfAbsent(entry, () => {});
+    _runs.putIfAbsent(entry, _Run.new);
     final pressed = _Underway(item, number, (
       project: project,
       keys: projectors.values.toSet(),
@@ -332,6 +348,7 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
         if (ids.isEmpty) return;
         // It is the panel's own number from now on.
         panel.setValue(item.id, number);
+        _runs[entry]!.own.putIfAbsent(item.id, () => {}).add(number);
         got = await send(ids);
       });
     } finally {
@@ -364,16 +381,20 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
     }
   }
 
-  /// The items with nothing on its way of which a selected projector got
-  /// another number than theirs after it.
+  /// The items with nothing on their way of which a selected projector got a
+  /// foreign number last.
   Set<String> _replaced() {
     final panel = ref.read(commandPanelProvider);
     final selected = _selectedIds();
     return {
       for (final MapEntry(key: id, value: number) in state.reached.entries)
         if (!state.sending.contains(id))
-          if (_last[findPanelItem(panel, id)?.entry] case final last?)
-            if (selected.any((n) => (last[n] ?? number) != number)) id,
+          if (findPanelItem(panel, id)?.entry case final entry?)
+            if (_runs[entry]?.last case final last?)
+              if (selected.any(
+                (n) => _isForeign(last[n] ?? number, id, entry, shown: number),
+              ))
+                id,
     };
   }
 
@@ -385,5 +406,5 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
   }
 
   void _forget() =>
-      _last.removeWhere((entry, _) => !_queues.containsKey(entry));
+      _runs.removeWhere((entry, _) => !_queues.containsKey(entry));
 }
