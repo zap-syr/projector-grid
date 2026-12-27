@@ -1,7 +1,9 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/dialog_title_bar.dart';
 
@@ -256,5 +258,200 @@ void main() {
       await h.tap(tester, key('manage-pages-done'));
       expect(find.text('Manage Pages'), findsNothing);
     });
+
+    /// Types [name] for the page [id], without ending the rename.
+    Future<void> type(WidgetTester tester, String id, String name) async {
+      await tester.enterText(key('manage-page-name-$id'), name);
+      await tester.pump();
+    }
+
+    Future<void> rename(WidgetTester tester, String id, String name) async {
+      await h.tap(tester, key('manage-page-edit-$id'));
+      // Past the double click window of the button that was just pressed.
+      await tester.pump(const Duration(milliseconds: 600));
+      await type(tester, id, name);
+    }
+
+    String fieldText(WidgetTester tester, String id) =>
+        tester.widget<TextField>(key('manage-page-name-$id')).controller!.text;
+
+    final leaving = <String, Future<void> Function(WidgetTester)>{
+      'Done': (tester) => h.tap(tester, key('manage-pages-done')),
+      'the cross of the title bar': (tester) => h.tap(
+        tester,
+        find.descendant(
+          of: find.byType(DialogTitleBar),
+          matching: find.byIcon(Icons.close),
+        ),
+      ),
+      'a click outside the dialog': (tester) async {
+        await tester.tapAt(const Offset(20, 20), kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+      },
+      'Rename on another row': (tester) =>
+          h.tap(tester, key('manage-page-edit-p-1')),
+      'New page': (tester) => h.tap(tester, key('manage-page-new')),
+    };
+
+    for (final MapEntry(key: way, value: leave) in leaving.entries) {
+      testWidgets('$way keeps the typed name', (tester) async {
+        await open(tester);
+        await rename(tester, 'p-2', '  Back ');
+        await leave(tester);
+        expect(pageNames().take(2), ['Show', 'Back']);
+        expect(savedPageNames().take(2), ['Show', 'Back']);
+        expect(key('manage-page-name-p-2'), findsNothing);
+      });
+
+      testWidgets('$way keeps the old name for a blank one', (tester) async {
+        await open(tester);
+        await rename(tester, 'p-2', '   ');
+        await leave(tester);
+        expect(pageNames().take(2), ['Show', 'Stage']);
+      });
+    }
+
+    testWidgets('the name of the other row is the one its field starts with', (
+      tester,
+    ) async {
+      await open(tester);
+      await rename(tester, 'p-2', 'Back');
+      await h.tap(tester, key('manage-page-edit-p-1'));
+      expect(fieldText(tester, 'p-1'), 'Show');
+    });
+
+    /// Whether the keyboard is on the Rename button of the page [id].
+    bool onRename(String id) {
+      var found = false;
+      FocusManager.instance.primaryFocus?.context?.visitAncestorElements((e) {
+        found = e.widget.key == ValueKey('manage-page-edit-$id');
+        return !found;
+      });
+      return found;
+    }
+
+    final elsewhere = <String, Future<void> Function(WidgetTester)>{
+      'a click on a blank spot': (tester) async {
+        await tester.tap(
+          find.textContaining('Drag the handles'),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+      },
+      'a focus on Done': (tester) async {
+        Focus.of(tester.element(find.text('Done'))).requestFocus();
+        await tester.pump();
+      },
+    };
+
+    for (final MapEntry(key: how, value: go) in elsewhere.entries) {
+      testWidgets('Escape drops the name after $how, and the next one closes '
+          'the dialog', (tester) async {
+        await open(tester);
+        await rename(tester, 'p-2', 'Nope');
+        await go(tester);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('Manage Pages'), findsOneWidget);
+        expect(key('manage-page-name-p-2'), findsNothing);
+        expect(onRename('p-2'), isTrue);
+        expect(pageNames(), ['Show', 'Stage']);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('Manage Pages'), findsNothing);
+        expect(pageNames(), ['Show', 'Stage']);
+      });
+    }
+
+    testWidgets('a held Escape ends only the rename', (tester) async {
+      await open(tester);
+      await rename(tester, 'p-2', 'Nope');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Manage Pages'), findsOneWidget);
+      expect(pageNames(), ['Show', 'Stage']);
+    });
+
+    testWidgets('Enter saves once and goes back to Rename', (tester) async {
+      await open(tester);
+      var changes = 0;
+      h.container.listen(commandPanelProvider, (_, _) => changes++);
+      await rename(tester, 'p-2', 'Back');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(pageNames(), ['Show', 'Back']);
+      expect(changes, 1);
+      expect(onRename('p-2'), isTrue);
+    });
+
+    testWidgets('a double click on Rename leaves the field open', (
+      tester,
+    ) async {
+      await open(tester);
+      final at = tester.getCenter(key('manage-page-edit-p-2'));
+      await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(key('manage-page-name-p-2'), findsOneWidget);
+    });
+
+    testWidgets('New page twice keeps what was typed for the first', (
+      tester,
+    ) async {
+      await open(tester);
+      await h.tap(tester, key('manage-page-new'));
+      final first = h.panel.pages.last.id;
+      await type(tester, first, 'Page 4');
+      await h.tap(tester, key('manage-page-new'));
+      // The second is not named as the first now is.
+      expect(pageNames(), ['Show', 'Stage', 'Page 4', 'Page 5']);
+      expect(fieldText(tester, h.panel.pages.last.id), 'Page 5');
+    });
+
+    testWidgets('Delete on another row keeps the field, and a question it '
+        'asks has its own Escape', (tester) async {
+      await open(tester);
+      await rename(tester, 'p-2', 'Back');
+      await h.tap(tester, key('manage-page-delete-p-1'));
+      expect(find.byType(ConfirmDialog<bool>), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(ConfirmDialog<bool>), findsNothing);
+      expect(fieldText(tester, 'p-2'), 'Back');
+
+      await h.tap(tester, key('manage-page-delete-p-1'));
+      await h.tap(tester, find.widgetWithText(FilledButton, 'Delete'));
+      // The only page left is the one being renamed.
+      expect(fieldText(tester, 'p-2'), 'Back');
+      await h.tap(tester, key('manage-pages-done'));
+      expect(pageNames(), ['Back']);
+      expect(savedPageNames(), ['Back']);
+    });
+
+    for (final dragged in ['p-1', 'p-2']) {
+      testWidgets('a drag of the handle of $dragged keeps the name with its '
+          'page', (tester) async {
+        await open(tester);
+        await rename(tester, 'p-2', 'Back');
+        await h.drag(
+          tester,
+          key('manage-page-handle-$dragged'),
+          key('manage-page-${dragged == 'p-1' ? 'p-2' : 'p-1'}'),
+          lowerHalf: dragged == 'p-1',
+        );
+        expect(fieldText(tester, 'p-2'), 'Back');
+        await h.tap(tester, key('manage-pages-done'));
+        expect(pageNames(), ['Back', 'Show']);
+      });
+    }
   });
 }
