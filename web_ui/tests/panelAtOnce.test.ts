@@ -2771,4 +2771,72 @@ describe('a sent number that another one replaced, several selected', () => {
     await app.begin(ALL, 's2');
     expect(row_()).toEqual(GONE);
   });
+
+  /**
+   * 42 is under way while the stream is lost and another one begins. Its reply
+   * had reached the page already: giving the request up does not take it back.
+   */
+  async function away42() {
+    await sent41();
+    actPost.mockImplementation(
+      (request) =>
+        new Promise((done) => {
+          const answer = (result = got()) => (done(result), settle());
+          outs.push({ request, answer, refuse: () => Promise.resolve() });
+        }),
+    );
+    await press(plus());
+    await app.drop();
+    await app.begin(ALL, 's2');
+    expect(shown()).toBe('42');
+  }
+
+  test('one under way while there was no stream is let go once it is over', async () => {
+    await away42();
+    await outs[1]?.answer(reply(4));
+    expect(row_()).toEqual(GONE);
+    await press(plus());
+    expect(words()).toBe('Not sent');
+    expect(requests()).toHaveLength(2);
+  });
+
+  test('the count of an app that was started anew is not hidden by an old reply', async () => {
+    await away42();
+    await outs[1]?.answer(reply(90));
+    const next = await send41();
+    await outs[2]?.answer(reply(2));
+    await both(next, 1);
+    expect(row_()).toEqual([String(next), '']);
+    await landed(50, 3);
+    expect(row_()).toEqual(GONE);
+  });
+
+  test.each(['the old reply', 'the new reply'])(
+    'one pressed after the new stream is judged as usual, %s first',
+    async (first) => {
+      await away42();
+      await press(plus());
+      expect(sent().at(-1)).toEqual([43, '1 2']);
+      const old = async () => outs[1]?.answer(reply(90));
+      if (first === 'the old reply') await old();
+      await outs[2]?.answer(reply(2));
+      await both(43, 1);
+      if (first === 'the new reply') await old();
+      expect(row_()).toEqual(['43', '']);
+      await landed(50, 3);
+      expect(row_()).toEqual(GONE);
+    },
+  );
+
+  test('one that got to none while there was no stream stays as not sent', async () => {
+    await away42();
+    await outs[1]?.answer(reply(4, { ok: 0 }));
+    expect(row_()).toEqual(['42', 'Not sent']);
+  });
+
+  test('one of an app that says nothing of the numbers stays', async () => {
+    await away42();
+    await outs[1]?.answer(got({ ok: 2, total: 2 }));
+    expect(row_()).toEqual(['42', '']);
+  });
 });

@@ -34,6 +34,10 @@ interface Underway {
   /** The item's entry: all items of one entry send the same command. */
   entry: string;
   run: Run;
+  /** Another stream began while it was under way: what got through meanwhile is not known. */
+  away: boolean;
+  /** A later press of the item for the same selection has the row. */
+  followed: boolean;
 }
 
 /** The numbers of one entry that are under way together, one behind the other. */
@@ -215,6 +219,8 @@ class PanelAtOnceState {
       entry: item.entry ?? item.id,
       // Until its turn in the queue is asked for.
       run: { from: 0, own: {} },
+      away: false,
+      followed: false,
     };
     const at = new Map(selection.projectors.map((p) => [p.id, p.ip]));
     const before = this.number(item.id)?.value ?? null;
@@ -271,6 +277,9 @@ class PanelAtOnceState {
       from: Math.max(this.#seen, this.#replied),
       own: {},
     };
+    for (const u of this.#underway) {
+      if (u.item === item.id && u.selection === pressed.selection) u.followed = true;
+    }
     this.#underway = [...this.#underway, pressed];
     const since = Date.now();
     let result: DispatchResult | null = null;
@@ -319,16 +328,20 @@ class PanelAtOnceState {
     }
   }
 
-  /** A number of [entry] that is under way for [selection], if there is one. */
+  /**
+   * A number of [entry] that is under way for [selection], if there is one. One
+   * from before the stream was lost is in no run any more.
+   */
   #running(entry: string, selection: string): Underway | undefined {
-    return this.#underway.find((u) => u.entry === entry && u.selection === selection);
+    return this.#underway.find((u) => !u.away && u.entry === entry && u.selection === selection);
   }
 
   /** The send of a number is over; [result]: what came of it, null when nothing is known. */
   #ended(pressed: Underway, result: DispatchResult | null): void {
-    this.#replied = Math.max(this.#replied, result?.seq ?? 0);
-    if (pressed.selection !== this.selection) return;
-    const { item, value, entry, projector, run } = pressed;
+    const { item, value, entry, projector, run, away, followed } = pressed;
+    // The count of an older reply may be of an app that has been started anew since.
+    if (!away) this.#replied = Math.max(this.#replied, result?.seq ?? 0);
+    if (pressed.selection !== this.selection || (away && followed)) return;
     const rest = Object.entries(this.#reached).filter(([other]) => other !== item);
     const reached: [string, Reached][] = [];
     if (result && result.ok > 0) {
@@ -337,6 +350,8 @@ class PanelAtOnceState {
       reached.push([item, { value, entry, projector, after, from: run.from, own }]);
     }
     this.#reached = Object.fromEntries([...rest, ...reached]);
+    // It cannot be judged, so it goes like those that had got there by then.
+    if (away && projector === null && result?.seq !== undefined) this.#letGo(item);
     this.#judge();
   }
 
@@ -351,6 +366,7 @@ class PanelAtOnceState {
   missed(): void {
     // The app may count from the start again.
     this.#forget();
+    for (const u of this.#underway) u.away = true;
     for (const [item, { projector, after }] of Object.entries(this.#reached)) {
       if (projector === null && after !== null) this.#letGo(item);
     }
