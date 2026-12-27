@@ -10,7 +10,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/sve
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from 'vitest';
 
-import { api, ApiError } from '../src/lib/api/client';
+import { api, ApiError, Unreachable } from '../src/lib/api/client';
 import type {
   ActionRequest,
   Config,
@@ -1170,7 +1170,7 @@ describe('what came of it', () => {
   const FAILS: [string, (o: Out) => Promise<void>][] = [
     ['the app refuses it', (o) => o.refuse(new ApiError(409, null))],
     ['control is locked', (o) => o.refuse(new ApiError(403, null))],
-    ['the network fails', (o) => o.refuse(new TypeError('Failed to fetch'))],
+    ['the network fails', (o) => o.refuse(new Unreachable())],
     ['no projector got it', (o) => o.answer(got({ ok: 0, failed: [{ id: '1', name: 'PJ-1' }] }))],
     [
       'every projector was skipped',
@@ -1455,7 +1455,7 @@ describe('a number never goes out long after its press', () => {
   test('a request that the network fails takes with it what waits', async () => {
     for (const ids of [['1'], MANY]) {
       await wait(ids);
-      await outs[0]?.refuse(new TypeError('Failed to fetch'));
+      await outs[0]?.refuse(new Unreachable());
       expect(requests()).toHaveLength(1);
       expect([shown(), words()]).toEqual(['42', ids.length > 1 ? 'Not sent' : 'Not sent, now 40']);
       await goesOn();
@@ -1720,9 +1720,42 @@ describe('a row without a number', () => {
     expect(sent()).toEqual([[40, '1']]);
     await app.say('1', { 'i-10': known(12) });
     expect(shown()).toBe('40');
-    await outs[0]?.refuse(new TypeError('Failed to fetch'));
+    await outs[0]?.refuse(new Unreachable());
     await app.say('1', { 'i-10': known(14) });
     expect([shown(), words()]).toEqual(['40', 'Not sent, now 14']);
+  });
+
+  test('the row says that a request was lost, without a message of the page', async () => {
+    for (const [ids, has, words_] of [
+      [['1'], { 'i-10': notReadable }, 'Not sent'],
+      [['1'], undefined, 'Not sent, now 40'],
+      [MANY, undefined, 'Not sent'],
+    ] as const) {
+      slow = true;
+      await open({ ids: [...ids], has });
+      if (shown() === '0 to 100') await press(plus());
+      await press(plus());
+      await outs[0]?.refuse(new Unreachable());
+      expect(words()).toBe(words_);
+      expect(control.toast).toBeNull();
+      actPost.mockClear();
+      outs = [];
+      cleanup();
+      vi.useRealTimers();
+      live.disconnect();
+      commandPanel.reset();
+    }
+  });
+
+  test('a lost number whose row shows another selection by now is said by the page', async () => {
+    slow = true;
+    await open({ ids: MANY });
+    await press(plus());
+    await press(plus());
+    selection.set(new Set(['1']));
+    await settle();
+    await outs[0]?.refuse(new Unreachable());
+    expect(control.toast).toEqual({ text: 'Not sent, the app cannot be reached', ok: false });
   });
 
   test('Enter sends the shown number itself', async () => {
@@ -2485,4 +2518,325 @@ test('what is sent is this tab own number from then on', async () => {
   await up(plus());
   flushSync();
   expect(commandPanel.ownNumber(CONTRAST)).toBe(sent()[0]?.[0]);
+});
+
+describe('a sent number that another one replaced, several selected', () => {
+  /** A `panelSent` of the app: [projector] took [value], the [seq]th number that got through. */
+  const landed = async (value: number, seq: number, projector = '1', entry = 'contrast') => {
+    FakeSource.last.emit('panelSent', { entry, projector, value, seq });
+    await settle();
+  };
+  const reply = (seq: number, more: Partial<DispatchResult> = {}) =>
+    got({ ok: 2, total: 2, seq, ...more });
+  const row_ = (name?: Name) => [shown(name), words(name)];
+  const GONE = ['1 to 63', ''];
+
+  /** An empty row first shows a number, and the next press sends one more. */
+  async function send41(name?: Name) {
+    if (shown(name) === '1 to 63') await press(plus(name));
+    const from = Number(shown(name));
+    await press(plus(name));
+    return from + 1;
+  }
+
+  /** Both projectors took [value], as the [seq]th number and the next one. */
+  const both = async (value: number, seq: number) => {
+    await landed(value, seq);
+    await landed(value, seq + 1, '2');
+  };
+  /** The reply of a number that projector 2 missed. */
+  const missed = (seq: number) => reply(seq, { ok: 1, failed: [{ id: '2', name: 'PJ-2' }] });
+
+  /** 41 has got to both. */
+  async function sent41() {
+    slow = true;
+    await open({ ids: MANY });
+    expect(await send41()).toBe(41);
+    await outs[0]?.answer(reply(2));
+    await both(41, 1);
+    expect(row_()).toEqual(['41', '']);
+  }
+
+  /** 41 is under way, and 42 waits behind it. */
+  async function sending41And42() {
+    slow = true;
+    await open({ ids: MANY });
+    await send41();
+    await press(plus());
+  }
+
+  test('the row lets go of it, and the next press only shows a number', async () => {
+    await sent41();
+    await landed(50, 3);
+    expect(row_()).toEqual(GONE);
+    await press(plus());
+    expect(words()).toBe('Not sent');
+    expect(requests()).toHaveLength(1);
+  });
+
+  test('not for the same number, a projector not selected or another command', async () => {
+    await sent41();
+    await landed(41, 3);
+    await landed(50, 4, '3');
+    await landed(50, 5, '1', 'brightness');
+    expect(row_()).toEqual(['41', '']);
+    await landed(50, 6, '2');
+    expect(row_()).toEqual(GONE);
+  });
+
+  test('its own numbers that come late do not clear the next one', async () => {
+    await sending41And42();
+    await outs[0]?.answer(reply(2));
+    await outs[1]?.answer(reply(4));
+    await both(41, 1);
+    await both(42, 3);
+    expect(sent()).toEqual([
+      [41, '1 2'],
+      [42, '1 2'],
+    ]);
+    expect(row_()).toEqual(['42', '']);
+  });
+
+  test('one that comes while its own is under way is judged when that is over', async () => {
+    slow = true;
+    await open({ ids: MANY });
+    await send41();
+    await both(41, 1);
+    await landed(50, 3);
+    expect(shown()).toBe('41');
+    await outs[0]?.answer(reply(2));
+    expect(row_()).toEqual(GONE);
+  });
+
+  test('one that was there before its own leaves it, also when the reply is first', async () => {
+    slow = true;
+    await open({ ids: MANY });
+    await send41();
+    await landed(50, 1);
+    await outs[0]?.answer(reply(3));
+    expect(row_()).toEqual(['41', '']);
+    await both(41, 2);
+    expect(row_()).toEqual(['41', '']);
+  });
+
+  test('its own number that one projector missed leaves the row', async () => {
+    await sending41And42();
+    await outs[0]?.answer(reply(2));
+    await both(41, 1);
+    await outs[1]?.answer(missed(3));
+    await landed(42, 3);
+    expect(row_()).toEqual(['42', '']);
+  });
+
+  test.each(['the events', 'the reply'])(
+    'a number of another where its own was missed, %s first',
+    async (first) => {
+      await sending41And42();
+      const events = async () => {
+        await landed(60, 3, '2');
+        await landed(42, 4);
+      };
+      await both(41, 1);
+      // Before 42 goes out: the count of its reply is above this one.
+      if (first === 'the events') await events();
+      await outs[0]?.answer(reply(2));
+      await outs[1]?.answer(missed(4));
+      if (first === 'the reply') await events();
+      expect(row_()).toEqual(GONE);
+    },
+  );
+
+  test('a number sent in an earlier run is one of another again', async () => {
+    await sent41();
+    await press(plus());
+    await landed(41, 3, '2');
+    await landed(42, 4);
+    await outs[1]?.answer(missed(4));
+    expect(row_()).toEqual(GONE);
+  });
+
+  test('what a projector got before the run is not judged', async () => {
+    await sent41();
+    await press(plus());
+    await landed(42, 3);
+    await outs[1]?.answer(missed(3));
+    expect(row_()).toEqual(['42', '']);
+  });
+
+  test('another item of the same command within the run is another one', async () => {
+    slow = true;
+    await open({ ids: MANY });
+    await send41();
+    await press(plus('Twin'));
+    await press(minus('Twin'));
+    await outs[0]?.answer(reply(2));
+    await both(41, 1);
+    await outs[1]?.answer(reply(4));
+    await both(39, 3);
+    expect(row_()).toEqual(GONE);
+    expect(row_('Twin')).toEqual(['39', '']);
+  });
+
+  test('a press that is under way is not disturbed', async () => {
+    await sent41();
+    await down(plus());
+    await landed(50, 3);
+    expect(shown()).toBe('42');
+    await up(plus());
+    await settle();
+    expect(sent().at(-1)).toEqual([42, '1 2']);
+  });
+
+  test('nor is a number that was only shown, or that got to none', async () => {
+    slow = true;
+    await open({ ids: MANY });
+    await press(plus());
+    await landed(50, 1);
+    expect(row_()).toEqual(['40', 'Not sent']);
+    await press(plus());
+    await outs[0]?.answer(reply(1, { ok: 0 }));
+    await landed(50, 2);
+    expect(row_()).toEqual(['41', 'Not sent']);
+  });
+
+  test('another item of the same command replaces it too', async () => {
+    await sent41();
+    // The twin shows the panel's number, 40, and sends one less.
+    await press(plus('Twin'));
+    await press(minus('Twin'));
+    expect(sent().at(-1)).toEqual([39, '1 2']);
+    await outs[1]?.answer(reply(4));
+    await both(39, 3);
+    expect(row_()).toEqual(GONE);
+    expect(row_('Twin')).toEqual(['39', '']);
+  });
+
+  test('a question that is cancelled does not bring it back', async () => {
+    await sent41();
+    ask('always');
+    await settle();
+    await press(plus());
+    await landed(50, 3);
+    expect(shown()).toBe('42');
+    await answer(false);
+    expect(row_()).toEqual(GONE);
+    expect(requests()).toHaveLength(1);
+  });
+
+  test('a page that was away lets go of it', async () => {
+    await sent41();
+    await app.drop();
+    await app.begin(ALL, 's2');
+    expect(row_()).toEqual(GONE);
+  });
+
+  test('but not with an app that says nothing of the numbers', async () => {
+    await open({ ids: MANY });
+    await send41();
+    await app.drop();
+    await app.begin(ALL, 's2');
+    expect(row_()).toEqual(['41', '']);
+  });
+
+  test('a row with the one selected projector own value is as it was', async () => {
+    slow = true;
+    await open({ has: { 'i-10': notReadable } });
+    await send41();
+    await outs[0]?.answer(got({ seq: 2 }));
+    const before = row_();
+    await landed(50, 3);
+    expect(row_()).toEqual(before);
+  });
+
+  /** 41 has got to the one projector, of an item whose value cannot be asked. */
+  async function sent41Unasked() {
+    slow = true;
+    panel = panelOf({ ...CONTRAST, hasValue: false });
+    await open();
+    await send41();
+    await outs[0]?.answer(got({ seq: 1 }));
+    await landed(41, 1);
+    expect(row_()).toEqual(['41', '']);
+  }
+
+  test('with one projector a row with nothing to ask lets go as well', async () => {
+    await sent41Unasked();
+    await landed(50, 2);
+    expect(row_()).toEqual(GONE);
+  });
+
+  test('and does after a new stream', async () => {
+    await sent41Unasked();
+    await app.drop();
+    await app.begin(ALL, 's2');
+    expect(row_()).toEqual(GONE);
+  });
+
+  /**
+   * 42 is under way while the stream is lost and another one begins. Its reply
+   * had reached the page already: giving the request up does not take it back.
+   */
+  async function away42() {
+    await sent41();
+    actPost.mockImplementation(
+      (request) =>
+        new Promise((done) => {
+          const answer = (result = got()) => (done(result), settle());
+          outs.push({ request, answer, refuse: () => Promise.resolve() });
+        }),
+    );
+    await press(plus());
+    await app.drop();
+    await app.begin(ALL, 's2');
+    expect(shown()).toBe('42');
+  }
+
+  test('one under way while there was no stream is let go once it is over', async () => {
+    await away42();
+    await outs[1]?.answer(reply(4));
+    expect(row_()).toEqual(GONE);
+    await press(plus());
+    expect(words()).toBe('Not sent');
+    expect(requests()).toHaveLength(2);
+  });
+
+  test('the count of an app that was started anew is not hidden by an old reply', async () => {
+    await away42();
+    await outs[1]?.answer(reply(90));
+    const next = await send41();
+    await outs[2]?.answer(reply(2));
+    await both(next, 1);
+    expect(row_()).toEqual([String(next), '']);
+    await landed(50, 3);
+    expect(row_()).toEqual(GONE);
+  });
+
+  test.each(['the old reply', 'the new reply'])(
+    'one pressed after the new stream is judged as usual, %s first',
+    async (first) => {
+      await away42();
+      await press(plus());
+      expect(sent().at(-1)).toEqual([43, '1 2']);
+      const old = async () => outs[1]?.answer(reply(90));
+      if (first === 'the old reply') await old();
+      await outs[2]?.answer(reply(2));
+      await both(43, 1);
+      if (first === 'the new reply') await old();
+      expect(row_()).toEqual(['43', '']);
+      await landed(50, 3);
+      expect(row_()).toEqual(GONE);
+    },
+  );
+
+  test('one that got to none while there was no stream stays as not sent', async () => {
+    await away42();
+    await outs[1]?.answer(reply(4, { ok: 0 }));
+    expect(row_()).toEqual(['42', 'Not sent']);
+  });
+
+  test('one of an app that says nothing of the numbers stays', async () => {
+    await away42();
+    await outs[1]?.answer(got({ ok: 2, total: 2 }));
+    expect(row_()).toEqual(['42', '']);
+  });
 });

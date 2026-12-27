@@ -1,4 +1,5 @@
 import { live } from './live.svelte';
+import { session } from './session.svelte';
 
 /**
  * The projector whose details are open (WEB_UI_PLAN step 13, Phase 4): in the
@@ -27,3 +28,5 @@ class DetailsState {
 }
 
 export const details = new DetailsState();
+// A copy of a project keeps the projector ids: the one open is another now.
+session.onProjectReplaced(() => details.close());

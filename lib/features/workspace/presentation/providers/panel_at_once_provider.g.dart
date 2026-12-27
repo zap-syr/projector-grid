@@ -16,6 +16,10 @@ part of 'panel_at_once_provider.dart';
 /// must not send a second command beside the first, and still shows the number.
 /// With one projector selected its number is in `panelPicksProvider`, as with
 /// Set.
+///
+/// A sent number is let go once another number of its entry gets through to a
+/// selected projector, from whatever source; the earlier numbers the item sent
+/// for the same selection are none.
 
 @ProviderFor(PanelAtOnceNotifier)
 final panelAtOnceProvider = PanelAtOnceNotifierProvider._();
@@ -28,6 +32,10 @@ final panelAtOnceProvider = PanelAtOnceNotifierProvider._();
 /// must not send a second command beside the first, and still shows the number.
 /// With one projector selected its number is in `panelPicksProvider`, as with
 /// Set.
+///
+/// A sent number is let go once another number of its entry gets through to a
+/// selected projector, from whatever source; the earlier numbers the item sent
+/// for the same selection are none.
 final class PanelAtOnceNotifierProvider
     extends $NotifierProvider<PanelAtOnceNotifier, PanelAtOnce> {
   /// The numbers of the panel that are sent at once, without Set: what they show
@@ -38,6 +46,10 @@ final class PanelAtOnceNotifierProvider
   /// must not send a second command beside the first, and still shows the number.
   /// With one projector selected its number is in `panelPicksProvider`, as with
   /// Set.
+  ///
+  /// A sent number is let go once another number of its entry gets through to a
+  /// selected projector, from whatever source; the earlier numbers the item sent
+  /// for the same selection are none.
   PanelAtOnceNotifierProvider._()
     : super(
         from: null,
@@ -66,7 +78,7 @@ final class PanelAtOnceNotifierProvider
 }
 
 String _$panelAtOnceNotifierHash() =>
-    r'75cb518ac6c647da63b91f95a05a89aed96ad189';
+    r'7b4d5ec3ec21c506de1fcdfcc480e70b35dacead';
 
 /// The numbers of the panel that are sent at once, without Set: what they show
 /// while several projectors are selected or the value cannot be asked, and
@@ -76,6 +88,10 @@ String _$panelAtOnceNotifierHash() =>
 /// must not send a second command beside the first, and still shows the number.
 /// With one projector selected its number is in `panelPicksProvider`, as with
 /// Set.
+///
+/// A sent number is let go once another number of its entry gets through to a
+/// selected projector, from whatever source; the earlier numbers the item sent
+/// for the same selection are none.
 
 abstract class _$PanelAtOnceNotifier extends $Notifier<PanelAtOnce> {
   PanelAtOnce build();

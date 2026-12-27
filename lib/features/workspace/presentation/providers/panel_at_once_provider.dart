@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../domain/command_library/library_catalog.dart';
+import '../../domain/command_library/library_entry.dart';
 import '../../domain/command_panel.dart';
 import '../../domain/command_panel_edit.dart';
 import '../../domain/latest_queue.dart';
@@ -83,6 +87,37 @@ class _Underway {
 
   /// Keeps the number on the row once its projector is selected again.
   Object? hold;
+
+  /// The ids of the projectors it went out to.
+  Set<String> to = const {};
+}
+
+/// The number a projector got, with the command that carried it: null when it
+/// came from elsewhere.
+typedef _Got = ({int number, _Underway? from});
+
+/// What happens to one library entry while commands of it are on their way.
+class _Run {
+  /// What each projector got last, by projector id.
+  final Map<String, _Got> last = {};
+
+  /// What went out, in that order: one command behind the other.
+  final List<_Underway> sent = [];
+
+  /// How many of [sent] each projector is past, by projector id.
+  final Map<String, int> _past = {};
+
+  /// A projector got [number]. It is the next own command to it with that
+  /// number: one it is past already cannot report again, so the same number
+  /// after a later one came from elsewhere.
+  _Got got(String projectorId, int number) {
+    final at = sent.indexWhere(
+      (u) => u.number == number && u.to.contains(projectorId),
+      _past[projectorId] ?? 0,
+    );
+    if (at >= 0) _past[projectorId] = at + 1;
+    return last[projectorId] = (number: number, from: at < 0 ? null : sent[at]);
+  }
 }
 
 /// The numbers of the panel that are sent at once, without Set: what they show
@@ -93,6 +128,10 @@ class _Underway {
 /// must not send a second command beside the first, and still shows the number.
 /// With one projector selected its number is in `panelPicksProvider`, as with
 /// Set.
+///
+/// A sent number is let go once another number of its entry gets through to a
+/// selected projector, from whatever source; the earlier numbers the item sent
+/// for the same selection are none.
 @Riverpod(keepAlive: true)
 class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
   /// A projector that does not answer is given up after 14.2 s: 4 s for the
@@ -106,6 +145,13 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
 
   final List<_Underway> _underway = [];
 
+  /// By library entry, while a command of it is on its way: an item is judged
+  /// by it once its own numbers are through.
+  final Map<String, _Run> _runs = {};
+
+  /// Set while [_runs] waits for the reports of the commands that are through.
+  Timer? _judging;
+
   /// The selected projectors as [state] knows them.
   _Selected? _selected;
 
@@ -116,7 +162,67 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
     // A selected projector can be deleted, come back or move to another
     // address.
     ref.listen(workspaceProvider, (_, _) => _follow());
+    final commands = ref
+        .read(workspaceProvider.notifier)
+        .commandsSent
+        .listen(_onCommand);
+    ref.onDispose(commands.cancel);
+    ref.onDispose(() => _judging?.cancel());
     return const PanelAtOnce();
+  }
+
+  Set<String> _selectedIds() => {
+    for (final n in ref.read(workspaceProvider))
+      if (_selected!.keys.contains(projectorKey(n))) n.id,
+  };
+
+  /// A command got through to a projector.
+  void _onCommand(({String nodeId, String cmd}) sent) {
+    _Underway? from;
+    for (final MapEntry(key: entry, value: run) in _runs.entries) {
+      final kind = libraryEntryById(entry)!.kind as ValueKind;
+      if (kind.numberIn(sent.cmd) case final number?) {
+        from = run.got(sent.nodeId, number).from;
+      }
+    }
+    if (state.reached.isEmpty) return;
+    _follow();
+    if (!_selectedIds().contains(sent.nodeId)) return;
+    final panel = ref.read(commandPanelProvider);
+    _letGo({
+      for (final MapEntry(key: id, value: number) in state.reached.entries)
+        // One with a number on its way waits for it, see [_end].
+        if (!state.sending.contains(id))
+          if (findPanelItem(panel, id) case final item?)
+            if (item.libraryEntry?.kind case final ValueKind kind)
+              if (kind.numberIn(sent.cmd) case final other?
+                  when _isForeign((number: other, from: from), id, number))
+                id,
+    });
+  }
+
+  /// Whether [got] is another number than the [shown] one of the item [id], and
+  /// not one the item sent for the present selection itself.
+  bool _isForeign(_Got got, String id, int shown) {
+    if (got.number == shown) return false;
+    final from = got.from;
+    return from == null || from.item.id != id || !_isSelected(from.selected);
+  }
+
+  /// The items [ids] no longer show the number that was sent: another one has
+  /// replaced it. A number that is only shown stays.
+  void _letGo(Set<String> ids) {
+    if (ids.isEmpty) return;
+    _set(
+      {
+        for (final MapEntry(:key, :value) in state.numbers.entries)
+          if (!ids.contains(key) || state.reached[key] != value) key: value,
+      },
+      reached: {
+        for (final MapEntry(:key, :value) in state.reached.entries)
+          if (!ids.contains(key)) key: value,
+      },
+    );
   }
 
   _Selected _read() {
@@ -230,6 +336,7 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
     final panel = ref.read(commandPanelProvider.notifier);
     final entry = item.entry!;
     final queue = _queues.putIfAbsent(entry, LatestQueue.new);
+    _runs.putIfAbsent(entry, _Run.new);
     final pressed = _Underway(item, number, (
       project: project,
       keys: projectors.values.toSet(),
@@ -266,6 +373,7 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
         if (ids.isEmpty) return;
         // It is the panel's own number from now on.
         panel.setValue(item.id, number);
+        _runs[entry]!.sent.add(pressed..to = ids.toSet());
         got = await send(ids);
       });
     } finally {
@@ -289,5 +397,41 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
     if (pressed.hold case final hold?) {
       ref.read(panelPicksProvider.notifier).release(hold);
     }
+    // The reports of the last commands can still be on their way; they are all
+    // in before a timer fires.
+    if (_replaced().isNotEmpty) {
+      _judging ??= Timer(Duration.zero, _judge);
+    } else if (_judging == null) {
+      _forget();
+    }
   }
+
+  /// The items with nothing on their way of which a selected projector got a
+  /// foreign number last.
+  Set<String> _replaced() {
+    final panel = ref.read(commandPanelProvider);
+    final selected = _selectedIds();
+    return {
+      for (final MapEntry(key: id, value: number) in state.reached.entries)
+        if (!state.sending.contains(id))
+          if (_runs[findPanelItem(panel, id)?.entry]?.last case final last?)
+            if (selected.any(
+              (n) => switch (last[n]) {
+                final got? => _isForeign(got, id, number),
+                null => false,
+              },
+            ))
+              id,
+    };
+  }
+
+  void _judge() {
+    _judging = null;
+    _follow();
+    _letGo(_replaced());
+    _forget();
+  }
+
+  void _forget() =>
+      _runs.removeWhere((entry, _) => !_queues.containsKey(entry));
 }

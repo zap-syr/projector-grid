@@ -37,6 +37,7 @@ export type PanelRange = Schemas['PanelRange'];
 export type StreamEvent = Schemas['StreamEvent'];
 export type PanelValuesRequest = Schemas['PanelValuesRequest'];
 export type PanelValues = Schemas['PanelValues'];
+export type PanelSentEvent = Schemas['PanelSentEvent'];
 export type PanelValue = Schemas['PanelValue'];
 export type Alerts = Schemas['Alerts'];
 export type Alert = Schemas['Alert'];

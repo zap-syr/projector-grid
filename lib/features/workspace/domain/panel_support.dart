@@ -162,7 +162,7 @@ class PanelItemSupport {
   /// Null while every selected projector takes what the item would send.
   final PanelSupportNote? note;
 
-  /// No selected projector has the entry, or takes any of the shown buttons:
+  /// No selected projector has the entry, or takes any of the offered options:
   /// the whole control is disabled and its label dims.
   final bool disabled;
 
@@ -233,20 +233,21 @@ PanelItemSupport panelItemSupport(PanelItem item, PanelTargets targets) {
     for (final o in shown)
       if (without(o).length == selected.length) o.id,
   };
+  // With no button or listed option left that works, nothing of the item
+  // reaches anyone: the same answer as for a missing entry, not "some
+  // options".
+  if (dead.length == shown.length) {
+    return PanelItemSupport(
+      note: noteOf(selected),
+      disabled: true,
+      deadOptions: dead,
+    );
+  }
   if (effectivePanelShow(item, kind) == PanelShow.dropdown) {
     // The line is about what the send button would send.
     return PanelItemSupport(
       note: noteOf(without(panelPickedOption(item, kind, dead))),
       disabled: disabled,
-      deadOptions: dead,
-    );
-  }
-  // With no button left that works, nothing of the item reaches anyone: the
-  // same answer as for a missing entry, not "some options".
-  if (dead.length == shown.length) {
-    return PanelItemSupport(
-      note: noteOf(selected),
-      disabled: true,
       deadOptions: dead,
     );
   }

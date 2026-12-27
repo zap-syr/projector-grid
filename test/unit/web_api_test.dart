@@ -651,7 +651,7 @@ void main() {
       expect(r.headers['cache-control'], 'no-store');
     });
 
-    test('/api/events streams the snapshot first', () async {
+    test('/api/events streams the access and the snapshot first', () async {
       final r = await send(
         'GET',
         '/api/events',
@@ -659,9 +659,10 @@ void main() {
       );
       expect(r.headers['content-type'], startsWith('text/event-stream'));
       expect(r.context['shelf.io.buffer_output'], isFalse);
-      final chunks = await r.read().map(utf8.decode).take(3).toList();
+      final chunks = await r.read().map(utf8.decode).take(4).toList();
       expect(chunks, [
         'retry: 3000\n\n',
+        'event: access\ndata: {"role":"viewer","controlAllowed":true}\n\n',
         'event: snapshot\ndata: "S"\n\n',
         'event: stream\ndata: {"id":"1","renewWithin":60}\n\n',
       ]);
@@ -671,7 +672,7 @@ void main() {
       final h = {'authorization': 'Bearer ${await loginToken()}'};
       for (final id in ['1', '2']) {
         final r = await send('GET', '/api/events', headers: h);
-        final chunks = await r.read().map(utf8.decode).take(3).toList();
+        final chunks = await r.read().map(utf8.decode).take(4).toList();
         expect(chunks.last, contains('"id":"$id"'));
       }
     });

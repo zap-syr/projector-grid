@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+
   import type { Config, Projector } from './lib/api/types';
   import AlertPill from './lib/components/alerts/AlertPill.svelte';
   import AlertsPanel from './lib/components/alerts/AlertsPanel.svelte';
@@ -25,6 +27,7 @@
   import { alerts } from './lib/state/alerts.svelte';
   import { alignment } from './lib/state/alignment.svelte';
   import { config } from './lib/state/config.svelte';
+  import { control } from './lib/state/control.svelte';
   import { details } from './lib/state/details.svelte';
   import { device } from './lib/state/device.svelte';
   import { listMode } from './lib/state/listMode.svelte';
@@ -55,9 +58,12 @@
     };
   });
 
-  // Locking (or losing control) drops the selection with the controls.
+  // Locking (or losing control) drops the selection with the controls, and a
+  // question that is still open with them.
   $effect(() => {
-    if (!operator) selection.clear();
+    if (operator) return;
+    selection.clear();
+    untrack(() => control.cancel());
   });
 
   // The Control sheet only exists on touch layouts, for an operator; the

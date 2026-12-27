@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, expect, type MockInstance, test, vi } from 'vitest';
 
@@ -18,11 +19,14 @@ import type {
   PanelItem,
   Projector,
 } from '../src/lib/api/types';
+import MapView from '../src/lib/components/map/MapView.svelte';
 import { act } from '../src/lib/logic/actions';
 import { panelItem } from '../src/lib/logic/panel';
 import { confirmations } from '../src/lib/state/confirmations.svelte';
 import { control } from '../src/lib/state/control.svelte';
+import { details } from '../src/lib/state/details.svelte';
 import { live } from '../src/lib/state/live.svelte';
+import { preview } from '../src/lib/state/preview.svelte';
 import { selection } from '../src/lib/state/selection.svelte';
 import { session } from '../src/lib/state/session.svelte';
 import { FakeSource } from './valuesApp';
@@ -77,6 +81,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
+  details.close();
+  preview.close();
   control.reset();
   selection.clear();
   live.disconnect();
@@ -173,6 +180,63 @@ test('a page that was away clears by the number in the snapshot', () => {
   expect(ids()).toEqual([]);
   expect(control.pending).toBeNull();
   expect(post).not.toHaveBeenCalled();
+});
+
+/** The details and the Remote Preview of projector 1, open. */
+function openViews() {
+  snapshot();
+  details.toggle('1', ['1', '2']);
+  const stream = FakeSource.last;
+  preview.open(['1', '2'], '1');
+  const closed = vi.spyOn(FakeSource.last, 'close');
+  // The helpers go on talking to the page's own stream.
+  FakeSource.last = stream;
+  return closed;
+}
+
+const another: [string, () => void][] = [
+  ['the change is said', () => project('Copy')],
+  ['a page that was away hears of it', () => snapshot()],
+];
+for (const [name, change] of another) {
+  test(`the details and the Remote Preview close, the feed with them: ${name}`, () => {
+    const closed = openViews();
+    generation++;
+    change();
+    expect(details.id).toBeNull();
+    expect(preview.id).toBeNull();
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+}
+
+test('Save As keeps the details and the Remote Preview', () => {
+  const closed = openViews();
+  project('Hall 2');
+  snapshot();
+  expect(details.id).toBe('1');
+  expect(preview.id).toBe('1');
+  expect(closed).not.toHaveBeenCalled();
+});
+
+test("a tile's details on the Map close as well", async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const { container } = render(MapView, { config: fixture<Config>('config'), operator: false });
+  snapshot();
+  await fireEvent.click(container.querySelector('[data-id="1"]') as Element);
+  const popover = () => screen.queryByLabelText('Projector 10.0.0.1', { selector: '.pop' });
+  expect(popover()).not.toBeNull();
+  project('Hall 2');
+  expect(popover()).not.toBeNull();
+  generation++;
+  project('Copy');
+  expect(popover()).toBeNull();
 });
 
 test('an app that says no number changes nothing', () => {

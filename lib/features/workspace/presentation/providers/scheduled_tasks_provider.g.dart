@@ -42,7 +42,7 @@ final class ScheduledTasksNotifierProvider
 }
 
 String _$scheduledTasksNotifierHash() =>
-    r'8356449c19d9be6c9e1453c1d0739b11b4fd356b';
+    r'12785b2df047ea7d9a691cde0d6d5a64c9f14533';
 
 abstract class _$ScheduledTasksNotifier extends $Notifier<List<ScheduledTask>> {
   List<ScheduledTask> build();

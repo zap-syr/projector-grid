@@ -1,7 +1,7 @@
-import { api, ApiError } from '../api/client';
+import { api, ApiError, Unreachable } from '../api/client';
 import type { AlignmentOp, AlignmentPresetId, AlignmentStepOrder } from '../api/types';
 import { roleOf, scopeOrder } from '../logic/alignment';
-import { control } from './control.svelte';
+import { control, NOT_SENT_UNREACHED } from './control.svelte';
 import { live } from './live.svelte';
 import { selection } from './selection.svelte';
 
@@ -71,8 +71,12 @@ class AlignmentState {
       // The reply is also broadcast as an `alignment` event, which updates the page.
       await api.alignment(op, body);
     } catch (e) {
-      if (!(e instanceof ApiError)) throw e;
-      control.notify({ text: 'Not sent — control is locked', ok: false });
+      const away = e instanceof Unreachable;
+      if (!away && !(e instanceof ApiError)) throw e;
+      control.notify({
+        text: away ? NOT_SENT_UNREACHED : 'Not sent, control is locked',
+        ok: false,
+      });
     }
   }
 }

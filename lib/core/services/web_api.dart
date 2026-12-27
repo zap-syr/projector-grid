@@ -430,6 +430,14 @@ class WebApi {
     final id = '${++_streams}';
     return _sse(
       hub.subscribe(session.token, [
+        // A page that was away may have missed that control was locked or
+        // switched off. Ahead of the rest, so that nothing of the stream is
+        // read under the old role: the `panel` event makes an operator's page
+        // fetch the panel, and only an operator's.
+        (
+          name: accessEvent,
+          data: accessJson(session.role, controlAllowed: _controlAllowed),
+        ),
         ...source.snapshotEvents(),
         (
           name: streamEvent,

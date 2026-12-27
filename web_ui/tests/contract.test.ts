@@ -35,6 +35,7 @@ const schemaFor: Record<string, string> = {
   'event-snapshot': 'SnapshotEvent',
   'event-project': 'ProjectEvent',
   'event-confirmations': 'Confirmations',
+  'event-panel-sent': 'PanelSentEvent',
   alignment: 'Alignment',
   'alignment-off': 'Alignment',
   'preview-status': 'PreviewStatus',

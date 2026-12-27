@@ -45,6 +45,10 @@ abstract final class WebEvents {
 
   /// What the projector one tab looks at has now; sent to that tab only.
   static const panelValues = 'panelValues';
+
+  /// A projector took a number of an item that sends at once, from whatever
+  /// source; operators' pages only.
+  static const panelSent = 'panelSent';
   static const signedOut = 'signedOut';
 }
 

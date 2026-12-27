@@ -6,7 +6,7 @@
 import { flushSync } from 'svelte';
 import { vi } from 'vitest';
 
-import { api, ApiError } from '../src/lib/api/client';
+import { api, ApiError, Unreachable } from '../src/lib/api/client';
 import type { PanelValue, PanelValues, PanelValuesRequest, Projector } from '../src/lib/api/types';
 import { live } from '../src/lib/state/live.svelte';
 
@@ -87,7 +87,7 @@ export class ValuesApp {
             signal,
             answer: (d) => done(() => resolve(d)),
             refuse: (status) => done(() => reject(new ApiError(status, null))),
-            fail: () => done(() => reject(new TypeError('Failed to fetch'))),
+            fail: () => done(() => reject(new Unreachable())),
           });
           signal.addEventListener('abort', () => reject(new DOMException('', 'AbortError')));
           if (this.has) resolve(this.word(req.projector));

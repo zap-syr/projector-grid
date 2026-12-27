@@ -3,10 +3,13 @@
   drops a step while the previous one is still running on that projector.
   [onstep] answers whether the step went out: when it didn't (a confirm dialog
   took over, or one is open) the repeat stops, so a hold that began before the
-  answer doesn't burst afterwards; a new press repeats as usual.
+  answer doesn't burst afterwards; a new press repeats as usual. So it does
+  once a step could not reach the app.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
+
+  import { control } from '../../state/control.svelte';
 
   let {
     label,
@@ -18,17 +21,22 @@
   const REPEAT_MS = 250;
   let timer: ReturnType<typeof setInterval> | undefined;
   let held = $state(false);
+  /** [control.unreached] when the hold began. */
+  let unreached = 0;
 
   function start(e: PointerEvent) {
     if (disabled || e.button !== 0) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     held = true;
+    unreached = control.unreached;
     if (onstep()) timer = setInterval(repeat, REPEAT_MS);
     else stop();
   }
 
   function repeat() {
-    if (!onstep()) stop();
+    // A step that did not get to the app ends the hold: it would only pile up
+    // the next ones.
+    if (control.unreached !== unreached || !onstep()) stop();
   }
 
   function stop() {
@@ -38,6 +46,10 @@
   }
 
   $effect(() => stop);
+  // A button that is switched off may not hear of its release.
+  $effect(() => {
+    if (disabled) stop();
+  });
 </script>
 
 <button

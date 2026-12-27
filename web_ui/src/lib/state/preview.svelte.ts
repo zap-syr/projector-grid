@@ -1,11 +1,12 @@
 import { untrack } from 'svelte';
 
-import { api, ApiError } from '../api/client';
+import { api, ApiError, Unreachable } from '../api/client';
 import { connectPreview } from '../api/events';
 import type { PreviewStatus } from '../api/types';
 import { stepped } from '../logic/preview';
-import { control } from './control.svelte';
+import { control, NOT_SENT_UNREACHED } from './control.svelte';
 import { live } from './live.svelte';
+import { session } from './session.svelte';
 
 /**
  * The Remote Preview window (ROADMAP §5 *Remote Preview on the web*): one
@@ -60,6 +61,10 @@ class PreviewState {
     const id = this.id;
     if (!id) return;
     api.previewPreShow(id, on).catch((e: unknown) => {
+      if (e instanceof Unreachable) {
+        control.notify({ text: NOT_SENT_UNREACHED, ok: false });
+        return;
+      }
       if (!(e instanceof ApiError)) throw e;
       control.notify({
         text:
@@ -117,3 +122,6 @@ class PreviewState {
 }
 
 export const preview = new PreviewState();
+// A copy of a project keeps the projector ids: the feed would go on with the
+// projector of the copy.
+session.onProjectReplaced(() => preview.close());

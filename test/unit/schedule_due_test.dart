@@ -89,6 +89,37 @@ void main() {
     });
   });
 
+  group('the wait for the next minute', () {
+    DateTime at(int second, [int millisecond = 0, int microsecond = 0]) =>
+        DateTime(2026, 10, 25, 2, 30, second, millisecond, microsecond);
+
+    test('runs to the end of the minute', () {
+      expect(untilNextMinute(at(0)), const Duration(minutes: 1));
+      expect(untilNextMinute(at(12, 250)), const Duration(milliseconds: 47750));
+      expect(untilNextMinute(at(59, 999)), const Duration(milliseconds: 1));
+    });
+
+    // A timer drops the microseconds of its wait, so one that had them would
+    // fire before the minute.
+    test('is whole milliseconds, never short of the minute', () {
+      final wait = untilNextMinute(at(59, 999, 999));
+      expect(wait, const Duration(milliseconds: 1));
+      expect(untilNextMinute(at(10, 0, 500)), const Duration(seconds: 50));
+    });
+
+    // In an hour that is repeated the wall clock cannot say which of the two it
+    // is, so nothing but the seconds may count.
+    test('does not look at the hour or the date', () {
+      for (final now in [
+        DateTime(2026, 10, 25, 2, 30, 20, 5),
+        DateTime(2026, 10, 25, 3, 0, 20, 5),
+        DateTime.utc(2026, 1, 1, 23, 59, 20, 5),
+      ]) {
+        expect(untilNextMinute(now), const Duration(milliseconds: 39995));
+      }
+    });
+  });
+
   group('weekly', () {
     test('due on a listed weekday at its minute', () {
       final t = _task(type: ScheduleType.weekly, weekdays: [DateTime.monday]);

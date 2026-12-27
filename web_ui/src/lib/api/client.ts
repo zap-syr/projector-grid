@@ -28,24 +28,48 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * The app did not answer: the network is gone, or the app is. Whether the
+ * request arrived is not known, so it is never sent again by itself.
+ */
+export class Unreachable extends Error {
+  constructor() {
+    super('The app cannot be reached');
+  }
+}
+
+/**
+ * [going] is `fetch` or the reading of its answer: a TypeError of either is the
+ * network's. Any other one is a fault of the page and stays what it is.
+ */
+async function overTheWire<T>(going: Promise<T>): Promise<T> {
+  try {
+    return await going;
+  } catch (e) {
+    throw e instanceof TypeError ? new Unreachable() : e;
+  }
+}
+
 async function request<T>(
   method: 'GET' | 'POST',
   path: string,
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    signal,
-    credentials: 'same-origin',
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  const res = await overTheWire(
+    fetch(path, {
+      method,
+      signal,
+      credentials: 'same-origin',
+      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+  );
   if (!res.ok) {
     const errorBody = (await res.json().catch(() => null)) as ApiErrorBody | null;
     throw new ApiError(res.status, errorBody);
   }
-  return (res.status === 204 ? undefined : await res.json()) as T;
+  return (res.status === 204 ? undefined : await overTheWire(res.json())) as T;
 }
 
 /** Every call the page makes; components never `fetch` directly. */

@@ -454,6 +454,7 @@ void main() {
         const DispatchResult(command: 'VXX:LOPI2=+00500', ok: 2),
         item: 'i-8',
         label: 'House look',
+        seq: 0,
       );
       expect(result['command'], 'i-8');
       expect(result['label'], 'House look');
@@ -466,6 +467,7 @@ void main() {
         DispatchResult(command: 'VPM:CIN', ok: 1, failed: [node('1')]),
         item: 'i-1',
         label: 'Picture mode: Cinema',
+        seq: 0,
       );
       expect(
         result['summary'],

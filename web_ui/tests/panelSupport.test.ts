@@ -206,6 +206,25 @@ describe('the rules', () => {
     expect(s.disabled).toBe(true);
   });
 
+  test('a dropdown of which no offered option works reads as not supported', () => {
+    // The entry is on every series here; no option left is on the RQ35K.
+    const none = edited('i-1', (i) => {
+      i.notOn = [];
+      for (const o of i.options) o.notOn = ['RQ35K'];
+    });
+    const mode = panelItem(none, 'i-1') as PanelItem;
+    for (const picked of ['cinema', '']) {
+      const s = panelItemSupport(mode, targets('n1', 'n2'), PANEL.series, picked);
+      expect(s.note?.line).toBe('Not supported by the selected projectors');
+      expect(s.note?.heading).toBe('Skipped on:');
+      expect(s.disabled).toBe(true);
+    }
+    // With one option that works on one of them, nothing changes.
+    const one = panelItemSupport(mode, targets('n1', 'n3'), PANEL.series, 'cinema');
+    expect(one.disabled).toBe(false);
+    expect(one.note?.line).toBe('Not supported by 1 of 2 projectors');
+  });
+
   test('a press is checked by the option pressed, else by the item', () => {
     expect(pressNotOn(item('i-1'), 'rec-709')).toEqual(['RQ35K']);
     expect(pressNotOn(item('i-1'), 'cinema')).toEqual([]);
@@ -325,6 +344,18 @@ describe('the Panel tab', () => {
     expect(off(button('Save'))).toBe(true);
     // And one that fits keeps its list.
     expect(off(dropdown('Picture mode'))).toBe(false);
+  });
+
+  test('a dropdown none of whose options works is off, list and button', async () => {
+    const panel = edited('i-1', (i) => {
+      i.notOn = [];
+      for (const o of i.options) o.notOn = ['RQ35K'];
+    });
+    await open('p-1', ['n1'], panel);
+    expect(off(dropdown('Picture mode'))).toBe(true);
+    const send = dropdown('Picture mode').closest('.item')?.querySelector('.btn') as Element;
+    expect(off(send)).toBe(true);
+    expect(lineText(dropdown('Picture mode'))).toBe('Not supported by the selected projector');
   });
 
   test('an action all of the selection skips is off', async () => {
