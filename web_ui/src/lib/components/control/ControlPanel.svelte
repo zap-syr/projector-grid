@@ -133,6 +133,12 @@
   const lockState = $derived(lockedCount === 0 ? 'none' : lockedCount === count ? 'all' : 'some');
   /** All of the selection locked: the motor buttons are disabled in place. */
   const lensLocked = $derived(lockState === 'all');
+  /**
+   * Alignment mode's focused projector is offline or cannot be selected: the
+   * selection is empty, so nothing of the lens has anywhere to go.
+   */
+  const lensAway = $derived(lensOnly && count === 0);
+  const motorsOff = $derived(lensLocked || lensAway);
   const lockTitle = $derived(
     lockState === 'all'
       ? `Unlock lens (${projectorCount(count)})`
@@ -155,7 +161,7 @@
 )}
   <HoldButton
     label="{axis === 'shiftH' || axis === 'shiftV' ? 'Shift' : cap(axis)} {name}, {s}"
-    disabled={lensLocked}
+    disabled={motorsOff}
     onstep={step(axis, plus, s)}
   >
     <LensIcon {dir} speed={s} />
@@ -172,6 +178,7 @@
     aria-label={lockTitle}
     aria-pressed={lockState === 'all'}
     title={touchLens ? undefined : lockTitle}
+    disabled={lensAway}
     onkeydown={noRepeat}
     onclick={() => send(act.lensLock(lockState !== 'all'))}
     ><Icon name={lockState === 'none' ? 'unlock' : 'lock'} {size} /></button
@@ -183,7 +190,7 @@
     class="hbtn"
     aria-label="Home position"
     title={touchLens ? undefined : 'Home position'}
-    disabled={lensLocked}
+    disabled={motorsOff}
     onkeydown={noRepeat}
     onclick={() => send(act.lensHome())}><Icon name="home" {size} /></button
   >
@@ -282,7 +289,14 @@
   {#if showPanel}
     <PanelView bind:this={panelView} touch={touchLens} {searchButton} {panelTab} />
   {:else}
-    <div class="body thin-scroll" class:columns={columns && !lensOnly}>
+    <!-- In Alignment mode this is the lens block, which keeps the focus when a
+         focused projector that goes offline switches its buttons off. -->
+    <div
+      class="body thin-scroll"
+      class:columns={columns && !lensOnly}
+      data-hold-focus={lensOnly ? 'Lens' : undefined}
+      {@attach holdFocus}
+    >
       {#if lensOnly}
         {#if touchLens}{@render lens()}{:else}{@render deskLens()}{/if}
       {:else if columns}
@@ -400,7 +414,7 @@
         <OptionRow
           label="Calibration"
           showLabel
-          disabled={lensLocked}
+          disabled={motorsOff}
           options={config.lensCalibrations}
           onset={(code) => send(act.lensCalibration(code))}
         />
@@ -471,19 +485,19 @@
   </div>
   <div class="dpad">
     <span></span>
-    <HoldButton label="Shift up" disabled={lensLocked} onstep={step('shiftV', true, speed)}
+    <HoldButton label="Shift up" disabled={motorsOff} onstep={step('shiftV', true, speed)}
       ><Icon name="up" size={26} /></HoldButton
     >
     <span></span>
-    <HoldButton label="Shift left" disabled={lensLocked} onstep={step('shiftH', false, speed)}
+    <HoldButton label="Shift left" disabled={motorsOff} onstep={step('shiftH', false, speed)}
       ><Icon name="left" size={26} /></HoldButton
     >
     <span class="hub">{lensLocked ? 'Locked' : 'Shift'}</span>
-    <HoldButton label="Shift right" disabled={lensLocked} onstep={step('shiftH', true, speed)}
+    <HoldButton label="Shift right" disabled={motorsOff} onstep={step('shiftH', true, speed)}
       ><Icon name="right" size={26} /></HoldButton
     >
     <span></span>
-    <HoldButton label="Shift down" disabled={lensLocked} onstep={step('shiftV', false, speed)}
+    <HoldButton label="Shift down" disabled={motorsOff} onstep={step('shiftV', false, speed)}
       ><Icon name="down" size={26} /></HoldButton
     >
     <span></span>
@@ -493,14 +507,11 @@
       <span class="l">{a.label}</span>
       <HoldButton
         label="{a.label} {a.minus}"
-        disabled={lensLocked}
+        disabled={motorsOff}
         onstep={step(a.axis, false, speed)}
         ><span class="bl"><Icon name="left" size={20} />{a.minus}</span></HoldButton
       >
-      <HoldButton
-        label="{a.label} {a.plus}"
-        disabled={lensLocked}
-        onstep={step(a.axis, true, speed)}
+      <HoldButton label="{a.label} {a.plus}" disabled={motorsOff} onstep={step(a.axis, true, speed)}
         ><span class="bl">{a.plus}<Icon name="right" size={20} /></span></HoldButton
       >
     </div>
@@ -521,7 +532,7 @@
         label="Calibration"
         showLabel
         touch
-        disabled={lensLocked}
+        disabled={motorsOff}
         options={config.lensCalibrations}
         onset={(code) => send(act.lensCalibration(code))}
       />

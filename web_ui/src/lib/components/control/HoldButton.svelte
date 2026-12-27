@@ -46,6 +46,10 @@
   }
 
   $effect(() => stop);
+  // A button that is switched off may not hear of its release.
+  $effect(() => {
+    if (disabled) stop();
+  });
 </script>
 
 <button
