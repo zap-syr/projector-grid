@@ -1077,6 +1077,7 @@ export function mockApi(): Plugin {
       case '/api/events': {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
         res.write('retry: 3000\n\n');
+        sse(res, 'access', { role, controlAllowed: true });
         sse(res, 'snapshot', {
           projectName: 'Main Hall (mock)',
           generation: 1,
