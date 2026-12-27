@@ -626,6 +626,54 @@ void main() {
       expect(h.sent(), ['VPM:STD']);
     });
 
+    testWidgets('is off, list and send, when nothing it offers is taken', (
+      tester,
+    ) async {
+      final panel = CommandPanel(
+        page: 'p-1',
+        pages: [
+          PanelPage(
+            id: 'p-1',
+            name: 'Show',
+            cards: [
+              PanelCard(
+                id: 'c-1',
+                title: 'Picture',
+                icon: 'image',
+                items: const [
+                  PanelItem(id: 'm', entry: 'picture-mode', options: ['user']),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+      await open(tester, panel: panel, models: [_noUser, _noUser]);
+
+      expect(dropdownOf(tester, 'm').onChanged, isNull);
+      expect(tester.widget<CommandButton>(sendOf('m')).onPressed, isNull);
+      expect(lineText(tester, 'm'), 'Not supported by the selected projectors');
+      await h.tapInert(
+        tester,
+        find.descendant(
+          of: byKey('panel-choice-m'),
+          matching: find.byType(AppDropdown<String>),
+        ),
+      );
+      expect(find.byType(MenuItemButton), findsNothing);
+      for (var i = 0; i < 20; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        var inside = false;
+        FocusManager.instance.primaryFocus?.context?.visitAncestorElements((e) {
+          inside = e.widget.key == const ValueKey('panel-item-m');
+          return !inside;
+        });
+        expect(inside, isFalse);
+      }
+      expect(h.sent(), isEmpty);
+    });
+
     testWidgets('without a stored pick shows the first listed option', (
       tester,
     ) async {

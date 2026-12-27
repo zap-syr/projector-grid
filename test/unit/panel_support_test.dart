@@ -325,6 +325,25 @@ void main() {
       expect(part.note!.line, 'Some options not on 1 of 2 projectors');
     });
 
+    test('a dropdown none of whose options works is off as buttons are', () {
+      const item = PanelItem(id: 'i', entry: 'picture-mode', options: ['user']);
+      const buttons = PanelItem(
+        id: 'i',
+        entry: 'picture-mode',
+        show: PanelShow.buttons,
+        options: ['user'],
+      );
+      final two = of(item, const [_rz, _rz]);
+      expect(two.disabled, isTrue);
+      expect(two.deadOptions, {'user'});
+      expect(two, of(buttons, const [_rz, _rz]));
+
+      // One option that works for somebody keeps the item on.
+      final part = of(item, const [_rq, _rz]);
+      expect(part.disabled, isFalse);
+      expect(part.note!.line, 'Not supported by 1 of 2 projectors');
+    });
+
     test('only the shown options count for buttons', () {
       const item = PanelItem(
         id: 'i',
