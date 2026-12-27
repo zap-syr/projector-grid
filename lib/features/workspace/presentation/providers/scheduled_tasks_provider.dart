@@ -30,17 +30,8 @@ class ScheduledTasksNotifier extends _$ScheduledTasksNotifier {
     _scheduleNextTick();
   }
 
-  static DateTime _nextMinute(DateTime now) => DateTime(
-    now.year,
-    now.month,
-    now.day,
-    now.hour,
-    now.minute,
-  ).add(const Duration(minutes: 1));
-
   void _scheduleNextTick() {
-    final now = DateTime.now();
-    _schedulerTimer = Timer(_nextMinute(now).difference(now), () {
+    _schedulerTimer = Timer(untilNextMinute(DateTime.now()), () {
       _scheduleNextTick();
       _checkAndExecuteTasks();
     });
@@ -180,7 +171,9 @@ class ScheduledTasksNotifier extends _$ScheduledTasksNotifier {
         ? 'the project was opened again'
         : 'another project was opened';
     // A tick comes just after its minute.
-    final nextTick = _nextMinute(DateTime.now())
+    final now = DateTime.now();
+    final nextTick = now
+        .add(untilNextMinute(now))
         .add(const Duration(milliseconds: 1));
     for (final MapEntry(key: id, value: tick) in _taken.entries) {
       final task = _takenTask(id, tick);
