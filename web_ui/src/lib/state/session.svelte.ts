@@ -38,10 +38,14 @@ class SessionState {
 
   /**
    * [hook] runs when the app has opened or started another project, so state
-   * that belongs to one doesn't reach the next. Registered like [onSignedOut].
+   * that belongs to one doesn't reach the next. Registered like [onSignedOut];
+   * a component takes its own back with what this returns.
    */
-  onProjectReplaced(hook: () => void): void {
+  onProjectReplaced(hook: () => void): () => void {
     this.#replacedHooks.push(hook);
+    return () => {
+      this.#replacedHooks = this.#replacedHooks.filter((h) => h !== hook);
+    };
   }
 
   /**

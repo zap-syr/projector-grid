@@ -28,6 +28,7 @@
   import { device } from '../../state/device.svelte';
   import { preview } from '../../state/preview.svelte';
   import { selection } from '../../state/selection.svelte';
+  import { session } from '../../state/session.svelte';
   import { shortcutTargets } from '../../state/shortcuts.svelte';
   import { view } from '../../state/view.svelte';
   import Icon from '../Icon.svelte';
@@ -133,6 +134,7 @@
   }
 
   const closeDetails = () => (openId = null);
+  $effect(() => session.onProjectReplaced(closeDetails));
 
   /** F: the selected tiles fill the view, Shift+F (or nothing selected): the whole wall again. */
   function focusTiles(all: boolean) {
