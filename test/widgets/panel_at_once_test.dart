@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
+import 'package:projector_grid/features/workspace/domain/command_source.dart';
 import 'package:projector_grid/features/workspace/domain/confirmation_policy.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
@@ -739,6 +740,28 @@ void main() {
       expect(h.field('contrast'), '');
       expect(h.item('contrast').value, 32);
     });
+
+    testWidgets('a sent number another source replaced leaves the field empty, '
+        'and the next press sends nothing', (tester) async {
+      await open(tester, select: {'1', '2'});
+      await click(tester, plus);
+      await click(tester, plus);
+      await h.read(tester);
+      expect(h.field('contrast'), '33');
+
+      await h.container
+          .read(workspaceProvider.notifier)
+          .sendCommandToNodes(['2'], 'VCN:050', source: CommandSource.osc);
+      await h.read(tester);
+      expect(h.field('contrast'), '');
+      expect(h.words('contrast'), '');
+
+      h.fake.sentCommands.clear();
+      await click(tester, plus);
+      await h.read(tester);
+      expect(sentTo(), isEmpty);
+      expect(h.words('contrast'), 'Not sent');
+    });
   });
 
   testWidgets('a number that is not taken stays, and the next step counts from '
@@ -950,6 +973,25 @@ void main() {
       await cancel(tester);
       expect(h.field('contrast'), '33');
       expect(h.words('contrast'), '');
+    });
+
+    testWidgets('Cancel does not bring back a number that another source '
+        'replaced under the question', (tester) async {
+      await open(tester, select: {'1', '2'});
+      await click(tester, plus);
+      await click(tester, plus);
+      await h.read(tester);
+      expect(h.field('contrast'), '33');
+      // Sent without a question, so the next press asks.
+      askAlways();
+      await click(tester, plus);
+      await tester.pumpAndSettle();
+      expect(question, findsOneWidget);
+      await h.container
+          .read(workspaceProvider.notifier)
+          .sendCommandToNodes(['1'], 'VCN:050', source: CommandSource.osc);
+      await cancel(tester);
+      expect(h.field('contrast'), '');
     });
 
     testWidgets('a held button does not run on behind the question', (

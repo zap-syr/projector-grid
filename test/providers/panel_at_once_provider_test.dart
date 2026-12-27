@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_entry.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel_edit.dart';
+import 'package:projector_grid/features/workspace/domain/command_source.dart';
 import 'package:projector_grid/features/workspace/domain/panel_values.dart';
 import 'package:projector_grid/features/workspace/domain/selection_approval.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
@@ -27,6 +29,7 @@ void main() {
   late ProviderContainer container;
   late PanelAtOnceNotifier sends;
   late WorkspaceNotifier workspace;
+  late FakeProtocolService fake;
 
   /// What was sent, with the projectors it went to.
   late List<(int, String)> sent;
@@ -41,10 +44,9 @@ void main() {
   PanelAtOnce now() => container.read(panelAtOnceProvider);
 
   setUp(() {
+    fake = FakeProtocolService();
     container = ProviderContainer.test(
-      overrides: [
-        protocolServiceProvider.overrideWithValue(FakeProtocolService()),
-      ],
+      overrides: [protocolServiceProvider.overrideWithValue(fake)],
     );
     workspace = container.read(workspaceProvider.notifier)
       ..setNodes([node('1'), node('2'), node('3')]);
@@ -100,6 +102,142 @@ void main() {
     open.removeAt(0).complete(got);
     await pumpEventQueue();
   }
+
+  String command(int number, [PanelItem item = _item]) =>
+      (item.libraryEntry!.kind as ValueKind).command(number);
+
+  /// Another source (OSC, a task, the web page) sends [number] of [item]'s
+  /// entry to the projectors [ids].
+  Future<void> elsewhere(
+    int number, {
+    List<String> ids = const ['1', '2'],
+    PanelItem item = _item,
+  }) async {
+    await workspace.sendCommandToNodes(
+      ids,
+      command(number, item),
+      source: CommandSource.osc,
+    );
+    await pumpEventQueue();
+  }
+
+  /// As [press], with a command that really goes out: it is reported by the
+  /// workspace like any other.
+  Future<void> pressOut(int number, {PanelItem item = _item}) => sends.send(
+    item,
+    number,
+    projectorId: null,
+    project: workspace.projectGeneration(),
+    projectors: {
+      for (final n in container.read(workspaceProvider))
+        if (container.read(selectionProvider).contains(n.id))
+          n.id: projectorKey(n),
+    },
+    send: (ids) async =>
+        (await workspace.sendCommandToNodes(
+          ids,
+          command(number, item),
+          source: CommandSource.controlBar,
+        )).ok >
+        0,
+  );
+
+  group('a number that another source replaced', () {
+    Future<void> sentByItem(int number, {PanelItem item = _item}) async {
+      await pressOut(number, item: item);
+      await pumpEventQueue();
+      expect(now().of(item.id).number, (value: number, sent: true));
+    }
+
+    test('is let go, also when one selected projector got the other', () async {
+      await sentByItem(40);
+      await elsewhere(60, ids: ['2']);
+      expect(now().of('i').number, isNull);
+    });
+
+    test('stays for the same number, another entry and a projector that is '
+        'not selected', () async {
+      await sentByItem(40);
+      await elsewhere(40);
+      await elsewhere(60, ids: ['3']);
+      await elsewhere(8, item: _other);
+      expect(now().of('i').number, (value: 40, sent: true));
+    });
+
+    test('that was only shown, or that no projector got, stays', () async {
+      sends.show('o', 40, selection: sends.currentSelection());
+      fake.commandSucceeds['10.0.0.1'] = false;
+      fake.commandSucceeds['10.0.0.2'] = false;
+      await pressOut(41);
+      fake.commandSucceeds.clear();
+      await elsewhere(60);
+      await elsewhere(50, item: _other);
+      expect(now().of('i').number, (value: 41, sent: false));
+      expect(now().of('o').number, (value: 40, sent: false));
+    });
+
+    test('is not the earlier one of the item\'s own numbers', () async {
+      // Each command is held until it is its turn to be answered.
+      Completer<void> hold() =>
+          fake.holdCommands['10.0.0.1'] = Completer<void>();
+      final first = hold();
+      unawaited(pressOut(41));
+      await pumpEventQueue();
+      final second = hold();
+      unawaited(pressOut(42));
+      unawaited(pressOut(43));
+      first.complete();
+      await pumpEventQueue();
+      expect(now().of('i').number, (value: 43, sent: true));
+      second.complete();
+      await pumpEventQueue();
+      expect(now().of('i').number, (value: 43, sent: true));
+    });
+
+    test('while its own one is on its way, when a projector got the other '
+        'last', () async {
+      final held = fake.holdCommands['10.0.0.1'] = Completer<void>();
+      unawaited(pressOut(40));
+      await pumpEventQueue();
+      // Projector 2 has the item's number by now, then another one.
+      await elsewhere(60, ids: ['2']);
+      expect(now().of('i').number, (value: 40, sent: true));
+      held.complete();
+      await pumpEventQueue();
+      expect(now().of('i').number, isNull);
+    });
+
+    test('while its own one is on its way, but not when the own one came '
+        'last', () async {
+      final held = fake.holdCommands['10.0.0.1'] = Completer<void>();
+      unawaited(pressOut(40));
+      await pumpEventQueue();
+      fake.holdCommands.clear();
+      await elsewhere(60, ids: ['1']);
+      held.complete();
+      await pumpEventQueue();
+      expect(now().of('i').number, (value: 40, sent: true));
+    });
+
+    test('by another item of the entry, which keeps its own', () async {
+      await sentByItem(40);
+      await sentByItem(60, item: _twin);
+      expect(now().of('i').number, isNull);
+      expect(now().of('t').number, (value: 60, sent: true));
+    });
+
+    test('while another selection was on the screen', () async {
+      final held = fake.holdCommands['10.0.0.1'] = Completer<void>();
+      unawaited(pressOut(40));
+      await pumpEventQueue();
+      select({'3'});
+      await elsewhere(60, ids: ['2']);
+      select({'1', '2'});
+      held.complete();
+      await pumpEventQueue();
+      expect(now().of('i').number, isNull);
+    });
+  });
 
   test('one command of an item at a time, then the last number', () async {
     for (final n in [41, 42, 43]) {

@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../domain/command_library/library_catalog.dart';
+import '../../domain/command_library/library_entry.dart';
 import '../../domain/command_panel.dart';
 import '../../domain/command_panel_edit.dart';
 import '../../domain/latest_queue.dart';
@@ -93,6 +97,9 @@ class _Underway {
 /// must not send a second command beside the first, and still shows the number.
 /// With one projector selected its number is in `panelPicksProvider`, as with
 /// Set.
+///
+/// A sent number is let go once another number of its entry gets through to a
+/// selected projector, from whatever source.
 @Riverpod(keepAlive: true)
 class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
   /// A projector that does not answer is given up after 14.2 s: 4 s for the
@@ -106,6 +113,14 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
 
   final List<_Underway> _underway = [];
 
+  /// The number each projector got last of an entry, by entry and projector id,
+  /// while a command of that entry is on its way: an item is judged by it once
+  /// its own numbers are through, so an earlier one of them does not count.
+  final Map<String, Map<String, int>> _last = {};
+
+  /// Set while [_last] waits for the reports of the commands that are through.
+  Timer? _judging;
+
   /// The selected projectors as [state] knows them.
   _Selected? _selected;
 
@@ -116,7 +131,57 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
     // A selected projector can be deleted, come back or move to another
     // address.
     ref.listen(workspaceProvider, (_, _) => _follow());
+    final commands = ref
+        .read(workspaceProvider.notifier)
+        .commandsSent
+        .listen(_onCommand);
+    ref.onDispose(commands.cancel);
+    ref.onDispose(() => _judging?.cancel());
     return const PanelAtOnce();
+  }
+
+  Set<String> _selectedIds() => {
+    for (final n in ref.read(workspaceProvider))
+      if (_selected!.keys.contains(projectorKey(n))) n.id,
+  };
+
+  /// A command got through to a projector.
+  void _onCommand(({String nodeId, String cmd}) sent) {
+    for (final MapEntry(key: entry, value: last) in _last.entries) {
+      final kind = libraryEntryById(entry)!.kind as ValueKind;
+      if (kind.numberIn(sent.cmd) case final number?) {
+        last[sent.nodeId] = number;
+      }
+    }
+    if (state.reached.isEmpty) return;
+    _follow();
+    if (!_selectedIds().contains(sent.nodeId)) return;
+    final panel = ref.read(commandPanelProvider);
+    _letGo({
+      for (final MapEntry(key: id, value: number) in state.reached.entries)
+        // One with a number on its way waits for it, see [_end].
+        if (!state.sending.contains(id))
+          if (findPanelItem(panel, id)?.libraryEntry?.kind
+              case final ValueKind kind)
+            if (kind.numberIn(sent.cmd) case final other? when other != number)
+              id,
+    });
+  }
+
+  /// The items [ids] no longer show the number that was sent: another one has
+  /// replaced it. A number that is only shown stays.
+  void _letGo(Set<String> ids) {
+    if (ids.isEmpty) return;
+    _set(
+      {
+        for (final MapEntry(:key, :value) in state.numbers.entries)
+          if (!ids.contains(key) || state.reached[key] != value) key: value,
+      },
+      reached: {
+        for (final MapEntry(:key, :value) in state.reached.entries)
+          if (!ids.contains(key)) key: value,
+      },
+    );
   }
 
   _Selected _read() {
@@ -230,6 +295,7 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
     final panel = ref.read(commandPanelProvider.notifier);
     final entry = item.entry!;
     final queue = _queues.putIfAbsent(entry, LatestQueue.new);
+    _last.putIfAbsent(entry, () => {});
     final pressed = _Underway(item, number, (
       project: project,
       keys: projectors.values.toSet(),
@@ -289,5 +355,35 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
     if (pressed.hold case final hold?) {
       ref.read(panelPicksProvider.notifier).release(hold);
     }
+    // The reports of the last commands can still be on their way; they are all
+    // in before a timer fires.
+    if (_replaced().isNotEmpty) {
+      _judging ??= Timer(Duration.zero, _judge);
+    } else if (_judging == null) {
+      _forget();
+    }
   }
+
+  /// The items with nothing on its way of which a selected projector got
+  /// another number than theirs after it.
+  Set<String> _replaced() {
+    final panel = ref.read(commandPanelProvider);
+    final selected = _selectedIds();
+    return {
+      for (final MapEntry(key: id, value: number) in state.reached.entries)
+        if (!state.sending.contains(id))
+          if (_last[findPanelItem(panel, id)?.entry] case final last?)
+            if (selected.any((n) => (last[n] ?? number) != number)) id,
+    };
+  }
+
+  void _judge() {
+    _judging = null;
+    _follow();
+    _letGo(_replaced());
+    _forget();
+  }
+
+  void _forget() =>
+      _last.removeWhere((entry, _) => !_queues.containsKey(entry));
 }

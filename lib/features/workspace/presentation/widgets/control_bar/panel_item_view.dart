@@ -404,7 +404,9 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
     final picks = ref.read(panelPicksProvider.notifier);
     final sends = ref.read(panelAtOnceProvider.notifier);
     final selection = sends.currentSelection();
-    final before = ref.read(panelAtOnceProvider).numbers[item.id];
+    final was = ref.read(panelAtOnceProvider);
+    final before = was.numbers[item.id];
+    final beforeReached = before != null && was.reached[item.id] == before;
     void show(int? number) => sends.show(item.id, number, selection: selection);
     if (id == null) {
       show(number);
@@ -444,7 +446,17 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
       );
     } finally {
       if (hold != null) picks.release(hold);
-      if (!sent) id == null ? show(before) : picks.giveUpEdit(id, item);
+      if (!sent) {
+        if (id != null) {
+          picks.giveUpEdit(id, item);
+        } else {
+          // A sent number that was replaced under the question stays gone.
+          final replaced =
+              beforeReached &&
+              ref.read(panelAtOnceProvider).reached[item.id] != before;
+          show(replaced ? null : before);
+        }
+      }
     }
   }
 
