@@ -10,7 +10,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/sve
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from 'vitest';
 
-import { api, ApiError } from '../src/lib/api/client';
+import { api, ApiError, Unreachable } from '../src/lib/api/client';
 import type {
   ActionRequest,
   Config,
@@ -1170,7 +1170,7 @@ describe('what came of it', () => {
   const FAILS: [string, (o: Out) => Promise<void>][] = [
     ['the app refuses it', (o) => o.refuse(new ApiError(409, null))],
     ['control is locked', (o) => o.refuse(new ApiError(403, null))],
-    ['the network fails', (o) => o.refuse(new TypeError('Failed to fetch'))],
+    ['the network fails', (o) => o.refuse(new Unreachable())],
     ['no projector got it', (o) => o.answer(got({ ok: 0, failed: [{ id: '1', name: 'PJ-1' }] }))],
     [
       'every projector was skipped',
@@ -1455,7 +1455,7 @@ describe('a number never goes out long after its press', () => {
   test('a request that the network fails takes with it what waits', async () => {
     for (const ids of [['1'], MANY]) {
       await wait(ids);
-      await outs[0]?.refuse(new TypeError('Failed to fetch'));
+      await outs[0]?.refuse(new Unreachable());
       expect(requests()).toHaveLength(1);
       expect([shown(), words()]).toEqual(['42', ids.length > 1 ? 'Not sent' : 'Not sent, now 40']);
       await goesOn();
@@ -1720,9 +1720,42 @@ describe('a row without a number', () => {
     expect(sent()).toEqual([[40, '1']]);
     await app.say('1', { 'i-10': known(12) });
     expect(shown()).toBe('40');
-    await outs[0]?.refuse(new TypeError('Failed to fetch'));
+    await outs[0]?.refuse(new Unreachable());
     await app.say('1', { 'i-10': known(14) });
     expect([shown(), words()]).toEqual(['40', 'Not sent, now 14']);
+  });
+
+  test('the row says that a request was lost, without a message of the page', async () => {
+    for (const [ids, has, words_] of [
+      [['1'], { 'i-10': notReadable }, 'Not sent'],
+      [['1'], undefined, 'Not sent, now 40'],
+      [MANY, undefined, 'Not sent'],
+    ] as const) {
+      slow = true;
+      await open({ ids: [...ids], has });
+      if (shown() === '0 to 100') await press(plus());
+      await press(plus());
+      await outs[0]?.refuse(new Unreachable());
+      expect(words()).toBe(words_);
+      expect(control.toast).toBeNull();
+      actPost.mockClear();
+      outs = [];
+      cleanup();
+      vi.useRealTimers();
+      live.disconnect();
+      commandPanel.reset();
+    }
+  });
+
+  test('a lost number whose row shows another selection by now is said by the page', async () => {
+    slow = true;
+    await open({ ids: MANY });
+    await press(plus());
+    await press(plus());
+    selection.set(new Set(['1']));
+    await settle();
+    await outs[0]?.refuse(new Unreachable());
+    expect(control.toast).toEqual({ text: 'Not sent, the app cannot be reached', ok: false });
   });
 
   test('Enter sends the shown number itself', async () => {

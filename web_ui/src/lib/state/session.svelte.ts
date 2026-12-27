@@ -1,10 +1,11 @@
-import { api, ApiError } from '../api/client';
+import { api, ApiError, Unreachable } from '../api/client';
 import type { Access, Role } from '../api/types';
 
 type Status = 'loading' | 'signedOut' | 'signedIn';
 
 /** The message under a PIN field for a refused login / unlock. */
 function pinRefused(e: unknown, fallback: string): string {
+  if (e instanceof Unreachable) return e.message;
   if (!(e instanceof ApiError)) throw e;
   if (e.body?.error === 'locked_out') {
     return `Too many attempts, try again in ${e.body.retryAfter} s`;
@@ -62,8 +63,15 @@ class SessionState {
     for (const hook of this.#signedOutHooks) hook();
   }
 
+  /** Nothing changes while the app cannot be reached. */
   async refresh(): Promise<void> {
-    const s = await api.session();
+    let s;
+    try {
+      s = await api.session();
+    } catch (e) {
+      if (e instanceof Unreachable) return;
+      throw e;
+    }
     this.projectName = s.projectName;
     this.role = s.role ?? null;
     this.controlAllowed = s.controlAllowed;

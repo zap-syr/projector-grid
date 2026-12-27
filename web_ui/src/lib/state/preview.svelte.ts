@@ -1,10 +1,10 @@
 import { untrack } from 'svelte';
 
-import { api, ApiError } from '../api/client';
+import { api, ApiError, Unreachable } from '../api/client';
 import { connectPreview } from '../api/events';
 import type { PreviewStatus } from '../api/types';
 import { stepped } from '../logic/preview';
-import { control } from './control.svelte';
+import { control, NOT_SENT_UNREACHED } from './control.svelte';
 import { live } from './live.svelte';
 
 /**
@@ -60,6 +60,10 @@ class PreviewState {
     const id = this.id;
     if (!id) return;
     api.previewPreShow(id, on).catch((e: unknown) => {
+      if (e instanceof Unreachable) {
+        control.notify({ text: NOT_SENT_UNREACHED, ok: false });
+        return;
+      }
       if (!(e instanceof ApiError)) throw e;
       control.notify({
         text:

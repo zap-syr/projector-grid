@@ -1,11 +1,12 @@
 import { untrack } from 'svelte';
 
+import { Unreachable } from '../api/client';
 import type { PanelItem } from '../api/types';
 import { LatestQueue } from '../logic/latestQueue';
 import { commandMake, panelItem, sendsAtOnce } from '../logic/panel';
 import { targetsKey } from '../logic/selection';
 import { commandPanel } from './commandPanel.svelte';
-import { control } from './control.svelte';
+import { control, NOT_SENT_UNREACHED } from './control.svelte';
 import { live } from './live.svelte';
 import { panelPicks } from './panelPicks.svelte';
 import { selection } from './selection.svelte';
@@ -239,10 +240,14 @@ class PanelAtOnceState {
             panelPicks.arrived(projector, item.id, pressed.value, before);
           }
         } catch (e) {
-          if (!request.signal.aborted && !(e instanceof TypeError)) throw e;
+          if (!request.signal.aborted && !(e instanceof Unreachable)) throw e;
           // The network failed or nobody answers: like one that no projector
           // got, though that is not known. What waits does not follow it.
           queue.clear();
+          // The row says so, unless it shows another selection by now.
+          if (!request.signal.aborted && pressed.selection !== this.selection) {
+            control.notify({ text: NOT_SENT_UNREACHED, ok: false });
+          }
         } finally {
           clearTimeout(late);
           this.#requests.delete(request);

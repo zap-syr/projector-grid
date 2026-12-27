@@ -1,4 +1,4 @@
-import { api, ApiError } from '../api/client';
+import { api, ApiError, Unreachable } from '../api/client';
 import type { Panel, PanelCard, PanelItem, PanelPage } from '../api/types';
 import { pageToShow } from '../logic/panel';
 import { clampNumber } from '../logic/panelValue';
@@ -185,6 +185,8 @@ class CommandPanelState {
       this.data = panel;
       for (const hook of this.#fetchedHooks) hook(panel);
     } catch (e) {
+      // What is on screen stays; the stream says when to ask again.
+      if (e instanceof Unreachable) return;
       if (!(e instanceof ApiError)) throw e;
       // 403/404: control was locked or switched off meanwhile; the access
       // event updates the page.

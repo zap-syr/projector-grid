@@ -1,6 +1,6 @@
 import criticalSound from '../../../../assets/sounds/alert_critical.wav?url';
 import warningSound from '../../../../assets/sounds/alert_warning.wav?url';
-import { api, ApiError } from '../api/client';
+import { api, ApiError, Unreachable } from '../api/client';
 import type { AcknowledgeRequest, Alert, Alerts } from '../api/types';
 import { type AlertGrouping, countAlerts, raisedAlerts, sortAlerts } from '../logic/alerts';
 import { control } from './control.svelte';
@@ -250,9 +250,11 @@ class AlertsState {
     try {
       await api.acknowledge(req);
     } catch (e) {
-      if (!(e instanceof ApiError)) throw e;
+      const away = e instanceof Unreachable;
+      if (!away && !(e instanceof ApiError)) throw e;
       // 403/404: control was locked or switched off meanwhile.
-      control.notify({ text: 'Not acknowledged — control is locked', ok: false });
+      const why = away ? 'the app cannot be reached' : 'control is locked';
+      control.notify({ text: `Not acknowledged, ${why}`, ok: false });
     }
   }
 }

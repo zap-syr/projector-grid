@@ -1,4 +1,4 @@
-import { api } from '../api/client';
+import { api, Unreachable } from '../api/client';
 import type { Config } from '../api/types';
 import { confirmations } from './confirmations.svelte';
 
@@ -6,8 +6,15 @@ import { confirmations } from './confirmations.svelte';
 class ConfigState {
   value = $state<Config | null>(null);
 
+  /** Stays unloaded while the app cannot be reached. */
   async load(): Promise<void> {
-    const loaded = await api.config();
+    let loaded;
+    try {
+      loaded = await api.config();
+    } catch (e) {
+      if (e instanceof Unreachable) return;
+      throw e;
+    }
     this.value = loaded;
     confirmations.fromConfig(loaded.confirmations);
   }

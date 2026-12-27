@@ -8,11 +8,11 @@
   and ⋮ with the rest.
 -->
 <script lang="ts">
-  import { api, ApiError } from '../../api/client';
+  import { api, ApiError, Unreachable } from '../../api/client';
   import { alerts } from '../../state/alerts.svelte';
   import { alignment } from '../../state/alignment.svelte';
   import { cardSize } from '../../state/cardSize.svelte';
-  import { control } from '../../state/control.svelte';
+  import { control, NOT_SENT_UNREACHED } from '../../state/control.svelte';
   import { device } from '../../state/device.svelte';
   import { live } from '../../state/live.svelte';
   import { session } from '../../state/session.svelte';
@@ -68,9 +68,11 @@
         refreshedTimer = setTimeout(() => (refreshed = false), 1500);
       }
     } catch (e) {
-      if (!(e instanceof ApiError)) throw e;
+      const away = e instanceof Unreachable;
+      if (!away && !(e instanceof ApiError)) throw e;
       // 403/404: control was locked or switched off meanwhile.
-      control.notify({ text: 'Not refreshed, control is locked', ok: false });
+      const why = away ? 'the app cannot be reached' : 'control is locked';
+      control.notify({ text: `Not refreshed, ${why}`, ok: false });
     } finally {
       refreshing = false;
     }
@@ -79,6 +81,16 @@
   function run(action: () => void) {
     menuOpen = false;
     action();
+  }
+
+  /** Lock and Sign out: nothing changes on the page unless the app did it. */
+  async function ask(action: () => Promise<void>, unreached: string) {
+    try {
+      await action();
+    } catch (e) {
+      if (!(e instanceof Unreachable)) throw e;
+      control.notify({ text: unreached, ok: false });
+    }
   }
 </script>
 
@@ -134,7 +146,10 @@
       {#if operator}<div class="hr"></div>{/if}
     {/if}
     {#if operator}
-      <button class="mi" role="menuitem" onclick={() => run(() => session.lock())}
+      <button
+        class="mi"
+        role="menuitem"
+        onclick={() => run(() => ask(() => session.lock(), NOT_SENT_UNREACHED))}
         ><Icon name="lock" size={18} />Lock control</button
       >
       {#if !phone}
@@ -160,7 +175,11 @@
       </div>
     </div>
     <div class="hr"></div>
-    <button class="mi" role="menuitem" onclick={() => run(() => session.logout())}
+    <button
+      class="mi"
+      role="menuitem"
+      onclick={() =>
+        run(() => ask(() => session.logout(), 'Not signed out, the app cannot be reached'))}
       ><Icon name="logout" size={18} />Sign out</button
     >
   </div>

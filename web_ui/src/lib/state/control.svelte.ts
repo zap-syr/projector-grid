@@ -1,4 +1,4 @@
-import { api, ApiError } from '../api/client';
+import { api, ApiError, Unreachable } from '../api/client';
 import type { Action, DispatchResult, Panel, PanelItem } from '../api/types';
 import {
   act,
@@ -80,11 +80,16 @@ export interface Toast {
   ok: boolean;
 }
 
+/** What a press says that did not get to the app. */
+export const NOT_SENT_UNREACHED = 'Not sent, the app cannot be reached';
+
 /** Sends operator actions to the selection, via the confirm dialog when the rules ask. */
 class ControlState {
   pending = $state<Pending | null>(null);
   toast = $state<Toast | null>(null);
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Goes up with every send that did not get to the app: a held button stops by it. */
+  unreached = 0;
   /**
    * By confirmation group the set of targets that the operator approved it for,
    * and the policy version it was approved under. Lens steps and numbers that
@@ -290,6 +295,12 @@ class ControlState {
       const request = { targets: ids, action, ...(named && { named }) };
       result = await (atOnce ? api.act(request, atOnce) : api.act(request));
     } catch (e) {
+      // A number without a send button is named on its row, by the caller.
+      if (e instanceof Unreachable && atOnce === undefined) {
+        this.unreached++;
+        this.notify({ text: NOT_SENT_UNREACHED, ok: false });
+        return null;
+      }
       if (!(e instanceof ApiError)) throw e;
       if (e.status === 409) {
         // The app changed the panel since this page drew it: nothing went
