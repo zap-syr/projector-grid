@@ -199,12 +199,12 @@ export function panelItemSupport(
     deadOptions: dead,
   });
   if (item.kind !== 'choice') return of(notSupportedNote(lacking, n));
-  // A dropdown's line is about what its send button would send.
-  if (!showsAsButtons(item)) return of(notSupportedNote(without(pressNotOn(item, picked)), n));
-  // With no button left that works, nothing of the item reaches anyone.
+  // With no option left that works, nothing of the item reaches anyone.
   if (dead.size === item.options.length) {
     return { note: notSupportedNote(targets, n), disabled: true, deadOptions: dead };
   }
+  // A dropdown's line is about what its send button would send.
+  if (!showsAsButtons(item)) return of(notSupportedNote(without(pressNotOn(item, picked)), n));
   if (lacking.length > 0) return of(notSupportedNote(lacking, n));
   const some = targets.filter((t) => item.options.some((o) => !takesPanel(series, t.id, o.notOn)));
   return of(some.length > 0 ? someOptionsNote(some, n) : null);
