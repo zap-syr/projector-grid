@@ -220,6 +220,8 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
     if (raw == null || current == null || !_due.containsKey(id)) return;
     if (!_stillCurrent(id, switches)) return;
     final display = signalDisplayOf(raw);
+    // Busy or refused: as if there had been no reply.
+    if (display == '-') return;
     final changed = !_read.add(id) && _seen[id] != display;
     _seen[id] = display;
     final next = _feed(current, signalReadingOf(display), state);

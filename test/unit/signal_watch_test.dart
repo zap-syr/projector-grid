@@ -10,6 +10,10 @@ void main() {
       expect(signalDisplayOf('NSGS1=NO SIGNAL'), 'NO SIGNAL');
       expect(signalDisplayOf('ER401'), 'NO SIGNAL');
       expect(signalDisplayOf(null), '-');
+      // A busy or refusing projector says nothing, like no reply.
+      for (final code in ['ERR3', 'ERRA', 'ER402']) {
+        expect(signalDisplayOf(code), '-', reason: code);
+      }
     });
 
     test('NO SIGNAL and ER401 are absent, failures say nothing', () {

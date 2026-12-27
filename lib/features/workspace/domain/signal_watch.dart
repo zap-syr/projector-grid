@@ -19,7 +19,8 @@ SignalReading signalReadingOf(String display) {
   return SignalReading.present;
 }
 
-/// A `QVX:NSGS1` reply as the app shows it; null (transport failure) is `-`.
+/// A `QVX:NSGS1` reply as the app shows it; `-` when it says nothing about the
+/// signal: null (transport failure) or an error code other than `ER401`.
 String signalDisplayOf(String? raw) =>
     formatSignal(stripSignalKey(raw), fallback: '-');
 

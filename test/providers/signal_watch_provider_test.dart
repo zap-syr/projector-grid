@@ -130,6 +130,78 @@ void main() {
     });
   });
 
+  test('an error reply leaves the card and reads no input', () {
+    fakeAsync((async) {
+      final c = start(async, [on('1')]);
+      async.elapse(const Duration(seconds: 2));
+      final card = c.read(workspaceProvider).single;
+      expect(card.signal, '1080/60p');
+
+      reply('10.0.0.1', 'QVX:NSGS1', 'ERR3');
+      async.elapse(const Duration(seconds: 4));
+      expect(c.read(workspaceProvider).single.signal, '1080/60p');
+
+      reply('10.0.0.1', 'QVX:NSGS1', signal);
+      async.elapse(const Duration(seconds: 2));
+      expect(fake.sentQuick.where((q) => q.$2 == 'QIN'), isEmpty);
+      expect(c.read(alertsProvider), isEmpty);
+    });
+  });
+
+  test('a dropout behind a busy reply still raises after the confirm', () {
+    fakeAsync((async) {
+      final c = start(async, [on('1')]);
+      async.elapse(const Duration(seconds: 2));
+      reply('10.0.0.1', 'QVX:NSGS1', 'ERR3');
+      reply('10.0.0.1', 'QVX:POWI1', powerOn);
+      async.elapse(const Duration(seconds: 2));
+      expect(c.read(alertsProvider), isEmpty);
+      expect(fake.sentQuick.where((q) => q.$2 == 'QVX:POWI1'), isEmpty);
+
+      reply('10.0.0.1', 'QVX:NSGS1', 'ER401');
+      async.elapse(const Duration(seconds: 2));
+      expect(fake.sentQuick.where((q) => q.$2 == 'QVX:POWI1'), hasLength(1));
+      expect(c.read(alertsProvider).values.single.rule, AlertRule.signalLost);
+      expect(c.read(workspaceProvider).single.signal, 'NO SIGNAL');
+    });
+  });
+
+  test('a busy reply does not end a dropout', () {
+    fakeAsync((async) {
+      final c = start(async, [on('1')]);
+      async.elapse(const Duration(seconds: 2));
+      reply('10.0.0.1', 'QVX:NSGS1', noSignal);
+      reply('10.0.0.1', 'QVX:POWI1', powerOn);
+      async.elapse(const Duration(seconds: 2));
+      expect(c.read(signalWatchProvider)['1']!.open, isTrue);
+
+      reply('10.0.0.1', 'QVX:NSGS1', 'ERR3');
+      async.elapse(const Duration(seconds: 6));
+      expect(c.read(signalWatchProvider)['1']!.open, isTrue);
+      expect(c.read(alertsProvider).values.single.restoredAt, isNull);
+      expect(c.read(workspaceProvider).single.signal, 'NO SIGNAL');
+    });
+  });
+
+  test('a regular poll answered with an error changes nothing for the '
+      'watch', () {
+    fakeAsync((async) {
+      final c = start(async, [on('1')]);
+      async.elapse(const Duration(seconds: 2));
+      fake.pollResults['10.0.0.1'] = (
+        ProbeResult.online,
+        telemetry(signal: 'ERR3'),
+      );
+      c.read(workspaceProvider.notifier).refreshAll();
+      async.flushMicrotasks();
+      expect(c.read(workspaceProvider).single.signal, '1080/60p');
+
+      async.elapse(const Duration(seconds: 2));
+      expect(fake.sentQuick.where((q) => q.$2 == 'QIN'), isEmpty);
+      expect(c.read(alertsProvider), isEmpty);
+    });
+  });
+
   test('no signal before a signal was seen raises nothing', () {
     fakeAsync((async) {
       reply('10.0.0.1', 'QVX:NSGS1', 'ER401');

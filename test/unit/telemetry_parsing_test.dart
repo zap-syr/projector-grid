@@ -111,6 +111,11 @@ void main() {
     test('transport failure keeps the last known value', () {
       expect(formatSignal(null, fallback: '4K/60p'), '4K/60p');
     });
+    test('any other error code keeps the last known value', () {
+      for (final code in ['ERR1', 'ERR3', 'ERRA', 'ER402']) {
+        expect(formatSignal(code, fallback: '4K/60p'), '4K/60p', reason: code);
+      }
+    });
     test('isUnusableSignalValue', () {
       for (final v in [
         null,
@@ -118,6 +123,10 @@ void main() {
         '-',
         'Timeout',
         'ER401',
+        'ERR1',
+        'ERR3',
+        'ERRA',
+        'ER402',
         'NO SIGNAL',
         'no signal',
       ]) {

@@ -795,7 +795,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
         // Otherwise, defer to a just-applied web value per-field only while
         // NTCONTROL's own reading still matches what it read before that
         // write (see withinWebSignalGrace / webSignalBaseline above).
-        final ntInput = mapInputCode(telemetry['input'] ?? n.input);
+        final ntInput = mapInputCode(
+          formatNameReply(telemetry['input'] as String?, fallback: n.input),
+        );
         final ntSignal = formatSignal(rawSignal, fallback: n.signal);
         final deferInput =
             withinWebSignalGrace && ntInput == webSignalBaseline.input;
@@ -835,7 +837,11 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
 
         return n.copyWith(
           name: telemetry['modelName'] ?? n.name,
-          serialNumber: telemetry['serialNumber'] ?? n.serialNumber,
+          // Still `-` after an error reply, so it is asked for again.
+          serialNumber: formatNameReply(
+            telemetry['serialNumber'] as String?,
+            fallback: n.serialNumber,
+          ),
           powerStatus: powerStatus,
           shutterStatus: _shutterStatus(shutterOpen) ?? n.shutterStatus,
           input: input,
@@ -1549,9 +1555,8 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           final parsed = parsePowerStatus(response);
           return parsed == null ? n : n.copyWith(powerStatus: parsed);
         case 'QVX:NSGS1':
-          final sig = response.replaceAll('NSGS1=', '').trim();
           return n.copyWith(
-            signal: sig.isEmpty || sig == 'ER401' ? 'NO SIGNAL' : sig,
+            signal: formatSignal(stripSignalKey(response), fallback: n.signal),
           );
         // Add other specific telemetry command parses here if needed later
       }
@@ -1754,8 +1759,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
       final node = state.where((n) => n.id == nodeId).firstOrNull;
       if (node == null) return;
       final raw = await _pollSpecificTelemetry(node, 'QVX:NSGS1');
-      final sig = raw?.replaceAll('NSGS1=', '').trim();
-      if (!isUnusableSignalValue(sig)) return;
+      if (!isUnusableSignalValue(stripSignalKey(raw))) return;
       if (DateTime.now().isAfter(deadline)) return;
       await Future.delayed(_powerTransitionPollInterval);
       if (_isOver(project)) return;

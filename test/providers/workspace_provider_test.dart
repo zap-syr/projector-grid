@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
+import 'package:projector_grid/core/services/projector_web_status_service.dart';
 import 'package:projector_grid/features/workspace/domain/log_event.dart';
 import 'package:projector_grid/features/workspace/domain/projector_group.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
@@ -843,6 +844,105 @@ void main() {
       final n = c.read(workspaceProvider).single;
       expect(n.signal, 'NO SIGNAL');
       expect(n.runtime, '-');
+    });
+
+    for (final code in ['ERR3', 'ERRA', 'ER402']) {
+      test('$code as input, signal or serial keeps the last values', () async {
+        final c = makeContainer(fake);
+        final ws = c.read(workspaceProvider.notifier);
+        fake.pollResults['10.0.0.1'] = (ProbeResult.online, telemetry());
+        ws.setNodes([node('1')]);
+        await ws.refreshAll();
+        final list = c.read(workspaceProvider);
+        fake.pollResults['10.0.0.1'] = (
+          ProbeResult.online,
+          telemetry(input: code, signal: code),
+        );
+        await ws.refreshAll();
+        expect(identical(c.read(workspaceProvider), list), isTrue);
+        expect(list.single.input, 'HDMI 1');
+        expect(list.single.signal, '1080/60p');
+      });
+    }
+
+    test('ER401 keeps the input, and on the signal it is data', () async {
+      final c = makeContainer(fake);
+      final ws = c.read(workspaceProvider.notifier);
+      fake.pollResults['10.0.0.1'] = (ProbeResult.online, telemetry());
+      ws.setNodes([node('1')]);
+      await ws.refreshAll();
+      fake.pollResults['10.0.0.1'] = (
+        ProbeResult.online,
+        telemetry(input: 'ER401', signal: 'ER401'),
+      );
+      await ws.refreshAll();
+      final n = c.read(workspaceProvider).single;
+      expect(n.input, 'HDMI 1');
+      expect(n.signal, 'NO SIGNAL');
+    });
+
+    for (final code in ['ERR3', 'ER401']) {
+      test('a serial answered with $code is asked for again', () async {
+        final c = makeContainer(fake);
+        final ws = c.read(workspaceProvider.notifier);
+        fake.pollResults['10.0.0.1'] = (
+          ProbeResult.online,
+          telemetry(serialNumber: code),
+        );
+        ws.setNodes([node('1')]);
+        await ws.refreshAll();
+        expect(c.read(workspaceProvider).single.serialNumber, '-');
+        fake.pollResults['10.0.0.1'] = (ProbeResult.online, telemetry());
+        await ws.refreshAll();
+        expect(fake.polls, [('10.0.0.1', true), ('10.0.0.1', true)]);
+        expect(c.read(workspaceProvider).single.serialNumber, 'SN123');
+      });
+    }
+
+    test('an error reply leaves a just applied web signal as it is', () async {
+      final c = makeContainer(fake);
+      final ws = c.read(workspaceProvider.notifier);
+      fake.pollResults['10.0.0.1'] = (ProbeResult.online, telemetry());
+      ws.setNodes([node('1')]);
+      await ws.refreshAll();
+      ws.applyWebSignal(
+        '1',
+        const WebSignalStatus(
+          input: 'HDMI2',
+          signalName: '3840x2160/50p',
+          signalFrequency: '',
+        ),
+      );
+      fake.pollResults['10.0.0.1'] = (
+        ProbeResult.online,
+        telemetry(input: 'ERR3', signal: 'ERR3'),
+      );
+      await ws.refreshAll();
+      final n = c.read(workspaceProvider).single;
+      expect(n.input, 'HDMI 2');
+      expect(n.signal, '3840x2160/50p');
+    });
+
+    testWidgets('a busy signal right after power on is asked for again', (
+      tester,
+    ) async {
+      final c = makeContainer(fake);
+      final ws = c.read(workspaceProvider.notifier);
+      ws.setNodes([node('1').copyWith(signal: 'NO SIGNAL')]);
+      fake.rawResponses.addAll({
+        'QVX:POWI1': 'POWI1=+00003',
+        'QSH': '0',
+        'QVX:NSGS1': 'NSGS1=1080/60p',
+      });
+      fake.replyQueue['QVX:NSGS1'] = ['ERR3'];
+      await ws.sendCommandToAll('PON', source: _bar);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(c.read(workspaceProvider).single.signal, 'NO SIGNAL');
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(c.read(workspaceProvider).single.signal, '1080/60p');
+      c.dispose();
     });
 
     test('"Went offline" is logged once, not on every poll', () async {
