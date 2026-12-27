@@ -45,7 +45,7 @@ interface Run {
 }
 
 /** A number of an item that was sent and that a projector got. */
-interface Reached extends Pick<Underway, 'value' | 'entry'> {
+interface Reached extends Pick<Underway, 'value' | 'entry' | 'projector'> {
   /**
    * The count of its reply: a number that the app counts higher got through
    * after it. Null with an app that does not tell of them.
@@ -73,12 +73,14 @@ const heardAs = (entry: string, projector: string): string => JSON.stringify([en
  *
  * Kept here and not by the row: one drawn anew (another page, the search) must
  * not send a second command beside the first, and still shows the number. With
- * one projector selected its number is in `panelPicks`, as with a send button.
- * The app has the same (`panel_at_once_provider.dart`).
+ * one projector selected and a value to ask of it, its number is in
+ * `panelPicks`, as with a send button. The app has the same
+ * (`panel_at_once_provider.dart`).
  *
- * With several selected, the row lets go of its number once another one got to
- * one of them, from wherever it was sent: a step must not be counted from a
- * number that they do not have any more. The app tells of every number that got
+ * A row that shows no projector's own value (several selected, or nothing to
+ * ask) lets go of its number once another one got to a selected projector,
+ * from wherever it was sent: a step must not be counted from a number that
+ * they do not have any more. The app tells of every number that got
  * through (`panelSent`), counted, and the reply to a press has the count by
  * then. The two come on two connections, so a run of numbers is judged when it
  * is over and all that was counted by its reply has been heard. Another one is
@@ -326,12 +328,13 @@ class PanelAtOnceState {
   #ended(pressed: Underway, result: DispatchResult | null): void {
     this.#replied = Math.max(this.#replied, result?.seq ?? 0);
     if (pressed.selection !== this.selection) return;
-    const { item, value, entry, run } = pressed;
+    const { item, value, entry, projector, run } = pressed;
     const rest = Object.entries(this.#reached).filter(([other]) => other !== item);
     const reached: [string, Reached][] = [];
     if (result && result.ok > 0) {
       const after = result.seq ?? null;
-      reached.push([item, { value, entry, after, from: run.from, own: run.own[item] ?? [] }]);
+      const own = run.own[item] ?? [];
+      reached.push([item, { value, entry, projector, after, from: run.from, own }]);
     }
     this.#reached = Object.fromEntries([...rest, ...reached]);
     this.#judge();
@@ -348,9 +351,8 @@ class PanelAtOnceState {
   missed(): void {
     // The app may count from the start again.
     this.#forget();
-    if (selection.projectors.length < 2) return;
-    for (const [item, { after }] of Object.entries(this.#reached)) {
-      if (after !== null) this.#letGo(item);
+    for (const [item, { projector, after }] of Object.entries(this.#reached)) {
+      if (projector === null && after !== null) this.#letGo(item);
     }
   }
 
@@ -366,9 +368,11 @@ class PanelAtOnceState {
    * one that the item sent in the run.
    */
   #judge(): void {
-    if (selection.projectors.length < 2) return;
-    for (const [item, { value, entry, after, from, own }] of Object.entries(this.#reached)) {
-      if (after === null || this.#seen < after || this.#running(entry, this.selection)) continue;
+    for (const [item, reached] of Object.entries(this.#reached)) {
+      const { value, entry, projector, after, from, own } = reached;
+      // A row with a projector's own value shows what that one has.
+      if (projector !== null || after === null) continue;
+      if (this.#seen < after || this.#running(entry, this.selection)) continue;
       const replaced = selection.projectors.some((p) => {
         const last = this.#heard.get(heardAs(entry, p.id));
         if (last === undefined || last.seq <= from || last.value === value) return false;

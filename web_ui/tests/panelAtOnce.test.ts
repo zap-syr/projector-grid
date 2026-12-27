@@ -2738,7 +2738,7 @@ describe('a sent number that another one replaced, several selected', () => {
     expect(row_()).toEqual(['41', '']);
   });
 
-  test('with one projector selected nothing changes', async () => {
+  test('a row with the one selected projector own value is as it was', async () => {
     slow = true;
     await open({ has: { 'i-10': notReadable } });
     await send41();
@@ -2746,5 +2746,29 @@ describe('a sent number that another one replaced, several selected', () => {
     const before = row_();
     await landed(50, 3);
     expect(row_()).toEqual(before);
+  });
+
+  /** 41 has got to the one projector, of an item whose value cannot be asked. */
+  async function sent41Unasked() {
+    slow = true;
+    panel = panelOf({ ...CONTRAST, hasValue: false });
+    await open();
+    await send41();
+    await outs[0]?.answer(got({ seq: 1 }));
+    await landed(41, 1);
+    expect(row_()).toEqual(['41', '']);
+  }
+
+  test('with one projector a row with nothing to ask lets go as well', async () => {
+    await sent41Unasked();
+    await landed(50, 2);
+    expect(row_()).toEqual(GONE);
+  });
+
+  test('and does after a new stream', async () => {
+    await sent41Unasked();
+    await app.drop();
+    await app.begin(ALL, 's2');
+    expect(row_()).toEqual(GONE);
   });
 });
