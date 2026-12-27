@@ -74,6 +74,33 @@ void main() {
       ]);
     });
 
+    test('held at startup, and an import then cannot be saved: the panel of '
+        'the user stays under its name', () {
+      container().read(customCommandsProvider.notifier).add('Mine', 'OAD:1');
+      final lock = HeldConfigFile(file('command_panel.json').path);
+      final c = container();
+      lock.run(() => c.read(commandPanelProvider));
+      lock.release();
+      final imported = c.read(commandPanelProvider);
+      final tmp = HeldConfigFile(
+        '${file('command_panel.json').path}.tmp',
+        readable: true,
+      );
+
+      expect(
+        () => tmp.run(
+          () =>
+              c.read(commandPanelProvider.notifier).replaceOnceSaved(imported),
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(copies('command_panel.json'), isEmpty);
+      expect(container().read(customCommandsProvider).map((c) => c.name), [
+        'Mine',
+      ]);
+    });
+
     test('old commands held at the first start: the panel is not saved, the '
         'next start has them all', () {
       file('custom_commands.json').writeAsStringSync(jsonEncode(commands));

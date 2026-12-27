@@ -115,6 +115,77 @@ void main() {
       expect(copies('a.json'), [user]);
     });
 
+    // The new text cannot take its place, as while an antivirus scans it.
+    HeldConfigFile tmpHeld() => HeldConfigFile('$target.tmp', readable: true);
+
+    test('keeps its name when the new text cannot take its place', () {
+      lock.run(() => read(target));
+      lock.release();
+
+      expect(
+        () => tmpHeld().run(() => writeFileAtomicSync(target, '{"new":1}')),
+        throwsA(
+          isA<FileSystemException>().having(
+            (e) => e.path,
+            'path',
+            '$target.tmp',
+          ),
+        ),
+      );
+
+      expect(File(target).readAsStringSync(), user);
+      expect(copies('a.json'), isEmpty);
+      expect(File('$target.tmp').existsSync(), isFalse);
+      expect(configFileUnread(target), isTrue);
+
+      // The next save does the same again.
+      saveConfigFileSync(target, 'App settings', '{"new":2}');
+      expect(File(target).readAsStringSync(), '{"new":2}');
+      expect(copies('a.json'), [user]);
+    });
+
+    test('keeps its name in an async write too', () async {
+      lock.run(() => read(target));
+      lock.release();
+
+      await expectLater(
+        tmpHeld().run(() => writeFileAtomic(target, '{"new":1}')),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(File(target).readAsStringSync(), user);
+      expect(copies('a.json'), isEmpty);
+      expect(configFileUnread(target), isTrue);
+    });
+
+    test('that cannot be moved back either is named where it is', () {
+      lock.run(() => read(target));
+      lock.release();
+
+      expect(
+        () => IOOverrides.runWithIOOverrides(
+          () => writeFileAtomicSync(target, '{"new":1}'),
+          _SaveAndCopyHeld('$target.tmp'),
+        ),
+        throwsA(
+          isA<FileSystemException>().having(
+            (e) => e.path,
+            'path',
+            '$target.tmp',
+          ),
+        ),
+      );
+
+      expect(copies('a.json'), [user]);
+      final bad = configDir()
+          .listSync()
+          .map((e) => e.path)
+          .singleWhere((p) => p.contains('a.json.bad-'));
+      expect(logged.last, contains('could not be replaced'));
+      expect(logged.last, contains(bad));
+      expect(logged.last, isNot(contains('hunter2')));
+    });
+
     test('read on a later try leaves nothing to move aside', () {
       lock.run(() => read(target));
       lock.release();
@@ -170,4 +241,16 @@ void main() {
       expect(copies('window_prefs.json'), isEmpty);
     });
   });
+}
+
+/// Neither [tmp] nor a file that was moved aside can be renamed.
+base class _SaveAndCopyHeld extends IOOverrides {
+  _SaveAndCopyHeld(this.tmp);
+
+  final String tmp;
+
+  @override
+  File createFile(String path) => path == tmp || path.contains('.bad-')
+      ? HeldConfigFile(path, readable: true).createFile(path)
+      : super.createFile(path);
 }

@@ -82,5 +82,31 @@ class _HeldFile implements File {
   }
 
   @override
+  Future<File> rename(String newPath) async {
+    if (_lock.held) _lock._refuse();
+    return _file.rename(newPath);
+  }
+
+  // A held temp file of a save can still be written and deleted.
+  @override
+  void writeAsStringSync(
+    String contents, {
+    FileMode mode = FileMode.write,
+    Encoding encoding = utf8,
+    bool flush = false,
+  }) => _file.writeAsStringSync(contents, flush: flush);
+
+  @override
+  Future<File> writeAsString(
+    String contents, {
+    FileMode mode = FileMode.write,
+    Encoding encoding = utf8,
+    bool flush = false,
+  }) => _file.writeAsString(contents, flush: flush);
+
+  @override
+  void deleteSync({bool recursive = false}) => _file.deleteSync();
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

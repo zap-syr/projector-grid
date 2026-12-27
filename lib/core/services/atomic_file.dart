@@ -12,32 +12,38 @@ import 'app_log_file.dart';
 /// overwritten. Throws when the write or the rename fails; the temp file is
 /// removed and [path] keeps its old contents. A settings file that could not
 /// be used when it was loaded is moved aside first, see
-/// [readJsonConfigOrQuarantine].
+/// [readJsonConfigOrQuarantine], and moved back if the write then fails.
 void writeFileAtomicSync(String path, String contents) {
   File(path).parent.createSync(recursive: true);
   final tmp = File('$path.tmp');
+  String? aside;
   try {
     tmp.writeAsStringSync(contents, flush: true);
-    _moveUnreadAside(path);
+    aside = _moveUnreadAside(path);
     tmp.renameSync(path);
   } catch (_) {
+    _moveBack(aside, path);
     _deleteQuietly(tmp);
     rethrow;
   }
+  _logMovedAside(aside, path);
 }
 
 /// [writeFileAtomicSync] for callers that are already async.
 Future<void> writeFileAtomic(String path, String contents) async {
   await File(path).parent.create(recursive: true);
   final tmp = File('$path.tmp');
+  String? aside;
   try {
     await tmp.writeAsString(contents, flush: true);
-    _moveUnreadAside(path);
+    aside = _moveUnreadAside(path);
     await tmp.rename(path);
   } catch (_) {
+    _moveBack(aside, path);
     _deleteQuietly(tmp);
     rethrow;
   }
+  _logMovedAside(aside, path);
 }
 
 /// Saves a settings-type file atomically. A failure goes to the app log and
@@ -127,17 +133,41 @@ List<int>? _readIfThere(File file) {
   }
 }
 
-// Throws when the file cannot be renamed, so that nothing is written over it
-// and the next save tries again.
-void _moveUnreadAside(String path) {
-  if (!_stillUnread.contains(path)) return;
+// Returns where the file went, null when there was none to move. Throws when it
+// cannot be renamed, so that nothing is written over it and the next save tries
+// again.
+String? _moveUnreadAside(String path) {
+  if (!_stillUnread.contains(path)) return null;
   final file = File(path);
+  String? bad;
   if (file.existsSync()) {
-    final bad = _badCopyPath(path, DateTime.now());
+    bad = _badCopyPath(path, DateTime.now());
     file.renameSync(bad);
-    AppLog.warn('$path was not used when loaded, moved to $bad before a save');
   }
   _stillUnread.remove(path);
+  return bad;
+}
+
+// Nothing took its place: without the file under its name the next start would
+// use defaults.
+void _moveBack(String? aside, String path) {
+  if (aside == null) return;
+  try {
+    File(aside).renameSync(path);
+    _stillUnread.add(path);
+  } on FileSystemException catch (e) {
+    AppLog.error(
+      'Settings save',
+      '$path could not be replaced, and what it held is now in $aside '
+          '(${describeConfigError(e)})',
+      null,
+    );
+  }
+}
+
+void _logMovedAside(String? aside, String path) {
+  if (aside == null) return;
+  AppLog.warn('$path was not used when loaded, moved to $aside before a save');
 }
 
 /// Why a file could not be used, for the log, without any of its text: the
