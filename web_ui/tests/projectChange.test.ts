@@ -218,7 +218,7 @@ test('Save As keeps the details and the Remote Preview', () => {
   expect(closed).not.toHaveBeenCalled();
 });
 
-test('a tile’s details on the Map close as well', async () => {
+test("a tile's details on the Map close as well", async () => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
