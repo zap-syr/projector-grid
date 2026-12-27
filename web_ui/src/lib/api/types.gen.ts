@@ -988,6 +988,7 @@ export interface paths {
          *     | `panel` | `PanelEvent` | after `confirmations`, and whenever the app's panel changes (an edit, a dropdown pick, a projector added or removed, or a changed model); an operator's page fetches `GET /api/panel` again, a viewer's has nothing to fetch |
          *     | `stream` | `StreamEvent` | once, after the first `panel` |
          *     | `panelValues` | `PanelValues` | to the tab that sent `POST /api/panel/values` only: whenever what it asked for changes, and with a `projector` of null when that one left the project or the request was not renewed in time. Not after a lock: there `access` says that the values have ended, and an unlocked page asks again |
+         *     | `panelSent` | `PanelSentEvent` | to operators' streams only: a projector took a number of a panel item that sends at once (`send`), from any source, the app, OSC, a scheduled task or a page |
          *     | `access` | `Access` | also whenever this session is unlocked / locked (in another tab too), or *Allow control* is switched |
          *     | `signedOut` | `SignedOutEvent` | the session ended (PIN changed, *Sign out all clients*, Web Access off); the stream then closes |
          */
@@ -1811,6 +1812,22 @@ export interface components {
             lensLocked?: string[];
             /** @description The Event Log's line, e.g. "Shutter Close — 4/4 OK". */
             summary: string;
+            /**
+             * @description A `panel` action only: the count of the last `panelSent` event when this reply
+             *     was made, the press's own numbers included. The events up to it went out on the
+             *     stream before this reply, which may overtake them.
+             */
+            seq?: number;
+        };
+        PanelSentEvent: {
+            /** @description The `entry` of the panel items that send at once, see `PanelItem`. */
+            entry: string;
+            /** @description The id of the projector that took it. */
+            projector: string;
+            /** @description The number, as the item's `range` has it. */
+            value: number;
+            /** @description Goes up with every number that got through, over all entries and projectors. */
+            seq: number;
         };
         SignedOutEvent: Record<string, never>;
         PreviewStatus: {

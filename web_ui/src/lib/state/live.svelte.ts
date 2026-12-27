@@ -1,5 +1,12 @@
 import { connectEvents } from '../api/events';
-import type { Alignment, Group, PanelValues, Projector, StreamEvent } from '../api/types';
+import type {
+  Alignment,
+  Group,
+  PanelSentEvent,
+  PanelValues,
+  Projector,
+  StreamEvent,
+} from '../api/types';
 import { alerts } from './alerts.svelte';
 import { commandPanel } from './commandPanel.svelte';
 import { confirmations } from './confirmations.svelte';
@@ -19,6 +26,13 @@ export interface ValuesListener {
   ended(): void;
 }
 
+/** What the stream says of the numbers that got to the projectors. */
+export interface SentListener {
+  /** A stream has begun: what got through while there was none is not known. */
+  began(): void;
+  sent(d: PanelSentEvent): void;
+}
+
 /**
  * Projectors and groups as the app reports them. The SSE stream is the only
  * writer; components just read.
@@ -36,6 +50,12 @@ class LiveState {
   projectEvents = $state(0);
   #close: (() => void) | null = null;
   #values: ValuesListener | null = null;
+  #sent: SentListener | null = null;
+
+  /** Registered by the state of the numbers that are sent at once, as [onValues] is. */
+  onSent(listener: SentListener): void {
+    this.#sent = listener;
+  }
 
   /**
    * Registered by the state that keeps the values (`panelValues`): it imports
@@ -60,6 +80,7 @@ class LiveState {
         session.projectName = d.projectName;
         this.connection = 'live';
         this.#values?.began();
+        this.#sent?.began();
       },
       projectors: (d) => (this.projectors = d),
       projector: (d) => {
@@ -78,6 +99,7 @@ class LiveState {
       panel: () => void commandPanel.refresh(),
       stream: (d) => this.#values?.stream(d),
       panelValues: (d) => this.#values?.values(d),
+      panelSent: (d) => this.#sent?.sent(d),
       access: (d) => {
         session.applyAccess(d);
         this.#values?.access();

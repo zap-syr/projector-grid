@@ -146,13 +146,18 @@ Json _rangeJson(ValueKind kind, int? value) => {
 /// The reply to a `panel` action, in [dispatchResultJson]'s shape. The
 /// `command` is the item's id and the label names the item and the choice, so
 /// a raw item's command does not reach the page through its result.
+///
+/// [seq] is the count of the numbers that got through by now, the press's own
+/// included: every `panelSent` event up to it went out before this reply.
 Json panelDispatchResultJson(
   DispatchResult r, {
   required String item,
   required String label,
+  required int seq,
 }) => {
   ...dispatchResultJson(r),
   'command': item,
   'label': label,
   'summary': dispatchSummary(r, label: label),
+  'seq': seq,
 };

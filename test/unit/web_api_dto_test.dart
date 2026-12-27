@@ -22,6 +22,7 @@ import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/domain/web_api_dto.dart';
 import 'package:projector_grid/features/workspace/domain/web_panel_dto.dart';
 import 'package:projector_grid/features/workspace/domain/web_panel_values.dart';
+import 'package:projector_grid/features/workspace/domain/web_sent_numbers.dart';
 
 import '../helpers/sample_panel.dart';
 
@@ -545,7 +546,16 @@ void main() {
           DispatchResult(command: 'VPM:CIN', ok: 2, skipped: [_nodes[3]]),
           item: 'i-1',
           label: 'Picture mode: Cinema',
+          seq: 7,
         ),
+      );
+      expectFixture(
+        'event-panel-sent',
+        WebSentNumbers().took('n1', (
+          entry: 'contrast',
+          kind: libraryEntryById('contrast')!.kind as ValueKind,
+          steps: 40,
+        )),
       );
     });
   });

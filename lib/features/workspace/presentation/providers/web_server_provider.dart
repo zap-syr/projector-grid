@@ -22,6 +22,7 @@ import '../../domain/web_api_dto.dart';
 import '../../domain/web_clients.dart';
 import '../../domain/web_panel_dto.dart';
 import '../../domain/web_panel_values.dart';
+import '../../domain/web_sent_numbers.dart';
 import 'alerts_provider.dart';
 import 'alignment_provider.dart';
 import 'app_settings_provider.dart';
@@ -87,14 +88,21 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
   /// or renamed changes its series without touching the panel.
   Json _sentPanel = const {};
 
+  final _sentNumbers = WebSentNumbers();
+
   /// The project generation the pages were last told.
   int? _sentGeneration;
   var _projectQueued = false;
 
   @override
   bool build() {
+    final commands = ref
+        .read(workspaceProvider.notifier)
+        .commandsSent
+        .listen(_onCommandSent);
     ref.onDispose(() {
       _disposed = true;
+      commands.cancel();
       _hub.closeAll();
       _previews.closeAll();
       _service.stop();
@@ -310,6 +318,20 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
     if (!sameGroupsJson(_sentGroups, groups)) {
       _hub.broadcast((name: WebEvents.groups, data: groups));
       _sentGroups = groups;
+    }
+  }
+
+  // Every command of every source lands here, a fader's included. It is counted
+  // always, and told only to the pages that may read the panel.
+  void _onCommandSent(({String nodeId, String cmd}) sent) {
+    final panel = ref.read(commandPanelProvider);
+    for (final number in atOnceNumbers(panel, sent.cmd)) {
+      final data = _sentNumbers.took(sent.nodeId, number);
+      if (_hub.clientCount == 0) continue;
+      for (final s in _auth.sessions) {
+        if (s.role != WebRole.operator) continue;
+        _hub.sendTo(s.token, (name: WebEvents.panelSent, data: data));
+      }
     }
   }
 
@@ -659,7 +681,15 @@ class WebServerNotifier extends _$WebServerNotifier implements WebApiSource {
                         : (model) => projectorTakes(entry, model, option),
                     named: request.named,
                   );
-              return panelDispatchResultJson(result, item: item, label: label);
+              // `commandsSent` hands over one command per microtask; a timer
+              // runs once all of them are counted and on their way.
+              await Future<void>.delayed(Duration.zero);
+              return panelDispatchResultJson(
+                result,
+                item: item,
+                label: label,
+                seq: _sentNumbers.count,
+              );
             } finally {
               _stepBusy.removeAll(busy);
             }

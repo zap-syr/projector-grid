@@ -4,6 +4,7 @@ import type {
   Alignment,
   Confirmations,
   Group,
+  PanelSentEvent,
   PanelValues,
   PreviewFrame,
   PreviewStatus,
@@ -29,6 +30,8 @@ export interface EventHandlers {
   stream(data: StreamEvent): void;
   /** The values this tab asked for. */
   panelValues(data: PanelValues): void;
+  /** A projector took a number of an item that sends at once. An older app sends none. */
+  panelSent(data: PanelSentEvent): void;
   access(data: Access): void;
   signedOut(): void;
   /** The browser is retrying on its own (network blip, app restarting). */
@@ -54,6 +57,7 @@ export function connectEvents(h: EventHandlers): () => void {
   source.addEventListener('panel', () => h.panel());
   on<StreamEvent>('stream', h.stream);
   on<PanelValues>('panelValues', h.panelValues);
+  on<PanelSentEvent>('panelSent', h.panelSent);
   on<Access>('access', h.access);
   source.addEventListener('signedOut', () => {
     source.close();

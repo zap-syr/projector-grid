@@ -63,12 +63,12 @@ export interface AtOnce {
   hold: () => () => void;
   /**
    * Its turn to go to [takers] has begun. [send] sends it to those of them
-   * that are among [here], and answers whether any projector got it; [signal]
-   * gives the request up. [done] is what [hold] returned.
+   * that are among [here], and answers what came of it, or null when nothing
+   * went out; [signal] gives the request up. [done] is what [hold] returned.
    */
   go: (
     takers: readonly string[],
-    send: (here: ReadonlySet<string>, signal: AbortSignal) => Promise<boolean>,
+    send: (here: ReadonlySet<string>, signal: AbortSignal) => Promise<DispatchResult | null>,
     done: () => void,
   ) => void;
 }
@@ -165,11 +165,10 @@ class ControlState {
             async (here, signal) => {
               const to = ids.filter((id) => here.has(id));
               const named = takers.filter((id) => here.has(id));
-              if (named.length === 0) return false;
+              if (named.length === 0) return null;
               // Only to those: another one may take the item by now.
               const only = named.length < to.length ? named : undefined;
-              const result = await this.#send(action, to, () => {}, only, signal);
-              return result !== null && result.ok > 0;
+              return this.#send(action, to, () => {}, only, signal);
             },
             done,
           ),

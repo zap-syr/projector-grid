@@ -1,7 +1,7 @@
 import { untrack } from 'svelte';
 
 import { Unreachable } from '../api/client';
-import type { PanelItem } from '../api/types';
+import type { DispatchResult, PanelItem, PanelSentEvent } from '../api/types';
 import { LatestQueue } from '../logic/latestQueue';
 import { commandMake, panelItem, sendsAtOnce } from '../logic/panel';
 import { targetsKey } from '../logic/selection';
@@ -31,6 +31,29 @@ interface Underway {
   projector: string | null;
   /** Lets go of the pick that keeps it on the row. */
   release: () => void;
+  /** The item's entry: all items of one entry send the same command. */
+  entry: string;
+  run: Run;
+}
+
+/** The numbers of one entry that are under way together, one behind the other. */
+interface Run {
+  /** The highest count the page knew of when the first of them set out. */
+  from: number;
+  /** By item id: the numbers it has sent in this run. */
+  own: Record<string, number[]>;
+}
+
+/** A number of an item that was sent and that a projector got. */
+interface Reached extends Pick<Underway, 'value' | 'entry'> {
+  /**
+   * The count of its reply: a number that the app counts higher got through
+   * after it. Null with an app that does not tell of them.
+   */
+  after: number | null;
+  /** [Run.from] of its run, and the numbers the item sent in it. */
+  from: number;
+  own: readonly number[];
 }
 
 /**
@@ -41,6 +64,8 @@ interface Underway {
 const ANSWER_MS = 20_000;
 const APP_BATCH = 100;
 
+const heardAs = (entry: string, projector: string): string => JSON.stringify([entry, projector]);
+
 /**
  * The numbers of the panel that are sent at once, without a send button: what
  * they show while several projectors are selected or the value cannot be asked,
@@ -49,8 +74,15 @@ const APP_BATCH = 100;
  * Kept here and not by the row: one drawn anew (another page, the search) must
  * not send a second command beside the first, and still shows the number. With
  * one projector selected its number is in `panelPicks`, as with a send button.
- * The app has the same (`panel_at_once_provider.dart`), and neither knows what
- * the other sends.
+ * The app has the same (`panel_at_once_provider.dart`).
+ *
+ * With several selected, the row lets go of its number once another one got to
+ * one of them, from wherever it was sent: a step must not be counted from a
+ * number that they do not have any more. The app tells of every number that got
+ * through (`panelSent`), counted, and the reply to a press has the count by
+ * then. The two come on two connections, so a run of numbers is judged when it
+ * is over and all that was counted by its reply has been heard. Another one is
+ * one that the item did not send in that run, or any after its reply.
  */
 class PanelAtOnceState {
   /**
@@ -74,7 +106,17 @@ class PanelAtOnceState {
   /** By item id. */
   #numbers = $state.raw<Readonly<Record<string, number>>>({});
   /** The number that was sent last of each item, when a projector got it. */
-  #reached = $state.raw<Readonly<Record<string, number>>>({});
+  #reached = $state.raw<Readonly<Record<string, Reached>>>({});
+  /** By item id: the number that the row has let go of last. */
+  #letGone = new Map<string, number>();
+  /** The last number that the app told of, by [heardAs] its entry and projector. */
+  #heard = new Map<string, PanelSentEvent>();
+  /**
+   * The highest count that has come with an event, and with a reply. The events
+   * come in the order of their counts: up to [#seen] none is still to come.
+   */
+  #seen = 0;
+  #replied = 0;
   #underway = $state.raw<readonly Underway[]>([]);
   /** By the entry of the item: two items of one entry send the same command. */
   #queues = new Map<string, LatestQueue<string>>();
@@ -85,7 +127,7 @@ class PanelAtOnceState {
   number(id: string): AtOnceNumber | null {
     const value = this.#for === this.selection ? this.#numbers[id] : undefined;
     if (value === undefined) return null;
-    return { value, sent: this.sending(id) || this.#reached[id] === value };
+    return { value, sent: this.sending(id) || this.#reached[id]?.value === value };
   }
 
   /** Whether a number of item [id] that was pressed for the present selection is on its way. */
@@ -117,6 +159,7 @@ class PanelAtOnceState {
     this.#for = selection;
     this.#numbers = {};
     this.#reached = {};
+    this.#letGone.clear();
     // The one projector may be the same id at another address.
     const items = commandPanel.data?.pages.flatMap((p) => p.cards).flatMap((c) => c.items) ?? [];
     panelPicks.drop(new Set(items.filter(sendsAtOnce).map((i) => i.id)));
@@ -167,6 +210,9 @@ class PanelAtOnceState {
       project: live.projectEvents,
       projector,
       release: () => {},
+      entry: item.entry ?? item.id,
+      // Until its turn in the queue is asked for.
+      run: { from: 0, own: {} },
     };
     const at = new Map(selection.projectors.map((p) => [p.id, p.ip]));
     const before = this.number(item.id)?.value ?? null;
@@ -177,6 +223,7 @@ class PanelAtOnceState {
 
     control.requestAtOnce(item, value, {
       hold: () => {
+        this.#letGone.delete(item.id);
         if (projector === null) {
           show(value);
         } else {
@@ -186,8 +233,9 @@ class PanelAtOnceState {
         return () => {
           pressed.release();
           if (went) return;
-          // Cancelled: the row is as it was before the press.
-          if (projector === null) show(before);
+          // Cancelled: the row is as it was before the press, without a number
+          // that it has let go of while the question was open.
+          if (projector === null) show(this.#letGone.get(item.id) === before ? null : before);
           else panelPicks.giveUpEdit(projector, item.id);
         };
       },
@@ -212,14 +260,18 @@ class PanelAtOnceState {
     pressed: Underway,
     key: string,
     within: number,
-    send: (signal: AbortSignal) => Promise<boolean>,
+    send: (signal: AbortSignal) => Promise<DispatchResult | null>,
   ): Promise<void> {
-    const entry = item.entry ?? item.id;
+    const { entry } = pressed;
     const queue = this.#queues.get(entry) ?? new LatestQueue();
     this.#queues.set(entry, queue);
+    pressed.run = this.#running(entry, pressed.selection)?.run ?? {
+      from: Math.max(this.#seen, this.#replied),
+      own: {},
+    };
     this.#underway = [...this.#underway, pressed];
     const since = Date.now();
-    let got = false;
+    let result: DispatchResult | null = null;
     try {
       await queue.add(key, async () => {
         const now = commandPanel.data && panelItem(commandPanel.data, item.id);
@@ -229,14 +281,20 @@ class PanelAtOnceState {
         if (Date.now() - since > within) return;
         // It is this tab's own number from now on.
         commandPanel.keepNumber(item, pressed.value);
+        (pressed.run.own[item.id] ??= []).push(pressed.value);
         const request = new AbortController();
         this.#requests.add(request);
         const late = setTimeout(() => request.abort(), within);
         const { projector } = pressed;
         const before = projector === null ? '' : panelPicks.word(item.id);
         try {
-          got = await send(request.signal);
-          if (got && projector !== null && pressed.selection === this.selection) {
+          result = await send(request.signal);
+          if (
+            result &&
+            result.ok > 0 &&
+            projector !== null &&
+            pressed.selection === this.selection
+          ) {
             panelPicks.arrived(projector, item.id, pressed.value, before);
           }
         } catch (e) {
@@ -255,15 +313,81 @@ class PanelAtOnceState {
       });
     } finally {
       this.#underway = this.#underway.filter((u) => u !== pressed);
-      this.#ended(pressed, got);
+      this.#ended(pressed, result);
     }
   }
 
-  /** The send of a number is over; [got]: a projector got it. */
-  #ended({ item, value, selection }: Underway, got: boolean): void {
-    if (selection !== this.selection) return;
+  /** A number of [entry] that is under way for [selection], if there is one. */
+  #running(entry: string, selection: string): Underway | undefined {
+    return this.#underway.find((u) => u.entry === entry && u.selection === selection);
+  }
+
+  /** The send of a number is over; [result]: what came of it, null when nothing is known. */
+  #ended(pressed: Underway, result: DispatchResult | null): void {
+    this.#replied = Math.max(this.#replied, result?.seq ?? 0);
+    if (pressed.selection !== this.selection) return;
+    const { item, value, entry, run } = pressed;
     const rest = Object.entries(this.#reached).filter(([other]) => other !== item);
-    this.#reached = Object.fromEntries(got ? [...rest, [item, value]] : rest);
+    const reached: [string, Reached][] = [];
+    if (result && result.ok > 0) {
+      const after = result.seq ?? null;
+      reached.push([item, { value, entry, after, from: run.from, own: run.own[item] ?? [] }]);
+    }
+    this.#reached = Object.fromEntries([...rest, ...reached]);
+    this.#judge();
+  }
+
+  /** A projector took a number, this tab's own included. */
+  hear(sent: PanelSentEvent): void {
+    this.#seen = Math.max(this.#seen, sent.seq);
+    this.#heard.set(heardAs(sent.entry, sent.projector), sent);
+    this.#judge();
+  }
+
+  /** A stream has begun: nothing is known of what got through while there was none. */
+  missed(): void {
+    // The app may count from the start again.
+    this.#forget();
+    if (selection.projectors.length < 2) return;
+    for (const [item, { after }] of Object.entries(this.#reached)) {
+      if (after !== null) this.#letGo(item);
+    }
+  }
+
+  #forget(): void {
+    this.#heard.clear();
+    this.#seen = 0;
+    this.#replied = 0;
+  }
+
+  /**
+   * Lets go of the numbers that another one replaced on a selected projector:
+   * the last one it has taken since the run set out is not the row's, and not
+   * one that the item sent in the run.
+   */
+  #judge(): void {
+    if (selection.projectors.length < 2) return;
+    for (const [item, { value, entry, after, from, own }] of Object.entries(this.#reached)) {
+      if (after === null || this.#seen < after || this.#running(entry, this.selection)) continue;
+      const replaced = selection.projectors.some((p) => {
+        const last = this.#heard.get(heardAs(entry, p.id));
+        if (last === undefined || last.seq <= from || last.value === value) return false;
+        return last.seq > after || !own.includes(last.value);
+      });
+      if (replaced) this.#letGo(item);
+    }
+  }
+
+  /** The row of [item] is as if nothing had been sent for this selection. */
+  #letGo(item: string): void {
+    const reached = this.#reached[item];
+    if (!reached) return;
+    this.#reached = Object.fromEntries(
+      Object.entries(this.#reached).filter(([other]) => other !== item),
+    );
+    this.#letGone.set(item, reached.value);
+    // A number that the row only shows, or a question is open for, stays.
+    if (this.#numbers[item] === reached.value) this.#put(item, null);
   }
 
   /** Signed out: the numbers belong to that sign-in, as the approvals do. */
@@ -271,11 +395,14 @@ class PanelAtOnceState {
     this.#endAll();
     this.#numbers = {};
     this.#reached = {};
+    this.#letGone.clear();
+    this.#forget();
   }
 }
 
 export const panelAtOnce = new PanelAtOnceState();
 session.onSignedOut(() => panelAtOnce.reset());
+live.onSent({ began: () => panelAtOnce.missed(), sent: (d) => panelAtOnce.hear(d) });
 $effect.root(() => {
   $effect(() => panelAtOnce.follow());
 });

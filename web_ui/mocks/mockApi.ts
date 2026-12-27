@@ -541,6 +541,10 @@ const PRESET_DEFAULTS: Record<AlignmentPresetId, [string | null, string | null]>
 export function mockApi(): Plugin {
   const sessions = new Map<string, Role>();
   const streams = new Set<ServerResponse>();
+  /** The session each stream was opened with: some events are for operators alone. */
+  const streamTokens = new WeakMap<ServerResponse, string>();
+  /** Counts the numbers that got through, like the app. */
+  let sentNumbers = 0;
   const projectors = wall();
   const previews = mockPreview(projectors);
   let alertList = seedAlerts(projectors);
@@ -839,6 +843,14 @@ export function mockApi(): Plugin {
     );
     const skipped = targets.filter((p) => !reachable.includes(p));
     for (const p of reachable) values.sent(p.id, found, option ?? null, value ?? null);
+    if (found.send === 'atOnce' && found.entry && value !== undefined) {
+      for (const p of reachable) {
+        const sent = { entry: found.entry, projector: p.id, value, seq: ++sentNumbers };
+        for (const s of streams) {
+          if (sessions.get(streamTokens.get(s) ?? '') === 'operator') sse(s, 'panelSent', sent);
+        }
+      }
+    }
     return {
       command: item,
       label,
@@ -848,6 +860,7 @@ export function mockApi(): Plugin {
       skipped: skipped.map((p) => ({ id: p.id, name: p.name })),
       lensLocked: targets.filter((p) => supported(p) && locked(p)).map((p) => p.id),
       summary: `${label} - ${reachable.length}/${targets.length} OK`,
+      seq: sentNumbers,
     };
   }
 
@@ -1091,6 +1104,7 @@ export function mockApi(): Plugin {
         const tab = values.open((d) => sse(res, 'panelValues', d));
         sse(res, 'stream', tab.event);
         streams.add(res);
+        streamTokens.set(res, t);
         req.on('close', () => {
           streams.delete(res);
           tab.close();
