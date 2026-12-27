@@ -153,6 +153,12 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   final Set<String> _sessionIps = {};
   final Set<String> _restoringIps = {};
 
+  /// Tries of a waiting fade that good polls started in a row, per IP. A
+  /// projector that keeps refusing (in standby, say) would otherwise get a
+  /// send and a log line at every poll for as long as it does.
+  final Map<String, int> _pollTries = {};
+  static const _maxPollTries = 3;
+
   /// Projectors whose command loop is running (see [_reconcile]), and the
   /// loops themselves so exit can wait for them.
   final Set<String> _syncing = {};
@@ -183,6 +189,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     final polls = workspace.goodPolls.listen(
       (poll) => _restorePendingFades(
         ref.read(workspaceProvider).where((n) => n.id == poll.nodeId),
+        byPoll: true,
       ),
     );
     ref.onDispose(polls.cancel);
@@ -225,6 +232,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     }
 
     state = state.copyWith(busy: true);
+    _pollTries.clear();
     final project = _project();
     final reading = _reading = {for (final n in reachable) (project, n.id)};
     final read = await _captureAll(reachable, reading);
@@ -781,6 +789,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
         await _send(m, 'VXX:SEFS2=${fade.fadeOut}');
     if (ok) {
       ref.read(appSettingsProvider.notifier).setPendingFadeRestore(m.ip, null);
+      _pollTries.remove(m.ip);
       _log(
         LogSeverity.info,
         'Shutter fade restored to ${fade.fadeIn}/${fade.fadeOut} s',
@@ -792,8 +801,12 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   }
 
   /// Writes back fades left zeroed by a session that never exited (quit or
-  /// crash) once their projector is online.
-  void _restorePendingFades(Iterable<ProjectorNode> nodes) {
+  /// crash) once their projector is online. [byPoll]: nothing changed that
+  /// calls for it, a good poll alone does, which counts in [_pollTries].
+  void _restorePendingFades(
+    Iterable<ProjectorNode> nodes, {
+    bool byPoll = false,
+  }) {
     final pending = ref.read(appSettingsProvider).pendingFadeRestores;
     if (pending.isEmpty) return;
     for (final n in nodes) {
@@ -804,8 +817,12 @@ class AlignmentNotifier extends _$AlignmentNotifier {
           !_isReachable(n) ||
           (_reading?.contains((_project(), n.id)) ?? false) ||
           _sessionIps.contains(n.ipAddress) ||
+          (byPoll && (_pollTries[n.ipAddress] ?? 0) >= _maxPollTries) ||
           !_restoringIps.add(n.ipAddress)) {
         continue;
+      }
+      if (byPoll) {
+        _pollTries.update(n.ipAddress, (t) => t + 1, ifAbsent: () => 1);
       }
       final m = _Managed(
         project: _project(),

@@ -297,27 +297,74 @@ void main() {
       expect(pending(c), [ip1]);
     });
 
-    test('a refusing projector is tried once per good poll, and the failures '
-        'fold into one log row', () async {
+    void change(ProviderContainer c, String intake) => fake.pollResults[ip1] = (
+      ProbeResult.online,
+      telemetry(modelName: 'PT-RZ34K', intakeTemp: intake),
+    );
+
+    test('a refusing projector gets three tries by good polls, then one per '
+        'change of its card', () async {
       final c = await waiting();
       fake.refused.add((ip1, write.first));
 
-      await poll(c);
-      await poll(c);
-      // A poll that does change the card is one try as well.
-      fake.pollResults[ip1] = (
-        ProbeResult.online,
-        telemetry(modelName: 'PT-RZ34K', intakeTemp: '0045/0113'),
-      );
-      await poll(c);
-
-      expect(sentTo(ip1), [write.first, write.first, write.first]);
+      for (var i = 0; i < 10; i++) {
+        await poll(c);
+      }
+      expect(sentTo(ip1), List.filled(3, write.first));
       expect(pending(c), [ip1]);
+
+      change(c, '0045/0113');
+      await poll(c);
+      await poll(c);
+      expect(sentTo(ip1), List.filled(4, write.first));
       final row = foldLogRows([
         for (final e in c.read(eventLogProvider)) SingleLogRow(e),
       ]).single;
-      expect((row as RepeatLogRow).count, 3);
+      expect((row as RepeatLogRow).count, 4);
     });
+
+    test('the three tries are there again after a success', () async {
+      final c = await waiting();
+      fake.refused.add((ip1, write.first));
+      await poll(c);
+      await poll(c);
+      fake.refused.clear();
+      await poll(c);
+      expect(pending(c), isEmpty);
+
+      c.read(appSettingsProvider.notifier).setPendingFadeRestore(ip1, (
+        fadeIn: '2.0',
+        fadeOut: '1.5',
+      ));
+      fake.refused.add((ip1, write.first));
+      fake.sentCommands.clear();
+      for (var i = 0; i < 5; i++) {
+        await poll(c);
+      }
+      expect(sentTo(ip1), List.filled(3, write.first));
+    });
+
+    test(
+      'the three tries are there again after the mode was entered',
+      () async {
+        final c = await waiting();
+        fake.refused.add((ip1, write.first));
+        for (var i = 0; i < 5; i++) {
+          await poll(c);
+        }
+
+        await mode(c).enter();
+        await settle();
+        await mode(c).exit();
+        await poll(c);
+        fake.sentCommands.clear();
+        for (var i = 0; i < 5; i++) {
+          await poll(c);
+        }
+        expect(sentTo(ip1), isNotEmpty);
+        expect(sentTo(ip1).length, lessThanOrEqualTo(3));
+      },
+    );
 
     test('is not written twice at once', () async {
       final c = await waiting();
