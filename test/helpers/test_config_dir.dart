@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/app_config_dir.dart';
+import 'package:projector_grid/core/services/atomic_file.dart';
 
 import 'desktop_start_guard.dart';
 
@@ -19,6 +20,7 @@ Directory Function() useTempConfigDir() {
     debugAppConfigDirOverride = dir.path;
   });
   tearDown(() {
+    debugForgetUnreadConfigFiles();
     debugAppConfigDirOverride = null;
     if (dir.existsSync()) dir.deleteSync(recursive: true);
   });

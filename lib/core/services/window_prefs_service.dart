@@ -96,6 +96,11 @@ class WindowPrefsService {
     (json) => WindowPrefs.fromJson(json as Map<String, dynamic>),
   );
 
-  static void save(WindowPrefs prefs) =>
-      saveConfigFileSync(_filePath, 'Window prefs', jsonEncode(prefs.toJson()));
+  static void save(WindowPrefs prefs) {
+    // The window saves itself without being asked: over a file that was not
+    // read at startup that would put this session's default place where the
+    // user's is, which the next start can still read.
+    if (configFileUnread(_filePath)) return;
+    saveConfigFileSync(_filePath, 'Window prefs', jsonEncode(prefs.toJson()));
+  }
 }

@@ -13,12 +13,14 @@ import '../../domain/panel_migration.dart';
 
 part 'command_panel_provider.g.dart';
 
+String get _legacyCommandsPath => appConfigFilePath('custom_commands.json');
+
 /// The commands saved before the Panel existed. Read only, once, when the
 /// panel is first created: the file is never written or deleted again, so a
 /// downgrade still finds the commands.
 List<CustomCommand> readLegacyCustomCommands() {
   const maxRawLogChars = 300;
-  final path = appConfigFilePath('custom_commands.json');
+  final path = _legacyCommandsPath;
   return readJsonConfigOrQuarantine(path, 'Custom commands', (json) {
         // Parse each entry independently so one malformed command (e.g. from
         // a partial write during a crash) doesn't discard every other
@@ -83,6 +85,11 @@ class CommandPanelNotifier extends _$CommandPanelNotifier {
   CommandPanel _migrate() {
     final commands = readLegacyCustomCommands();
     final panel = buildMigratedPanel(commands);
+    // A panel or old commands that are there but were not read must be what
+    // the next start finds: a panel saved now would stand in their place.
+    if (configFileUnread(_filePath) || configFileUnread(_legacyCommandsPath)) {
+      return panel;
+    }
     _save(panel);
     AppLog.info(
       'Panel created from the System tab and ${commands.length} custom '

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 import 'app_log_file.dart';
 
 /// Writes [contents] to [path] so a crash or power loss never leaves a
@@ -8,12 +10,15 @@ import 'app_log_file.dart';
 /// (same volume, so the rename is one filesystem operation) and the temp file
 /// then replaces [path]. A stale `.tmp` from an earlier crash is simply
 /// overwritten. Throws when the write or the rename fails; the temp file is
-/// removed and [path] keeps its old contents.
+/// removed and [path] keeps its old contents. A settings file that could not
+/// be used when it was loaded is moved aside first, see
+/// [readJsonConfigOrQuarantine].
 void writeFileAtomicSync(String path, String contents) {
   File(path).parent.createSync(recursive: true);
   final tmp = File('$path.tmp');
   try {
     tmp.writeAsStringSync(contents, flush: true);
+    _moveUnreadAside(path);
     tmp.renameSync(path);
   } catch (_) {
     _deleteQuietly(tmp);
@@ -27,6 +32,7 @@ Future<void> writeFileAtomic(String path, String contents) async {
   final tmp = File('$path.tmp');
   try {
     await tmp.writeAsString(contents, flush: true);
+    _moveUnreadAside(path);
     await tmp.rename(path);
   } catch (_) {
     _deleteQuietly(tmp);
@@ -48,13 +54,33 @@ void saveConfigFileSync(String path, String what, String contents) {
   }
 }
 
+/// Settings files that were there when loaded but could be neither used nor
+/// moved aside. Each is still the only copy of what the user had.
+final _stillUnread = <String>{};
+
+/// Whether [path] was there but could not be used when it was loaded, and is
+/// still in its place. What the app would write there without a change by the
+/// user has to wait then.
+bool configFileUnread(String path) => _stillUnread.contains(path);
+
+@visibleForTesting
+void debugForgetUnreadConfigFiles() => _stillUnread.clear();
+
 /// Reads a settings-type JSON file and hands the decoded value to [parse].
 ///
-/// Returns null when the file does not exist (the normal first run, nothing
-/// logged) and when it cannot be used: unreadable, not valid JSON, or [parse]
-/// throws. In the second case the file is renamed to `<name>.bad-<timestamp>`
-/// so the next save does not overwrite what the user had, and the log names
-/// the file, the reason and the new path. The caller falls back to defaults.
+/// Returns null when there is nothing to use, and the caller falls back to
+/// defaults:
+/// - The file does not exist (the normal first run, nothing logged).
+/// - It cannot be read, also after a few tries. It is probably fine, so it
+///   stays where it is for the next start to read.
+/// - It is broken: not UTF-8, not valid JSON, or [parse] throws. It is renamed
+///   to `<name>.bad-<timestamp>` so the next save does not overwrite what the
+///   user had.
+///
+/// The log names the file and the reason. A file that is left in place
+/// although it was not used is renamed like a broken one before the first
+/// write over it; while that fails, nothing is written there.
+///
 /// A [parse] that returns normally is trusted, even if it dropped some
 /// values.
 T? readJsonConfigOrQuarantine<T>(
@@ -63,13 +89,55 @@ T? readJsonConfigOrQuarantine<T>(
   T Function(Object? json) parse,
 ) {
   final file = File(path);
+  final List<int>? bytes;
   try {
-    if (!file.existsSync()) return null;
-    return parse(jsonDecode(file.readAsStringSync()));
+    bytes = _readIfThere(file);
+  } on FileSystemException catch (e) {
+    _stillUnread.add(path);
+    AppLog.error(
+      '$what load',
+      '$path could not be read (${describeConfigError(e)}), it is left as it '
+          'is and defaults are used for now',
+      null,
+    );
+    return null;
+  }
+  _stillUnread.remove(path);
+  if (bytes == null) return null;
+  try {
+    // Decoded here: reading the file as text reports bytes that are not UTF-8
+    // as a file system error, the same as a file that is held.
+    return parse(jsonDecode(utf8.decode(bytes)));
   } catch (e) {
     _quarantine(file, what, e);
     return null;
   }
+}
+
+/// The bytes of [file], null when there is none. A backup, sync or antivirus
+/// tool holds a file only for a moment, so a failed read is tried again.
+List<int>? _readIfThere(File file) {
+  for (var attempt = 1; ; attempt++) {
+    try {
+      return file.existsSync() ? file.readAsBytesSync() : null;
+    } on FileSystemException {
+      if (attempt == 3) rethrow;
+      sleep(const Duration(milliseconds: 100));
+    }
+  }
+}
+
+// Throws when the file cannot be renamed, so that nothing is written over it
+// and the next save tries again.
+void _moveUnreadAside(String path) {
+  if (!_stillUnread.contains(path)) return;
+  final file = File(path);
+  if (file.existsSync()) {
+    final bad = _badCopyPath(path, DateTime.now());
+    file.renameSync(bad);
+    AppLog.warn('$path was not used when loaded, moved to $bad before a save');
+  }
+  _stillUnread.remove(path);
 }
 
 /// Why a file could not be used, for the log, without any of its text: the
@@ -100,6 +168,7 @@ void _quarantine(File file, String what, Object cause) {
     file.renameSync(bad);
     outcome = 'moved to $bad';
   } catch (renameError) {
+    _stillUnread.add(file.path);
     AppLog.error(
       '$what load',
       '${file.path} is unusable (${describeConfigError(cause)}), and it could '
