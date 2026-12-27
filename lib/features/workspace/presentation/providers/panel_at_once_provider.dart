@@ -87,16 +87,37 @@ class _Underway {
 
   /// Keeps the number on the row once its projector is selected again.
   Object? hold;
+
+  /// The ids of the projectors it went out to.
+  Set<String> to = const {};
 }
+
+/// The number a projector got, with the command that carried it: null when it
+/// came from elsewhere.
+typedef _Got = ({int number, _Underway? from});
 
 /// What happens to one library entry while commands of it are on their way.
 class _Run {
-  /// The number each projector got last, by projector id.
-  final Map<String, int> last = {};
+  /// What each projector got last, by projector id.
+  final Map<String, _Got> last = {};
 
-  /// What went out, with the item and the selection of each: a projector that
-  /// missed a later number still has an earlier one.
+  /// What went out, in that order: one command behind the other.
   final List<_Underway> sent = [];
+
+  /// How many of [sent] each projector is past, by projector id.
+  final Map<String, int> _past = {};
+
+  /// A projector got [number]. It is the next own command to it with that
+  /// number: one it is past already cannot report again, so the same number
+  /// after a later one came from elsewhere.
+  _Got got(String projectorId, int number) {
+    final at = sent.indexWhere(
+      (u) => u.number == number && u.to.contains(projectorId),
+      _past[projectorId] ?? 0,
+    );
+    if (at >= 0) _past[projectorId] = at + 1;
+    return last[projectorId] = (number: number, from: at < 0 ? null : sent[at]);
+  }
 }
 
 /// The numbers of the panel that are sent at once, without Set: what they show
@@ -157,10 +178,11 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
 
   /// A command got through to a projector.
   void _onCommand(({String nodeId, String cmd}) sent) {
+    _Underway? from;
     for (final MapEntry(key: entry, value: run) in _runs.entries) {
       final kind = libraryEntryById(entry)!.kind as ValueKind;
       if (kind.numberIn(sent.cmd) case final number?) {
-        run.last[sent.nodeId] = number;
+        from = run.got(sent.nodeId, number).from;
       }
     }
     if (state.reached.isEmpty) return;
@@ -174,22 +196,18 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
           if (findPanelItem(panel, id) case final item?)
             if (item.libraryEntry?.kind case final ValueKind kind)
               if (kind.numberIn(sent.cmd) case final other?
-                  when _isForeign(other, id, item.entry!, shown: number))
+                  when _isForeign((number: other, from: from), id, number))
                 id,
     });
   }
 
-  /// Whether [number] of [entry] is another one than the [shown] one of the
-  /// item [id], and not one the item sent for the present selection itself.
-  bool _isForeign(int number, String id, String entry, {required int shown}) =>
-      number != shown &&
-      !(_runs[entry]?.sent.any(
-            (u) =>
-                u.item.id == id &&
-                u.number == number &&
-                _isSelected(u.selected),
-          ) ??
-          false);
+  /// Whether [got] is another number than the [shown] one of the item [id], and
+  /// not one the item sent for the present selection itself.
+  bool _isForeign(_Got got, String id, int shown) {
+    if (got.number == shown) return false;
+    final from = got.from;
+    return from == null || from.item.id != id || !_isSelected(from.selected);
+  }
 
   /// The items [ids] no longer show the number that was sent: another one has
   /// replaced it. A number that is only shown stays.
@@ -355,7 +373,7 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
         if (ids.isEmpty) return;
         // It is the panel's own number from now on.
         panel.setValue(item.id, number);
-        _runs[entry]!.sent.add(pressed);
+        _runs[entry]!.sent.add(pressed..to = ids.toSet());
         got = await send(ids);
       });
     } finally {
@@ -396,12 +414,14 @@ class PanelAtOnceNotifier extends _$PanelAtOnceNotifier {
     return {
       for (final MapEntry(key: id, value: number) in state.reached.entries)
         if (!state.sending.contains(id))
-          if (findPanelItem(panel, id)?.entry case final entry?)
-            if (_runs[entry]?.last case final last?)
-              if (selected.any(
-                (n) => _isForeign(last[n] ?? number, id, entry, shown: number),
-              ))
-                id,
+          if (_runs[findPanelItem(panel, id)?.entry]?.last case final last?)
+            if (selected.any(
+              (n) => switch (last[n]) {
+                final got? => _isForeign(got, id, number),
+                null => false,
+              },
+            ))
+              id,
     };
   }
 

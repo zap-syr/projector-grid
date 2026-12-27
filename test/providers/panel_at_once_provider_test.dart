@@ -298,6 +298,70 @@ void main() {
       },
     );
 
+    test(
+      'is an earlier own one a projector gets again after a later one',
+      () async {
+        final first = fake.holdCommands['10.0.0.1'] = Completer<void>();
+        unawaited(pressOut(41));
+        await pumpEventQueue();
+        unawaited(pressOut(42));
+        // 50 for projector 3, which stays under way behind 42.
+        select({'3'});
+        final other = fake.holdCommands['10.0.0.3'] = Completer<void>();
+        unawaited(pressOut(50));
+        select({'1', '2'});
+        fake.holdCommands.remove('10.0.0.1');
+        first.complete();
+        await pumpEventQueue();
+        expect(now().of('i').number, (value: 42, sent: true));
+        await elsewhere(41);
+        expect(now().of('i').number, isNull);
+        other.complete();
+        await pumpEventQueue();
+        expect(now().of('i').number, isNull);
+      },
+    );
+
+    test('is not the item\'s own number sent once more', () async {
+      Completer<void> hold() =>
+          fake.holdCommands['10.0.0.1'] = Completer<void>();
+      final first = hold();
+      unawaited(pressOut(41));
+      await pumpEventQueue();
+      final second = hold();
+      unawaited(pressOut(42));
+      first.complete();
+      await pumpEventQueue();
+      final third = hold();
+      unawaited(pressOut(41));
+      second.complete();
+      await pumpEventQueue();
+      third.complete();
+      await pumpEventQueue();
+      expect(now().of('i').number, (value: 41, sent: true));
+    });
+
+    test('is not an own number sent for another selection before', () async {
+      Completer<void> hold(int projector) =>
+          fake.holdCommands['10.0.0.$projector'] = Completer<void>();
+      select({'3'});
+      final other = hold(3);
+      unawaited(pressOut(41));
+      await pumpEventQueue();
+      select({'1', '2'});
+      final first = hold(1);
+      unawaited(pressOut(41));
+      other.complete();
+      await pumpEventQueue();
+      // Both take 41, projector 2 does not take the 42 behind it.
+      unawaited(pressOut(42));
+      fake.commandSucceeds['10.0.0.2'] = false;
+      fake.holdCommands.remove('10.0.0.1');
+      first.complete();
+      await pumpEventQueue();
+      expect(now().of('i').number, (value: 42, sent: true));
+    });
+
     test('can be a number the item sent before its present ones', () async {
       await sentByItem(41);
       await sentByItem(42);

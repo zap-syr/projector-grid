@@ -78,7 +78,7 @@ final class PanelAtOnceNotifierProvider
 }
 
 String _$panelAtOnceNotifierHash() =>
-    r'ba7d16d5601c88d4de0b15e4e9bedcc682386a47';
+    r'7b4d5ec3ec21c506de1fcdfcc480e70b35dacead';
 
 /// The numbers of the panel that are sent at once, without Set: what they show
 /// while several projectors are selected or the value cannot be asked, and
