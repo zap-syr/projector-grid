@@ -15,6 +15,7 @@ import 'package:projector_grid/features/workspace/domain/panel_values.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/command_panel_provider.dart';
+import 'package:projector_grid/features/workspace/presentation/providers/panel_picks_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/panel_reader_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/common/confirm_dialog.dart';
@@ -132,6 +133,42 @@ void main() {
       expect(h.words('mode'), 'Not sent, now Cinema');
       expect(h.isOn(h.dropdownSet('mode')), isTrue);
       expect(h.sent(), isEmpty);
+    });
+
+    testWidgets('choosing the shown option the item does not offer keeps the '
+        'stored pick', (tester) async {
+      await h.open(tester);
+      h.container
+          .read(commandPanelProvider.notifier)
+          .edit((p) => setItemOptions(p, 'mode', ['natural', 'standard']));
+      await tester.pumpAndSettle();
+      expect(h.option('mode'), 'cinema');
+
+      await h.pick(tester, 'mode', 'Cinema');
+      expect(find.byType(MenuItemButton), findsNothing);
+      expect(h.item('mode').pick, 'standard');
+      expect(h.container.read(panelPicksProvider), isNot(contains('mode')));
+      expect(h.option('mode'), 'cinema');
+      expect(h.words('mode'), 'Current');
+      expect(h.isOn(h.dropdownSet('mode')), isFalse);
+
+      // What changed under the open list shows once it is closed.
+      await h.tap(tester, byKey('panel-choice-mode'));
+      await h.changed(tester, {'QPM': 'NAT'});
+      expect(h.option('mode'), 'cinema');
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(MenuItemButton),
+              matching: find.text('Cinema'),
+            )
+            .last,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(h.option('mode'), 'natural');
+      expect(h.words('mode'), 'Current');
+      expect(h.item('mode').pick, 'standard');
     });
 
     testWidgets('a pick is not sent, then sent, then current', (tester) async {

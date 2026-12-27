@@ -332,6 +332,10 @@ class _PanelItemViewState extends ConsumerState<PanelItemView> {
   /// Takes a pick made in the dropdown: for the panel, and for the projector
   /// [id] whose value the dropdown shows.
   void _pick(String? id, LibraryOption option) {
+    // The row of a value the item does not offer only says what the projector
+    // has: choosing it is no pick. What was seen is let go as the list closes.
+    final kind = item.libraryEntry!.kind as ChoiceKind;
+    if (!shownOptions(item, kind).contains(option)) return;
     _listed = null;
     if (id != null) {
       ref
