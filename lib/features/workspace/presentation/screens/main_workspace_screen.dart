@@ -257,13 +257,32 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
     }
   }
 
+  /// A leave of Alignment mode that a close waited for to the limit and gave
+  /// up on; no close waits for it again.
+  Future<void>? _givenUp;
+
   /// Puts projectors back before the app goes away. Bounded so an
   /// unreachable projector can't hold up quitting; any shutter fade left
-  /// zeroed is restored on the next launch.
-  Future<void> _leaveAlignmentMode() => ref
-      .read(alignmentProvider.notifier)
-      .exit()
-      .timeout(const Duration(seconds: 5), onTimeout: () {});
+  /// zeroed is restored on the next launch. False when there was nothing to
+  /// wait for.
+  Future<bool> _leaveAlignmentMode() async {
+    final leave = ref.read(alignmentProvider.notifier).leaveForClose();
+    if (leave == null || identical(leave, _givenUp)) return false;
+    try {
+      await leave.timeout(
+        const Duration(seconds: 5),
+        // A block: a returned future would be waited for.
+        onTimeout: () {
+          _givenUp = leave;
+        },
+      );
+    } catch (e, stack) {
+      // An entry or exit that failed must not keep the app from closing.
+      AppLog.error('Alignment mode', e, stack);
+      _givenUp = leave;
+    }
+    return true;
+  }
 
   /// Everything that has to be put right on the projectors before the app
   /// goes: Alignment mode, and the Free grid sessions (a write that runs is
@@ -272,7 +291,11 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
   /// bounded at about 10 s.
   Future<void> _releaseProjectors() async {
     await _leaveAlignmentMode();
-    await ref.read(warpWindowCloseGuardProvider).settle();
+    final warp = ref.read(warpWindowCloseGuardProvider);
+    await warp.settle();
+    // The window stayed usable: the mode may have come on again meanwhile.
+    // Looked at once more only, so the close always ends.
+    if (await _leaveAlignmentMode()) await warp.settle();
   }
 
   /// `windowManager.destroy()` always calls `NSApp.terminate(nil)` under the
