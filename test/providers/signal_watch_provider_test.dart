@@ -130,6 +130,159 @@ void main() {
     });
   });
 
+  test('an error reply leaves the card and reads no input', () {
+    fakeAsync((async) {
+      final c = start(async, [on('1')]);
+      async.elapse(const Duration(seconds: 2));
+      final card = c.read(workspaceProvider).single;
+      expect(card.signal, '1080/60p');
+
+      reply('10.0.0.1', 'QVX:NSGS1', 'ERR3');
+      async.elapse(const Duration(seconds: 4));
+      expect(c.read(workspaceProvider).single.signal, '1080/60p');
+
+      reply('10.0.0.1', 'QVX:NSGS1', signal);
+      async.elapse(const Duration(seconds: 2));
+      expect(fake.sentQuick.where((q) => q.$2 == 'QIN'), isEmpty);
+      expect(c.read(alertsProvider), isEmpty);
+    });
+  });
+
+  test('a dropout behind a busy reply still raises after the confirm', () {
+    fakeAsync((async) {
+      final c = start(async, [on('1')]);
+      async.elapse(const Duration(seconds: 2));
+      reply('10.0.0.1', 'QVX:NSGS1', 'ERR3');
+      reply('10.0.0.1', 'QVX:POWI1', powerOn);
+      async.elapse(const Duration(seconds: 2));
+      expect(c.read(alertsProvider), isEmpty);
+      expect(fake.sentQuick.where((q) => q.$2 == 'QVX:POWI1'), isEmpty);
+
+      reply('10.0.0.1', 'QVX:NSGS1', 'ER401');
+      async.elapse(const Duration(seconds: 2));
+      expect(fake.sentQuick.where((q) => q.$2 == 'QVX:POWI1'), hasLength(1));
+      expect(c.read(alertsProvider).values.single.rule, AlertRule.signalLost);
+      expect(c.read(workspaceProvider).single.signal, 'NO SIGNAL');
+    });
+  });
+
+  test('a busy reply does not end a dropout', () {
+    fakeAsync((async) {
+      final c = start(async, [on('1')]);
+      async.elapse(const Duration(seconds: 2));
+      reply('10.0.0.1', 'QVX:NSGS1', noSignal);
+      reply('10.0.0.1', 'QVX:POWI1', powerOn);
+      async.elapse(const Duration(seconds: 2));
+      expect(c.read(signalWatchProvider)['1']!.open, isTrue);
+
+      reply('10.0.0.1', 'QVX:NSGS1', 'ERR3');
+      async.elapse(const Duration(seconds: 6));
+      expect(c.read(signalWatchProvider)['1']!.open, isTrue);
+      expect(c.read(alertsProvider).values.single.restoredAt, isNull);
+      expect(c.read(workspaceProvider).single.signal, 'NO SIGNAL');
+    });
+  });
+
+  test('a regular poll answered with an error changes nothing for the '
+      'watch', () {
+    fakeAsync((async) {
+      final c = start(async, [on('1')]);
+      async.elapse(const Duration(seconds: 2));
+      fake.pollResults['10.0.0.1'] = (
+        ProbeResult.online,
+        telemetry(signal: 'ERR3'),
+      );
+      c.read(workspaceProvider.notifier).refreshAll();
+      async.flushMicrotasks();
+      expect(c.read(workspaceProvider).single.signal, '1080/60p');
+
+      async.elapse(const Duration(seconds: 2));
+      expect(fake.sentQuick.where((q) => q.$2 == 'QIN'), isEmpty);
+      expect(c.read(alertsProvider), isEmpty);
+    });
+  });
+
+  // The signal from before standby is still on the card and the watch is only
+  // refused, so the card never changes when the poll reads that signal.
+  test('after an error reply the signal a poll reads counts, also when the '
+      'card already shows it', () {
+    fakeAsync((async) {
+      reply('10.0.0.1', 'QVX:NSGS1', 'ERR3');
+      reply('10.0.0.1', 'QVX:POWI1', powerOn);
+      fake.pollResults['10.0.0.1'] = (ProbeResult.online, telemetry());
+      final c = start(async, [on('1').copyWith(signal: '1080/60p')]);
+      async.elapse(const Duration(seconds: 2));
+      c.read(workspaceProvider.notifier).refreshAll();
+      async.flushMicrotasks();
+
+      reply('10.0.0.1', 'QVX:NSGS1', noSignal);
+      async.elapse(const Duration(seconds: 2));
+      expect(c.read(alertsProvider).values.single.rule, AlertRule.signalLost);
+    });
+  });
+
+  test('after an error reply the card\'s old signal is not a reading', () {
+    fakeAsync((async) {
+      reply('10.0.0.1', 'QVX:NSGS1', 'ERR3');
+      reply('10.0.0.1', 'QVX:POWI1', powerOn);
+      final c = start(async, [on('1').copyWith(signal: '1080/60p')]);
+      final workspace = c.read(workspaceProvider.notifier);
+      async.elapse(const Duration(seconds: 2));
+      // Another field changes, and polls that read no signal.
+      workspace.applyPolledInput('1', 'SDI 1');
+      for (final read in ['ERR3', null]) {
+        fake.pollResults['10.0.0.1'] = (
+          ProbeResult.online,
+          telemetry(signal: read),
+        );
+        workspace.refreshAll();
+        async.flushMicrotasks();
+      }
+
+      reply('10.0.0.1', 'QVX:NSGS1', noSignal);
+      async.elapse(const Duration(seconds: 2));
+      expect(c.read(alertsProvider), isEmpty);
+    });
+  });
+
+  // A switch still out may already be on the projector, also one that then
+  // gets no answer.
+  for (final answered in [true, false]) {
+    test('a poll reading that crossed an input switch does not count '
+        '(switch ${answered ? 'answered' : 'lost'})', () {
+      fakeAsync((async) {
+        reply('10.0.0.1', 'QVX:NSGS1', 'ERR3');
+        reply('10.0.0.1', 'QVX:POWI1', powerOn);
+        fake.pollResults['10.0.0.1'] = (ProbeResult.online, telemetry());
+        final c = start(async, [on('1').copyWith(signal: '1080/60p')]);
+        final workspace = c.read(workspaceProvider.notifier);
+        async.elapse(const Duration(seconds: 2));
+        final poll = fake.holdPolls['10.0.0.1'] = Completer<void>();
+        workspace.refreshAll();
+        async.flushMicrotasks();
+        final command = Completer<void>();
+        if (!answered) {
+          fake.holdCommands['10.0.0.1'] = command;
+          fake.commandSucceeds['10.0.0.1'] = false;
+        }
+        workspace.sendCommandToNodes(
+          ['1'],
+          'IIS:HD2',
+          source: CommandSource.controlBar,
+        );
+        async.flushMicrotasks();
+        poll.complete();
+        async.flushMicrotasks();
+        command.complete();
+        async.flushMicrotasks();
+
+        reply('10.0.0.1', 'QVX:NSGS1', noSignal);
+        async.elapse(const Duration(seconds: 4));
+        expect(c.read(alertsProvider), isEmpty);
+      });
+    });
+  }
+
   test('no signal before a signal was seen raises nothing', () {
     fakeAsync((async) {
       reply('10.0.0.1', 'QVX:NSGS1', 'ER401');

@@ -236,17 +236,25 @@ void main() {
       );
 
       await replaceBy(copy);
-      expect(takeSent(), isEmpty);
+      // The others are put back at once, the one with a command out after it.
+      final others = takeSent();
+      expect(others, isNotEmpty);
+      expect(others.where((s) => s.startsWith('10.0.0.2')), isEmpty);
       hold.complete();
       await pumpEventQueue();
-      expect(takeSent(), [
-        '10.0.0.1 OTS:00',
-        '10.0.0.2 OTS:00',
-        '10.0.0.3 OSH:0',
-        '10.0.0.1 OSH:0',
-        '10.0.0.2 OSH:0',
-        ...fadeBack,
-      ]);
+      final late = takeSent();
+      expect(late.where((s) => !s.startsWith('10.0.0.2')), isEmpty);
+      expect(
+        [...others, ...late],
+        unorderedEquals([
+          '10.0.0.1 OTS:00',
+          '10.0.0.2 OTS:00',
+          '10.0.0.3 OSH:0',
+          '10.0.0.1 OSH:0',
+          '10.0.0.2 OSH:0',
+          ...fadeBack,
+        ]),
+      );
       expectOff();
       await expectEntersAgain();
     });

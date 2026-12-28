@@ -1,32 +1,71 @@
+import 'dart:math' as math;
 import 'dart:ui' show Offset;
 
 import 'package:flutter/foundation.dart';
 
 import '../../../domain/geometry_corners.dart';
+import '../../../domain/geometry_modes.dart';
 
 /// Degrees go out with one decimal; slider positions drift otherwise.
 double roundDegrees(double v) => double.parse(v.toStringAsFixed(1));
 
+/// The numbers of a correction as last read or set.
+abstract class GeometryRegisters {
+  /// Registers the projector did not report: the default shown for one is not
+  /// its number, so nothing sends it until it is read or reset.
+  final unread = <String>{};
+
+  /// Takes [value] as the number in [key].
+  void set(String key, double value);
+
+  /// The replies of a load, null for none.
+  void load(Map<String, num?> replies) {
+    for (final MapEntry(:key, :value) in replies.entries) {
+      if (value == null) {
+        unread.add(key);
+      } else {
+        set(key, value.toDouble());
+      }
+    }
+  }
+}
+
 /// Keystone registers as last read or set. The dialog rebuilds on each
 /// change, so the preview follows the sliders.
-class KeystoneSettings {
+class KeystoneSettings extends GeometryRegisters {
   double throwRatio = 1.5; // GMKS0
   int verticalBalance = 0; // GMKI4
   int horizontalBalance = 0; // GMKI7
   double vertical = 0; // GMKS8
   double horizontal = 0; // GMKS9
 
+  @override
+  void set(String key, double value) {
+    switch (key) {
+      case 'GMKS0':
+        throwRatio = value;
+      case 'GMKI4':
+        verticalBalance = value.round();
+      case 'GMKI7':
+        horizontalBalance = value.round();
+      case 'GMKS8':
+        vertical = value;
+      case 'GMKS9':
+        horizontal = value;
+    }
+  }
+
   /// What Reset writes (keystoneResetRegisters); the throw ratio stays.
   void resetCorrection() {
-    vertical = 0;
-    horizontal = 0;
-    verticalBalance = 0;
-    horizontalBalance = 0;
+    for (final (key, _) in keystoneResetRegisters) {
+      set(key, 0);
+      unread.remove(key);
+    }
   }
 }
 
 /// Curved Correction registers as last read or set.
-class CurvedSettings {
+class CurvedSettings extends GeometryRegisters {
   double throwRatio = 1.5; // GMCS0
   int verticalBalance = 0; // GMCI2
   int verticalArc = 0; // GMCI3
@@ -36,14 +75,32 @@ class CurvedSettings {
   double horizontal = 0; // GMCS9
   bool keepAspect = false; // GMCIA
 
+  @override
+  void set(String key, double value) {
+    switch (key) {
+      case 'GMCS0':
+        throwRatio = value;
+      case 'GMCI2':
+        verticalBalance = value.round();
+      case 'GMCI3':
+        verticalArc = value.round();
+      case 'GMCI6':
+        horizontalBalance = value.round();
+      case 'GMCI7':
+        horizontalArc = value.round();
+      case 'GMCS8':
+        vertical = value;
+      case 'GMCS9':
+        horizontal = value;
+    }
+  }
+
   /// What Reset writes (curvedResetRegisters); throw ratio and aspect stay.
   void resetCorrection() {
-    verticalBalance = 0;
-    verticalArc = 0;
-    horizontalBalance = 0;
-    horizontalArc = 0;
-    vertical = 0;
-    horizontal = 0;
+    for (final (key, _) in curvedResetRegisters) {
+      set(key, 0);
+      unread.remove(key);
+    }
   }
 }
 
@@ -54,6 +111,30 @@ class CurvedSettings {
 class CornerModel extends ChangeNotifier {
   /// Tier A: the wider inward range. Set once the model is known.
   bool extended = false;
+
+  /// The projector did not report its model: [extended] may be wrongly off,
+  /// so a corner it reported past the range keeps its number.
+  bool modelUnknown = false;
+
+  /// Corner registers as the projector reported them.
+  final Map<String, int> _reported = {};
+
+  CornerRange rangeH(GeometryCorner c) =>
+      _reaching(cornerRangeH(c, extended: extended), _reported[c.hKey]);
+
+  CornerRange rangeV(GeometryCorner c) =>
+      _reaching(cornerRangeV(c, extended: extended), _reported[c.vKey]);
+
+  CornerRange _reaching(CornerRange r, int? value) {
+    if (!modelUnknown || value == null) return r;
+    return (min: math.min(r.min, value), max: math.max(r.max, value));
+  }
+
+  int _heldH(GeometryCorner c, int raw) =>
+      raw.clamp(rangeH(c).min, rangeH(c).max);
+
+  int _heldV(GeometryCorner c, int raw) =>
+      raw.clamp(rangeV(c).min, rangeV(c).max);
 
   final Map<GeometryCorner, int> _h = {
     for (final c in GeometryCorner.values) c: 0,
@@ -110,6 +191,7 @@ class CornerModel extends ChangeNotifier {
   /// so it never undoes a reset.
   void read(String key, int value) {
     if (!_unread.remove(key)) return;
+    _reported[key] = value;
     for (final c in GeometryCorner.values) {
       if (c.hKey == key) _h[c] = value;
       if (c.vKey == key) _v[c] = value;
@@ -137,6 +219,9 @@ class CornerModel extends ChangeNotifier {
         for (final c in GeometryCorner.values) ...[c.hKey, c.vKey],
       ])
       ..removeAll(values.keys);
+    _reported
+      ..clear()
+      ..addAll(values);
     for (final c in GeometryCorner.values) {
       _h[c] = values[c.hKey] ?? 0;
       _v[c] = values[c.vKey] ?? 0;
@@ -150,11 +235,11 @@ class CornerModel extends ChangeNotifier {
 
   void setRaw(GeometryCorner c, {int? h, int? v}) {
     if (h != null) {
-      _h[c] = clampCornerH(c, h, extended: extended);
+      _h[c] = _heldH(c, h);
       _unread.remove(c.hKey);
     }
     if (v != null) {
-      _v[c] = clampCornerV(c, v, extended: extended);
+      _v[c] = _heldV(c, v);
       _unread.remove(c.vKey);
     }
     notifyListeners();
@@ -170,7 +255,12 @@ class CornerModel extends ChangeNotifier {
     Set<String> still = const {},
   }) {
     for (final MapEntry(key: c, value: start) in starts.entries) {
-      final (h, v) = cornerRawFromCanvas(c, start + delta, extended: extended);
+      var (h, v) = cornerRawFromCanvas(c, start + delta, extended: extended);
+      if (modelUnknown) {
+        // Held to [rangeH], which may reach past the drawn bounds.
+        final (rawH, rawV) = cornerRawAt(c, start + delta, extended: extended);
+        (h, v) = (_heldH(c, rawH), _heldV(c, rawV));
+      }
       if (!still.contains(c.hKey)) {
         _h[c] = h;
       } else if (delta.dx != 0) {
@@ -191,12 +281,12 @@ class CornerModel extends ChangeNotifier {
   void step(int dh, int dv) {
     for (final c in _selected) {
       if (!isUnread(c.hKey)) {
-        _h[c] = clampCornerH(c, _h[c]! + dh, extended: extended);
+        _h[c] = _heldH(c, _h[c]! + dh);
       } else if (dh != 0) {
         _wanted.add(c.hKey);
       }
       if (!isUnread(c.vKey)) {
-        _v[c] = clampCornerV(c, _v[c]! + dv, extended: extended);
+        _v[c] = _heldV(c, _v[c]! + dv);
       } else if (dv != 0) {
         _wanted.add(c.vKey);
       }

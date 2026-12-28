@@ -5,16 +5,26 @@ import '../common/controls_card.dart';
 
 /// *Throw ratio* with its range and the 40 px field.
 class ThrowRatioRow extends StatelessWidget {
-  const ThrowRatioRow({super.key, required this.value, required this.onCommit});
+  const ThrowRatioRow({
+    super.key,
+    required this.value,
+    required this.onCommit,
+    this.onUnread,
+  });
 
   final double value;
   final ValueChanged<double> onCommit;
+  final VoidCallback? onUnread;
 
   @override
   Widget build(BuildContext context) => SettingRow(
     title: 'Throw ratio',
     description: '0.7 to 16.5, match the lens in use',
-    control: ThrowRatioField(value: value, onCommit: onCommit),
+    control: ThrowRatioField(
+      value: value,
+      onCommit: onCommit,
+      onUnread: onUnread,
+    ),
   );
 }
 
@@ -26,10 +36,16 @@ class ThrowRatioField extends StatefulWidget {
     super.key,
     required this.value,
     required this.onCommit,
+    this.onUnread,
   });
 
   final double value;
   final ValueChanged<double> onCommit;
+
+  /// Set when [value] is not the projector's number (it was not read): Enter,
+  /// or leaving the field with changed text, puts the text back and calls this
+  /// instead of [onCommit].
+  final VoidCallback? onUnread;
 
   static const double min = 0.7;
   static const double max = 16.5;
@@ -48,14 +64,23 @@ class _ThrowRatioFieldState extends State<ThrowRatioField> {
   void initState() {
     super.initState();
     _focus.addListener(() {
-      if (!_focus.hasFocus) _commit();
+      if (_focus.hasFocus) return;
+      // Passing through an unread field asks nothing.
+      if (widget.onUnread != null &&
+          _controller.text == _format(widget.value)) {
+        return;
+      }
+      _commit();
     });
   }
 
   @override
   void didUpdateWidget(ThrowRatioField old) {
     super.didUpdateWidget(old);
-    if (old.value != widget.value && !_focus.hasFocus) {
+    // A focused field with nothing typed in it follows too, or leaving it
+    // would send the number shown before.
+    if (old.value != widget.value &&
+        (!_focus.hasFocus || _controller.text == _format(old.value))) {
       _controller.text = _format(widget.value);
     }
   }
@@ -68,6 +93,11 @@ class _ThrowRatioFieldState extends State<ThrowRatioField> {
   }
 
   void _commit() {
+    final onUnread = widget.onUnread;
+    if (onUnread != null) {
+      _controller.text = _format(widget.value);
+      return onUnread();
+    }
     final parsed = double.tryParse(_controller.text.trim());
     if (parsed == null) {
       _controller.text = _format(widget.value);

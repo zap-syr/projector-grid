@@ -19,6 +19,7 @@ import '../../domain/log_event.dart';
 import '../../domain/serial_queue.dart';
 import '../../domain/shutter_commands.dart';
 import '../../domain/shutter_settling.dart';
+import '../../domain/signal_watch.dart';
 import '../../domain/telemetry_parsing.dart';
 import '../../domain/test_patterns.dart';
 import '../../domain/warp_codec.dart';
@@ -68,6 +69,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
       _isPollingDisposed = true;
       _commandsSent.close();
       _shutterCommands.close();
+      _goodPolls.close();
       _pollingTimer?.cancel();
       for (final t in _powerTransitionTimers.values) {
         t.cancel();
@@ -131,13 +133,18 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     return snapshot.map((saved) {
       final live = currentMap[saved.id];
       if (live != null) {
+        // As in [updateNode]: a new address is a new projector as far as
+        // "last seen" and the serial go.
+        final readdressed =
+            live.ipAddress != saved.ipAddress || live.port != saved.port;
+        if (readdressed) _lastAnswer.remove(saved.id);
         return saved.copyWith(
           name: live.name,
           connectionStatus: live.connectionStatus,
-          polled: live.polled,
+          polled: !readdressed && live.polled,
           powerStatus: live.powerStatus,
           shutterStatus: live.shutterStatus,
-          serialNumber: live.serialNumber,
+          serialNumber: readdressed ? '-' : live.serialNumber,
           runtime: live.runtime,
           lightRuntime: live.lightRuntime,
           intakeTemp: live.intakeTemp,
@@ -147,7 +154,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           input: live.input,
           signal: live.signal,
           testPattern: live.testPattern,
-          lastSeen: live.lastSeen,
+          lastSeen: readdressed ? null : live.lastSeen,
           // A safety lock: a run of Ctrl+Z must never quietly lift it.
           lensLocked: live.lensLocked,
           // What the projector holds: an undo of a layout edit must not
@@ -390,6 +397,21 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   /// same.
   Stream<({String nodeId, bool? open})> get shutterCommands =>
       _shutterCommands.stream;
+
+  // Synchronous, as [_shutterCommands].
+  final _goodPolls =
+      StreamController<({String nodeId, String? signal})>.broadcast(sync: true);
+
+  // ignore: riverpod_lint/avoid_public_notifier_properties
+  /// A projector after each poll of it that got telemetry, also when that
+  /// changed nothing on its card. `signal` is what the poll read (`QVX:NSGS1`,
+  /// as shown), null when there is nothing to go by: no reply or an error one,
+  /// another value on the card, or a reading that may be from the input
+  /// before.
+  Stream<({String nodeId, String? signal})> get goodPolls => _goodPolls.stream;
+
+  // Input switches the app got through, per projector.
+  final Map<String, int> _inputSwitches = {};
 
   /// Writes a signal the signal watch just read (`QVX:NSGS1`, as shown) into
   /// [id]'s telemetry. Only a change touches state.
@@ -667,6 +689,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     final project = _projectGeneration;
     final oldStatus = previousStatus ?? node.connectionStatus;
     final shutterChanges = _shutterChanges[node.id];
+    final inputSwitches = _inputSwitches[node.id];
 
     // The serial never changes, so it's asked for only when the projector
     // behind the address may be a different one: first poll (added, project
@@ -790,7 +813,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
         // Otherwise, defer to a just-applied web value per-field only while
         // NTCONTROL's own reading still matches what it read before that
         // write (see withinWebSignalGrace / webSignalBaseline above).
-        final ntInput = mapInputCode(telemetry['input'] ?? n.input);
+        final ntInput = mapInputCode(
+          formatNameReply(telemetry['input'] as String?, fallback: n.input),
+        );
         final ntSignal = formatSignal(rawSignal, fallback: n.signal);
         final deferInput =
             withinWebSignalGrace && ntInput == webSignalBaseline.input;
@@ -830,7 +855,11 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
 
         return n.copyWith(
           name: telemetry['modelName'] ?? n.name,
-          serialNumber: telemetry['serialNumber'] ?? n.serialNumber,
+          // Still `-` after an error reply, so it is asked for again.
+          serialNumber: formatNameReply(
+            telemetry['serialNumber'] as String?,
+            fallback: n.serialNumber,
+          ),
           powerStatus: powerStatus,
           shutterStatus: _shutterStatus(shutterOpen) ?? n.shutterStatus,
           input: input,
@@ -849,6 +878,16 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           lastSeen: null,
         );
       });
+      final read = signalDisplayOf(telemetry['signal'] as String?);
+      final shown = state.where((n) => n.id == node.id).firstOrNull?.signal;
+      // Not [isNodeBusy]: this poll itself still counts there.
+      final counts =
+          read != '-' &&
+          read == shown &&
+          _inputSwitches[node.id] == inputSwitches &&
+          !_dispatching.containsKey(node.id) &&
+          !_powerTransitionTimers.containsKey(node.id);
+      _goodPolls.add((nodeId: node.id, signal: counts ? read : null));
       // A new error code is logged by its Projector error alert, with the
       // code's text and severity, not here.
     } else {
@@ -1544,9 +1583,8 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           final parsed = parsePowerStatus(response);
           return parsed == null ? n : n.copyWith(powerStatus: parsed);
         case 'QVX:NSGS1':
-          final sig = response.replaceAll('NSGS1=', '').trim();
           return n.copyWith(
-            signal: sig.isEmpty || sig == 'ER401' ? 'NO SIGNAL' : sig,
+            signal: formatSignal(stripSignalKey(response), fallback: n.signal),
           );
         // Add other specific telemetry command parses here if needed later
       }
@@ -1749,8 +1787,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
       final node = state.where((n) => n.id == nodeId).firstOrNull;
       if (node == null) return;
       final raw = await _pollSpecificTelemetry(node, 'QVX:NSGS1');
-      final sig = raw?.replaceAll('NSGS1=', '').trim();
-      if (!isUnusableSignalValue(sig)) return;
+      if (!isUnusableSignalValue(stripSignalKey(raw))) return;
       if (DateTime.now().isAfter(deadline)) return;
       await Future.delayed(_powerTransitionPollInterval);
       if (_isOver(project)) return;
@@ -1775,6 +1812,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   void _applyOptimisticUpdate(String nodeId, String cmd) {
     if (!_commandsSent.isClosed) _commandsSent.add((nodeId: nodeId, cmd: cmd));
     if (cmd.startsWith('IIS:')) {
+      _inputSwitches.update(nodeId, (n) => n + 1, ifAbsent: () => 1);
       final input = mapInputCode(cmd.substring(4));
       state = [
         for (final n in state)
@@ -2011,6 +2049,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     _lastAnswer.remove(id);
     _endShutterHold(id);
     _shutterChanges.remove(id);
+    _inputSwitches.remove(id);
   }
 
   void deleteSelected() {

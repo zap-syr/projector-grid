@@ -61,12 +61,22 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
   /// compared with a value that may be stale, so it isn't a change.
   final Set<String> _read = {};
 
+  /// Watched projectors whose last reply was an error one. The card then
+  /// still shows an older signal, so the next one the regular poll reads
+  /// counts, whether or not it changes the card.
+  final Set<String> _refused = {};
+
   @override
   Map<String, SignalLoss> build() {
     _protocol = ref.read(protocolServiceProvider);
+    final polls = ref
+        .read(workspaceProvider.notifier)
+        .goodPolls
+        .listen(_onPoll);
     ref.onDispose(() {
       _timer?.cancel();
       _commands?.cancel();
+      polls.cancel();
     });
     ref.listen(workspaceProvider, (_, nodes) => _sync(nodes));
     ref.listen(
@@ -155,6 +165,16 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
     _seen.remove(id);
     _read.remove(id);
     _switches.remove(id);
+    _refused.remove(id);
+  }
+
+  void _onPoll(({String nodeId, String? signal}) poll) {
+    final signal = poll.signal;
+    final node = _node(poll.nodeId);
+    if (signal == null || node == null || !_refused.remove(node.id)) return;
+    _seen[node.id] = signal;
+    final next = _feed(node, signalReadingOf(signal), state);
+    if (!mapEquals(next, state)) state = next;
   }
 
   void _onCommand(({String nodeId, String cmd}) c) {
@@ -220,6 +240,12 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
     if (raw == null || current == null || !_due.containsKey(id)) return;
     if (!_stillCurrent(id, switches)) return;
     final display = signalDisplayOf(raw);
+    // Busy or refused: nothing was read.
+    if (display == '-') {
+      _refused.add(id);
+      return;
+    }
+    _refused.remove(id);
     final changed = !_read.add(id) && _seen[id] != display;
     _seen[id] = display;
     final next = _feed(current, signalReadingOf(display), state);

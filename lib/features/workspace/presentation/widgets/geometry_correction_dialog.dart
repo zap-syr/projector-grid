@@ -78,8 +78,8 @@ class _GeometryCorrectionDialogState
   final _corners = CornerModel();
   final _canvasFocus = FocusNode();
 
-  /// Corner registers being asked for: one query each at a time.
-  final Set<String> _askingCorners = {};
+  /// Registers being asked for: one query each at a time.
+  final Set<String> _asking = {};
 
   /// Whether the model has the Free grid (memories PC-1 to PC-3 that this
   /// app can read and write): it gets a tile.
@@ -178,8 +178,11 @@ class _GeometryCorrectionDialogState
     ).wait;
     if (!mounted) return;
 
-    _tier = quadPixelTierFor(model ?? '');
-    _corners.extended = _tier == QuadPixelTier.a;
+    // Without a reply, the model polling read with the same query.
+    _tier = quadPixelTierFor(model ?? widget.node.name);
+    _corners
+      ..extended = _tier == QuadPixelTier.a
+      ..modelUnknown = model == null;
     final caps = warpModelCapsFor(mids: mids, qid: model);
     _freeGridAvailable = caps != null && warpModelSupported(caps);
     // Set in the same setState as `_loading = false`: the strip and the tiles
@@ -246,19 +249,37 @@ class _GeometryCorrectionDialogState
   }
 
   /// A register that was not read is not changed: the try to change it asks
-  /// for it, and the next change starts from the real number.
-  Future<void> _askCorner(String key) async {
-    if (!_corners.isUnread(key) || !_askingCorners.add(key)) return;
-    final value = await _client
-        .readInt(key)
-        .whenComplete(() => _askingCorners.remove(key));
-    if (!mounted) return;
-    if (value != null) {
-      _corners.read(key, value);
-    } else if (_corners.isUnread(key)) {
-      _client.onFailure('QVX:$key');
-    }
+  /// for it, and the next change starts from the real number. A reply that
+  /// finds the register no longer [unread] (a reset wrote it) is dropped.
+  Future<void> _ask<T extends Object>(
+    String key, {
+    required bool Function() unread,
+    required Future<T?> Function(String key) read,
+    required void Function(T value) take,
+  }) async {
+    if (!unread() || !_asking.add(key)) return;
+    final value = await read(key).whenComplete(() => _asking.remove(key));
+    if (!mounted || !unread()) return;
+    if (value == null) return _client.onFailure('QVX:$key');
+    take(value);
   }
+
+  Future<void> _askCorner(String key) => _ask(
+    key,
+    unread: () => _corners.isUnread(key),
+    read: _client.readInt,
+    take: (value) => _corners.read(key, value),
+  );
+
+  Future<void> _askRegister(GeometryRegisters registers, String key) => _ask(
+    key,
+    unread: () => registers.unread.contains(key),
+    read: _client.readDouble,
+    take: (value) => setState(() {
+      registers.unread.remove(key);
+      registers.set(key, value);
+    }),
+  );
 
   Future<void> _loadKeystone() async {
     final (gmks0, gmki4, gmki7, gmks8, gmks9) = await (
@@ -269,12 +290,13 @@ class _GeometryCorrectionDialogState
       _client.readDouble('GMKS9'),
     ).wait;
     if (!mounted) return;
-    _keystone
-      ..throwRatio = gmks0 ?? 1.5
-      ..verticalBalance = gmki4 ?? 0
-      ..horizontalBalance = gmki7 ?? 0
-      ..vertical = gmks8 ?? 0.0
-      ..horizontal = gmks9 ?? 0.0;
+    _keystone.load({
+      'GMKS0': gmks0,
+      'GMKI4': gmki4,
+      'GMKI7': gmki7,
+      'GMKS8': gmks8,
+      'GMKS9': gmks9,
+    });
   }
 
   Future<void> _loadCurved() async {
@@ -290,13 +312,15 @@ class _GeometryCorrectionDialogState
     ).wait;
     if (!mounted) return;
     _curved
-      ..throwRatio = gmcs0 ?? 1.5
-      ..verticalBalance = gmci2 ?? 0
-      ..verticalArc = gmci3 ?? 0
-      ..horizontalBalance = gmci6 ?? 0
-      ..horizontalArc = gmci7 ?? 0
-      ..vertical = gmcs8 ?? 0.0
-      ..horizontal = gmcs9 ?? 0.0
+      ..load({
+        'GMCS0': gmcs0,
+        'GMCI2': gmci2,
+        'GMCI3': gmci3,
+        'GMCI6': gmci6,
+        'GMCI7': gmci7,
+        'GMCS8': gmcs8,
+        'GMCS9': gmcs9,
+      })
       ..keepAspect = (gmcia ?? 0) == 1;
   }
 
@@ -604,6 +628,7 @@ class _GeometryCorrectionDialogState
                   values: _keystone,
                   client: _client,
                   onChanged: () => setState(() {}),
+                  onUnread: (key) => _askRegister(_keystone, key),
                 ),
         ),
         GeometryMode.curved ||
@@ -632,6 +657,7 @@ class _GeometryCorrectionDialogState
                   values: _curved,
                   client: _client,
                   onChanged: () => setState(() {}),
+                  onUnread: (key) => _askRegister(_curved, key),
                 ),
         ),
       },

@@ -25,6 +25,7 @@
     typingAllowed,
   } from '../../logic/panelValue';
   import { commandPanel } from '../../state/commandPanel.svelte';
+  import { control } from '../../state/control.svelte';
   import { panelPicks } from '../../state/panelPicks.svelte';
   import { panelValues } from '../../state/panelValues.svelte';
   import PanelLabel from './PanelLabel.svelte';
@@ -256,7 +257,11 @@
     // An empty field has nothing to send, also when a number came with the press.
     const n = text === '' ? null : commit();
     pressed = null;
-    if (n === null) return;
+    if (n === null) {
+      // The number went with the app, which a press with one would say too.
+      if (control.away) control.notifyUnreached();
+      return;
+    }
     // A number that was sent is not undone by Escape.
     endEdit();
     onsend(n);

@@ -69,11 +69,19 @@ PowerStatus? parsePowerStatus(String? raw) {
 /// Strips the `NSGS1=` key from a `QVX:NSGS1` reply; null stays null.
 String? stripSignalKey(String? raw) => raw?.replaceAll('NSGS1=', '').trim();
 
-/// [raw] is the already key-stripped signal (see [stripSignalKey]).
+/// [raw] is the already key-stripped signal (see [stripSignalKey]). `ER401`
+/// is data here (no signal), unlike in [_errorReplyDisplay]; any other error
+/// code says nothing, as no reply does.
 String formatSignal(String? raw, {required String fallback}) {
   if (raw == null) return fallback;
-  return raw.isEmpty || raw == 'ER401' ? 'NO SIGNAL' : raw;
+  if (raw.isEmpty || raw == 'ER401') return 'NO SIGNAL';
+  return PanasonicProtocolService.isErrorCode(raw) ? fallback : raw;
 }
+
+/// A reading that is a name, not a number (input, serial number): every error
+/// reply, `ER401` too, keeps [fallback].
+String formatNameReply(String? raw, {required String fallback}) =>
+    raw == null || PanasonicProtocolService.isErrorCode(raw) ? fallback : raw;
 
 /// `QVX:RTMS1` replies `RTMS1=<hours>`.
 String formatRuntime(String? raw, {required String fallback}) {

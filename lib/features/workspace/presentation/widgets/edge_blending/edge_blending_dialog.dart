@@ -69,6 +69,10 @@ class _EdgeBlendingDialogState extends ConsumerState<EdgeBlendingDialog> {
   /// Whether that copy's source level, not read by then, was asked for.
   bool _levelCopyAsked = false;
 
+  /// The source of a Link copy whose Width was not read: the Width follows
+  /// once it has been.
+  ({EdgeBlendSide source, BlendEdge edge})? _widthCopy;
+
   EdgeBlendSide get _side => _sides[_active];
 
   /// Every edit goes through here, so a linked facing edge mirrors.
@@ -134,7 +138,20 @@ class _EdgeBlendingDialogState extends ConsumerState<EdgeBlendingDialog> {
   void _onSideChanged() {
     setState(() {});
     _loadBlackIfShown();
+    _copyWaitingWidth();
     _copyWaitingLevel();
+  }
+
+  void _copyWaitingWidth() {
+    final copy = _widthCopy;
+    if (copy == null || copy.source.isPartUnread(copy.edge, EdgePart.width)) {
+      return;
+    }
+    // Cleared first: the copy's own writes notify straight back here.
+    _widthCopy = null;
+    final from = _sides.indexOf(copy.source);
+    // Unless swapped or rearranged so that another edge faces now.
+    if (_arrangement.facingOf(from) == copy.edge) _link.copyWidthFrom(from);
   }
 
   /// Link's copy of the overlapped level waits for both Black Level loads and
@@ -192,8 +209,16 @@ class _EdgeBlendingDialogState extends ConsumerState<EdgeBlendingDialog> {
     setState(() => _linkOn = on);
     _levelCopyFrom = null;
     _levelCopyAsked = false;
+    _widthCopy = null;
     if (on) {
-      _link.copyFrom(_active);
+      final link = _link;
+      final source = _side;
+      final edge = _arrangement.facingOf(_active);
+      if (link.linked && source.isPartUnread(edge, EdgePart.width)) {
+        _widthCopy = (source: source, edge: edge);
+        source.askPart(edge, EdgePart.width);
+      }
+      link.copyFrom(_active);
       _levelCopyFrom = _active;
       _copyWaitingLevel();
     }
@@ -511,6 +536,7 @@ class _EdgeBlendingDialogState extends ConsumerState<EdgeBlendingDialog> {
       status: s.loading ? 'Reading from the projector' : '',
       unreachable: s.unreachable,
       onRetry: s.load,
+      unread: s.unreadParts,
     );
   }
 
@@ -633,6 +659,7 @@ class _EdgeBlendingDialogState extends ConsumerState<EdgeBlendingDialog> {
           onPreview: _link.preview,
           onCommit: _link.commit,
           onResetEdge: _reset,
+          onUnread: (i, edge, part) => _sides[i].askPart(edge, part),
         ),
       ),
     );
@@ -818,6 +845,11 @@ class _EdgeBlendingDialogState extends ConsumerState<EdgeBlendingDialog> {
       unread: {
         for (final slot in side.unreadLevels) slot: () => side.askLevel(slot),
       },
+      unreadBorders: {
+        for (final p in side.unreadParts)
+          if (p.part == EdgePart.border)
+            p.edge: () => side.askPart(p.edge, p.part),
+      },
       onModeChanged: side.setBlackMode,
       onLevelChanged: (slot, channel, v) {
         final edge = slot.edge;
@@ -854,6 +886,9 @@ class _EdgeBlendingDialogState extends ConsumerState<EdgeBlendingDialog> {
                 'limit the other.',
       maxFor: (edge, part) => link.maxFor(_active, edge, part),
       link: _linkControl(),
+      unread: {
+        for (final p in side.unreadParts) p: () => side.askPart(p.edge, p.part),
+      },
       onEnabledChanged: (edge, on) => link.setEnabled(_active, edge, on),
       onValueChanged: (edge, part, v) {
         if (_selectedEdge != edge || _selection?.part != part) {

@@ -95,8 +95,11 @@
   }
 
   function send(option: string) {
-    // Nothing shows while the first answer is awaited.
-    if (option === '') return;
+    // Nothing shows while the first answer is awaited, nor once the app is away.
+    if (option === '') {
+      if (control.away) control.notifyUnreached();
+      return;
+    }
     control.requestPanel(item, option, () => panelPicks.hold(projector, item.id, option));
   }
 </script>

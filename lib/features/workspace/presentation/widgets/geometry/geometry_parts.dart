@@ -16,7 +16,11 @@ class GeometrySliderRow extends StatelessWidget {
     required this.onChangeEnd,
     this.step = 1,
     this.snap = true,
+    this.onUnread,
   });
+
+  /// See [LabeledSliderRow.onUnread].
+  final VoidCallback? onUnread;
 
   final String label;
   final double value;
@@ -48,6 +52,7 @@ class GeometrySliderRow extends StatelessWidget {
       snap: snap,
       onChanged: onChanged,
       onChangeEnd: onChangeEnd,
+      onUnread: onUnread,
     );
   }
 }

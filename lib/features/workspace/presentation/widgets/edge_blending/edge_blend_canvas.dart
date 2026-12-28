@@ -23,8 +23,6 @@ import 'black_level_state.dart';
 import 'edge_blend_parts.dart';
 import 'edge_blend_state.dart';
 
-typedef EdgePick = ({BlendEdge edge, EdgePart part});
-
 /// The edge picked on the canvas or in the panel, on projector [side]:
 /// arrows act on its [part], Esc clears it.
 typedef EdgeSelection = ({int side, BlendEdge edge, EdgePart part});
@@ -43,7 +41,11 @@ class BlendCanvasSide {
     this.status = '',
     this.unreachable = false,
     this.onRetry,
+    this.unread = const {},
   });
+
+  /// Numbers the projector did not report: a drag or an arrow leaves them.
+  final Set<EdgePick> unread;
 
   final ProjectorNode node;
   final EdgeBlendRaster raster;
@@ -87,7 +89,11 @@ class EdgeBlendCanvas extends StatefulWidget {
     required this.onPreview,
     required this.onCommit,
     required this.onResetEdge,
+    this.onUnread,
   }) : assert(sides.length == 1 || sides.length == 2);
+
+  /// A drag or an arrow was tried on a number in [BlendCanvasSide.unread].
+  final void Function(int side, BlendEdge edge, EdgePart part)? onUnread;
 
   final List<BlendCanvasSide> sides;
   final int active;
@@ -137,7 +143,7 @@ class _EdgeBlendCanvasState extends State<EdgeBlendCanvas> {
     onStep: _onKeyStep,
     onRelease: () {
       final target = _keyTarget;
-      if (target != null) {
+      if (target != null && !_keyStill) {
         widget.onCommit(target.side, target.edge, target.part);
       }
       _keyTarget = null;
@@ -155,8 +161,12 @@ class _EdgeBlendCanvasState extends State<EdgeBlendCanvas> {
   /// Width moves both rasters while it's dragged, and measuring against
   /// the moving box would feed that back into the value. So the value
   /// follows the pointer, and the handle moves half as far.
-  ({EdgeSelection pick, int v0, double in0, _RasterBox box})? _drag;
+  ({EdgeSelection pick, int v0, double in0, _RasterBox box, bool still})? _drag;
   EdgeSelection? _keyTarget;
+
+  /// The held key began on an unread number: it does nothing until let go,
+  /// also once the number has arrived, or the first step would be from it.
+  bool _keyStill = false;
 
   // Manual double-click tracking, as in the Corner canvas: onDoubleTap
   // would delay every single click by kDoubleTapTimeout.
@@ -205,6 +215,15 @@ class _EdgeBlendCanvasState extends State<EdgeBlendCanvas> {
 
   int _valueOf(int side, BlendEdge edge, EdgePart part) =>
       widget.sides[side].state![edge].valueOf(part);
+
+  /// Whether a drag or a key hold starting on [pick] has to stand still,
+  /// which is also when the number is asked for.
+  bool _startsUnread(EdgeSelection pick) {
+    final part = (edge: pick.edge, part: pick.part);
+    if (!widget.sides[pick.side].unread.contains(part)) return false;
+    widget.onUnread?.call(pick.side, pick.edge, pick.part);
+    return true;
+  }
 
   /// The active projector first: its handles are drawn on top, so they win
   /// where the two overlap.
@@ -386,19 +405,22 @@ class _EdgeBlendCanvasState extends State<EdgeBlendCanvas> {
     _focusNode.requestFocus();
     widget.onSelect(hit.side, hit.edge, part);
     final box = _boxes[hit.side];
+    final pick = (side: hit.side, edge: hit.edge, part: part);
+    final still = _startsUnread(pick);
     setState(() {
       _drag = (
-        pick: (side: hit.side, edge: hit.edge, part: part),
+        pick: pick,
         v0: _valueOf(hit.side, hit.edge, part),
         in0: box.inward(hit.edge, details.localPosition),
         box: box,
+        still: still,
       );
     });
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
     final drag = _drag;
-    if (drag == null) return;
+    if (drag == null || drag.still) return;
     final pick = drag.pick;
     final moved = drag.box.inward(pick.edge, details.localPosition) - drag.in0;
     _preview(pick.side, pick.edge, pick.part, (drag.v0 + moved).round());
@@ -408,6 +430,7 @@ class _EdgeBlendCanvasState extends State<EdgeBlendCanvas> {
     final drag = _drag;
     if (drag == null) return;
     setState(() => _drag = null);
+    if (drag.still) return;
     widget.onCommit(drag.pick.side, drag.pick.edge, drag.pick.part);
   }
 
@@ -440,7 +463,7 @@ class _EdgeBlendCanvasState extends State<EdgeBlendCanvas> {
 
   void _onKeyStep(LogicalKeyboardKey key) {
     final target = _keyTarget;
-    if (target == null || !mounted) return;
+    if (target == null || _keyStill || !mounted) return;
     final sign = _inwardSign(target.edge, key)!;
     final step = HardwareKeyboard.instance.isShiftPressed ? 10 : 1;
     final current = _valueOf(target.side, target.edge, target.part);
@@ -462,6 +485,7 @@ class _EdgeBlendCanvasState extends State<EdgeBlendCanvas> {
     switch (event) {
       case KeyDownEvent():
         _keyTarget = sel;
+        _keyStill = _startsUnread(sel);
         _keys.press(event.logicalKey);
       case KeyUpEvent():
         _keys.release();

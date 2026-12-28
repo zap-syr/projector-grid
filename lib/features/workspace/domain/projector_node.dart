@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import '../../../core/services/panasonic_protocol_service.dart';
 import 'free_grid_curves.dart';
 
 part 'projector_node.freezed.dart';
@@ -30,7 +31,8 @@ ConnectionStatus worstConnection(Iterable<ConnectionStatus> statuses) {
 /// as unusable.
 bool isUnusableSignalValue(String? raw) {
   if (raw == null || raw.isEmpty) return true;
-  if (raw == '-' || raw == 'Timeout' || raw == 'ER401') return true;
+  if (raw == '-' || raw == 'Timeout') return true;
+  if (PanasonicProtocolService.isErrorCode(raw)) return true;
   return raw.toUpperCase() == 'NO SIGNAL';
 }
 

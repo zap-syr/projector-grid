@@ -32,6 +32,7 @@ class BlackLevelControls extends StatelessWidget {
     this.top,
     this.linked,
     this.unread = const {},
+    this.unreadBorders = const {},
     required this.onModeChanged,
     required this.onLevelChanged,
     required this.onLevelCommitted,
@@ -44,6 +45,9 @@ class BlackLevelControls extends StatelessWidget {
 
   /// The levels that were not read, each with what a try to change it calls.
   final Map<LevelSlot, VoidCallback> unread;
+
+  /// The same for the border widths that were not read.
+  final Map<BlendEdge, VoidCallback> unreadBorders;
 
   /// For the edge rows (dimmed while their edge is off), the border widths
   /// and their limits.
@@ -106,6 +110,7 @@ class BlackLevelControls extends StatelessWidget {
                 selectedEdge: selectedEdge,
                 linked: linked,
                 unread: unread,
+                unreadBorders: unreadBorders,
                 onLevelChanged: onLevelChanged,
                 onLevelCommitted: onLevelCommitted,
                 onInterlockedChanged: onInterlockedChanged,
@@ -204,6 +209,7 @@ class EdgeLevelTable extends StatelessWidget {
     required this.selectedEdge,
     required this.linked,
     required this.unread,
+    required this.unreadBorders,
     required this.onLevelChanged,
     required this.onLevelCommitted,
     required this.onInterlockedChanged,
@@ -213,6 +219,7 @@ class EdgeLevelTable extends StatelessWidget {
 
   final BlackLevelState black;
   final Map<LevelSlot, VoidCallback> unread;
+  final Map<BlendEdge, VoidCallback> unreadBorders;
   final EdgeBlendState blend;
   final EdgeBlendRaster raster;
   final BlendEdge? selectedEdge;
@@ -410,6 +417,7 @@ class EdgeLevelTable extends StatelessWidget {
                 onBorderWidthChanged(edge, min(double.parse(s).round(), limit));
                 onBorderWidthCommitted(edge);
               },
+              onUnread: unreadBorders[edge],
             ),
           ),
         ),

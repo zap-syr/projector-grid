@@ -19,6 +19,7 @@ import 'package:projector_grid/features/workspace/presentation/widgets/edge_blen
 import 'package:projector_grid/features/workspace/presentation/widgets/geometry_correction_dialog.dart';
 
 import '../helpers/app_fonts.dart';
+import '../helpers/blend_replies.dart';
 import '../helpers/fake_file_window.dart';
 import '../helpers/fake_protocol_service.dart';
 import '../helpers/test_config_dir.dart';
@@ -102,6 +103,11 @@ final _scenes = <String, _Scene>{
     'Geometry, ${m.label}': (
       dialog: GeometryCorrectionDialog(node: _one.single),
       replies: {
+        for (final (key, _) in [
+          ...keystoneResetRegisters,
+          ...curvedResetRegisters,
+        ])
+          'QVX:$key': '$key=+00000',
         'QVX:GMMI0': 'GMMI0=${m.protocolValue}',
         'QVX:GMKS0': 'GMKS0=+02.0',
         'QVX:GMCS0': 'GMCS0=+02.0',
@@ -149,6 +155,8 @@ void main() {
     windows = FakeFileWindows();
     fake = FakeProtocolService()
       ..rawResponses.addAll({
+        // A slider on a number that was not read sends nothing.
+        ...zeroBlendReplies(),
         'QID': 'PT-RQ25K',
         'QVX:LOPI2': 'LOPI2=+00500',
         'QVX:LOPI3': 'LOPI3=+00900',
