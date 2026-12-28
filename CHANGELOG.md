@@ -4,6 +4,48 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [2.2.1] - 2026-12-28
+
+Fixes for Alignment mode, for values that could not be read from a projector, for the command panel and for Web Access.
+
+**Coming from 2.1 or older:** some OSC addresses changed in 2.2.0. Check your show files before you update: https://projectorgrid.com/docs/reference/osc-changes-2-2/
+
+### For Users
+
+#### Changed
+- **Command panel:** the options you tick for a command now apply to its dropdown too, not only to its buttons, in the app and on the Web Access page. The list is now called *Options to show*. A dropdown with options that were already unticked gets shorter after the update. If the projector has an option that is not ticked, the dropdown still shows it as the current value, but it cannot be sent. OSC takes every option as before.
+- Command panel: a dropdown is off when none of its offered options works on the selected projectors.
+
+#### Fixed
+- **Values that could not be read are no longer overwritten.** Keystone, Curved Correction, Corner Correction, Edge Blending, Black Level and Color Correction could send 0 or a default in the place of a value the projector had not reported. Now the first try to change such a value reads it again and shows the real one.
+- **Alignment mode and closing the app:** shutters, test patterns and shutter fades are also put back when the app is closed while the mode is being switched on or off.
+- **Alignment mode:** a projector that does not answer no longer keeps the others from being put back. The event log names the projectors that were not restored.
+- Alignment mode leaves out a projector whose test pattern cannot be read, restores user test patterns, and restores the shutter also when the projector refuses the test pattern command.
+- Alignment mode: a shutter fade that could not be put back is tried again as soon as the projector answers.
+- A settings file that is locked by another program when the app starts, the command panel included, is no longer overwritten by defaults.
+- Automatic polling goes on after an error. Before, it could stop.
+- A busy or refused reply of a projector is no longer shown as its input, signal or serial number. The last value stays.
+- Undo or redo of a changed IP address no longer keeps the serial number of the projector at the other address.
+- Undoing the deletion of a group no longer switches on a scheduled task that was set to all projectors meanwhile.
+- Scheduled tasks: the scheduler no longer runs without a pause for an hour when the clocks go back.
+- Command panel: a number sent at once to several projectors no longer shows as current after something else has set another one, so the next step does not start from the old number.
+- Manage Pages: a typed page name is kept when you press Done, go to another page, close the dialog or click outside it. Escape and Cancel drop it.
+- Web Access: the page no longer freezes when the focused projector of Alignment mode goes offline, and the lens controls are off while it is.
+- Web Access: a command, *Set* or a number sent at once says that it was not sent while the app cannot be reached, and the PIN form can be used again.
+- Web Access: after a lost connection the page shows the right controls if control was locked, unlocked or switched off meanwhile.
+- Web Access: opening another project in the app clears the selection on the page and closes projector details, Remote Preview and an open question. Nothing is sent.
+- Web Access: projector details open when two errors have the same name.
+
+### For Developers
+
+#### Added
+- `tool/christie_simulator.dart`, a simulator of Christie projectors. The app itself does not control Christie projectors.
+- Web API: `generation` in the `project` and `snapshot` events, `hiddenOptions` in `/api/panel`, the `panelSent` event, and `seq` in the reply to a panel command.
+
+#### Changed
+- Web API: the event stream starts with an `access` event, before `snapshot`.
+- The geometry measuring scripts are no longer in this repository, and `tool/svg2png` needs `npm ci` before its first use.
+
 ## [2.2.0] - 2026-12-25
 
 The control bar has a new Panel tab: your own command panel, filled from a library of projector commands. It takes the place of the System and Custom tabs.
