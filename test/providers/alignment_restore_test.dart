@@ -29,6 +29,45 @@ class _Fake extends FakeProtocolService {
   void setFades(String ip, String fadeIn, String fadeOut) =>
       fades.addAll({(ip, 'SEFS1'): fadeIn, (ip, 'SEFS2'): fadeOut});
 
+  /// Calls that throw as they do when the protocol worker dies under them,
+  /// each entry once.
+  final crashes = <(String ip, String cmd)>[];
+
+  /// While set, every call stays out until [crashWorker] fails them all.
+  bool stuck = false;
+  final _out = <Completer<void>>[];
+
+  static StateError get _died => StateError('Protocol worker exited');
+
+  void crashWorker() {
+    stuck = false;
+    for (final call in _out) {
+      call.completeError(_died);
+    }
+    _out.clear();
+  }
+
+  Future<void> _worker(String ip, String cmd) async {
+    if (crashes.remove((ip, cmd))) throw _died;
+    if (!stuck) return;
+    final call = Completer<void>();
+    _out.add(call);
+    await call.future;
+  }
+
+  @override
+  Future<String?> sendQuickQuery(
+    String ip,
+    int port,
+    String login,
+    String password,
+    String cmd,
+  ) async {
+    final reply = await super.sendQuickQuery(ip, port, login, password, cmd);
+    await _worker(ip, cmd);
+    return reply;
+  }
+
   @override
   Future<bool> sendCommand(
     String ip,
@@ -40,6 +79,7 @@ class _Fake extends FakeProtocolService {
     final ok =
         await super.sendCommand(ip, port, login, password, cmd) &&
         !refused.contains((ip, cmd));
+    await _worker(ip, cmd);
     await hold[(ip, cmd)]?.future;
     if (ok && cmd.startsWith('VXX:SEFS')) {
       final register = (ip, cmd.substring(4, 9));
@@ -57,6 +97,7 @@ class _Fake extends FakeProtocolService {
     String cmd,
   ) async {
     final reply = await super.sendRawCommand(ip, port, login, password, cmd);
+    await _worker(ip, cmd);
     await hold[(ip, cmd)]?.future;
     final register = cmd.replaceFirst('QVX:', '');
     final fade = fades[(ip, register)];
@@ -115,6 +156,12 @@ void main() {
     LogSeverity.info,
     'Alignment mode off, projectors restored',
   );
+
+  /// The lines of commands that did not get through.
+  int failures(ProviderContainer c) => c
+      .read(eventLogProvider)
+      .where((e) => e.message.startsWith('Failed: '))
+      .length;
 
   group('entry', () {
     test('a projector whose pattern cannot be read stays out', () async {
@@ -427,6 +474,196 @@ void main() {
       expect(sentTo(ip1), write);
       expect(pending(c), isEmpty);
     });
+
+    test('stays waiting when its write threw', () async {
+      final c = await waiting();
+      fake.crashes.add((ip1, write.first));
+
+      await poll(c);
+
+      expect(pending(c), [ip1]);
+      expect(failures(c), 1);
+      await poll(c);
+      expect(sentTo(ip1), [write.first, ...write]);
+      expect(pending(c), isEmpty);
+    });
+  });
+
+  group('after a call that threw', () {
+    const ip3 = '10.0.0.3';
+
+    AlignmentState state(ProviderContainer c) => c.read(alignmentProvider);
+
+    /// Three projectors in the mode, the first one focused and open, the
+    /// others closed; all were open before.
+    Future<ProviderContainer> entered() async {
+      final c = makeContainer(fake);
+      c.read(workspaceProvider.notifier).setNodes([
+        node('1', x: 40),
+        node('2', x: 180),
+        node('3', x: 320),
+      ]);
+      await mode(c).enter();
+      await settle();
+      fake.sentCommands.clear();
+      return c;
+    }
+
+    Future<void> expectCanEnterAgain(ProviderContainer c) async {
+      expect(state(c).busy, isFalse);
+      expect(state(c).active, isFalse);
+      await mode(c).enter();
+      await settle();
+      expect(state(c).active, isTrue);
+    }
+
+    test('a step: the exit opens every shutter again, that one too', () async {
+      final c = await entered();
+      fake.crashes.add((ip2, 'OSH:0'));
+      mode(c).next();
+      await settle();
+      expect(failures(c), 1);
+      fake.sentCommands.clear();
+
+      await mode(c).exit();
+      await settle();
+
+      expect(sentTo(ip1), contains('OSH:0'));
+      expect(sentTo(ip2), contains('OSH:0'));
+      expect(sentTo(ip3), contains('OSH:0'));
+      expect(offLine(c), restored);
+      await expectCanEnterAgain(c);
+    });
+
+    test('a step: the next one sends the shutter, whichever way', () async {
+      final c = await entered();
+      fake.crashes.add((ip2, 'OSH:0'));
+      mode(c).next();
+      await settle();
+      fake.sentCommands.clear();
+
+      mode(c).previous();
+      await settle();
+
+      expect(sentTo(ip2), ['OSH:1']);
+    });
+
+    test('a pattern: the exit sends the one from before', () async {
+      final c = await entered();
+      fake.crashes.add((ip2, 'OTS:07'));
+      mode(c).next();
+      await settle();
+      fake.sentCommands.clear();
+
+      await mode(c).exit();
+
+      expect(sentTo(ip2), ['OTS:00', 'OSH:0']);
+    });
+
+    test('everything out at once while restoring is sent once more', () async {
+      final c = await entered();
+      mode(c).next();
+      await settle();
+      fake.sentCommands.clear();
+      fake.stuck = true;
+      final exiting = mode(c).exit();
+      await settle();
+
+      fake.crashWorker();
+      await exiting;
+      await settle();
+
+      expect(sentTo(ip1), ['OTS:00', 'OTS:00', 'OSH:0']);
+      // Its shutter has only just moved, so it is told to open again.
+      expect(sentTo(ip2), ['OTS:00', 'OTS:00', 'OSH:0']);
+      expect(sentTo(ip3), ['OSH:0', 'OSH:0']);
+      expect(offLine(c), restored);
+      expect(failures(c), 0);
+      await expectCanEnterAgain(c);
+    });
+
+    test('a fade write while restoring is sent once more', () async {
+      fake.setFades(ip1, '2.0', '1.5');
+      final c = await entered();
+      fake.crashes.add((ip1, 'VXX:SEFS1=2.0'));
+
+      await mode(c).exit();
+
+      expect(fake.fades[(ip1, 'SEFS1')], '2.0');
+      expect(fake.fades[(ip1, 'SEFS2')], '1.5');
+      expect(c.read(appSettingsProvider).pendingFadeRestores, isEmpty);
+      expect(offLine(c), restored);
+    });
+
+    test('thrown twice while restoring: named as not restored, and the fade '
+        'stays waiting', () async {
+      fake.setFades(ip1, '2.0', '1.5');
+      final c = await entered();
+      fake.crashes.addAll([for (var i = 0; i < 2; i++) (ip1, 'VXX:SEFS1=2.0')]);
+
+      await mode(c).exit();
+
+      expect(sentTo(ip1), ['OTS:00', 'VXX:SEFS1=2.0', 'VXX:SEFS1=2.0']);
+      expect(offLine(c).$2, endsWith('not restored: Proj 1 (10.0.0.1)'));
+      expect(failures(c), 1);
+      expect(c.read(appSettingsProvider).pendingFadeRestores.keys, [ip1]);
+      await expectCanEnterAgain(c);
+    });
+
+    test(
+      'the question whether a projector is gone is asked once more',
+      () async {
+        fake.setFades(ip1, '2.0', '1.5');
+        final c = await entered();
+        fake.refused.add((ip1, 'OTS:00'));
+        fake.crashes.add((ip1, 'QSH'));
+
+        await mode(c).exit();
+
+        expect(fake.fades[(ip1, 'SEFS2')], '1.5');
+      },
+    );
+
+    test(
+      'a fade write on entry: the mode is on and puts the fade back',
+      () async {
+        fake.setFades(ip1, '2.0', '1.5');
+        fake.crashes.add((ip1, 'VXX:SEFS1=0.0'));
+        final c = await entered();
+        expect(state(c).active, isTrue);
+        expect(failures(c), 1);
+
+        await mode(c).exit();
+
+        expect(sentTo(ip1), containsAll(['VXX:SEFS1=2.0', 'VXX:SEFS2=1.5']));
+        expect(c.read(appSettingsProvider).pendingFadeRestores, isEmpty);
+      },
+    );
+
+    test('a read on entry: that projector stays out', () async {
+      final c = setUpRow();
+      fake.crashes.add((ip1, 'QSH'));
+
+      await mode(c).enter();
+      await settle();
+
+      expect(state(c).active, isTrue);
+      expect(state(c).scope, {'2'});
+      expect(sentTo(ip1), isEmpty);
+    });
+
+    test(
+      'every read on entry: not busy, and the mode can be entered',
+      () async {
+        final c = setUpRow();
+        fake.crashes.addAll([(ip1, 'QSH'), (ip2, 'QSH')]);
+
+        await mode(c).enter();
+
+        expect(c.read(eventLogProvider).last.message, endsWith('answered'));
+        await expectCanEnterAgain(c);
+      },
+    );
   });
 
   group('a fade that waits as entry comes', () {

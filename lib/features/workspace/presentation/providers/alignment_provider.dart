@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../../core/services/app_log_file.dart';
 import '../../../../core/services/panasonic_protocol_service.dart';
 import '../../domain/alignment.dart';
 import '../../domain/log_event.dart';
@@ -606,37 +607,53 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     final cmd = _nextCommand(id);
     if (cmd == null) return true;
     final outside = _outsideChanges[id];
+    final ok = await _send(m, cmd);
+    // A refused command leaves the output as it was known. After a call that
+    // threw nobody knows it, so the next change or the exit says it outright.
+    if (ok != false) {
+      final current = _applied[id]!;
+      final open = ok != null && outside == _outsideChanges[id]
+          ? cmd == 'OSH:0'
+          : null;
+      _applied[id] = cmd.startsWith('OTS:')
+          ? (open: current.open, pattern: ok == null ? null : cmd)
+          : (open: open, pattern: current.pattern);
+    }
     // A failure is logged by _send; stop rather than retry in a tight loop:
     // the next change to the mode tries again.
-    if (!await _send(m, cmd)) {
-      _syncing.remove(id);
-      return false;
-    }
-    final current = _applied[id]!;
-    _applied[id] = cmd.startsWith('OTS:')
-        ? (open: current.open, pattern: cmd)
-        : (
-            open: outside == _outsideChanges[id] ? cmd == 'OSH:0' : null,
-            pattern: current.pattern,
-          );
-    return true;
+    if (ok != true) _syncing.remove(id);
+    return ok ?? false;
   }
 
   Future<T> _inShutterQueue<T>(_Managed m, Future<T> Function() task) =>
       ref.read(workspaceProvider.notifier).inShutterQueue(m.ip, m.port, task);
 
-  Future<bool> _send(_Managed m, String cmd) async {
-    final ok = await _protocol.sendCommand(
-      m.ip,
-      m.port,
-      m.login,
-      m.password,
-      cmd,
+  /// A call of the protocol service that throws, as every call that is out
+  /// does when its worker dies, counts as one that failed: null. [again] makes
+  /// it once more, which the new worker takes.
+  Future<T?> _guarded<T>(
+    Future<T> Function() call, {
+    bool again = false,
+  }) async {
+    try {
+      return await call();
+    } catch (e, stack) {
+      AppLog.error('Alignment mode', e, stack);
+      return again && ref.mounted ? _guarded(call) : null;
+    }
+  }
+
+  /// True when the projector took [cmd], false when it did not, null when the
+  /// call threw: then nobody knows whether it arrived.
+  Future<bool?> _send(_Managed m, String cmd, {bool again = false}) async {
+    final ok = await _guarded(
+      () => _protocol.sendCommand(m.ip, m.port, m.login, m.password, cmd),
+      again: again,
     );
     // Also what keeps the callers' own follow-ups (state reads, log lines)
     // off a disposed container: they only run on a true result or after this.
     if (!ref.mounted) return false;
-    if (ok) {
+    if (ok ?? false) {
       if (m.project == _project()) {
         ref.read(workspaceProvider.notifier).noteCommandSent(m.id, cmd);
       }
@@ -665,8 +682,9 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     final results = <_Managed>[];
     for (var i = 0; i < nodes.length; i += _captureConcurrency) {
       final batch = nodes.skip(i).take(_captureConcurrency);
+      // A projector whose read threw could not be read: it stays out.
       final captured = await Future.wait(
-        batch.map((n) => _capture(n, project)),
+        batch.map((n) => _guarded(() => _capture(n, project))),
       );
       // A stopped entry reads no further.
       if (!ref.mounted || project != _project()) break;
@@ -743,10 +761,10 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     final fade = m.fade!;
     ref.read(appSettingsProvider.notifier).setPendingFadeRestore(m.ip, fade);
     final ok =
-        await _send(m, 'VXX:SEFS1=0.0') &&
+        (await _send(m, 'VXX:SEFS1=0.0') ?? false) &&
         m.project == _project() &&
         !_entryStop.isCompleted &&
-        await _send(m, 'VXX:SEFS2=0.0');
+        (await _send(m, 'VXX:SEFS2=0.0') ?? false);
     if (ok) {
       _log(
         LogSeverity.info,
@@ -789,7 +807,8 @@ class AlignmentNotifier extends _$AlignmentNotifier {
         );
         for (final cmd in commands) {
           if (await isGone()) break;
-          if (!await _send(m, cmd)) restored = false;
+          // Every one is an absolute value: safe to send again.
+          if (await _send(m, cmd, again: true) != true) restored = false;
         }
       });
     }
@@ -798,25 +817,27 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     // A fade left unwritten stays pending and goes out once the projector is
     // online.
     if (fade == null || await isGone() || !ref.mounted) return restored;
-    if (!await _writeFade(m, fade)) restored = false;
+    if (!await _writeFade(m, fade, again: true)) restored = false;
     return restored;
   }
 
   /// Whether the projector replies at all, an error code included.
   Future<bool> _answers(_Managed m) async =>
-      await _protocol.sendQuickQuery(
-        m.ip,
-        m.port,
-        m.login,
-        m.password,
-        'QSH',
+      await _guarded(
+        () =>
+            _protocol.sendQuickQuery(m.ip, m.port, m.login, m.password, 'QSH'),
+        again: true,
       ) !=
       null;
 
-  Future<bool> _writeFade(_Managed m, ShutterFade fade) async {
+  Future<bool> _writeFade(
+    _Managed m,
+    ShutterFade fade, {
+    bool again = false,
+  }) async {
     final ok =
-        await _send(m, 'VXX:SEFS1=${fade.fadeIn}') &&
-        await _send(m, 'VXX:SEFS2=${fade.fadeOut}');
+        (await _send(m, 'VXX:SEFS1=${fade.fadeIn}', again: again) ?? false) &&
+        (await _send(m, 'VXX:SEFS2=${fade.fadeOut}', again: again) ?? false);
     if (ok) {
       ref.read(appSettingsProvider.notifier).setPendingFadeRestore(m.ip, null);
       _pollTries.remove(m.ip);
