@@ -1201,7 +1201,8 @@ class WarpEditSession extends _$WarpEditSession
       final why = switch (warpResult.metadataError) {
         WarpProtocolException(:final message) ||
         WarpTransportException(:final message) => ' ($message)',
-        _ => '',
+        null => '',
+        final error => ' ($error)',
       };
       logMessage =
           'Free Grid $label ${kind.done}, but the stored time or the number '

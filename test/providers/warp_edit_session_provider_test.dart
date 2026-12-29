@@ -100,6 +100,30 @@ class _Fake extends FakeProtocolService {
   /// How many model queries die in the worker.
   int workerFailsRawCommands = 0;
 
+  /// A command that starts with this dies in the worker.
+  String? workerDiesOn;
+
+  @override
+  Future<String?> sendRawCommandPreservingErrorCodes(
+    String ip,
+    int port,
+    String login,
+    String password,
+    String cmd,
+  ) {
+    final dies = workerDiesOn;
+    if (dies != null && cmd.startsWith(dies)) {
+      throw StateError('Protocol worker exited');
+    }
+    return super.sendRawCommandPreservingErrorCodes(
+      ip,
+      port,
+      login,
+      password,
+      cmd,
+    );
+  }
+
   @override
   Future<String?> sendRawCommand(
     String ip,
@@ -2717,6 +2741,20 @@ void main() {
       expect(session(c3).takesBackupOnNextWrite(), isTrue);
       await store(c3);
       expect((await storedBackup(WarpSlot.pc1))!.block, written);
+    });
+
+    test('only the stored time failed: the write is finished', () async {
+      final c = await opened();
+      fake.workerDiesOn = 'VXX:GDTS1';
+      await store(c);
+
+      expect(projector().saves, [0xE1]);
+      expect(projector().gridCounts[1], '4:3');
+      expect(stateOf(c).phase, WarpSessionPhase.ready);
+      expect(stateOf(c).lastStoreIncomplete, isTrue);
+      expect(marked(), isFalse);
+      expect(logRows(c).first.severity, LogSeverity.warning);
+      expect(logRows(c).first.message, contains('Protocol worker exited'));
     });
 
     test('a first frame without an answer leaves the mark', () async {

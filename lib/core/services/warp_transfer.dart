@@ -491,8 +491,9 @@ void checkWarpStorable(WarpTable full, WarpModelCaps caps) {
 }
 
 /// Writes the numbers of control points and the stored time after a SAVE.
-/// The table is in the projector by then, so a failure here is reported in
-/// the result and does not stop the other write.
+/// The table is in the projector by then, so a failure here, of any kind (a
+/// dead protocol worker throws a [StateError]), is reported in the result and
+/// does not stop the other write.
 Future<({bool dateSaved, bool gridCountsSaved, Object? error})> _writeMetadata(
   WarpLink link,
   int n, {
@@ -508,10 +509,7 @@ Future<({bool dateSaved, bool gridCountsSaved, Object? error})> _writeMetadata(
   if (stamp != null) {
     try {
       await _write(link, 'VXX:GDTS1=$n:$stamp');
-    } on WarpProtocolException catch (e) {
-      dateSaved = false;
-      error = e;
-    } on WarpTransportException catch (e) {
+    } catch (e) {
       dateSaved = false;
       error = e;
     }
@@ -520,10 +518,7 @@ Future<({bool dateSaved, bool gridCountsSaved, Object? error})> _writeMetadata(
   if (counts != null) {
     try {
       await _write(link, 'VXX:GGNS1=$n:${counts.columns}:${counts.rows}');
-    } on WarpProtocolException catch (e) {
-      gridCountsSaved = false;
-      error ??= e;
-    } on WarpTransportException catch (e) {
+    } catch (e) {
       gridCountsSaved = false;
       error ??= e;
     }
