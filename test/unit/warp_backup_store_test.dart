@@ -8,6 +8,7 @@ import 'package:projector_grid/core/services/app_log_file.dart';
 import 'package:projector_grid/core/services/warp_backup_store.dart';
 import 'package:projector_grid/features/workspace/domain/warp_codec.dart';
 
+import '../helpers/held_config_file.dart';
 import '../helpers/test_config_dir.dart';
 
 WarpBackup _backup({
@@ -64,6 +65,32 @@ void main() {
     expect(loaded.storedAt, original.storedAt);
     expect(loaded.storedAt!.isUtc, isTrue);
     expect(loaded.block, original.block);
+  });
+
+  test('the mark of an unfinished write round-trips', () async {
+    final original = _backup();
+    await store.save(original);
+    final key = original.projectorKey;
+    expect((await store.load(key, WarpSlot.pc1))!.writeUnfinished, isFalse);
+
+    await store.save(original.withWriteUnfinished(true));
+    final marked = (await store.load(key, WarpSlot.pc1))!;
+    expect(marked.writeUnfinished, isTrue);
+    expect(marked.takenAt, original.takenAt);
+    expect(marked.block, original.block);
+    expect(marked.gridColumns, original.gridColumns);
+    expect(marked.gridRows, original.gridRows);
+    expect(marked.storedAt, original.storedAt);
+  });
+
+  test('a file without the mark is of a finished write', () async {
+    await store.save(_backup(key: 'k'));
+    final file = fileFor('k_pc1.json');
+    final json = jsonDecode(file.readAsStringSync()) as Map<String, Object?>
+      ..remove('writeUnfinished');
+    file.writeAsStringSync(jsonEncode(json));
+
+    expect((await store.load('k', WarpSlot.pc1))!.writeUnfinished, isFalse);
   });
 
   test('nullable fields round-trip as null', () async {
@@ -163,6 +190,118 @@ void main() {
     test('missing field', () {
       final m = valid()..remove('block');
       return expectKept('k_pc1.json', jsonEncode(m));
+    });
+  });
+
+  group('a backup that was there but not used', () {
+    const name = 'k_pc1.json';
+    const damaged = '{"mine": hunter2';
+
+    // As the store builds it: the lock matches the path by its text.
+    String path() => '${store.root.path}${Platform.pathSeparator}$name';
+
+    List<List<int>> copies() => [
+      for (final e in store.root.listSync())
+        if (e is File && e.path.contains('$name.bad-')) e.readAsBytesSync(),
+    ];
+
+    late List<int> old;
+
+    Future<void> saved() async {
+      await store.save(_backup(key: 'k'));
+      old = fileFor(name).readAsBytesSync();
+    }
+
+    test('held at load, free at the save: the old one is kept', () async {
+      await saved();
+      final lock = HeldConfigFile(path());
+
+      expect(await lock.run(() => store.load('k', WarpSlot.pc1)), isNull);
+      lock.release();
+      await lock.run(() => store.save(_backup(key: 'k', fill: 7)));
+
+      expect(copies(), [old]);
+      final now = await store.load('k', WarpSlot.pc1);
+      expect(now!.block, _backup(fill: 7).block);
+    });
+
+    test('held all along: the save fails and nothing changes', () async {
+      await saved();
+      final lock = HeldConfigFile(path());
+
+      await lock.run(() async {
+        expect(await store.load('k', WarpSlot.pc1), isNull);
+        await expectLater(
+          store.save(_backup(key: 'k', fill: 7)),
+          throwsA(isA<FileSystemException>()),
+        );
+      });
+
+      expect(fileFor(name).readAsBytesSync(), old);
+      expect(copies(), isEmpty);
+      expect(File('${path()}.tmp').existsSync(), isFalse);
+    });
+
+    test('damaged: left at load, moved aside by the next save', () async {
+      fileFor(name).createSync(recursive: true);
+      fileFor(name).writeAsStringSync(damaged);
+
+      expect(await store.load('k', WarpSlot.pc1), isNull);
+      expect(fileFor(name).readAsStringSync(), damaged);
+      await store.save(_backup(key: 'k', fill: 7));
+
+      expect(copies(), [utf8.encode(damaged)]);
+      expect(await store.load('k', WarpSlot.pc1), isNotNull);
+    });
+
+    test('a save that fails after the move puts it back', () async {
+      fileFor(name).createSync(recursive: true);
+      fileFor(name).writeAsStringSync(damaged);
+      await store.load('k', WarpSlot.pc1);
+
+      await expectLater(
+        HeldConfigFile(
+          '${path()}.tmp',
+          readable: true,
+        ).run(() => store.save(_backup(key: 'k'))),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(fileFor(name).readAsStringSync(), damaged);
+      expect(copies(), isEmpty);
+    });
+
+    test('free again at the next load: the save moves nothing', () async {
+      await saved();
+      final lock = HeldConfigFile(path());
+      await lock.run(() => store.load('k', WarpSlot.pc1));
+      lock.release();
+
+      expect(await store.load('k', WarpSlot.pc1), isNotNull);
+      await store.save(_backup(key: 'k', fill: 7));
+
+      expect(copies(), isEmpty);
+    });
+
+    test('the log names no text of the file', () async {
+      fileFor(name).createSync(recursive: true);
+      fileFor(name).writeAsStringSync(damaged);
+      await store.load('k', WarpSlot.pc1);
+
+      expect(logged.single, contains(name));
+      expect(logged.single, isNot(contains('hunter2')));
+    });
+
+    test('a file of another projector is replaced as before', () async {
+      await store.save(_backup(key: 'a|b'));
+      expect(await store.load('a:b', WarpSlot.pc1), isNull);
+      await store.save(_backup(key: 'a:b', fill: 7));
+
+      expect(
+        store.root.listSync().where((e) => e.path.contains('.bad-')),
+        isEmpty,
+      );
+      expect(await store.load('a:b', WarpSlot.pc1), isNotNull);
     });
   });
 

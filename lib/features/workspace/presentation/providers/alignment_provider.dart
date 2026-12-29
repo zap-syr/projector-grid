@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../../core/services/app_log_file.dart';
 import '../../../../core/services/panasonic_protocol_service.dart';
 import '../../domain/alignment.dart';
 import '../../domain/log_event.dart';
@@ -148,10 +149,11 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   /// own that was under way during one is not taken for the last word.
   final Map<String, int> _outsideChanges = {};
 
-  /// IPs whose fade restore belongs to the running session, or is in
-  /// flight — the pending-restore sweep leaves them alone.
+  /// IPs whose fade restore belongs to the running session, and the writes of
+  /// waiting fades that are out, per IP. The pending-restore sweep leaves both
+  /// alone.
   final Set<String> _sessionIps = {};
-  final Set<String> _restoringIps = {};
+  final Map<String, Future<void>> _restores = {};
 
   /// Tries of a waiting fade that good polls started in a row, per IP. A
   /// projector that keeps refusing (in standby, say) would otherwise get a
@@ -164,9 +166,9 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   final Set<String> _syncing = {};
   final Map<String, Future<void>> _syncs = {};
 
-  /// The cards entry is reading, each with its project. Null once they are
-  /// read, or when entry was stopped meanwhile.
-  Set<(int project, String id)>? _reading;
+  /// The cards entry is reading, each with its project, and their addresses.
+  /// Null once they are read, or when entry was stopped meanwhile.
+  Map<(int project, String id), String>? _reading;
 
   /// The last entry or exit, for [leaveForClose] to wait for.
   Future<void>? _underWay;
@@ -234,7 +236,9 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     state = state.copyWith(busy: true);
     _pollTries.clear();
     final project = _project();
-    final reading = _reading = {for (final n in reachable) (project, n.id)};
+    final reading = _reading = {
+      for (final n in reachable) (project, n.id): n.ipAddress,
+    };
     final read = await _captureAll(reachable, reading);
     if (!ref.mounted || !identical(_reading, reading)) return;
     _reading = null;
@@ -468,10 +472,9 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   // ── Roles & commands ─────────────────────────────────────────────────────
 
   void _onNodesChanged(List<ProjectorNode> nodes) {
-    _restorePendingFades(nodes);
     // At once: the reads can wait seconds for a projector that dropped off.
     if (_reading case final reading?
-        when !nodes.any((n) => reading.contains((_project(), n.id)))) {
+        when !nodes.any((n) => reading.containsKey((_project(), n.id)))) {
       _reading = null;
       state = state.copyWith(busy: false);
       _log(
@@ -479,6 +482,8 @@ class AlignmentNotifier extends _$AlignmentNotifier {
         'Alignment mode not entered: its projectors are no longer open',
       );
     }
+    // After that: an entry that is over holds no fade back.
+    _restorePendingFades(nodes);
     if (!state.active) return;
     // A deleted focused card moves the focus on. The mode ends when nothing
     // managed is left, as when another project (or the same file) is opened.
@@ -602,33 +607,48 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     final cmd = _nextCommand(id);
     if (cmd == null) return true;
     final outside = _outsideChanges[id];
+    final ok = await _send(m, cmd);
+    // A command that did not get through may have arrived all the same, with
+    // only its answer lost: nobody knows the output then, so the next change or
+    // the exit says it outright.
+    final current = _applied[id]!;
+    final open = ok && outside == _outsideChanges[id] ? cmd == 'OSH:0' : null;
+    _applied[id] = cmd.startsWith('OTS:')
+        ? (open: current.open, pattern: ok ? cmd : null)
+        : (open: open, pattern: current.pattern);
     // A failure is logged by _send; stop rather than retry in a tight loop:
     // the next change to the mode tries again.
-    if (!await _send(m, cmd)) {
-      _syncing.remove(id);
-      return false;
-    }
-    final current = _applied[id]!;
-    _applied[id] = cmd.startsWith('OTS:')
-        ? (open: current.open, pattern: cmd)
-        : (
-            open: outside == _outsideChanges[id] ? cmd == 'OSH:0' : null,
-            pattern: current.pattern,
-          );
-    return true;
+    if (!ok) _syncing.remove(id);
+    return ok;
   }
 
   Future<T> _inShutterQueue<T>(_Managed m, Future<T> Function() task) =>
       ref.read(workspaceProvider.notifier).inShutterQueue(m.ip, m.port, task);
 
-  Future<bool> _send(_Managed m, String cmd) async {
-    final ok = await _protocol.sendCommand(
-      m.ip,
-      m.port,
-      m.login,
-      m.password,
-      cmd,
-    );
+  /// A call of the protocol service that throws, as every call that is out
+  /// does when its worker dies, counts as one that failed: null. [again] makes
+  /// it once more, which the new worker takes.
+  Future<T?> _guarded<T>(
+    Future<T> Function() call, {
+    bool again = false,
+  }) async {
+    try {
+      return await call();
+    } catch (e, stack) {
+      AppLog.error('Alignment mode', e, stack);
+      return again && ref.mounted ? _guarded(call) : null;
+    }
+  }
+
+  /// False when [cmd] did not get through: refused, left without an answer, or
+  /// the call threw.
+  Future<bool> _send(_Managed m, String cmd, {bool again = false}) async {
+    final ok =
+        await _guarded(
+          () => _protocol.sendCommand(m.ip, m.port, m.login, m.password, cmd),
+          again: again,
+        ) ??
+        false;
     // Also what keeps the callers' own follow-ups (state reads, log lines)
     // off a disposed container: they only run on a true result or after this.
     if (!ref.mounted) return false;
@@ -655,14 +675,15 @@ class AlignmentNotifier extends _$AlignmentNotifier {
 
   Future<List<_Managed>> _captureAll(
     List<ProjectorNode> nodes,
-    Set<(int project, String id)> reading,
+    Map<(int project, String id), String> reading,
   ) async {
-    final project = reading.first.$1;
+    final project = reading.keys.first.$1;
     final results = <_Managed>[];
     for (var i = 0; i < nodes.length; i += _captureConcurrency) {
       final batch = nodes.skip(i).take(_captureConcurrency);
+      // A projector whose read threw could not be read: it stays out.
       final captured = await Future.wait(
-        batch.map((n) => _capture(n, project)),
+        batch.map((n) => _guarded(() => _capture(n, project))),
       );
       // A stopped entry reads no further.
       if (!ref.mounted || project != _project()) break;
@@ -698,6 +719,12 @@ class AlignmentNotifier extends _$AlignmentNotifier {
       ),
     );
     if (pattern == null) return null;
+    // A waiting fade that is being written has to be through before the fades
+    // are read.
+    if (_restores[n.ipAddress] case final write?) {
+      await write;
+      if (!ref.mounted || project != _project()) return null;
+    }
     final fadeIn = parseShutterFade(await query('QVX:SEFS1'));
     final fadeOut = parseShutterFade(await query('QVX:SEFS2'));
     final zeroed =
@@ -705,6 +732,11 @@ class AlignmentNotifier extends _$AlignmentNotifier {
         fadeOut != null &&
         !(isZeroFade(fadeIn) && isZeroFade(fadeOut));
     if (!ref.mounted || project != _project()) return null;
+    // A fade that still waits is the projector's own, whatever was just read:
+    // none of it may be back yet, or only half.
+    final waiting = ref
+        .read(appSettingsProvider)
+        .pendingFadeRestores[n.ipAddress];
     // A shutter on its way to open still answers that it is closed.
     final wasOpen = workspace.shutterOpenSince(n, mark, read: shutter);
     if (wasOpen == null) return null;
@@ -718,7 +750,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
       password: n.password,
       wasOpen: wasOpen,
       pattern: pattern,
-      fade: zeroed ? (fadeIn: fadeIn, fadeOut: fadeOut) : null,
+      fade: waiting ?? (zeroed ? (fadeIn: fadeIn, fadeOut: fadeOut) : null),
     );
   }
 
@@ -774,7 +806,8 @@ class AlignmentNotifier extends _$AlignmentNotifier {
         );
         for (final cmd in commands) {
           if (await isGone()) break;
-          if (!await _send(m, cmd)) restored = false;
+          // Every one is an absolute value: safe to send again.
+          if (!await _send(m, cmd, again: true)) restored = false;
         }
       });
     }
@@ -783,25 +816,27 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     // A fade left unwritten stays pending and goes out once the projector is
     // online.
     if (fade == null || await isGone() || !ref.mounted) return restored;
-    if (!await _writeFade(m, fade)) restored = false;
+    if (!await _writeFade(m, fade, again: true)) restored = false;
     return restored;
   }
 
   /// Whether the projector replies at all, an error code included.
   Future<bool> _answers(_Managed m) async =>
-      await _protocol.sendQuickQuery(
-        m.ip,
-        m.port,
-        m.login,
-        m.password,
-        'QSH',
+      await _guarded(
+        () =>
+            _protocol.sendQuickQuery(m.ip, m.port, m.login, m.password, 'QSH'),
+        again: true,
       ) !=
       null;
 
-  Future<bool> _writeFade(_Managed m, ShutterFade fade) async {
+  Future<bool> _writeFade(
+    _Managed m,
+    ShutterFade fade, {
+    bool again = false,
+  }) async {
     final ok =
-        await _send(m, 'VXX:SEFS1=${fade.fadeIn}') &&
-        await _send(m, 'VXX:SEFS2=${fade.fadeOut}');
+        await _send(m, 'VXX:SEFS1=${fade.fadeIn}', again: again) &&
+        await _send(m, 'VXX:SEFS2=${fade.fadeOut}', again: again);
     if (ok) {
       ref.read(appSettingsProvider.notifier).setPendingFadeRestore(m.ip, null);
       _pollTries.remove(m.ip);
@@ -826,14 +861,14 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     if (pending.isEmpty) return;
     for (final n in nodes) {
       final fade = pending[n.ipAddress];
-      // A card that entry is reading keeps waiting: the write would race the
-      // read of its fade.
+      // An address that entry is reading keeps waiting, on whichever card: the
+      // write would race the read of its fade.
       if (fade == null ||
           !_isReachable(n) ||
-          (_reading?.contains((_project(), n.id)) ?? false) ||
+          (_reading?.containsValue(n.ipAddress) ?? false) ||
           _sessionIps.contains(n.ipAddress) ||
           (byPoll && (_pollTries[n.ipAddress] ?? 0) >= _maxPollTries) ||
-          !_restoringIps.add(n.ipAddress)) {
+          _restores.containsKey(n.ipAddress)) {
         continue;
       }
       if (byPoll) {
@@ -851,9 +886,11 @@ class AlignmentNotifier extends _$AlignmentNotifier {
         pattern: n.testPattern,
         fade: fade,
       );
-      unawaited(
-        _writeFade(m, fade).whenComplete(() => _restoringIps.remove(m.ip)),
-      );
+      // A block body: returned, the removed future would be waited for by
+      // itself.
+      _restores[m.ip] = _writeFade(m, fade).whenComplete(() {
+        _restores.remove(m.ip);
+      });
     }
   }
 

@@ -639,6 +639,23 @@ void main() {
       expect(result.metadataError, isA<WarpProtocolException>());
     });
 
+    // A dead protocol worker throws an error that is not a warp exception.
+    for (final (command, date, counts) in [
+      ('VXX:GDTS1', false, true),
+      ('VXX:GGNS1', true, false),
+    ]) {
+      test('any error of $command after SAVE is reported too', () async {
+        final inner = MemoryWarpLink();
+        final result = await _store(_DyingLink(inner, command));
+        expect(result.dateSaved, date);
+        expect(result.gridCountsSaved, counts);
+        expect(result.metadataError, isA<StateError>());
+        expect(inner.projector.saves, [0xE1]);
+        expect(inner.projector.storedTimes.containsKey(1), date);
+        expect(inner.projector.gridCounts.containsKey(1), counts);
+      });
+    }
+
     test('progress counts every frame and command up to the total', () async {
       final calls = <(int, int)>[];
       await _store(
@@ -1476,6 +1493,23 @@ class _AsciiLink implements WarpLink {
 
   @override
   Future<String?> ascii(String command) async => replies[command];
+}
+
+/// Throws on the ASCII command that starts with [command], as the protocol
+/// link does when its worker dies.
+class _DyingLink implements WarpLink {
+  _DyingLink(this.inner, this.command);
+
+  final MemoryWarpLink inner;
+  final String command;
+
+  @override
+  Future<Uint8List> binary(Uint8List frame) => inner.binary(frame);
+
+  @override
+  Future<String?> ascii(String sent) => sent.startsWith(command)
+      ? throw StateError('Protocol worker exited')
+      : inner.ascii(sent);
 }
 
 /// A link that overrides some ASCII replies of another one.

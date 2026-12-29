@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:projector_grid/core/services/app_log_file.dart';
 import 'package:projector_grid/core/services/warp_backup_store.dart';
 import 'package:projector_grid/core/services/warp_transfer.dart';
 import 'package:projector_grid/features/workspace/domain/geometry_overlay.dart';
@@ -23,6 +25,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/warp_wi
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/held_config_file.dart';
 import '../helpers/poll.dart';
 import '../helpers/fake_warp_projector.dart';
 import '../helpers/provider_harness.dart';
@@ -97,6 +100,30 @@ class _Fake extends FakeProtocolService {
   /// How many model queries die in the worker.
   int workerFailsRawCommands = 0;
 
+  /// A command that starts with this dies in the worker.
+  String? workerDiesOn;
+
+  @override
+  Future<String?> sendRawCommandPreservingErrorCodes(
+    String ip,
+    int port,
+    String login,
+    String password,
+    String cmd,
+  ) {
+    final dies = workerDiesOn;
+    if (dies != null && cmd.startsWith(dies)) {
+      throw StateError('Protocol worker exited');
+    }
+    return super.sendRawCommandPreservingErrorCodes(
+      ip,
+      port,
+      login,
+      password,
+      cmd,
+    );
+  }
+
   @override
   Future<String?> sendRawCommand(
     String ip,
@@ -136,6 +163,18 @@ class _FailingBackups extends WarpBackupStore {
   @override
   Future<void> save(WarpBackup backup) =>
       Future<void>.error(const FileSystemException('disk full'));
+}
+
+/// Saves [savesLeft] more times, then the disk is full.
+class _LimitedBackups extends WarpBackupStore {
+  _LimitedBackups(super.root);
+
+  int savesLeft = 1 << 20;
+
+  @override
+  Future<void> save(WarpBackup backup) => savesLeft-- > 0
+      ? super.save(backup)
+      : Future<void>.error(const FileSystemException('disk full'));
 }
 
 void main() {
@@ -2197,6 +2236,29 @@ void main() {
       expect(logRows(c).first.message, contains('nothing was sent'));
     });
 
+    test('a backup that is held stops everything', () async {
+      final path =
+          '${backups.root.path}${Platform.pathSeparator}'
+          '${_ip}_${_caps.id}_pc1.json';
+      backups.root.createSync(recursive: true);
+      File(path).writeAsStringSync('an earlier backup');
+
+      await HeldConfigFile(path).run(() async {
+        final c = await opened();
+        await session(c)
+            .store(_gridTable(_caps, dx: -60), gridColumns: 4, gridRows: 3);
+
+        expect(stateOf(c).phase, WarpSessionPhase.failed);
+        expect(stateOf(c).failureMessage, contains('nothing was sent'));
+        expect(stateOf(c).failureDetail, contains('backup'));
+        expect(isBusy(c), isFalse);
+      });
+
+      expect(writeFrames(), isEmpty);
+      expect(frames().where(_isSave), isEmpty);
+      expect(File(path).readAsStringSync(), 'an earlier backup');
+    });
+
     test('a projector that stays busy for 3 s fails the store', () async {
       final c = await opened();
       final workspace = c.read(workspaceProvider.notifier);
@@ -2488,6 +2550,392 @@ void main() {
         row.message,
         startsWith('Free Grid PC-1 restore failed at step 2'),
       );
+    });
+  });
+
+  group('a write that did not finish', () {
+    late Uint8List originalBlock;
+
+    setUp(() {
+      final original = _gridTable(_caps, dx: 40);
+      originalBlock = _blockOf(original, _caps);
+      seed(WarpSlot.pc1, original, _caps);
+      projector().storedTimes[1] = '20260101120000';
+      projector().gridCounts[1] = '5:5';
+    });
+
+    String backupPath([WarpSlot slot = WarpSlot.pc1]) =>
+        '${backups.root.path}${Platform.pathSeparator}'
+        '${_ip}_${_caps.id}_${slot.name}.json';
+
+    Map<String, Object?> backupJson([WarpSlot slot = WarpSlot.pc1]) =>
+        jsonDecode(File(backupPath(slot)).readAsStringSync())
+            as Map<String, Object?>;
+
+    bool marked([WarpSlot slot = WarpSlot.pc1]) =>
+        backupJson(slot)['writeUnfinished'] == true;
+
+    Future<void> store(ProviderContainer c, {double dx = -60}) =>
+        session(c)
+            .store(_gridTable(_caps, dx: dx), gridColumns: 4, gridRows: 3);
+
+    void failThirdFrame() =>
+        projector().failFrame(projector().frames.length + 2, 0x8B);
+
+    // What the projector holds after a write that was cut off is not known.
+    void halfWritten() => seed(WarpSlot.pc1, _gridTable(_caps, dx: 7), _caps);
+
+    /// A session whose Store stops half way, and the backup it took.
+    Future<WarpBackup> stopHalfWay() async {
+      final c = await opened();
+      failThirdFrame();
+      await store(c);
+      expect(stateOf(c).phase, WarpSessionPhase.failed);
+      halfWritten();
+      return (await storedBackup(WarpSlot.pc1))!;
+    }
+
+    /// The next Store of a new session (as after a restart) keeps [first],
+    /// and Restore brings exactly it back.
+    Future<void> expectKept(WarpBackup first) async {
+      final c = await opened();
+      expect(stateOf(c).backupTakenAt, first.takenAt);
+      expect(session(c).takesBackupOnNextWrite(), isFalse);
+
+      await store(c, dx: 90);
+      expect(stateOf(c).phase, WarpSessionPhase.ready);
+      expect(stateOf(c).backupTakenAt, first.takenAt);
+      final kept = (await storedBackup(WarpSlot.pc1))!;
+      expect(kept.takenAt, first.takenAt);
+      expect(kept.block, originalBlock);
+      expect(marked(), isFalse);
+
+      await session(c).restoreBackup();
+      expect(projector().blockOf(0x72), originalBlock);
+    }
+
+    test('a Store that stopped: the next one keeps the backup', () async {
+      final first = await stopHalfWay();
+      expect(marked(), isTrue);
+      await expectKept(first);
+    });
+
+    test('a Reset that stopped keeps it too', () async {
+      final c = await opened();
+      failThirdFrame();
+      await session(c).resetToNeutral(gridColumns: 3, gridRows: 3);
+      expect(stateOf(c).phase, WarpSessionPhase.failed);
+      halfWritten();
+      expect(marked(), isTrue);
+      await expectKept((await storedBackup(WarpSlot.pc1))!);
+    });
+
+    test('a Restore that stopped keeps it too', () async {
+      final c = await opened();
+      await store(c);
+      final first = (await storedBackup(WarpSlot.pc1))!;
+      failThirdFrame();
+      await session(c).restoreBackup();
+      expect(stateOf(c).phase, WarpSessionPhase.failed);
+      halfWritten();
+      expect(marked(), isTrue);
+      await expectKept(first);
+    });
+
+    /// A session that did not write yet, with the backup of an earlier one.
+    Future<(ProviderContainer, WarpBackup)> openedAfterAStore({
+      WarpBackupStore? backupStore,
+    }) async {
+      await store(await opened());
+      final c = await opened(store: backupStore);
+      expect(session(c).takesBackupOnNextWrite(), isTrue);
+      return (c, (await storedBackup(WarpSlot.pc1))!);
+    }
+
+    test('a stopped Restore, no reload: the backup is kept', () async {
+      final (c, first) = await openedAfterAStore();
+      failThirdFrame();
+      await session(c).restoreBackup();
+      expect(stateOf(c).phase, WarpSessionPhase.failed);
+      expect(session(c).takesBackupOnNextWrite(), isFalse);
+
+      await store(c, dx: 90);
+      final kept = (await storedBackup(WarpSlot.pc1))!;
+      expect(kept.takenAt, first.takenAt);
+      expect(kept.block, originalBlock);
+    });
+
+    test('a finished Restore: the next Store takes a new backup', () async {
+      final (c, first) = await openedAfterAStore();
+      await session(c).restoreBackup();
+      expect(session(c).takesBackupOnNextWrite(), isTrue);
+
+      await store(c, dx: 90);
+      final next = (await storedBackup(WarpSlot.pc1))!;
+      expect(next.takenAt, isNot(first.takenAt));
+      expect(next.block, originalBlock, reason: 'what was restored');
+    });
+
+    test('a Restore whose mark stays on disk: the backup is kept', () async {
+      // The mark is saved, taking it off fails.
+      final limited = _LimitedBackups(backups.root);
+      final (c, _) = await openedAfterAStore(backupStore: limited);
+      limited.savesLeft = 1;
+      await session(c).restoreBackup();
+
+      expect(marked(), isTrue);
+      expect(session(c).takesBackupOnNextWrite(), isFalse);
+    });
+
+    test('a later Store of a session marks it again', () async {
+      final c = await opened();
+      await store(c);
+      expect(marked(), isFalse);
+      final done = backupJson();
+      failThirdFrame();
+      await store(c, dx: 90);
+      halfWritten();
+
+      expect(marked(), isTrue);
+      expect(
+        backupJson()..remove('writeUnfinished'),
+        done..remove('writeUnfinished'),
+        reason: 'only the mark changes',
+      );
+      await expectKept((await storedBackup(WarpSlot.pc1))!);
+    });
+
+    test('the mark is on disk before the first frame', () async {
+      final c = await opened();
+
+      Future<void> expectMarked(Future<void> Function() write) async {
+        final gate = fake.holdBinary[_ip] = Completer<void>();
+        final sent = writeFrames().length;
+        final done = write();
+        await pollUntil(
+          () => writeFrames().length > sent,
+          reason: 'the first write frame to be sent',
+        );
+        expect(marked(), isTrue);
+        gate.complete();
+        await done;
+        fake.holdBinary.remove(_ip);
+        expect(marked(), isFalse);
+      }
+
+      await expectMarked(() => store(c));
+      await expectMarked(() => store(c, dx: 90));
+      await expectMarked(session(c).restoreBackup);
+      await expectMarked(
+        () => session(c).resetToNeutral(gridColumns: 3, gridRows: 3),
+      );
+    });
+
+    test('after a finished Store the next session takes a new one', () async {
+      await stopHalfWay();
+      final c2 = await opened();
+      await store(c2, dx: 90);
+      final written = projector().blockOf(0x72);
+
+      final c3 = await opened();
+      expect(session(c3).takesBackupOnNextWrite(), isTrue);
+      await store(c3);
+      expect((await storedBackup(WarpSlot.pc1))!.block, written);
+    });
+
+    test('only the stored time failed: the write is finished', () async {
+      final c = await opened();
+      fake.workerDiesOn = 'VXX:GDTS1';
+      await store(c);
+
+      expect(projector().saves, [0xE1]);
+      expect(projector().gridCounts[1], '4:3');
+      expect(stateOf(c).phase, WarpSessionPhase.ready);
+      expect(stateOf(c).lastStoreIncomplete, isTrue);
+      expect(marked(), isFalse);
+      expect(logRows(c).first.severity, LogSeverity.warning);
+      expect(logRows(c).first.message, contains('Protocol worker exited'));
+    });
+
+    test('a first frame without an answer leaves the mark', () async {
+      final c = await opened();
+      projector().dropFrame(projector().frames.length);
+      await store(c);
+      expect(stateOf(c).phase, WarpSessionPhase.failed);
+      expect(marked(), isTrue);
+    });
+
+    // A table with another number of planes than the one read is refused
+    // before the first frame, after the backup was taken.
+    Future<void> sendNothing(ProviderContainer c) async {
+      final sent = writeFrames().length;
+      await session(c).store(
+        identityWarpTable(_caps.geometry, planes: 3),
+        gridColumns: 3,
+        gridRows: 3,
+      );
+      expect(stateOf(c).failureMessage, contains('nothing was sent'));
+      expect(writeFrames(), hasLength(sent));
+    }
+
+    test('a write that sent nothing leaves no mark', () async {
+      final c = await opened();
+      await sendNothing(c);
+      expect(marked(), isFalse);
+      expect((await storedBackup(WarpSlot.pc1))!.block, originalBlock);
+    });
+
+    test('a write that sent nothing leaves the mark that was there', () async {
+      await stopHalfWay();
+      final c = await opened();
+      await sendNothing(c);
+      expect(marked(), isTrue);
+    });
+
+    Future<void> closeDuringStore({required bool fails}) async {
+      final c = newContainer();
+      final sub = keep(c);
+      await session(c).open();
+      final gate = fake.holdBinary[_ip] = Completer<void>();
+      if (fails) failThirdFrame();
+      final done = store(c);
+      await pollUntil(
+        () => writeFrames().isNotEmpty,
+        reason: 'the first write frame to be sent',
+      );
+      sub.close();
+      await Future<void>.delayed(Duration.zero);
+      gate.complete();
+      await done;
+    }
+
+    test('closed while the Store runs: finished takes the mark off', () async {
+      await closeDuringStore(fails: false);
+      expect(projector().saves, [0xE1]);
+      expect(marked(), isFalse);
+    });
+
+    test('closed while the Store runs: failed leaves it', () async {
+      await closeDuringStore(fails: true);
+      expect(projector().saves, isEmpty);
+      expect(marked(), isTrue);
+    });
+
+    test('held at load and free at the Store: it is kept', () async {
+      projector()
+        ..blocks.clear()
+        ..storedTimes.clear();
+      final c1 = await opened();
+      failThirdFrame();
+      await store(c1);
+      final first = (await storedBackup(WarpSlot.pc1))!;
+      halfWritten();
+      projector().storedTimes[1] = '20260101120000';
+
+      final lock = HeldConfigFile(backupPath());
+      final c = await lock.run(opened);
+      expect(stateOf(c).backupTakenAt, isNull);
+      lock.release();
+      await store(c, dx: 90);
+
+      expect(stateOf(c).phase, WarpSessionPhase.ready);
+      expect(stateOf(c).backupTakenAt, first.takenAt);
+      expect(stateOf(c).backupOfUnstored, isTrue);
+      expect(session(c).takesBackupOnNextWrite(), isFalse);
+      expect((await storedBackup(WarpSlot.pc1))!.block, first.block);
+    });
+
+    test('a damaged one cannot be kept: a new one is taken', () async {
+      await stopHalfWay();
+      File(backupPath()).writeAsStringSync('{damaged');
+      final half = projector().blockOf(0x72);
+
+      final c = await opened();
+      await store(c, dx: 90);
+
+      expect((await storedBackup(WarpSlot.pc1))!.block, half);
+      expect(
+        backups.root.listSync().where((e) => e.path.contains('.bad-')),
+        hasLength(1),
+      );
+    });
+
+    test('a backup that went missing is written again', () async {
+      final c = await opened();
+      await store(c);
+      final first = (await storedBackup(WarpSlot.pc1))!;
+      File(backupPath()).deleteSync();
+      failThirdFrame();
+      await store(c, dx: 90);
+
+      expect(marked(), isTrue);
+      final again = (await storedBackup(WarpSlot.pc1))!;
+      expect(again.takenAt, first.takenAt);
+      expect(again.block, originalBlock);
+    });
+
+    test('a failed Store on PC-1 says nothing about PC-2', () async {
+      await stopHalfWay();
+      seed(WarpSlot.pc2, _gridTable(_caps, dx: 10), _caps);
+      final c1 = await opened();
+      await session(c1).selectMemory(WarpSlot.pc2);
+      expect(session(c1).takesBackupOnNextWrite(), isTrue);
+      await store(c1);
+      final first = (await storedBackup(WarpSlot.pc2))!;
+      expect(marked(WarpSlot.pc2), isFalse);
+
+      final c2 = await opened();
+      await store(c2, dx: 90);
+      expect((await storedBackup(WarpSlot.pc2))!.takenAt, isNot(first.takenAt));
+      expect(marked(), isTrue);
+    });
+
+    test('a file without the mark is replaced as before', () async {
+      final c1 = await opened();
+      await store(c1);
+      final json = backupJson()..remove('writeUnfinished');
+      File(backupPath()).writeAsStringSync(jsonEncode(json));
+      final written = projector().blockOf(0x72);
+
+      final c2 = await opened();
+      expect(session(c2).takesBackupOnNextWrite(), isTrue);
+      await store(c2, dx: 90);
+      expect((await storedBackup(WarpSlot.pc1))!.block, written);
+    });
+
+    test('a mark that cannot be set: nothing is sent', () async {
+      final store0 = _LimitedBackups(backups.root);
+      final c = await opened(store: store0);
+      await store(c);
+      final sent = writeFrames().length;
+      store0.savesLeft = 0;
+
+      for (final write in [
+        () => store(c, dx: 90),
+        session(c).restoreBackup,
+        () => session(c).resetToNeutral(gridColumns: 3, gridRows: 3),
+      ]) {
+        await write();
+        expect(stateOf(c).phase, WarpSessionPhase.failed);
+        expect(stateOf(c).failureMessage, contains('nothing was sent'));
+        expect(stateOf(c).failureDetail, contains('backup'));
+      }
+      expect(writeFrames(), hasLength(sent));
+    });
+
+    test('a mark that cannot be taken off: done, and a log line', () async {
+      final warned = <String>[];
+      AppLog.debugOnWarn = warned.add;
+      addTearDown(() => AppLog.debugOnWarn = null);
+      final c = await opened(
+        store: _LimitedBackups(backups.root)..savesLeft = 1,
+      );
+      await store(c);
+
+      expect(stateOf(c).phase, WarpSessionPhase.ready);
+      expect(logRows(c).first.severity, LogSeverity.success);
+      expect(warned.single, contains('PC-1'));
+      expect(marked(), isTrue);
     });
   });
 

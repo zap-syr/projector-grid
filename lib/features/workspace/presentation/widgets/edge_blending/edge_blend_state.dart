@@ -167,6 +167,13 @@ int? _partValue(List<String?> r, BlendEdge edge, EdgePart part) {
   return parseKeyedInt(r[at + edge.index], key);
 }
 
+/// The edges whose On the replies of [edgeBlendQueries] do not hold: the off
+/// that [parseEdgeBlendState] has for them is not the projector's.
+Set<BlendEdge> unreadEnabledEdges(List<String?> r) => {
+  for (final edge in BlendEdge.values)
+    if (parseKeyedInt(r[2 + edge.index], edge.enableCmd) == null) edge,
+};
+
 /// The numbers the replies of [edgeBlendQueries] do not hold: the 0 that
 /// [parseEdgeBlendState] has for them is not the projector's.
 Set<EdgePick> unreadEdgeParts(List<String?> r) => {

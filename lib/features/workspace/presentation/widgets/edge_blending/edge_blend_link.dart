@@ -134,12 +134,16 @@ class EdgeBlendLink {
   }
 
   /// Link turned on with different values: [side]'s facing edge wins,
-  /// enable and Width ([copyLevelFrom] does the overlapped level).
+  /// enable and Width ([copyLevelFrom] does the overlapped level). An On that
+  /// was not read is not copied.
   void copyFrom(int side) {
     if (!linked) return;
     final edge = arrangement.facingOf(side);
     final partner = partnerOf(side, edge)!;
-    partner.side.setEnabled(partner.edge, sides[side].blend[edge].enabled);
+    final source = sides[side];
+    if (!source.isEnabledUnread(edge)) {
+      partner.side.setEnabled(partner.edge, source.blend[edge].enabled);
+    }
     copyWidthFrom(side);
   }
 

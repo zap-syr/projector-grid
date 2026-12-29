@@ -59,6 +59,9 @@ class EdgeBlendSide extends ChangeNotifier {
   /// Start, Width and border widths it did not report, the same way.
   final _unreadParts = <EdgePick>{};
 
+  /// Edges whose On it did not report: they show as off.
+  final _unreadEnabled = <BlendEdge>{};
+
   /// Unread ones shown with a number that does not come from the shown 0, a
   /// reset's or the linked projector's: [commit] writes it.
   final _overwriting = <EdgePick>{};
@@ -70,6 +73,8 @@ class EdgeBlendSide extends ChangeNotifier {
 
   bool isPartUnread(BlendEdge edge, EdgePart part) =>
       _unreadParts.contains((edge: edge, part: part));
+
+  bool isEnabledUnread(BlendEdge edge) => _unreadEnabled.contains(edge);
 
   Set<LevelSlot> get unreadLevels => Set.of(_unreadLevels);
 
@@ -93,6 +98,9 @@ class EdgeBlendSide extends ChangeNotifier {
       _unreadParts
         ..clear()
         ..addAll(unreadEdgeParts(answers));
+      _unreadEnabled
+        ..clear()
+        ..addAll(unreadEnabledEdges(answers));
       _firstBlackMode = _blackModeField.parse(replies.last);
       _values = _Values(state, null);
       _target = _values;
@@ -128,7 +136,9 @@ class EdgeBlendSide extends ChangeNotifier {
 
   void setAutoPattern(bool on) => _set(_autoPatternField, on);
 
-  void setEnabled(BlendEdge edge, bool on) => _set(_enabledField(edge), on);
+  /// Sent onto an On that was not read even if it equals the off shown for it.
+  void setEnabled(BlendEdge edge, bool on) =>
+      _set(_enabledField(edge), on, always: isEnabledUnread(edge));
 
   void setBlackMode(BlackLevelMode mode) => _set(_blackModeField, mode);
 
@@ -292,10 +302,10 @@ class EdgeBlendSide extends ChangeNotifier {
   /// of reporting a failure. Cleared by the next accepted write.
   bool autoPatternRefused = false;
 
-  void _set<T>(_Field<T> field, T v) {
+  void _set<T>(_Field<T> field, T v, {bool always = false}) {
     _values = field.set(_values!, v);
     notifyListeners();
-    _send(field);
+    _send(field, always: always);
   }
 
   /// Queues a write of what [field] shows, unless the projector holds that
@@ -314,6 +324,8 @@ class EdgeBlendSide extends ChangeNotifier {
     final unread = _unreadLevels.length + _unreadParts.length;
     _unreadLevels.removeWhere((slot) => slot.query == query);
     _unreadParts.removeWhere((p) => _partField(p.edge, p.part).query == query);
+    // Nothing shows that an On is unread, so there is nothing to repaint.
+    _unreadEnabled.removeWhere((e) => _enabledField(e).query == query);
     if (_unreadLevels.length + _unreadParts.length != unread) {
       notifyListeners();
     }

@@ -25,6 +25,10 @@ const _ip3 = '10.0.0.3';
 /// destroyed.
 class _Fake extends FakeProtocolService {
   final hold = <(String, String), Completer<void>>{};
+
+  /// Commands that throw as they do when the protocol worker dies under them,
+  /// each entry once.
+  final crashes = <(String, String)>[];
   bool Function() destroyed = () => false;
   final sentAfterDestroy = <(String, String)>[];
 
@@ -38,6 +42,7 @@ class _Fake extends FakeProtocolService {
   ) async {
     if (destroyed()) sentAfterDestroy.add((ip, cmd));
     final ok = await super.sendCommand(ip, port, login, password, cmd);
+    if (crashes.remove((ip, cmd))) throw StateError('Protocol worker exited');
     await hold[(ip, cmd)]?.future;
     return ok;
   }
@@ -207,6 +212,23 @@ void main() {
     expect(sentTo(_ip2), ['OSH:1', 'OSH:0']);
   });
 
+  testWidgets('a command that throws while the close puts the mode back is '
+      'sent again before the window goes', (tester) async {
+    await pump(tester);
+    unawaited(mode().enter());
+    await run(tester);
+    fake.sentCommands.clear();
+    fake.crashes.add((_ip2, 'OSH:0'));
+
+    await closeWindow(tester);
+    await run(tester);
+
+    expect(destroyed(), isTrue);
+    expect(sentTo(_ip2), ['OSH:0', 'OSH:0']);
+    expect(c.read(alignmentProvider).busy, isFalse);
+    expect(fake.sentAfterDestroy, isEmpty);
+  });
+
   testWidgets('a command still out to one projector does not keep the others '
       'from being put back before the window goes', (tester) async {
     await pump(tester);
@@ -237,6 +259,28 @@ void main() {
     await run(tester, 4500);
     expect(destroyed(), isFalse);
     await run(tester, 1000);
+    expect(destroyed(), isTrue);
+  });
+
+  testWidgets('a projector whose close got no answer and that hangs since: the '
+      'others are open right away and the window goes at the limit', (
+    tester,
+  ) async {
+    await pump(tester);
+    fake.commandSucceeds[_ip2] = false;
+    unawaited(mode().enter());
+    await run(tester);
+    fake.commandSucceeds.clear();
+    fake.hold[(_ip2, 'OSH:0')] = Completer<void>();
+    fake.sentCommands.clear();
+
+    await closeWindow(tester);
+    expect(sentTo(_ip1), ['OTS:00']);
+    expect(sentTo(_ip3), ['OSH:0']);
+    expect(sentTo(_ip2), ['OSH:0']);
+    await run(tester, 4000);
+    expect(destroyed(), isFalse);
+    await run(tester, 1500);
     expect(destroyed(), isTrue);
   });
 

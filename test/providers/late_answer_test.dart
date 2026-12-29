@@ -21,7 +21,8 @@ const _ipA = '10.0.0.1';
 const _ipB = '10.0.9.1';
 
 /// Save As makes a copy of a project with the same projector ids. An answer
-/// to something asked for the project before must not go into the copy.
+/// to something asked for the project before must not go into the copy, and
+/// neither must one from an address or login a card has left.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final configDir = useTempConfigDir();
@@ -184,16 +185,161 @@ void main() {
     });
   }
 
-  group('following a power on', () {
-    void inFakeTime(void Function(FakeAsync time) body) => fakeAsync((time) {
-      unawaited(
-        workspace().sendCommandToAll('PON', source: CommandSource.controlBar),
-      );
-      time.flushMicrotasks();
-      expect(shown().powerStatus, PowerStatus.turningOn);
-      body(time);
+  void inFakeTime(void Function(FakeAsync time) body) => fakeAsync((time) {
+    unawaited(
+      workspace().sendCommandToAll('PON', source: CommandSource.controlBar),
+    );
+    time.flushMicrotasks();
+    expect(shown().powerStatus, PowerStatus.turningOn);
+    body(time);
+  });
+
+  group('an answer from an address the card has left', () {
+    int lines() => c.read(eventLogProvider).length;
+
+    /// A poll of A that is out, and the completer that lets it answer.
+    Future<(Future<void>, Completer<void>)> pollOfA() async {
+      final held = fake.holdPolls[_ipA] = Completer<void>();
+      final polling = workspace().refreshAll();
+      await pumpEventQueue();
+      fake.holdPolls.remove(_ipA);
+      return (polling, held);
+    }
+
+    for (final (what, answer) in [
+      ('an answer', (ProbeResult.online, telemetry(modelName: 'PT-LATE'))),
+      ('a failed poll', (ProbeResult.offline, null)),
+      ('a refused login', (ProbeResult.unauthorized, null)),
+    ]) {
+      test('$what after Edit Projector writes and logs nothing', () async {
+        fake.pollResults[_ipA] = answer;
+        final (polling, held) = await pollOfA();
+        workspace().updateNode('n', _ipB, 1024, '', '');
+        await pumpEventQueue();
+        final card = shown();
+        final logged = lines();
+        final good = <Object>[];
+        workspace().goodPolls.listen(good.add);
+
+        held.complete();
+        await polling;
+
+        expect(shown(), card);
+        expect(lines(), logged);
+        expect(good, isEmpty);
+        // Nor did the new address answer then.
+        fake.reachable[_ipB] = true;
+        fake.pollResults[_ipB] = (ProbeResult.offline, null);
+        await workspace().refreshAll();
+        expect(shown().lastSeen, isNull);
+      });
+    }
+
+    test('an answer after a retarget writes and logs nothing', () async {
+      final (polling, held) = await pollOfA();
+      workspace().retargetIp(_ipA, _ipB);
+      await pumpEventQueue();
+      final card = shown();
+      final logged = lines();
+
+      held.complete();
+      await polling;
+
+      expect(shown(), card);
+      expect(lines(), logged);
     });
 
+    test('a login refused to the old password changes nothing', () async {
+      final (polling, held) = await pollOfA();
+      workspace().updateNode('n', _ipA, 1024, 'admin1', 'new');
+      await pumpEventQueue();
+      final card = shown();
+      expect(card.connectionStatus, ConnectionStatus.connected);
+      final logged = lines();
+
+      fake.pollResults[_ipA] = (ProbeResult.unauthorized, null);
+      held.complete();
+      await polling;
+
+      expect(shown(), card);
+      expect(lines(), logged);
+    });
+
+    test('a connection check that failed does not mark the new address as '
+        'offline', () async {
+      fake.reachable[_ipA] = false;
+      replaceBy(projector(_ipA, status: ConnectionStatus.offline));
+      final ofA = fake.holdChecks[_ipA] = Completer<void>();
+      final ofB = fake.holdChecks[_ipB] = Completer<void>();
+      final polling = workspace().refreshAll();
+      await pumpEventQueue();
+      workspace().updateNode('n', _ipB, 1024, '', '');
+      await pumpEventQueue();
+      final logged = lines();
+
+      ofA.complete();
+      await polling;
+
+      expect(shown().polled, isFalse);
+      expect(lines(), logged);
+      // Its own check still comes through.
+      ofB.complete();
+      await pumpEventQueue();
+      expect(shown().polled, isTrue);
+    });
+
+    test('a power state read during a power on changes nothing, and the '
+        'following still ends', () {
+      inFakeTime((time) {
+        fake.rawResponsesByIp[_ipA] = {'QVX:POWI1': 'POWI1=+00003'};
+        final held = fake.holdPreserving[_ipA] = Completer<void>();
+        time.elapse(const Duration(seconds: 3));
+        workspace().updateNode('n', _ipB, 1024, '', '');
+        time.flushMicrotasks();
+        final card = shown();
+
+        held.complete();
+        time.flushMicrotasks();
+
+        expect(shown(), card);
+        // The following goes on at the new address and ends there.
+        fake.rawResponsesByIp[_ipB] = {
+          'QVX:POWI1': 'POWI1=+00003',
+          'QVX:NSGS1': 'NSGS1=1080/60p',
+        };
+        time.elapse(const Duration(seconds: 10));
+        expect(shown().powerStatus, PowerStatus.on);
+        expect(workspace().isNodeBusy('n'), isFalse);
+      });
+    });
+
+    test('an answer is used when the card is back at that address by the time '
+        'it comes', () async {
+      fake.reachable[_ipB] = true;
+      fake.pollResults[_ipB] = (
+        ProbeResult.online,
+        telemetry(modelName: 'PT-B'),
+      );
+      workspace().updateNode('n', _ipB, 1024, '', '');
+      await pumpEventQueue();
+      final held = fake.holdPolls[_ipB] = Completer<void>();
+      final polling = workspace().refreshAll();
+      await pumpEventQueue();
+      fake.pollResults[_ipB] = (
+        ProbeResult.online,
+        telemetry(modelName: 'PT-B-LATE'),
+      );
+
+      workspace().undo();
+      workspace().redo();
+      held.complete();
+      await polling;
+
+      expect(shown().name, 'PT-B-LATE');
+    });
+  });
+
+  group('following a power on', () {
     test('ends with its project', () {
       inFakeTime((time) {
         final copy = projector(_ipB);

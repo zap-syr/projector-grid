@@ -186,12 +186,16 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
     _switches[c.nodeId] = (_switches[c.nodeId] ?? 0) + 1;
   }
 
-  /// False when [id]'s input was switched since [switches] was read, or a
+  /// False when the card of [node], which was asked, has another address or
+  /// login by now, its input was switched since [switches] was read, or a
   /// command is going to it right now (the switch may already be on the
   /// projector before the app hears it succeeded).
-  bool _stillCurrent(String id, int switches) =>
-      (_switches[id] ?? 0) == switches &&
-      !ref.read(workspaceProvider.notifier).isNodeBusy(id);
+  bool _stillCurrent(ProjectorNode node, int switches) {
+    final workspace = ref.read(workspaceProvider.notifier);
+    return (_switches[node.id] ?? 0) == switches &&
+        !workspace.isNodeBusy(node.id) &&
+        workspace.isStillAt(node);
+  }
 
   void _onTick() {
     _ticks++;
@@ -238,7 +242,7 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
     if (!ref.mounted || project != _project()) return;
     final current = _node(id);
     if (raw == null || current == null || !_due.containsKey(id)) return;
-    if (!_stillCurrent(id, switches)) return;
+    if (!_stillCurrent(node, switches)) return;
     final display = signalDisplayOf(raw);
     // Busy or refused: nothing was read.
     if (display == '-') {
@@ -270,9 +274,9 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
     if (raw == null || raw.startsWith('ER') || !_due.containsKey(node.id)) {
       return;
     }
-    ref
-        .read(workspaceProvider.notifier)
-        .applyPolledInput(node.id, mapInputCode(raw));
+    final workspace = ref.read(workspaceProvider.notifier);
+    if (!workspace.isStillAt(node)) return;
+    workspace.applyPolledInput(node.id, mapInputCode(raw));
   }
 
   /// [losses] after [reading] for [node]. A suspected loss is confirmed
@@ -316,7 +320,7 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
     }
     if (!ref.mounted || project != _project()) return;
     if (!_due.containsKey(node.id) || !_armed.contains(node.id)) return;
-    if (!_stillCurrent(node.id, switches)) return;
+    if (!_stillCurrent(node, switches)) return;
     final power = parsePowerStatus(raw);
     if (power == PowerStatus.on) {
       if (state[node.id]?.open ?? false) return;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
@@ -284,6 +286,52 @@ void main() {
       await ws.refreshAll();
       expect(c.read(workspaceProvider).single.polled, isTrue);
       expect(c.read(workspaceProvider).single.lastSeen, isNull);
+    });
+
+    test('a poll of the other address that is out at an undo is '
+        'dropped', () async {
+      final (c, ws) = await readdressed();
+      fake.reachable['10.0.0.1'] = true;
+      // Offline and back: the next poll asks for the serial.
+      fake.pollResults['10.0.0.9'] = (ProbeResult.offline, null);
+      await ws.refreshAll();
+      fake.pollResults['10.0.0.9'] = (
+        ProbeResult.online,
+        telemetry(serialNumber: 'SN9'),
+      );
+      final held = fake.holdPolls['10.0.0.9'] = Completer<void>();
+      final polling = ws.refreshAll();
+      await pumpEventQueue();
+      ws.undo();
+      held.complete();
+      await polling;
+      await ws.refreshAll();
+      await ws.refreshAll();
+      expect(c.read(workspaceProvider).single.serialNumber, 'SN1');
+    });
+
+    test('an address typed and undone while its first poll is still out leaves '
+        'the serial of the old one', () async {
+      final c = makeContainer(fake);
+      final ws = c.read(workspaceProvider.notifier);
+      for (final (ip, serial) in [('10.0.0.1', 'SN1'), ('10.0.0.9', 'SN9')]) {
+        fake.reachable[ip] = true;
+        fake.pollResults[ip] = (
+          ProbeResult.online,
+          telemetry(serialNumber: serial),
+        );
+      }
+      ws.setNodes([node('1')]);
+      await ws.refreshAll();
+      final held = fake.holdPolls['10.0.0.9'] = Completer<void>();
+      ws.updateNode('1', '10.0.0.9', 1024, '', '');
+      await pumpEventQueue();
+      ws.undo();
+      held.complete();
+      await pumpEventQueue();
+      await ws.refreshAll();
+      await ws.refreshAll();
+      expect(c.read(workspaceProvider).single.serialNumber, 'SN1');
     });
 
     test('an undo of a move keeps the serial', () async {
@@ -780,6 +828,37 @@ void main() {
       await ws.refreshAll();
       expect(fake.polls.last, ('10.0.0.1', true));
       expect(c.read(workspaceProvider).single.serialNumber, 'SN999');
+    });
+
+    test('back from Offline the serial is asked for until an answer '
+        'comes', () async {
+      final c = makeContainer(fake);
+      final ws = c.read(workspaceProvider.notifier);
+      fake.reachable['10.0.0.1'] = true;
+      Future<String> poll(String? serial) async {
+        fake.pollResults['10.0.0.1'] = (
+          ProbeResult.online,
+          telemetry(serialNumber: serial),
+        );
+        await ws.refreshAll();
+        return c.read(workspaceProvider).single.serialNumber;
+      }
+
+      ws.setNodes([node('1')]);
+      expect(await poll('SN1'), 'SN1');
+      fake.pollResults['10.0.0.1'] = (ProbeResult.offline, null);
+      await ws.refreshAll();
+      fake.polls.clear();
+
+      // No reply, then a busy one: the number from before stays.
+      expect(await poll(null), 'SN1');
+      expect(await poll('ERR3'), 'SN1');
+      expect(await poll('SN2'), 'SN2');
+      expect(await poll('SN3'), 'SN2');
+      expect(
+        [for (final (_, asked) in fake.polls) asked],
+        [true, true, true, false],
+      );
     });
 
     test('a serial that did not arrive is asked for again', () async {
