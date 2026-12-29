@@ -76,13 +76,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Pull requests and main test on Intel Macs, as the ARM runners are
-        # short of machines. A release tests on ARM, the only kind its app is
-        # built for. A called workflow sees its caller's event (a release is a
-        # push, of a tag), so release.yml says it is one with an input.
-        os:
-          - windows-latest
-          - ${{ inputs.release && 'macos-latest' || 'macos-26-intel' }}
+        # ARM Macs, though they can be short of machines: the Intel ones took
+        # two to three times as long for the same shard.
+        os: [windows-latest, macos-latest]
         shard: ${{ fromJSON(needs.plan.outputs.list) }}
     runs-on: ${{ matrix.os }}
     steps:
