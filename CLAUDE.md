@@ -45,6 +45,8 @@ dart analyze --fatal-infos .  # must be clean before committing; runs riverpod_l
 dart format .                 # must be run before committing
 flutter test                  # full suite: test/unit, test/providers, test/widgets
 flutter test test/unit/telemetry_parsing_test.dart   # a single file
+# What a PR's CI runs for the commits since <rev>: the list in <file>, the reason on stdout
+dart run tool/select_tests.dart --base=<rev> --shard=1/1 --out=<file>
 
 flutter build windows --release
 flutter build macos --release
@@ -93,12 +95,21 @@ re-run `build_runner` first.
   `flutter test --concurrency=1`.
 - CI (`.github/workflows/ci.yml`) runs codegen, `dart format --set-exit-if-changed lib test`
   and `dart analyze --fatal-infos .` once on Linux (`Format and analyze`), and `flutter test`
-  in 2 shards (`--total-shards`) on each of Windows and macOS with `--concurrency` set to the
-  core count (by default it is half the cores, one on the 3-core macOS runner). The jobs
+  in shards of whole files on each of Windows and macOS (the count is `SHARDS` in the `plan`
+  job) with `--concurrency` set to the core count (by default it is half the cores). The jobs
   `Test (windows-latest)` and `Test (macos-latest)` only gather those results: they are the
-  names branch protection requires, so keep them when changing the jobs. A `web` job checks
-  `types.gen.ts` matches `openapi.yaml`, then `check`, `lint`, `test` and `build` in
-  `web_ui/`. The release workflow builds `web_ui/` before the Flutter build.
+  names branch protection requires, so keep them when changing the jobs, also while the macOS
+  shards run on `macos-26-intel`. A `web` job checks `types.gen.ts` matches `openapi.yaml`,
+  then `check`, `lint`, `test` and `build` in `web_ui/`. The release workflow builds `web_ui/`
+  before the Flutter build.
+- **A pull request runs only the test files its change can reach** (`tool/select_tests.dart`:
+  the import graph of `lib/`, `test/` and `tool/`); `main` and the release run all of them,
+  and only the release tests on ARM Macs (`inputs.release`). So run the full `flutter test`
+  locally before a PR. Everything runs too when the graph does not cover a changed file
+  (dependencies, assets, fixtures, the CI, a deleted source, a `lib/` file no test imports);
+  `isHarmless` lists what is skipped. **A test that reads repo files by path** (scans
+  sources, reads a file under `web_ui/`) must be in `alwaysRunTests`, else
+  `test/unit/select_tests_test.dart` fails.
 - CI and release pin Flutter 3.50.3 (`flutter-version`, four steps in the two workflows);
   move all four together. macOS release builds are Apple Silicon only
   (`flutter config --enable-macos-arm64-only` in `release.yml`).

@@ -192,7 +192,13 @@ On Windows, `flutter_tester` occasionally crashes in the Dart VM profiler, showi
 
 ### Continuous Integration
 
-`.github/workflows/ci.yml` runs for pushes and pull requests to `main`: code generation, `dart format --set-exit-if-changed lib test` and `dart analyze --fatal-infos .` once on Linux, and `flutter test` on Windows and macOS, each in 2 shards. A new push to a pull request cancels the run still going for the older commit. A `web` job checks that `types.gen.ts` matches `openapi.yaml`, then runs `check`, `lint`, `test` and `build` in `web_ui/`.
+`.github/workflows/ci.yml` runs for pushes and pull requests to `main`: code generation, `dart format --set-exit-if-changed lib test` and `dart analyze --fatal-infos .` once on Linux, and `flutter test` on Windows and macOS (Intel), each in 4 shards of whole test files. A new push to a pull request cancels the run still going for the older commit. A `web` job checks that `types.gen.ts` matches `openapi.yaml`, then runs `check`, `lint`, `test` and `build` in `web_ui/`.
+
+A pull request runs only the test files its change can reach through imports, picked by `tool/select_tests.dart`; a change the import graph does not cover (dependencies, assets, fixtures, the CI itself and more) runs them all, as does every push to `main` and every release (which tests on Apple Silicon). Run the whole suite locally before opening a pull request. To see what a PR would run:
+
+```bash
+dart run tool/select_tests.dart --base=main --shard=1/1 --out=selected.txt
+```
 
 ### Testing Without Projectors
 
