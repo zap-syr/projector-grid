@@ -337,6 +337,10 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   // projector goes offline.
   final Map<String, DateTime> _lastAnswer = {};
 
+  // Projectors that were asked for their serial and have not answered: the
+  // number on the card may be the one of the unit before.
+  final Set<String> _serialOwed = {};
+
   /// Reserves [id] so the regular poll cycle (and refreshNode) skip it,
   /// for short-lived external NTCONTROL traffic against a specific
   /// projector — e.g. Remote Preview's pre-show probes — that would
@@ -694,12 +698,13 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     // The serial never changes, so it's asked for only when the projector
     // behind the address may be a different one: first poll (added, project
     // opened, Edit Projector resets `polled`), back from Offline or a rejected
-    // login, or the last QSN didn't get through.
+    // login, and then until a QSN gets through.
     final withSerial =
         !node.polled ||
         oldStatus == ConnectionStatus.offline ||
         oldStatus == ConnectionStatus.unauthorized ||
-        node.serialNumber == '-';
+        node.serialNumber == '-' ||
+        _serialOwed.contains(node.id);
 
     // pollProjectorTelemetry folds in what used to be a separate
     // probeProjector() call — both started with the same QID query, so this
@@ -712,7 +717,8 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
       concurrency: telemetryConcurrency,
       withSerial: withSerial,
     );
-    if (_isOver(project)) return;
+    // Also an answer of an address the card has left says nothing about it.
+    if (_isOver(project) || !isStillAt(node)) return;
 
     if (probe == ProbeResult.unauthorized) {
       // It answered, just not to this login.
@@ -799,7 +805,16 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           node.login,
           node.password,
         );
-        if (_isOver(project)) return;
+        if (_isOver(project) || !isStillAt(node)) return;
+      }
+      if (withSerial) {
+        // As the card takes it: no reply and an error code are no answer.
+        final serial = telemetry['serialNumber'] as String?;
+        if (formatNameReply(serial, fallback: '').isEmpty) {
+          _serialOwed.add(node.id);
+        } else {
+          _serialOwed.remove(node.id);
+        }
       }
       final shutterOpen = _takeShutterAnswer(
         node.id,
@@ -967,22 +982,24 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     final project = _projectGeneration;
     final isOnline = await _protocolService.checkConnection(ip, port);
     if (_isOver(project)) return;
+    // A card that has another address by now is checked there on its own.
+    final node = state
+        .where((n) => n.id == id && n.ipAddress == ip && n.port == port)
+        .firstOrNull;
+    if (node == null) return;
     if (isOnline) {
       // An open port isn't an answer: the node stays offline until the poll
       // gets one. Flipping it to connected here would clear its Offline alert
       // (and the operator's acknowledgement) on every cycle in which the port
       // opens but NTCONTROL doesn't reply, e.g. while the projector boots.
-      final targetNode = state.where((n) => n.id == id).firstOrNull;
-      if (targetNode == null) return;
       await _pollSingleProjector(
-        targetNode,
+        node,
         _telemetryConcurrencyFor(state.length),
         // A just-added node wasn't offline, only not probed yet: anything
         // but offline keeps "Came online" out of the log.
         previousStatus: logCameOnline ? null : ConnectionStatus.connected,
       );
-    } else if (state.where((n) => n.id == id && !n.polled).firstOrNull
-        case final node?) {
+    } else if (!node.polled) {
       // Written once: later failed checks of a node already known to be
       // offline change nothing, so they don't touch state. The first one is
       // when its Offline alert raises, so the log says so here.
@@ -1375,7 +1392,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     required bool tell,
   }) {
     final id = node.id;
-    if (!state.any((n) => n.id == id && _sameUnit(n, node))) return;
+    if (!isStillAt(node)) return;
     _dropShutterHold(id);
     _noteShutterChange(id);
     final hold = _shutterHolds[id] = _ShutterHold(node, settling, tell: tell);
@@ -1417,6 +1434,11 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
       a.port == b.port &&
       a.login == b.login &&
       a.password == b.password;
+
+  /// Whether the card of [node] is still there with the address and login
+  /// [node] has. What was asked of them is dropped otherwise.
+  bool isStillAt(ProjectorNode node) =>
+      state.any((n) => n.id == node.id && _sameUnit(n, node));
 
   /// Ends the holds whose card is gone or has another address or login.
   void _endStaleShutterHolds() {
@@ -1567,7 +1589,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
             node.password,
             command,
           );
-    if (response == null || _isOver(project)) return null;
+    if (response == null || _isOver(project) || !isStillAt(node)) return null;
     final shutterOpen = command == 'QSH'
         ? _takeShutterAnswer(node.id, response, askedAt: shutterChanges)
         : null;
@@ -2047,6 +2069,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     _lastWebSignalBaseline.remove(id);
     _powerTransitionTimers.remove(id)?.cancel();
     _lastAnswer.remove(id);
+    _serialOwed.remove(id);
     _endShutterHold(id);
     _shutterChanges.remove(id);
     _inputSwitches.remove(id);

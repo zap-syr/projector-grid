@@ -385,6 +385,42 @@ void main() {
     });
   }
 
+  for (final cmd in ['QVX:NSGS1', 'QIN', 'QVX:POWI1']) {
+    test('an answer to $cmd that comes after an undo took the address back is '
+        'dropped', () {
+      fakeAsync((async) {
+        final held = _HeldQueries()..rawResponses['QVX:NSGS1'] = signal;
+        fake = held;
+        final c = start(async, [on('1').copyWith(input: 'HDMI 1')]);
+        const other = '10.0.9.1';
+        fake.reachable[other] = true;
+        fake.pollResults[other] = (ProbeResult.online, telemetry());
+        final workspace = c.read(workspaceProvider.notifier);
+        workspace.updateNode('1', other, 1024, '', '');
+        async.elapse(const Duration(seconds: 4));
+        reply(
+          other,
+          'QVX:NSGS1',
+          cmd == 'QIN' ? 'NSGS1=1920x1080/60p' : 'ER401',
+        );
+        reply(other, 'QVX:POWI1', powerOn);
+        reply(other, 'QIN', 'HD2');
+        final hold = held.hold[cmd] = Completer<void>();
+        async.elapse(const Duration(seconds: 2));
+        expect(fake.sentQuick, contains((other, cmd)));
+
+        workspace.undo();
+        final card = c.read(workspaceProvider).single;
+        held.hold.clear();
+        hold.complete();
+        async.flushMicrotasks();
+
+        expect(c.read(workspaceProvider).single, card);
+        expect(c.read(alertsProvider), isEmpty);
+      });
+    });
+  }
+
   test('a signal on the input switched to recovers an open dropout', () {
     fakeAsync((async) {
       final c = start(async, [on('1')]);
