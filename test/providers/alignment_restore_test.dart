@@ -20,6 +20,15 @@ import '../helpers/test_config_dir.dart';
 class _Fake extends FakeProtocolService {
   final refused = <(String ip, String cmd)>{};
 
+  /// These commands and queries don't return until the completer does.
+  final hold = <(String ip, String cmd), Completer<void>>{};
+
+  /// The shutter fades of the projectors put in here, written and read back.
+  final fades = <(String ip, String register), String>{};
+
+  void setFades(String ip, String fadeIn, String fadeOut) =>
+      fades.addAll({(ip, 'SEFS1'): fadeIn, (ip, 'SEFS2'): fadeOut});
+
   @override
   Future<bool> sendCommand(
     String ip,
@@ -28,8 +37,30 @@ class _Fake extends FakeProtocolService {
     String password,
     String cmd,
   ) async {
-    final ok = await super.sendCommand(ip, port, login, password, cmd);
-    return ok && !refused.contains((ip, cmd));
+    final ok =
+        await super.sendCommand(ip, port, login, password, cmd) &&
+        !refused.contains((ip, cmd));
+    await hold[(ip, cmd)]?.future;
+    if (ok && cmd.startsWith('VXX:SEFS')) {
+      final register = (ip, cmd.substring(4, 9));
+      if (fades.containsKey(register)) fades[register] = cmd.substring(10);
+    }
+    return ok;
+  }
+
+  @override
+  Future<String?> sendRawCommand(
+    String ip,
+    int port,
+    String login,
+    String password,
+    String cmd,
+  ) async {
+    final reply = await super.sendRawCommand(ip, port, login, password, cmd);
+    await hold[(ip, cmd)]?.future;
+    final register = cmd.replaceFirst('QVX:', '');
+    final fade = fades[(ip, register)];
+    return fade == null ? reply : '$register=$fade';
   }
 }
 
@@ -377,9 +408,10 @@ void main() {
       expect(sentTo(ip1), write);
     });
 
-    test('waits while entry reads the card and while the mode is on, and goes '
-        'out at the next good poll', () async {
+    test('waits while entry reads the card, and goes out at the next good poll '
+        'when the card stayed out', () async {
       final c = await waiting();
+      fake.rawResponsesByIp[ip1] = {'QTS': null};
       final hold = fake.holdRaw[ip1] = Completer<void>();
       final entering = mode(c).enter();
       await settle();
@@ -390,14 +422,156 @@ void main() {
       hold.complete();
       await entering;
       await settle();
-      await poll(c);
-      expect(sentTo(ip1), isNot(contains(write.first)), reason: 'in the mode');
-
-      await mode(c).exit();
-      fake.sentCommands.clear();
+      expect(sentTo(ip1), isEmpty);
       await poll(c);
       expect(sentTo(ip1), write);
       expect(pending(c), isEmpty);
+    });
+  });
+
+  group('a fade that waits as entry comes', () {
+    const real = (fadeIn: '2.0', fadeOut: '1.5');
+    const write = ['VXX:SEFS1=2.0', 'VXX:SEFS2=1.5'];
+
+    List<String?> fadesOf(String ip) => [
+      fake.fades[(ip, 'SEFS1')],
+      fake.fades[(ip, 'SEFS2')],
+    ];
+
+    void leaveWaiting(ProviderContainer c) =>
+        c.read(appSettingsProvider.notifier).setPendingFadeRestore(ip1, real);
+
+    Future<void> enterAndExit(ProviderContainer c) async {
+      await mode(c).enter();
+      await settle();
+      await mode(c).exit();
+      await settle();
+    }
+
+    void expectPutBack(ProviderContainer c) {
+      expect(fadesOf(ip1), ['2.0', '1.5']);
+      expect(c.read(appSettingsProvider).pendingFadeRestores, isEmpty);
+    }
+
+    /// One projector at 0 with its real fade waiting, and the write of it out,
+    /// held at the second register.
+    Future<(ProviderContainer, Completer<void>)> beingWritten() async {
+      fake.setFades(ip1, '0.0', '0.0');
+      final c = makeContainer(fake);
+      leaveWaiting(c);
+      mode(c);
+      final held = fake.hold[(ip1, write.last)] = Completer<void>();
+      c.read(workspaceProvider.notifier).setNodes([node('1')]);
+      await settle();
+      expect(sentTo(ip1), write);
+      return (c, held);
+    }
+
+    test('is the one the mode puts back when the projector is at 0', () async {
+      fake.setFades(ip1, '0.0', '0.0');
+      final c = setUpRow(count: 1);
+      mode(c);
+      leaveWaiting(c);
+
+      await enterAndExit(c);
+
+      expectPutBack(c);
+    });
+
+    test('wins over the half of it that an exit got back', () async {
+      fake.setFades(ip1, '2.0', '1.5');
+      final c = setUpRow(count: 1);
+      await mode(c).enter();
+      await settle();
+      fake.refused.add((ip1, write.last));
+      await mode(c).exit();
+      await settle();
+      expect(fadesOf(ip1), ['2.0', '0.0']);
+      fake.refused.clear();
+
+      await enterAndExit(c);
+
+      expectPutBack(c);
+    });
+
+    for (final gets in [true, false]) {
+      test('is waited for while it is being written, and the write '
+          '${gets ? 'gets through' : 'is refused'}', () async {
+        if (!gets) fake.refused.add((ip1, write.last));
+        final (c, held) = await beingWritten();
+
+        final entering = mode(c).enter();
+        await settle();
+        held.complete();
+        await entering;
+        await settle();
+        fake.refused.clear();
+        await mode(c).exit();
+        await settle();
+
+        expectPutBack(c);
+      });
+    }
+
+    test('lets a close end an entry that waits for its write', () async {
+      final (c, held) = await beingWritten();
+      final entering = mode(c).enter();
+      await settle();
+
+      expect(mode(c).leaveForClose(), isNull);
+      expect(c.read(alignmentProvider).busy, isFalse);
+      held.complete();
+      await entering;
+      await settle();
+
+      expect(sentTo(ip1), write);
+      expect(c.read(alignmentProvider).active, isFalse);
+    });
+
+    test('is not written through another card of the address while entry '
+        'reads one', () async {
+      fake.setFades(ip1, '0.0', '0.0');
+      final c = makeContainer(fake);
+      leaveWaiting(c);
+      mode(c);
+      final workspace = c.read(workspaceProvider.notifier);
+      // Nothing gets through before the mode reads.
+      fake.refused.add((ip1, write.first));
+      workspace.setNodes([node('1'), node('2'), node('3', ip: ip1)]);
+      await settle();
+      fake.refused.clear();
+      for (final ip in [ip1, ip2]) {
+        fake.pollResults[ip] = (ProbeResult.online, telemetry());
+      }
+      final held = fake.hold[(ip1, 'QVX:SEFS2')] = Completer<void>();
+      final entering = mode(c).enter(selection: {'1', '2'});
+      await settle();
+      await workspace.refreshAll();
+      await settle();
+      held.complete();
+      await entering;
+      await settle();
+
+      await mode(c).exit();
+      await settle();
+
+      expectPutBack(c);
+    });
+
+    test('is written at once when the cards being read are replaced', () async {
+      final c = setUpRow(count: 1);
+      mode(c);
+      leaveWaiting(c);
+      final held = fake.holdRaw[ip1] = Completer<void>();
+      final entering = mode(c).enter();
+      await settle();
+
+      c.read(workspaceProvider.notifier).setNodes([node('9', ip: ip1)]);
+      await settle();
+
+      expect(sentTo(ip1), write);
+      held.complete();
+      await entering;
     });
   });
 }
