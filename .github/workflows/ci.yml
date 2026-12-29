@@ -7,6 +7,11 @@ on:
     branches: [main]
   # release.yml runs this first and builds only if it passes.
   workflow_call:
+    inputs:
+      release:
+        description: Test on the macOS the release app is built for.
+        type: boolean
+        default: false
 
 # A new push to a pull request cancels the run still going for the older
 # commit. Pushes to main and the release's call use the unique run id, so they
@@ -44,20 +49,47 @@ jobs:
       - name: Analyze
         run: dart analyze --fatal-infos .
 
-  # The test suite split in shards per operating system. Each shard is a
-  # separate runner, so it generates the code itself: sharing the generated
-  # files through an artifact would make every shard wait for one more job.
+  # How many shards each operating system splits its test files into. A job of
+  # its own, because a matrix cannot count up to a number.
+  plan:
+    name: Plan the test shards
+    runs-on: ubuntu-latest
+    outputs:
+      total: ${{ steps.shards.outputs.total }}
+      list: ${{ steps.shards.outputs.list }}
+    steps:
+      - id: shards
+        env:
+          SHARDS: 4
+        run: |
+          echo "total=$SHARDS" >> "$GITHUB_OUTPUT"
+          echo "list=[$(seq -s , 1 "$SHARDS")]" >> "$GITHUB_OUTPUT"
+
+  # A pull request runs the test files its change can reach, everything else
+  # every test file (tool/select_tests.dart picks them and splits them into
+  # shards). Each shard is a separate runner, so it generates the code itself:
+  # sharing the generated files through an artifact would make every shard wait
+  # for one more job.
   shard:
-    name: Shard (${{ matrix.os }}, ${{ matrix.shard }}/${{ matrix.total }})
+    name: Shard (${{ matrix.os }}, ${{ matrix.shard }}/${{ needs.plan.outputs.total }})
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
-        shard: [1, 2]
-        total: [2]
+        # Pull requests and main test on Intel Macs, as the ARM runners are
+        # short of machines. A release tests on ARM, the only kind its app is
+        # built for. A called workflow sees its caller's event (a release is a
+        # push, of a tag), so release.yml says it is one with an input.
+        os:
+          - windows-latest
+          - ${{ inputs.release && 'macos-latest' || 'macos-26-intel' }}
+        shard: ${{ fromJSON(needs.plan.outputs.list) }}
     runs-on: ${{ matrix.os }}
     steps:
+      # Two commits: a pull request's merge commit and the base it compares with.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       # flutter-action extracts the SDK with unzip, which newer Windows
       # runner images no longer put on PATH.
@@ -82,16 +114,17 @@ jobs:
       # and nothing is passed, so an empty define never reaches the build.
       #
       # By default flutter test runs as many test files at once as half the
-      # cores, which is one on a 3-core macOS runner. The runner does nothing
-      # else, so use every core. Sharding splits the tests of each file by
-      # count, so every shard still loads every file.
+      # cores. The runner does nothing else, so use every core. A shard is
+      # whole files, so it loads only its own (--total-shards would split the
+      # tests of every file and load them all in every shard).
       - name: Test
         shell: bash
         env:
           PG_DEVICE_SETUP_ID: ${{ secrets.PG_DEVICE_SETUP_ID }}
           PG_DEVICE_SETUP_KEY: ${{ secrets.PG_DEVICE_SETUP_KEY }}
+          EVENT: ${{ github.event_name }}
           SHARD: ${{ matrix.shard }}
-          TOTAL_SHARDS: ${{ matrix.total }}
+          TOTAL_SHARDS: ${{ needs.plan.outputs.total }}
         run: |
           defines=()
           if [ -n "$PG_DEVICE_SETUP_ID" ]; then
@@ -106,15 +139,42 @@ jobs:
             echo "Device setup values absent: the captured-vector tests are skipped."
           fi
           cores=$(nproc 2>/dev/null || sysctl -n hw.logicalcpu)
-          echo "Shard $SHARD of $TOTAL_SHARDS on $cores cores."
-          flutter test --concurrency "$cores" --total-shards "$TOTAL_SHARDS" --shard-index "$((SHARD - 1))" ${defines[@]+"${defines[@]}"}
+          # HEAD of a pull request run is GitHub's merge commit of it, whose
+          # first parent is the base it is merged into. Every other run takes
+          # every test, and so does one whose HEAD is not such a merge.
+          select=--all
+          if [ "$EVENT" = "pull_request" ] && git rev-parse -q --verify HEAD^2 >/dev/null; then
+            # Not HEAD^1: on Windows dart is a batch file, and cmd eats the ^.
+            select=--base=HEAD~1
+          fi
+          list="$RUNNER_TEMP/shard_tests.txt"
+          started=$SECONDS
+          dart run tool/select_tests.dart "$select" --shard="$SHARD/$TOTAL_SHARDS" --out="$list"
+          echo "Selector: $((SECONDS - started)) s ($select)."
+          # Given no file, flutter test would run the whole suite.
+          if [ ! -s "$list" ]; then
+            echo "No test file in this shard."
+            exit 0
+          fi
+          # On Windows flutter is a batch file too, whose command line ends at
+          # 8191 characters: xargs runs it again for the files that do not fit.
+          # Not on macOS, where xargs counts the environment in the limit.
+          limit=()
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            limit=(-s 7000)
+          fi
+          started=$SECONDS
+          status=0
+          xargs ${limit[@]+"${limit[@]}"} flutter test --concurrency "$cores" ${defines[@]+"${defines[@]}"} < "$list" || status=$?
+          echo "Test step: $(($(wc -l < "$list"))) files on $cores cores in $((SECONDS - started)) s."
+          exit "$status"
 
   # The names branch protection requires: one per operating system, passing
   # only when the format and analyze job and every test shard passed. A skipped
   # or cancelled dependency fails it as well.
   test:
     name: Test (${{ matrix.os }})
-    needs: [analyze, shard]
+    needs: [analyze, plan, shard]
     if: ${{ always() }}
     strategy:
       matrix:

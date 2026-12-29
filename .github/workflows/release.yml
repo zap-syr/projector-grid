@@ -12,6 +12,9 @@ jobs:
   # The same checks as every PR; nothing is built or published unless they pass.
   ci:
     uses: ./.github/workflows/ci.yml
+    # Every test, those for macOS on Apple Silicon like the release build.
+    with:
+      release: true
     # The captured-vector tests read the device setup secrets.
     secrets: inherit
 
