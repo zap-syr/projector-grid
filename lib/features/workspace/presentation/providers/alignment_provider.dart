@@ -608,21 +608,18 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     if (cmd == null) return true;
     final outside = _outsideChanges[id];
     final ok = await _send(m, cmd);
-    // A refused command leaves the output as it was known. After a call that
-    // threw nobody knows it, so the next change or the exit says it outright.
-    if (ok != false) {
-      final current = _applied[id]!;
-      final open = ok != null && outside == _outsideChanges[id]
-          ? cmd == 'OSH:0'
-          : null;
-      _applied[id] = cmd.startsWith('OTS:')
-          ? (open: current.open, pattern: ok == null ? null : cmd)
-          : (open: open, pattern: current.pattern);
-    }
+    // A command that did not get through may have arrived all the same, with
+    // only its answer lost: nobody knows the output then, so the next change or
+    // the exit says it outright.
+    final current = _applied[id]!;
+    final open = ok && outside == _outsideChanges[id] ? cmd == 'OSH:0' : null;
+    _applied[id] = cmd.startsWith('OTS:')
+        ? (open: current.open, pattern: ok ? cmd : null)
+        : (open: open, pattern: current.pattern);
     // A failure is logged by _send; stop rather than retry in a tight loop:
     // the next change to the mode tries again.
-    if (ok != true) _syncing.remove(id);
-    return ok ?? false;
+    if (!ok) _syncing.remove(id);
+    return ok;
   }
 
   Future<T> _inShutterQueue<T>(_Managed m, Future<T> Function() task) =>
@@ -643,17 +640,19 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     }
   }
 
-  /// True when the projector took [cmd], false when it did not, null when the
-  /// call threw: then nobody knows whether it arrived.
-  Future<bool?> _send(_Managed m, String cmd, {bool again = false}) async {
-    final ok = await _guarded(
-      () => _protocol.sendCommand(m.ip, m.port, m.login, m.password, cmd),
-      again: again,
-    );
+  /// False when [cmd] did not get through: refused, left without an answer, or
+  /// the call threw.
+  Future<bool> _send(_Managed m, String cmd, {bool again = false}) async {
+    final ok =
+        await _guarded(
+          () => _protocol.sendCommand(m.ip, m.port, m.login, m.password, cmd),
+          again: again,
+        ) ??
+        false;
     // Also what keeps the callers' own follow-ups (state reads, log lines)
     // off a disposed container: they only run on a true result or after this.
     if (!ref.mounted) return false;
-    if (ok ?? false) {
+    if (ok) {
       if (m.project == _project()) {
         ref.read(workspaceProvider.notifier).noteCommandSent(m.id, cmd);
       }
@@ -761,10 +760,10 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     final fade = m.fade!;
     ref.read(appSettingsProvider.notifier).setPendingFadeRestore(m.ip, fade);
     final ok =
-        (await _send(m, 'VXX:SEFS1=0.0') ?? false) &&
+        await _send(m, 'VXX:SEFS1=0.0') &&
         m.project == _project() &&
         !_entryStop.isCompleted &&
-        (await _send(m, 'VXX:SEFS2=0.0') ?? false);
+        await _send(m, 'VXX:SEFS2=0.0');
     if (ok) {
       _log(
         LogSeverity.info,
@@ -808,7 +807,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
         for (final cmd in commands) {
           if (await isGone()) break;
           // Every one is an absolute value: safe to send again.
-          if (await _send(m, cmd, again: true) != true) restored = false;
+          if (!await _send(m, cmd, again: true)) restored = false;
         }
       });
     }
@@ -836,8 +835,8 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     bool again = false,
   }) async {
     final ok =
-        (await _send(m, 'VXX:SEFS1=${fade.fadeIn}', again: again) ?? false) &&
-        (await _send(m, 'VXX:SEFS2=${fade.fadeOut}', again: again) ?? false);
+        await _send(m, 'VXX:SEFS1=${fade.fadeIn}', again: again) &&
+        await _send(m, 'VXX:SEFS2=${fade.fadeOut}', again: again);
     if (ok) {
       ref.read(appSettingsProvider.notifier).setPendingFadeRestore(m.ip, null);
       _pollTries.remove(m.ip);

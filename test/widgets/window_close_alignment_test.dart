@@ -262,6 +262,28 @@ void main() {
     expect(destroyed(), isTrue);
   });
 
+  testWidgets('a projector whose close got no answer and that hangs since: the '
+      'others are open right away and the window goes at the limit', (
+    tester,
+  ) async {
+    await pump(tester);
+    fake.commandSucceeds[_ip2] = false;
+    unawaited(mode().enter());
+    await run(tester);
+    fake.commandSucceeds.clear();
+    fake.hold[(_ip2, 'OSH:0')] = Completer<void>();
+    fake.sentCommands.clear();
+
+    await closeWindow(tester);
+    expect(sentTo(_ip1), ['OTS:00']);
+    expect(sentTo(_ip3), ['OSH:0']);
+    expect(sentTo(_ip2), ['OSH:0']);
+    await run(tester, 4000);
+    expect(destroyed(), isFalse);
+    await run(tester, 1500);
+    expect(destroyed(), isTrue);
+  });
+
   testWidgets('a second round of the close does not wait for that projector '
       'again', (tester) async {
     await pump(tester);
