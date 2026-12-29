@@ -67,6 +67,32 @@ void main() {
     expect(loaded.block, original.block);
   });
 
+  test('the mark of an unfinished write round-trips', () async {
+    final original = _backup();
+    await store.save(original);
+    final key = original.projectorKey;
+    expect((await store.load(key, WarpSlot.pc1))!.writeUnfinished, isFalse);
+
+    await store.save(original.withWriteUnfinished(true));
+    final marked = (await store.load(key, WarpSlot.pc1))!;
+    expect(marked.writeUnfinished, isTrue);
+    expect(marked.takenAt, original.takenAt);
+    expect(marked.block, original.block);
+    expect(marked.gridColumns, original.gridColumns);
+    expect(marked.gridRows, original.gridRows);
+    expect(marked.storedAt, original.storedAt);
+  });
+
+  test('a file without the mark is of a finished write', () async {
+    await store.save(_backup(key: 'k'));
+    final file = fileFor('k_pc1.json');
+    final json = jsonDecode(file.readAsStringSync()) as Map<String, Object?>
+      ..remove('writeUnfinished');
+    file.writeAsStringSync(jsonEncode(json));
+
+    expect((await store.load('k', WarpSlot.pc1))!.writeUnfinished, isFalse);
+  });
+
   test('nullable fields round-trip as null', () async {
     final b = WarpBackup(
       projectorKey: 'k',

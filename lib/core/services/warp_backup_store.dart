@@ -20,6 +20,7 @@ class WarpBackup {
     this.gridColumns,
     this.gridRows,
     this.storedAt,
+    this.writeUnfinished = false,
   });
 
   /// Opaque to the store: the caller decides what identifies a projector.
@@ -46,6 +47,24 @@ class WarpBackup {
 
   /// The bytes exactly as read.
   final Uint8List block;
+
+  /// The last write to the memory did not finish: what it holds now may be
+  /// half written, so this backup must not be replaced by it.
+  final bool writeUnfinished;
+
+  WarpBackup withWriteUnfinished(bool value) => WarpBackup(
+    projectorKey: projectorKey,
+    modelId: modelId,
+    slot: slot,
+    takenAt: takenAt,
+    type: type,
+    method: method,
+    block: block,
+    gridColumns: gridColumns,
+    gridRows: gridRows,
+    storedAt: storedAt,
+    writeUnfinished: value,
+  );
 }
 
 /// One JSON file per projector key and memory in [root].
@@ -98,6 +117,8 @@ class WarpBackupStore {
           ? null
           : DateTime.parse(json['storedAt'] as String).toUtc(),
       block: base64Decode(json['block'] as String),
+      // Absent in files written before the mark existed.
+      writeUnfinished: json['writeUnfinished'] as bool? ?? false,
     );
   }
 
@@ -120,6 +141,7 @@ class WarpBackupStore {
       'gridRows': backup.gridRows,
       'storedAt': backup.storedAt?.toUtc().toIso8601String(),
       'block': base64Encode(backup.block),
+      'writeUnfinished': backup.writeUnfinished,
     };
     await writeFileAtomic(
       _file(backup.projectorKey, backup.slot).path,

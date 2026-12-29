@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../../core/services/app_log_file.dart';
+import '../../../../core/services/atomic_file.dart';
 import '../../../../core/services/panasonic_protocol_service.dart';
 import '../../../../core/services/warp_backup_store.dart';
 import '../../../../core/services/warp_transfer.dart';
@@ -145,10 +146,11 @@ class WarpEditSession extends _$WarpEditSession
   // that a model has no stored memories at all.
   bool _firstReadDone = false;
 
-  // Memories whose backup this session took already. The backup is the
-  // memory as it was before the app first wrote to it, so a later write, or
-  // a write after a Reload, must not replace it.
-  final Set<WarpSlot> _backedUp = {};
+  // The backups this session must not replace: the ones it took, and the ones
+  // it found marked as older than a write that did not finish. The backup is
+  // the memory as it was before the app first wrote to it, so a later write,
+  // or a write after a Reload, must not replace it.
+  final Map<WarpSlot, WarpBackup> _backedUp = {};
 
   // The projector refused the inverted working table: the first frame in a
   // write, or a later one anywhere, where a write would stop half way too.
@@ -281,8 +283,9 @@ class WarpEditSession extends _$WarpEditSession
   // ----------------------------------------------------------------- open
 
   /// Whether the next write to the current memory first saves a backup of
-  /// it: true until this session has written to that memory once.
-  bool takesBackupOnNextWrite() => !_backedUp.contains(state.slot);
+  /// it: true until this session has written to that memory once, and never
+  /// while a write that did not finish has left its backup to keep.
+  bool takesBackupOnNextWrite() => !_backedUp.containsKey(state.slot);
 
   /// Finds out the model and loads a memory: the one the projector is in when
   /// that is PC-1 to PC-3, else PC-1. Reading does not change the mode.
@@ -782,6 +785,8 @@ class WarpEditSession extends _$WarpEditSession
       // A backup that cannot be read is no backup: the memory still shows.
     }
     if (!ref.mounted) return;
+    // The memory shown may be half written.
+    if (backup != null && backup.writeUnfinished) _backedUp[slot] = backup;
     _previewShown = false;
     state = state.copyWith(
       backupOfUnstored: backup != null && _isOfUnstored(backup, caps),
@@ -861,7 +866,6 @@ class WarpEditSession extends _$WarpEditSession
         gridRows: gridRows,
         header: state.readHeader,
         now: _storeTime(),
-        takeBackup: true,
         writtenGrid: grid,
         writtenCurves: curves,
       );
@@ -889,7 +893,6 @@ class WarpEditSession extends _$WarpEditSession
         gridRows: gridRows,
         header: state.readHeader,
         now: _storeTime(),
-        takeBackup: true,
         // A memory with one plane is a flat grid now, whatever it was before:
         // editable again. One with three planes stays out of the editor.
         writtenGrid: current.planes.length == 1
@@ -939,7 +942,7 @@ class WarpEditSession extends _$WarpEditSession
         gridRows: counts.rows,
         header: table.header,
         now: backup.storedAt ?? DateTime.now().toUtc(),
-        takeBackup: false,
+        restoring: backup,
       );
       if (!outcome.ok || !ref.mounted) return;
       // Read back what was written: the projector was in the memory for the
@@ -965,7 +968,7 @@ class WarpEditSession extends _$WarpEditSession
     required int gridRows,
     required Uint8List? header,
     required DateTime now,
-    required bool takeBackup,
+    WarpBackup? restoring,
     WarpControlGrid? writtenGrid,
     WarpCurves? writtenCurves,
   }) async {
@@ -976,7 +979,7 @@ class WarpEditSession extends _$WarpEditSession
       gridRows: gridRows,
       header: header,
       now: now,
-      takeBackup: takeBackup,
+      restoring: restoring,
       writtenGrid: writtenGrid,
       writtenCurves: writtenCurves,
     );
@@ -997,7 +1000,7 @@ class WarpEditSession extends _$WarpEditSession
     required int gridRows,
     required Uint8List? header,
     required DateTime now,
-    required bool takeBackup,
+    WarpBackup? restoring,
     WarpControlGrid? writtenGrid,
     WarpCurves? writtenCurves,
   }) async {
@@ -1052,9 +1055,11 @@ class WarpEditSession extends _$WarpEditSession
     WarpStoreResult? result;
     WarpWorkingTableRefusal? refusal;
     DateTime? backupTakenAt;
-    // Set when this write takes the backup: whether the memory had ever been
+    // Set when this write settles the backup: whether the memory had ever been
     // stored then.
     bool? backupOfUnstored;
+    // The backup as this write marked it on disk, null before that.
+    ({WarpBackup backup, bool wasUnfinished})? marked;
     // Why it failed, for the log; and for the editor, which also says what
     // state the projector may be in.
     String? reason;
@@ -1075,11 +1080,11 @@ class WarpEditSession extends _$WarpEditSession
         // Before the backup: a table that cannot be encoded must not replace
         // the backup of an earlier session.
         checkWarpStorable(table, caps);
-        if (takeBackup && !_backedUp.contains(slot)) {
-          final backup = await _saveBackup(node, caps, slot);
-          backupTakenAt = backup.takenAt;
-          backupOfUnstored = _isOfUnstored(backup, caps);
-          _backedUp.add(slot);
+        marked = await _markBackup(node, caps, slot, restoring: restoring);
+        if (restoring == null) {
+          backupTakenAt = marked.backup.takenAt;
+          backupOfUnstored = _isOfUnstored(marked.backup, caps);
+          _backedUp[slot] = marked.backup;
         }
         nothingSent = false;
         result = await storeWarpMemory(
@@ -1143,6 +1148,16 @@ class WarpEditSession extends _$WarpEditSession
       } finally {
         _release();
       }
+    }
+
+    // The mark comes off after a write that finished, and after one that sent
+    // nothing and found none, also when the editor closed meanwhile. Where it
+    // stays, the session keeps that backup too, a Restore's included.
+    if (marked != null) {
+      final off =
+          (result != null || (nothingSent && !marked.wasUnfinished)) &&
+          await _unmarkBackup(marked.backup, label);
+      if (!off) _backedUp[slot] = marked.backup;
     }
 
     final warpResult = result;
@@ -1298,14 +1313,65 @@ class WarpEditSession extends _$WarpEditSession
     }
   }
 
-  /// Saves the memory as it was read, or the neutral table when it was empty,
-  /// so Restore brings back what was there.
-  Future<WarpBackup> _saveBackup(
+  /// Before the first frame of a write: the backup on disk says that a write
+  /// is under way. It is [restoring] for a Restore, the one this session
+  /// keeps, or one that an earlier write did not finish after. Else the memory
+  /// as it was read becomes the new backup.
+  Future<({WarpBackup backup, bool wasUnfinished})> _markBackup(
+    ProjectorNode node,
+    WarpModelCaps caps,
+    WarpSlot slot, {
+    WarpBackup? restoring,
+  }) async {
+    // Taken before the wait: the editor can close during it.
+    final read = state;
+    // Looked at again: it may have been held when the memory was read.
+    final onDisk =
+        restoring ?? await _backups.load(_backupKey(node, caps), slot);
+    final kept = _backedUp[slot];
+    final unfinished = onDisk?.writeUnfinished ?? false;
+    final backup =
+        (restoring != null || kept != null || unfinished
+            ? onDisk ?? kept
+            : null) ??
+        _backupOf(read, node, caps, slot);
+    if (!unfinished) {
+      try {
+        await _backups.save(backup.withWriteUnfinished(true));
+      } catch (e) {
+        throw _BackupFailedException(e);
+      }
+    }
+    // A kept one that is gone from disk may have had the mark: it stays then.
+    return (
+      backup: backup,
+      wasUnfinished: onDisk?.writeUnfinished ?? kept != null,
+    );
+  }
+
+  /// False when the mark could not be taken off.
+  Future<bool> _unmarkBackup(WarpBackup backup, String label) async {
+    try {
+      await _backups.save(backup.withWriteUnfinished(false));
+      return true;
+    } catch (e) {
+      // The mark stays, the safe side: the next session keeps this backup.
+      AppLog.warn(
+        'Free Grid $label: the backup of ${backup.projectorKey} still says '
+        'that its last write did not finish (${describeConfigError(e)})',
+      );
+      return false;
+    }
+  }
+
+  /// The memory as it was read, or the neutral table when it was empty, so
+  /// Restore brings back what was there.
+  WarpBackup _backupOf(
+    WarpSessionState s,
     ProjectorNode node,
     WarpModelCaps caps,
     WarpSlot slot,
-  ) async {
-    final s = state;
+  ) {
     final Uint8List block;
     final int method;
     final raw = s.rawBlock;
@@ -1321,7 +1387,7 @@ class WarpEditSession extends _$WarpEditSession
       block = Uint8List.fromList([...neutral.head, ...neutral.points]);
       method = warpMethodFull;
     }
-    final backup = WarpBackup(
+    return WarpBackup(
       projectorKey: _backupKey(node, caps),
       modelId: caps.id,
       slot: slot,
@@ -1333,12 +1399,6 @@ class WarpEditSession extends _$WarpEditSession
       storedAt: s.storedAt,
       block: block,
     );
-    try {
-      await _backups.save(backup);
-    } catch (e) {
-      throw _BackupFailedException(e);
-    }
-    return backup;
   }
 
   // -------------------------------------------------------------- preview
