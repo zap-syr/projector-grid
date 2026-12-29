@@ -331,6 +331,130 @@ void main() {
     );
   });
 
+  // A's right edge is QGR, the facing left edge of B is QGL. An On that was
+  // not read shows as off.
+  group('an unread On', () {
+    bool enabled(int i, BlendEdge edge) => sides[i].blend[edge].enabled;
+
+    List<String> flagWritesTo(ProjectorNode n) => [
+      for (final cmd in writesTo(n))
+        if (cmd.startsWith('VG')) cmd,
+    ];
+
+    /// The projectors accept these writes.
+    void accept(List<String> writes) {
+      for (final w in writes) {
+        fake.rawResponses[w] = w.substring(1);
+      }
+    }
+
+    setUp(() => accept(['VGR:0', 'VGR:1', 'VGL:0', 'VGL:1']));
+
+    test('is not copied by turning Link on, and not asked for', () async {
+      await loaded(a: {'QGR': null, 'QVX:ERWI0': 'ERWI0=+00300'});
+      link.copyFrom(0);
+      await settle();
+
+      expect(flagWritesTo(_b), isEmpty);
+      expect(enabled(1, BlendEdge.left), isTrue);
+      expect(writesTo(_b), ['VXX:ELWI0=+00300']);
+      expect(sentTo(_a), isNot(contains('QGR')));
+    });
+
+    test('of the partner takes a read one, shown the same', () async {
+      await loaded(a: {'QGR': '0'}, b: {'QGL': null});
+      link.copyFrom(0);
+      await settle();
+
+      expect(flagWritesTo(_b), ['VGL:0']);
+    });
+
+    test('read flags that are the same send nothing', () async {
+      await loaded();
+      link.copyFrom(0);
+      await settle();
+
+      expect(flagWritesTo(_b), isEmpty);
+    });
+
+    test('is written by the click on the switch, linked', () async {
+      await loaded(a: {'QGR': null});
+      link.setEnabled(0, BlendEdge.right, true);
+      await settle();
+
+      expect(flagWritesTo(_a), ['VGR:1']);
+      expect(enabled(0, BlendEdge.right), isTrue);
+    });
+
+    test(
+      'a click sends an unread partner although it shows the same',
+      () async {
+        await loaded(b: {'QGL': null});
+        link.setEnabled(0, BlendEdge.right, false);
+        await settle();
+
+        expect(flagWritesTo(_a), ['VGR:0']);
+        expect(flagWritesTo(_b), ['VGL:0']);
+      },
+    );
+
+    test('a click sends an own unread one that shows the same', () async {
+      await loaded(a: {'QGR': null});
+      sides[0].setEnabled(BlendEdge.right, false);
+      await settle();
+
+      expect(flagWritesTo(_a), ['VGR:0']);
+    });
+
+    test('once written it is known, and is copied', () async {
+      await loaded(a: {'QGR': null}, b: {'QGL': '0'});
+      sides[0].setEnabled(BlendEdge.right, true);
+      await settle();
+      fake.sentRaw.clear();
+
+      sides[0].setEnabled(BlendEdge.right, true);
+      link.copyFrom(0);
+      await settle();
+
+      expect(flagWritesTo(_a), isEmpty);
+      expect(flagWritesTo(_b), ['VGL:1']);
+    });
+
+    test('a write without a reply leaves it unknown', () async {
+      await loaded(a: {'QGR': null}, b: {'QGL': '0'});
+      fake.rawResponses.remove('VGR:1');
+      sides[0].setEnabled(BlendEdge.right, true);
+      await settle();
+      fake.sentRaw.clear();
+      link.copyFrom(0);
+      await settle();
+
+      expect(flagWritesTo(_b), isEmpty);
+    });
+
+    test('read back after a refused write, it is known', () async {
+      await loaded(a: {'QGR': null}, b: {'QGL': '0'});
+      fake.rawResponses['VGR:1'] = 'ER402';
+      holds(_a, {'QGR': '1'});
+      sides[0].setEnabled(BlendEdge.right, true);
+      await settle();
+      link.copyFrom(0);
+      await settle();
+
+      expect(flagWritesTo(_b), ['VGL:1']);
+    });
+
+    test('a second load forgets what was unread', () async {
+      await loaded(a: {'QGR': null}, b: {'QGL': '0'});
+      holds(_a, {'QGR': '1'});
+      await sides[0].load();
+      link.copyFrom(0);
+      await settle();
+
+      expect(flagWritesTo(_b), ['VGL:1']);
+    });
+  });
+
   test('with every value read an edge sends what it always did', () async {
     await loaded();
     set(EdgePart.start, 50);
