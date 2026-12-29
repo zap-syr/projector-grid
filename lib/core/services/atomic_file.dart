@@ -60,8 +60,8 @@ void saveConfigFileSync(String path, String what, String contents) {
   }
 }
 
-/// Settings files that were there when loaded but could be neither used nor
-/// moved aside. Each is still the only copy of what the user had.
+/// Files that were there when loaded, were not used and are still in their
+/// place. Each is still the only copy of what the user had.
 final _stillUnread = <String>{};
 
 /// Whether [path] was there but could not be used when it was loaded, and is
@@ -87,23 +87,28 @@ void debugForgetUnreadConfigFiles() => _stillUnread.clear();
 /// although it was not used is renamed like a broken one before the first
 /// write over it; while that fails, nothing is written there.
 ///
+/// With [keepInPlace], for a file that has no defaults to take its place, a
+/// broken one stays where it is too, until the first write over it.
+///
 /// A [parse] that returns normally is trusted, even if it dropped some
 /// values.
 T? readJsonConfigOrQuarantine<T>(
   String path,
   String what,
-  T Function(Object? json) parse,
-) {
+  T Function(Object? json) parse, {
+  bool keepInPlace = false,
+}) {
   final file = File(path);
   final List<int>? bytes;
   try {
     bytes = _readIfThere(file);
   } on FileSystemException catch (e) {
     _stillUnread.add(path);
+    final instead = keepInPlace ? '' : ' and defaults are used for now';
     AppLog.error(
       '$what load',
       '$path could not be read (${describeConfigError(e)}), it is left as it '
-          'is and defaults are used for now',
+          'is$instead',
       null,
     );
     return null;
@@ -115,7 +120,16 @@ T? readJsonConfigOrQuarantine<T>(
     // as a file system error, the same as a file that is held.
     return parse(jsonDecode(utf8.decode(bytes)));
   } catch (e) {
-    _quarantine(file, what, e);
+    if (keepInPlace) {
+      _stillUnread.add(path);
+      AppLog.error(
+        '$what load',
+        '$path is unusable (${describeConfigError(e)}), it is left as it is',
+        null,
+      );
+    } else {
+      _quarantine(file, what, e);
+    }
     return null;
   }
 }

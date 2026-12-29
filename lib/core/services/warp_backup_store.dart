@@ -4,7 +4,6 @@ import 'dart:typed_data';
 
 import '../../features/workspace/domain/warp_codec.dart';
 import 'app_config_dir.dart';
-import 'app_log_file.dart';
 import 'atomic_file.dart';
 
 /// The raw table block read from a warp memory before the app first wrote to
@@ -61,45 +60,50 @@ class WarpBackupStore {
 
   static const _version = 1;
 
-  Future<WarpBackup?> load(String projectorKey, WarpSlot slot) async {
-    final file = _file(projectorKey, slot);
-    if (!await file.exists()) return null;
-    try {
-      final json =
-          jsonDecode(await file.readAsString()) as Map<String, Object?>;
-      if (json['version'] != _version) {
-        throw FormatException('unsupported version ${json['version']}');
-      }
-      // Two keys can sanitise to one file name; the file belongs to whoever
-      // wrote it.
-      if (json['projectorKey'] != projectorKey) return null;
-      final stored = json['slot'] as String;
-      if (stored != slot.name) {
-        throw FormatException('file holds $stored, not ${slot.name}');
-      }
-      return WarpBackup(
-        projectorKey: projectorKey,
-        modelId: json['modelId'] as String,
-        slot: slot,
-        takenAt: DateTime.parse(json['takenAt'] as String).toUtc(),
-        type: json['type'] as int,
-        method: json['method'] as int,
-        gridColumns: _optional<int>(json, 'gridColumns'),
-        gridRows: _optional<int>(json, 'gridRows'),
-        storedAt: _optional<String>(json, 'storedAt') == null
-            ? null
-            : DateTime.parse(json['storedAt'] as String).toUtc(),
-        block: base64Decode(json['block'] as String),
+  /// Null when there is no backup, and when the file is there but cannot be
+  /// used. Such a file stays: it may still be recoverable by hand, and it is
+  /// the only copy of what the memory held. [save] moves it aside first.
+  Future<WarpBackup?> load(String projectorKey, WarpSlot slot) async =>
+      readJsonConfigOrQuarantine<WarpBackup?>(
+        _file(projectorKey, slot).path,
+        'Warp backup',
+        (json) => _parse(json as Map<String, Object?>, projectorKey, slot),
+        keepInPlace: true,
       );
-    } catch (e) {
-      // The file stays: it may still be recoverable by hand, and it is the
-      // only copy of what the memory held.
-      AppLog.error('Warp backup load', '${file.path} is unusable ($e)', null);
-      return null;
+
+  static WarpBackup? _parse(
+    Map<String, Object?> json,
+    String projectorKey,
+    WarpSlot slot,
+  ) {
+    if (json['version'] != _version) {
+      throw const FormatException('unsupported version');
     }
+    // Two keys can sanitise to one file name; the file belongs to whoever
+    // wrote it.
+    if (json['projectorKey'] != projectorKey) return null;
+    if (json['slot'] as String != slot.name) {
+      throw const FormatException('the file holds another memory');
+    }
+    return WarpBackup(
+      projectorKey: projectorKey,
+      modelId: json['modelId'] as String,
+      slot: slot,
+      takenAt: DateTime.parse(json['takenAt'] as String).toUtc(),
+      type: json['type'] as int,
+      method: json['method'] as int,
+      gridColumns: _optional<int>(json, 'gridColumns'),
+      gridRows: _optional<int>(json, 'gridRows'),
+      storedAt: _optional<String>(json, 'storedAt') == null
+          ? null
+          : DateTime.parse(json['storedAt'] as String).toUtc(),
+      block: base64Decode(json['block'] as String),
+    );
   }
 
-  /// Replaces an existing backup of the same key and memory.
+  /// Replaces an existing backup of the same key and memory. Throws when it
+  /// cannot be written, also when a file that [load] could not use cannot be
+  /// moved aside.
   Future<void> save(WarpBackup backup) async {
     if (backup.slot == WarpSlot.ram) {
       throw ArgumentError.value(backup.slot, 'slot', 'RAM has no backup');

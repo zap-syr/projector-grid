@@ -23,6 +23,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/warp_wi
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 
 import '../helpers/fake_protocol_service.dart';
+import '../helpers/held_config_file.dart';
 import '../helpers/poll.dart';
 import '../helpers/fake_warp_projector.dart';
 import '../helpers/provider_harness.dart';
@@ -2195,6 +2196,29 @@ void main() {
       expect(isBusy(c), isFalse);
       expect(logRows(c).first.severity, LogSeverity.error);
       expect(logRows(c).first.message, contains('nothing was sent'));
+    });
+
+    test('a backup that is held stops everything', () async {
+      final path =
+          '${backups.root.path}${Platform.pathSeparator}'
+          '${_ip}_${_caps.id}_pc1.json';
+      backups.root.createSync(recursive: true);
+      File(path).writeAsStringSync('an earlier backup');
+
+      await HeldConfigFile(path).run(() async {
+        final c = await opened();
+        await session(c)
+            .store(_gridTable(_caps, dx: -60), gridColumns: 4, gridRows: 3);
+
+        expect(stateOf(c).phase, WarpSessionPhase.failed);
+        expect(stateOf(c).failureMessage, contains('nothing was sent'));
+        expect(stateOf(c).failureDetail, contains('backup'));
+        expect(isBusy(c), isFalse);
+      });
+
+      expect(writeFrames(), isEmpty);
+      expect(frames().where(_isSave), isEmpty);
+      expect(File(path).readAsStringSync(), 'an earlier backup');
     });
 
     test('a projector that stays busy for 3 s fails the store', () async {
